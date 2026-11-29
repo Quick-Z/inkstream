@@ -45,6 +45,8 @@ const PLATFORMS = {
 let job = null;
 let running = false;
 let persistTimer = null;
+// 任务多久没有进展就当它已经僵死（worker 被回收后常见）
+const ZOMBIE_MS = 90 * 1000;
 
 /* ------------------------------------------------------------------ */
 /* 启动与入口                                                          */
@@ -102,14 +104,27 @@ function schedulePersist() {
 }
 
 async function startJob(platformIds, payload) {
-  if (running) {
-    await ensureJob();
-    if (job && job.status === "running") return { ok: false, error: "已有推送任务在进行中" };
+  await ensureJob();
+  if (job && job.status === "running") {
+    // 上一次任务可能因为 worker 被回收而僵在这里：只有真的还在跑才拦
+    const beat = job.updatedAt || job.startedAt || 0;
+    const zombie = !running && Date.now() - beat > ZOMBIE_MS;
+    if (!zombie) return { ok: false, error: "已有推送任务在进行中" };
+    job.status = "stopped";
+    job.finishedAt = Date.now();
+    job.platforms.forEach((p) => {
+      if (p.status === "running" || p.status === "queued") {
+        p.status = "error";
+        p.label = "已中断";
+        p.message = "上一次没有跑完，已放弃";
+      }
+    });
   }
   const ids = platformIds.filter((id) => PLATFORMS[id]);
   job = {
     id: Date.now().toString(36),
     startedAt: Date.now(),
+    updatedAt: Date.now(),
     finishedAt: null,
     status: "running",
     index: 0,
@@ -133,8 +148,10 @@ function handleProgress(platformId, info) {
   const p = job.platforms.find((x) => x.id === platformId && x.status === "running");
   if (!p) return;
   p.label = labelFor(info);
-  p.fraction = fractionFor(info);
+  // 只前不后：平台来回切阶段（图 → 文）时进度条不会往回缩
+  p.fraction = Math.max(p.fraction || 0, fractionFor(info));
   p.seconds = Math.round((Date.now() - (p.startedAt || Date.now())) / 1000);
+  job.updatedAt = Date.now();
   schedulePersist();
 }
 
@@ -170,6 +187,7 @@ async function runJob() {
       p.fraction = 0;
       p.seconds = 0;
       p.startedAt = Date.now();
+      job.updatedAt = Date.now();
       await persistJob();
       emitJob();
 
@@ -195,6 +213,7 @@ async function runJob() {
         p.message += "；页面脚本为旧版，重新加载插件后才有进度";
       }
       job.index += 1;
+      job.updatedAt = Date.now();
       await persistJob();
       emitJob();
     }

@@ -35,6 +35,10 @@ export function labelFor(info) {
 
 export function fractionFor(info) {
   if (!info) return 0;
+  // 适配器给了「整篇进度」就照它来：图文交替的平台按阶段算会来回跳
+  if (typeof info.ratio === "number" && info.ratio >= 0) {
+    return Math.max(0.05, Math.min(0.85, 0.05 + 0.8 * Math.min(1, info.ratio)));
+  }
   const total = info.total || 1;
   const ratio = Math.max(0, Math.min(1, (info.current || 0) / total));
   switch (info.stage) {
@@ -63,4 +67,23 @@ export function jobFraction(job) {
   const finished = job.platforms.filter((p) => p.status === "done" || p.status === "error").length;
   const running = job.platforms.find((p) => p.status === "running");
   return Math.min(1, (finished + (running ? running.fraction || 0 : 0)) / total);
+}
+
+/**
+ * 界面上的进度只许往前走。
+ * 消息可能乱序到达（切回窗口时一次涌进来好几条旧快照），
+ * 直接渲染会让进度条往回缩再弹回来。
+ */
+export function createFractionTracker() {
+  let jobId = null;
+  let max = 0;
+  return (job) => {
+    if (!job) return 0;
+    if (job.id !== jobId) {
+      jobId = job.id;
+      max = 0;
+    }
+    max = Math.max(max, jobFraction(job));
+    return max;
+  };
 }

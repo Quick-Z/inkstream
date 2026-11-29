@@ -13,7 +13,7 @@
 
   const SRC_BRIDGE = "inkstream-bridge";
   const SRC_PAGE = "inkstream-page";
-  const ADAPTER_VERSION = 13;
+  const ADAPTER_VERSION = 14;
   // 用来确认页面里跑的是哪一版脚本（更新插件后可以用它验证）
   window.__inkstreamAdapterVersion = ADAPTER_VERSION;
   const LOG = (...args) => console.log("[墨川]", ...args);
@@ -137,12 +137,11 @@
     if (isPlainField(el)) {
       el.focus({ preventScroll: true });
     } else {
-      const hadContent = (el.innerText || "").trim().length > 0;
+      // 富文本一律把光标推到末尾：图片插入后正文 innerText 可能只剩一个换行，
+      // 用「有没有文字」来判断光标位置会被它骗过去，结果粘贴落到图片上被吞掉
       el.focus({ preventScroll: true });
-      if (hadContent) {
-        caretToEnd(el);
-        await sleep(120);
-      }
+      caretToEnd(el);
+      await sleep(120);
     }
     const ev = new ClipboardEvent("paste", {
       clipboardData: data,
@@ -266,6 +265,81 @@
       return { clicked: true, warning: text };
     }
     return { clicked: true };
+  }
+
+  /** 去掉空白和标点再比对：平台会改写标点，只认「字」才能可靠地判断这段有没有落进去 */
+  function squashText(s) {
+    return String(s || "").replace(/[^\u4e00-\u9fa5A-Za-z0-9]+/g, "");
+  }
+
+  /**
+   * 等编辑器安静下来。
+   * 公众号粘完还要异步排版、传图，这期间再粘下一段会被直接吞掉，
+   * 所以每步之后都等它不再改 DOM，再走下一步。
+   */
+  function waitDomQuiet(scope, { quiet = 600, timeout = 15000 } = {}) {
+    const root = scope || document.body;
+    return new Promise((resolve) => {
+      let timer = null;
+      let hardTimer = null;
+      const finish = () => {
+        observer.disconnect();
+        clearTimeout(timer);
+        clearTimeout(hardTimer);
+        resolve();
+      };
+      const observer = new MutationObserver(() => {
+        clearTimeout(timer);
+        timer = setTimeout(finish, quiet);
+      });
+      observer.observe(root, { childList: true, subtree: true, attributes: true, characterData: true });
+      timer = setTimeout(finish, quiet);
+      hardTimer = setTimeout(finish, timeout);
+    });
+  }
+
+  /** 粘一段正文，并确认它真的落进了编辑器；被吞掉就再粘一次 */
+  async function pasteHtmlVerified(body, seg) {
+    const text = seg.text || htmlToText(seg.html);
+    const marker = squashText(text).slice(0, 12);
+    const count = () => (marker ? squashText(body.innerText).split(marker).length - 1 : 0);
+    const before = count();
+    const landed = () => (marker ? count() > before : squashText(body.innerText).length > 0);
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await pasteInto(body, { html: seg.html, text });
+      const ok = await waitFor(landed, { timeout: attempt === 1 ? 12000 : 16000, interval: 250 });
+      if (ok) return true;
+      LOG("这一段没写进正文，再粘一次", attempt, marker);
+      await sleep(600);
+    }
+
+    // 兜底：粘贴事件被编辑器吞掉时，直接 insertHTML
+    try {
+      body.focus({ preventScroll: true });
+      caretToEnd(body);
+      document.execCommand("insertHTML", false, seg.html);
+      await sleep(1200);
+      if (landed()) return true;
+    } catch (e) {
+      /* ignore */
+    }
+    return false;
+  }
+
+  /** 粘一张图，并确认它已经进了正文，而不是飘在别的地方 */
+  async function pasteImageVerified(body, image, seg) {
+    if (!image) throw new Error("推送载荷里缺这张图：" + ((seg && seg.alt) || "未知"));
+    const count = () =>
+      [...body.querySelectorAll("img")].filter((i) => /^https?:/i.test(i.getAttribute("src") || "")).length;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const before = count();
+      await pasteImage(body, image, { timeout: 90000 });
+      await waitDomQuiet(body, { quiet: 900, timeout: 20000 });
+      if (await waitFor(() => count() > before, { timeout: 12000, interval: 300 })) return;
+      LOG("图片没插进正文，再试一次", image.filename, attempt);
+    }
+    throw new Error("图片没能插进正文：" + (image.filename || ""));
   }
 
   /** 等一张新图片出现（平台把图传进自家图床后 src 才会变成 https 地址） */
@@ -733,10 +807,15 @@
       if (!editors.length) return { ok: false, error: "公众号编辑器没有加载出来" };
       const sorted = editors.slice().sort((a, b) => a.getBoundingClientRect().height - b.getBoundingClientRect().height);
       const titleEl = sorted[0];
-      let bodyEl = sorted[sorted.length - 1];
-      const getBody = () => {
+      // 正文是页面里最高的那块 ProseMirror；挑一次就记住，别每段重挑
+      const pickBody = () => {
         const list = [...document.querySelectorAll(".ProseMirror")].filter(isVisible);
-        if (list.length) bodyEl = list[list.length - 1];
+        if (!list.length) return null;
+        return list.slice().sort((a, b) => a.getBoundingClientRect().height - b.getBoundingClientRect().height).pop() || null;
+      };
+      let bodyEl = pickBody();
+      const getBody = () => {
+        if (!bodyEl || !document.contains(bodyEl)) bodyEl = pickBody();
         return bodyEl;
       };
 
@@ -744,22 +823,35 @@
       report({ stage: "title" });
       await sleep(400);
 
-      const htmlSegs = payload.segments.filter((s) => s.type === "html");
+      const segs = payload.segments || [];
+      const htmlSegs = segs.filter((s) => s.type === "html");
+      const imgSegs = segs.filter((s) => s.type === "image");
+      const totalSegs = segs.length || 1;
       let htmlIdx = 0;
       let imgCount = 0;
-      for (const seg of payload.segments) {
+      let doneSegs = 0;
+      const failed = [];
+
+      // 进度按「整篇段落」报：图文交替时 bar 不会在 90% 和 40% 之间来回跳
+      const reportSeg = (stage, current, total) =>
+        report({ stage, current, total, ratio: doneSegs / totalSegs });
+
+      for (const seg of segs) {
+        const body = getBody();
+        if (!body) throw new Error("公众号正文编辑区不见了，页面可能改版了");
         if (seg.type === "html") {
           htmlIdx += 1;
-          report({ stage: "text", current: htmlIdx, total: htmlSegs.length });
-          await pasteInto(getBody(), { html: seg.html, text: seg.text || htmlToText(seg.html) });
-          await sleep(650);
+          reportSeg("text", htmlIdx, htmlSegs.length);
+          const okSeg = await pasteHtmlVerified(body, seg);
+          if (!okSeg) failed.push(`第 ${htmlIdx} 段「${(seg.text || "").slice(0, 12)}」`);
+          await waitDomQuiet(body, { quiet: 500, timeout: 8000 });
         } else if (seg.type === "image") {
-          report({ stage: "image", current: imgCount, total: payload.images.length });
-          await pasteImage(getBody(), getImg(seg), { timeout: 70000 });
+          reportSeg("image", imgCount, imgSegs.length);
+          await pasteImageVerified(body, getImg(seg), seg);
           imgCount += 1;
-          report({ stage: "image", current: imgCount, total: payload.images.length });
-          await sleep(800);
+          reportSeg("image", imgCount, imgSegs.length);
         }
+        doneSegs += 1;
       }
 
       const saveBtn = document.querySelector("#js_submit");
@@ -792,6 +884,15 @@
         }
       } else {
         warning = "没找到「保存为草稿」按钮";
+      }
+
+      if (failed.length) {
+        // 草稿照样存下来，但必须如实报错：以前这里会假装成功，用户以为推完了
+        return {
+          ok: false,
+          error: `有 ${failed.length} 段没写进草稿：${failed.slice(0, 3).join("、")}${failed.length > 3 ? " 等" : ""}`,
+          detail: { images: imgCount, saved, warning, failed }
+        };
       }
 
       return {

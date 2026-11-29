@@ -8,7 +8,8 @@
  * 列表存 photo-index（顺带存一张很小的封面缩略图，供主页和侧栏显示）。
  */
 
-import { jobFraction } from "../shared/job.js";
+import { jobFraction, createFractionTracker } from "../shared/job.js";
+import { startPushJob } from "../shared/push-client.js";
 import { loadDoc, saveDoc, deleteDoc } from "./store.js";
 import { wipedSince } from "../shared/wipe.js";
 import { exportPhotoZip } from "./export.js";
@@ -63,7 +64,8 @@ const state = {
   images: [],
   selection: {},
   running: false,
-  job: null
+  job: null,
+  jobSeenAt: 0
 };
 
 /* ------------------------------------------------------------------ */
@@ -123,6 +125,7 @@ async function init() {
     chrome.runtime.onMessage.addListener((msg) => {
       if (msg && msg.type === "inkstream:job" && isJobFresh(msg.job)) {
         state.job = msg.job;
+        state.jobSeenAt = Date.now();
         renderJob(msg.job);
       }
     });
@@ -1070,7 +1073,11 @@ function setStatus(id, cls, text, detail) {
 }
 
 async function runPush() {
-  if (state.running) return;
+  if (state.running) {
+    const stale = !state.jobSeenAt || Date.now() - state.jobSeenAt > 20000;
+    if (!stale) return;
+    state.running = false;
+  }
   const chosen = PLATFORMS.filter((p) => state.selection[p.id]);
   if (!chosen.length) {
     toast("先选一个平台");
@@ -1084,11 +1091,7 @@ async function runPush() {
   els.btnStartPush.disabled = true;
   els.btnStartPush.textContent = "启动中…";
   try {
-    const res = await chrome.runtime.sendMessage({
-      type: "inkstream:start-job",
-      platformIds: chosen.map((p) => p.id),
-      payload
-    });
+    const res = await startPushJob(chosen.map((p) => p.id), payload);
     if (!res || !res.ok) {
       els.btnStartPush.disabled = false;
       els.btnStartPush.textContent = "开始推送";
@@ -1096,6 +1099,7 @@ async function runPush() {
       return;
     }
     state.job = res.job;
+    state.jobSeenAt = Date.now();
     startJobView(res.job);
   } catch (e) {
     els.btnStartPush.disabled = false;
@@ -1118,11 +1122,19 @@ function jobDoneCount(job) {
   return job.platforms.filter((p) => p.status === "done" || p.status === "error").length;
 }
 
+// 进度条只许往前走：切回窗口时旧消息可能后到，直接渲染会让 bar 往回缩
+const trackJobFraction = createFractionTracker();
+
+function setBarWidth(frac) {
+  const pct = Math.max(0, Math.min(100, frac * 100));
+  els.pushBarFill.style.width = `${pct.toFixed(1)}%`;
+  els.pushProgressLabel.textContent = `${Math.round(pct)}%`;
+}
+
 function startJobView(job) {
   job.platforms.forEach((p) => setStatus(p.id, "idle", "排队中"));
   els.pushProgress.classList.remove("hidden");
-  els.pushBarFill.style.width = "0%";
-  els.pushProgressLabel.textContent = "0%";
+  setBarWidth(0);
   renderJob(job);
 }
 
@@ -1132,11 +1144,10 @@ function renderJob(job) {
   state.running = job.status === "running";
   const total = job.platforms.length || 1;
   const done = jobDoneCount(job);
-  const frac = jobFraction(job);
+  const frac = trackJobFraction(job);
 
   els.pushProgress.classList.remove("hidden");
-  els.pushBarFill.style.width = `${(frac * 100).toFixed(1)}%`;
-  els.pushProgressLabel.textContent = `${Math.round(frac * 100)}%`;
+  setBarWidth(frac);
 
   const jobIds = new Set(job.platforms.map((p) => p.id));
   for (const platform of PLATFORMS) {

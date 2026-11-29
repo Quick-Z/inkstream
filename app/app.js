@@ -2,7 +2,8 @@ import { buildSegments, previewHtml, rewriteImageRefs, styleFor, applyStyles } f
 import { editorHtmlFromMarkdown, markdownFromEditor } from "./richtext.js";
 import { searchSlash, rememberSlash } from "./slash.js";
 import { docxToDom } from "./docx.js";
-import { jobFraction } from "../shared/job.js";
+import { jobFraction, createFractionTracker } from "../shared/job.js";
+import { startPushJob } from "../shared/push-client.js";
 import { loadDoc, saveDoc, deleteDoc } from "./store.js";
 import { wipedSince } from "../shared/wipe.js";
 import {
@@ -62,7 +63,8 @@ const state = {
   mode: localStorage.getItem(EDITOR_MODE_KEY) === "source" ? "source" : "rich",
   selection: {},
   running: false,
-  job: null
+  job: null,
+  jobSeenAt: 0
 };
 
 /* ------------------------------------------------------------------ */
@@ -130,6 +132,7 @@ async function init() {
       if (msg && msg.type === "inkstream:job") {
         if (isJobFresh(msg.job)) {
           state.job = msg.job;
+          state.jobSeenAt = Date.now();
           renderJob(msg.job);
         }
       }
@@ -1032,7 +1035,10 @@ function bindEvents() {
   els.btnStartPush.addEventListener("click", runPush);
   els.btnToggleAll.addEventListener("click", toggleAll);
   els.pushModal.addEventListener("click", (e) => {
-    if (e.target === els.pushModal) closePushModal();
+    // 刚打开的那一下点击（双击的第二次、⌘Enter 带出来的）不算「点遮罩关闭」
+    if (e.target !== els.pushModal) return;
+    if (Date.now() - (pushModalOpenedAt || 0) < 300) return;
+    closePushModal();
   });
 
   document.addEventListener("keydown", (e) => {
@@ -1612,6 +1618,8 @@ async function downloadArticle() {
 /* 推送                                                                */
 /* ------------------------------------------------------------------ */
 
+let pushModalOpenedAt = 0;
+
 function openPushModal() {
   if (!state.markdown.trim()) {
     toast("先写点内容，或者导入一篇 Markdown");
@@ -1623,12 +1631,15 @@ function openPushModal() {
   }
   render();
   renderPlatformList();
+  pushModalOpenedAt = Date.now();
   els.pushModal.classList.remove("hidden");
   if (state.job && isJobFresh(state.job)) {
     els.pushProgress.classList.remove("hidden");
     renderJob(state.job);
   }
   updateFab(state.job);
+  // 跟后台对一次账：上一次任务要是早就断了，界面别一直锁着「推送中」
+  restoreJob().catch(() => {});
 }
 
 function closePushModal() {
@@ -1717,6 +1728,15 @@ function jobDoneCount(job) {
   return job.platforms.filter((p) => p.status === "done" || p.status === "error").length;
 }
 
+// 进度条只许往前走：切回窗口时旧消息可能后到，直接渲染会让 bar 往回缩
+const trackJobFraction = createFractionTracker();
+
+function setBarWidth(frac) {
+  const pct = Math.max(0, Math.min(100, frac * 100));
+  els.pushBarFill.style.width = `${pct.toFixed(1)}%`;
+  els.pushProgressLabel.textContent = `${Math.round(pct)}%`;
+}
+
 function renderJob(job) {
   if (!job) return;
   state.job = job;
@@ -1724,11 +1744,10 @@ function renderJob(job) {
   const total = job.platforms.length || 1;
   const done = jobDoneCount(job);
   const runningP = job.platforms.find((p) => p.status === "running");
-  const frac = jobFraction(job);
+  const frac = trackJobFraction(job);
 
   els.pushProgress.classList.remove("hidden");
-  els.pushBarFill.style.width = `${(frac * 100).toFixed(1)}%`;
-  els.pushProgressLabel.textContent = `${Math.round(frac * 100)}%`;
+  setBarWidth(frac);
 
   const jobIds = new Set(job.platforms.map((p) => p.id));
   for (const platform of PLATFORMS) {
@@ -1815,14 +1834,27 @@ function updateFab(job) {
 async function restoreJob() {
   if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
   const res = await chrome.runtime.sendMessage({ type: "inkstream:get-job" }).catch(() => null);
+  const alive = res && res.ok && isJobFresh(res.job) && res.job.status === "running";
+  if (!alive && state.running) {
+    // 后台已经没有在跑的任务了，界面别锁在「推送中」
+    state.running = false;
+    els.btnStartPush.disabled = false;
+    els.btnStartPush.textContent = "开始推送";
+  }
   if (!res || !res.ok || !isJobFresh(res.job)) return;
   state.job = res.job;
+  state.jobSeenAt = Date.now();
   renderPlatformList();
   renderJob(res.job);
 }
 
 async function runPush() {
-  if (state.running) return;
+  if (state.running) {
+    // 上一次的状态早就不再更新了（worker 挂了）：按失效处理，别把按钮锁死
+    const stale = !state.jobSeenAt || Date.now() - state.jobSeenAt > 20000;
+    if (!stale) return;
+    state.running = false;
+  }
   const chosen = PLATFORMS.filter((p) => state.selection[p.id]);
   if (!chosen.length) {
     toast("先选一个平台");
@@ -1843,11 +1875,7 @@ async function runPush() {
   els.btnStartPush.textContent = "启动中…";
 
   try {
-    const res = await chrome.runtime.sendMessage({
-      type: "inkstream:start-job",
-      platformIds: chosen.map((p) => p.id),
-      payload
-    });
+    const res = await startPushJob(chosen.map((p) => p.id), payload);
     if (!res || !res.ok) {
       els.btnStartPush.disabled = false;
       els.btnStartPush.textContent = "开始推送";
@@ -1855,6 +1883,7 @@ async function runPush() {
       return;
     }
     state.job = res.job;
+    state.jobSeenAt = Date.now();
     startJobView(res.job);
   } catch (e) {
     els.btnStartPush.disabled = false;
@@ -1866,8 +1895,7 @@ async function runPush() {
 function startJobView(job) {
   job.platforms.forEach((p) => setStatus(p.id, "idle", "排队中"));
   els.pushProgress.classList.remove("hidden");
-  els.pushBarFill.style.width = "0%";
-  els.pushProgressLabel.textContent = "0%";
+  setBarWidth(0);
   renderJob(job);
 }
 
