@@ -52,15 +52,19 @@ Instagram 是例外：网页版没有草稿箱，只能把内容填好、停在�
 
 ## 安装
 
-Chrome / Edge / Brave / Arc，需要 111 以上内核。不用构建，不用装依赖：
+Chrome / Edge / Brave / Arc，需要 111 以上内核。不用构建，不用装依赖。
 
-1. 打开 `chrome://extensions`，开启右上角的「开发者模式」
-2. 点「加载已解压的扩展程序」，选中本仓库目录
+**下载装**：去 [Releases](https://github.com/Quick-Z/inkstream/releases) 下最新的 `inkstream-x.y.z.zip`，解压到一个不会被删的目录（解压后删了扩展就没了），然后：
+
+1. 打开 `chrome://extensions`（Edge 是 `edge://extensions`），开启右上角的「开发者模式」
+2. 点「加载已解压的扩展程序」，选中解压出来的那个文件夹
 3. 把墨川固定到工具栏
+
+**从源码装**：把仓库 clone 下来，第 2 步直接选仓库根目录即可。
 
 装完先在要用的平台各登录一次。登录态由浏览器自己保存，墨川不接触账号密码。
 
-> 还没上架 Chrome Web Store，只能从源码加载。
+> Chrome 会提示「已关闭开发者模式扩展」的横幅，点掉就好——这是因为扩展不是从商店装的，不是出了问题。
 
 ## 已知限制
 
