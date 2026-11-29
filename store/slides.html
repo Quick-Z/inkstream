@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>墨川 store slides</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { background: #e9e7e2; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+
+  .slide {
+    position: relative;
+    width: 1280px; height: 800px;
+    overflow: hidden;
+    background: radial-gradient(120% 90% at 12% -10%, #ffffff 0%, #f7f7f5 42%, #efeee9 100%);
+    padding: 54px 56px 0;
+  }
+  .slide::after {
+    content: "";
+    position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(55,53,47,.055) 1px, transparent 1px);
+    background-size: 22px 22px;
+    -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,.85), transparent 62%);
+    pointer-events: none;
+  }
+  .head { position: relative; z-index: 2; }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 14px; letter-spacing: .16em; color: #9b9a97; text-transform: uppercase;
+  }
+  .brand img { width: 22px; height: 22px; border-radius: 6px; }
+  h1 {
+    margin-top: 16px;
+    font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+    font-size: 42px; line-height: 1.24; font-weight: 600; color: #37352f;
+    letter-spacing: .01em;
+  }
+  .sub { margin-top: 10px; font-size: 17px; line-height: 1.6; color: #787774; }
+
+  .frame {
+    position: relative; z-index: 2;
+    margin-top: 34px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid rgba(55,53,47,.13);
+    box-shadow: 0 30px 60px -30px rgba(20,20,20,.42), 0 2px 6px rgba(20,20,20,.06);
+    background: #fff;
+  }
+  .frame img { display: block; width: 100%; object-fit: cover; object-position: top center; }
+
+  .shot-full { height: 560px; }
+  .shot-tall { height: 590px; }
+
+  /* 弹窗那一屏：左文案右弹窗 */
+  .popup-slide { display: flex; align-items: center; gap: 64px; padding-top: 0; }
+  .popup-left { width: 520px; position: relative; z-index: 2; }
+  .popup-left ul { margin-top: 26px; list-style: none; }
+  .popup-left li {
+    display: flex; gap: 12px; align-items: flex-start;
+    font-size: 16px; line-height: 1.55; color: #4b4945; margin-bottom: 14px;
+  }
+  .popup-left li b { color: #37352f; font-weight: 600; }
+  .dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: #2383e2; margin-top: 9px; }
+  .popup-right { position: relative; z-index: 2; }
+  .popup-card {
+    width: 460px; border-radius: 14px; overflow: hidden;
+    border: 1px solid rgba(55,53,47,.13);
+    box-shadow: 0 34px 70px -30px rgba(20,20,20,.45), 0 2px 8px rgba(20,20,20,.07);
+    background: #fff;
+  }
+  .popup-card img { display: block; width: 460px; }
+
+  /* 小型宣传图 440x280 */
+  .tile {
+    width: 440px; height: 280px; padding: 0 30px;
+    background: radial-gradient(120% 110% at 8% -20%, #ffffff 0%, #f6f5f1 46%, #eae8e2 100%);
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    text-align: center; gap: 18px;
+  }
+  .tile-logo { display: flex; align-items: center; gap: 10px; }
+  .tile-logo img { width: 34px; height: 34px; border-radius: 9px; }
+  .tile-logo span { font-size: 15px; letter-spacing: .14em; color: #9b9a97; text-transform: uppercase; }
+  .tile h2 {
+    font-family: "Songti SC", "STSong", Georgia, serif;
+    font-size: 34px; line-height: 1.3; font-weight: 600; color: #37352f;
+  }
+  .tile p { font-size: 14px; color: #787774; margin-top: 8px; }
+
+  /* Edge 商店徽标 300x300 */
+  .logo300 {
+    width: 300px; height: 300px;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(120% 110% at 10% -10%, #ffffff 0%, #f5f4f0 50%, #e8e6e0 100%);
+  }
+  .logo300 img { width: 210px; height: 210px; border-radius: 46px; box-shadow: 0 20px 44px -18px rgba(20,20,20,.4); }
+
+  .stage { display: flex; gap: 40px; padding: 40px; }
+</style>
+</head>
+<body>
+
+<div class="slide" id="s1">
+  <div class="head">
+    <div class="brand"><img src="../assets/icon48.png" alt="">墨川 inkstream</div>
+    <h1>写完，停在草稿箱</h1>
+    <div class="sub">Markdown 与所见即所得同一份稿子 · 推送后主题样式原样保留</div>
+  </div>
+  <div class="frame shot-full"><img src="../docs/screenshot.png" alt=""></div>
+</div>
+
+<div class="slide" id="s2">
+  <div class="head">
+    <div class="brand"><img src="../assets/icon48.png" alt="">墨川 inkstream</div>
+    <h1>粘个链接，素材就下来了</h1>
+    <div class="sub">五个平台 · 正文转 Markdown · 原图原视频，不打水印</div>
+  </div>
+  <div class="frame shot-tall"><img src="../docs/collect.png" alt=""></div>
+</div>
+
+<div class="slide" id="s3">
+  <div class="head">
+    <div class="brand"><img src="../assets/icon48.png" alt="">墨川 inkstream</div>
+    <h1>一篇稿子，十三个平台</h1>
+    <div class="sub">图片走平台自己的上传器，落在平台图床，不会外链裂图</div>
+  </div>
+  <div class="frame shot-full"><img src="../docs/platforms.png" alt=""></div>
+</div>
+
+<div class="slide" id="s4">
+  <div class="head">
+    <div class="brand"><img src="../assets/icon48.png" alt="">墨川 inkstream</div>
+    <h1>图文笔记也一样</h1>
+    <div class="sub">第一张就是封面 · 拖着排序 · 右侧 3:4 实时预览</div>
+  </div>
+  <div class="frame shot-full"><img src="../docs/photo.jpg" alt=""></div>
+</div>
+
+<div class="slide popup-slide" id="s5">
+  <div class="popup-left">
+    <div class="brand"><img src="../assets/icon48.png" alt="">墨川 inkstream</div>
+    <h1>在帖子页点一下<br>就采下来了</h1>
+    <ul>
+      <li><i class="dot"></i><span><b>后台跑</b>，弹窗关了、切标签页都还在继续</span></li>
+      <li><i class="dot"></i><span>不在帖子页也行：<b>粘链接或整段分享文案</b></span></li>
+      <li><i class="dot"></i><span>只存在这台电脑的浏览器里，<b>不上传服务器</b></span></li>
+    </ul>
+  </div>
+  <div class="popup-right">
+    <div class="popup-card"><img src="../docs/popup.png" alt=""></div>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="tile" id="tile">
+    <div class="tile-logo"><img src="../assets/icon48.png" alt=""><span>inkstream</span></div>
+    <div>
+      <h2>写一次<br>发到十三个草稿箱</h2>
+      <p>只存草稿，绝不发布</p>
+    </div>
+  </div>
+  <div class="logo300" id="logo300"><img src="../assets/icon128.png" alt=""></div>
+</div>
+
+</body>
+</html>

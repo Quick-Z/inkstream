@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>墨川 inkstream · 隐私政策</title>
+<style>
+  :root {
+    --ink: #37352f;
+    --sub: #787774;
+    --faint: #9b9a97;
+    --line: rgba(55, 53, 47, .12);
+    --paper: #f7f7f5;
+    --serif: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font: 16px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 72px 24px 96px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 13px; letter-spacing: .16em; color: var(--faint); text-transform: uppercase; }
+  .brand img { width: 22px; height: 22px; border-radius: 6px; }
+  h1 { font-family: var(--serif); font-size: 34px; line-height: 1.3; font-weight: 600; margin: 22px 0 8px; }
+  .meta { color: var(--faint); font-size: 14px; margin-bottom: 40px; }
+  h2 { font-size: 17px; font-weight: 600; margin: 40px 0 10px; }
+  p, li { color: #4b4945; }
+  ul { padding-left: 20px; }
+  li { margin-bottom: 6px; }
+  .lede { padding: 18px 20px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 56px 0 40px; }
+  code { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: .92em; background: rgba(55,53,47,.06); padding: 1px 5px; border-radius: 4px; }
+  .en h2 { font-size: 15px; }
+  .en p, .en li { color: var(--sub); font-size: 15px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="brand"><img src="../assets/icon48.png" alt="" onerror="this.style.display='none'">墨川 inkstream</div>
+  <h1>隐私政策</h1>
+  <div class="meta">最后更新：2026 年 11 月 29 日 · 适用于 Chrome / Edge 扩展「墨川 inkstream」</div>
+
+  <p class="lede">
+    墨川没有服务器、没有账号体系，也不做任何数据分析。你的文稿、图片和采集记录只存在这台电脑的浏览器里，开发者看不到，也没有能力看到。
+  </p>
+
+  <h2>1. 我们收集什么</h2>
+  <p><strong>不收集。</strong>扩展不会把任何数据发送到开发者或第三方服务器。扩展内没有埋点、没有崩溃上报、没有广告 SDK。</p>
+
+  <h2>2. 数据存在哪里</h2>
+  <ul>
+    <li>文稿、设置、主题：浏览器本地存储（<code>chrome.storage.local</code> / <code>localStorage</code>）。</li>
+    <li>采集的图片和视频：浏览器本地 IndexedDB，以 Blob 形式保存。</li>
+    <li>卸载扩展或清除浏览器数据后，以上内容一并消失。我们无法帮你找回，因为我们从来没有过副本。</li>
+  </ul>
+
+  <h2>3. 会读到的两类信息</h2>
+  <p><strong>登录状态。</strong>设置页需要知道「你在哪些平台登录过」，才能告诉你哪些平台可以直接推送。做法是检查指定名称的登录凭证 Cookie <em>是否存在</em>，只判断有无，不读取内容、不保存、不上传。</p>
+  <p><strong>你主动采集的网页内容。</strong>点击采集时，扩展会读取该帖子页面上公开可见的正文、图片和视频地址，转成 Markdown 和本地文件。这些内容同样只落在本地。</p>
+
+  <h2>4. 与第三方平台的交互</h2>
+  <p>推送时，扩展在你已登录的平台上操作页面，把内容填进编辑框并点击「保存草稿」。填进去的内容会按该平台自身的隐私政策被平台处理，这一点与你在平台上手动编辑没有区别。扩展不会点击「发布」。</p>
+
+  <h2>5. 不做什么</h2>
+  <ul>
+    <li>不出售、不共享、不转让任何用户数据。</li>
+    <li>不把数据用于广告、画像或信用评估。</li>
+    <li>不允许任何人（包括开发者本人）阅读你的文稿。</li>
+    <li>不下载或执行远程代码，所有脚本都打包在扩展内。</li>
+  </ul>
+
+  <h2>6. 权限与用途</h2>
+  <ul>
+    <li><code>tabs</code> / <code>scripting</code>：打开目标平台页面并注入适配器脚本，用于把内容写进草稿箱。</li>
+    <li><code>storage</code> / <code>unlimitedStorage</code>：在本地保存文稿和采集到的图片、视频。</li>
+    <li><code>cookies</code>：判断平台登录状态，只判断有无。</li>
+    <li><code>alarms</code>：轮询推送 / 采集任务进度。</li>
+    <li><code>declarativeNetRequestWithHostAccess</code>：采集时为 5 个 CDN 的图片、视频请求补 Referer，否则会被防盗链拦截。</li>
+    <li>主机权限：仅限扩展支持的内容平台及其图片 CDN。</li>
+  </ul>
+
+  <h2>7. 联系方式</h2>
+  <p>问题、建议或数据相关的请求：<a href="mailto:leihou2077@gmail.com">leihou2077@gmail.com</a></p>
+
+  <h2>8. Chrome 应用商店有限使用声明</h2>
+  <p>墨川对用户数据的处理遵守 Chrome 应用商店用户数据政策，包括其中的 Limited Use（有限使用）要求。扩展只在实现其单一用途所必需的范围内使用数据，不将数据用于个性化广告、不出售数据、不允许人工读取用户数据。</p>
+
+  <hr />
+
+  <div class="en">
+    <h1 style="font-size:26px">Privacy Policy</h1>
+    <div class="meta">Last updated: November 29, 2026 · for the “墨川 inkstream” Chrome / Edge extension</div>
+
+    <h2>Summary</h2>
+    <p>inkstream has no server and no user accounts. Everything you write, import, or collect stays in your own browser. No analytics, no telemetry, no third-party SDKs.</p>
+
+    <h2>Data we collect</h2>
+    <p>None. The extension never transmits your content to the developer or any third party.</p>
+
+    <h2>Local storage</h2>
+    <p>Documents and settings are kept in <code>chrome.storage.local</code> / <code>localStorage</code>; collected images and videos are stored as Blobs in IndexedDB. Removing the extension or clearing browser data deletes them permanently.</p>
+
+    <h2>Login status</h2>
+    <p>To show which platforms you are signed in to, the extension checks whether a named authentication cookie <em>exists</em>. Cookie values are never read, stored, or transmitted.</p>
+
+    <h2>Page content</h2>
+    <p>When you ask it to collect a post, the extension reads the publicly visible text, images and video URLs on that page and saves them locally. Nothing leaves your device.</p>
+
+    <h2>Third-party platforms</h2>
+    <p>When drafting, the extension fills the platform’s own editor in your already-signed-in session and clicks “Save draft”. It never clicks publish. Content you submit is then handled by that platform under its own privacy policy.</p>
+
+    <h2>What we never do</h2>
+    <ul>
+      <li>Sell, share, or transfer user data.</li>
+      <li>Use data for advertising, profiling, or credit assessment.</li>
+      <li>Allow humans to read your documents.</li>
+      <li>Download or execute remote code.</li>
+    </ul>
+
+    <h2>Chrome Web Store Limited Use disclosure</h2>
+    <p>The use of information received from Google APIs will adhere to the <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome Web Store User Data Policy</a>, including the Limited Use requirements.</p>
+
+    <h2>Contact</h2>
+    <p><a href="mailto:leihou2077@gmail.com">leihou2077@gmail.com</a></p>
+  </div>
+
+</div>
+</body>
+</html>

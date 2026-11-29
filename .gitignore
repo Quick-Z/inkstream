@@ -18,3 +18,7 @@ _metadata/
 *.zip
 *.crx
 *.pem
+store/build/
+
+# 商店素材由 store/slides.html 生成，不入库
+store/assets/
