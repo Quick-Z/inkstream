@@ -1,0 +1,359 @@
+/* 墨川 inkstream — 首页：入口卡片 + 最近
+ *
+ * 视觉与素材库（collect.css）同一套：
+ *   1240 上限 / 16 圆角 / glass-line 描边 + shadow-card / 同一组光晕背景
+ * 顶栏数值与 .collect-top 保持一致（22px 32px、品牌 20px 3.4 字距），
+ * 改这里的时候顺手对一眼那边，别让两个页面各长一个样。
+ */
+
+body.home-body {
+  /* 内容少，面板按内容长，整页滚动；别学素材库去撑满，否则面板里会空一大截 */
+  display: block;
+  overflow: auto;
+  background:
+    radial-gradient(1100px 520px at 16% -12%, rgba(35, 131, 226, 0.06), transparent 62%),
+    radial-gradient(900px 480px at 94% -4%, rgba(203, 145, 47, 0.07), transparent 58%),
+    var(--canvas);
+  background-attachment: fixed;
+}
+
+.home-top {
+  max-width: 1240px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 22px 32px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.home-top .brand-mark {
+  font-size: 20px;
+  letter-spacing: 3.4px;
+}
+.home-top .brand-latin {
+  display: block;
+  font-size: 8.5px;
+  letter-spacing: 2.4px;
+  color: var(--faint);
+}
+
+.home-main {
+  max-width: 1240px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 22px 32px 44px;
+}
+
+/* ---------------- 入口卡片 ---------------- */
+
+.entries {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.entry {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 20px 22px 22px;
+  border: 1px solid var(--glass-line);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: var(--shadow-card);
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease), box-shadow 0.16s var(--ease),
+    border-color 0.16s var(--ease);
+}
+.entry:hover {
+  transform: translateY(-2px);
+  border-color: rgba(55, 53, 47, 0.14);
+  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.04), 0 20px 34px -26px rgba(15, 15, 15, 0.4);
+}
+.entry:active {
+  transform: none;
+  box-shadow: var(--shadow-card);
+}
+.entry:focus-visible {
+  outline: 2px solid rgba(35, 131, 226, 0.45);
+  outline-offset: 2px;
+}
+
+/* 图标当字形用，和名称同一行，不再套灰底方块 */
+.entry-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.entry-icon {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--sub);
+  transition: color 0.16s var(--ease);
+}
+.entry-icon svg {
+  display: block;
+  width: 21px;
+  height: 21px;
+}
+.entry-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+.entry-go {
+  display: flex;
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--faint);
+  opacity: 0.4;
+  transform: translateX(-3px);
+  transition: opacity 0.16s var(--ease), transform 0.16s var(--ease),
+    color 0.16s var(--ease);
+}
+.entry-go svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.entry:hover .entry-icon,
+.entry:focus-visible .entry-icon {
+  color: var(--ink);
+}
+.entry:hover .entry-go,
+.entry:focus-visible .entry-go {
+  opacity: 1;
+  transform: none;
+  color: var(--sub);
+}
+
+/* 说明分两层：先做什么，再发去哪。平台图标贴底，三张卡的这一行才在同一基线 */
+.entry-note {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--sub);
+}
+.entry-plat {
+  margin-top: auto;
+  padding-top: 14px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  row-gap: 6px;
+}
+.entry-plat .plat-ico {
+  display: block;
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  /* 默认压低一点饱和度，卡片整体安静；悬停时恢复原色 */
+  filter: saturate(0.88);
+  transition: filter 0.16s var(--ease);
+}
+.entry:hover .entry-plat .plat-ico,
+.entry:focus-visible .entry-plat .plat-ico {
+  filter: none;
+}
+
+/* ---------------- 最近 ---------------- */
+
+/* 整块做成白面板，和素材库的 shelf-list / detail 同一种实体 */
+.recent {
+  margin-top: 16px;
+  padding-bottom: 8px;
+  background: #fff;
+  border: 1px solid var(--glass-line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+}
+.recent-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 16px 10px;
+}
+.recent-head h2 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 2.4px;
+  color: var(--sub);
+}
+.recent-note {
+  font-size: 11px;
+  color: var(--faint);
+}
+.recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 8px;
+}
+.recent-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px;
+  border-radius: 11px;
+  text-decoration: none;
+  color: inherit;
+  transition: background 0.15s var(--ease);
+}
+.recent-item:hover {
+  background: rgba(55, 53, 47, 0.035);
+}
+/* 头图 + 左上角平台角标：角标要压出图片边界，裁剪只发生在 .recent-thumb 上。
+   和素材库的 shelf-thumb-wrap / shelf-badge 是同一套尺寸，一眼能对上 */
+.recent-thumb-wrap {
+  position: relative;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+}
+.recent-thumb {
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: rgba(55, 53, 47, 0.05);
+  color: var(--faint);
+}
+.recent-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.recent-thumb svg {
+  width: 18px;
+  height: 18px;
+  opacity: 0.55;
+}
+/* 只有采集来的（素材库）才挂平台角标，本地文稿没有 —— 有没有它本身就是「出处」信号 */
+.recent-badge {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 1px 2.5px rgba(15, 15, 15, 0.14);
+  transform: rotate(-8deg);
+  transform-origin: 30% 70%;
+  pointer-events: none;
+}
+.recent-badge .plat-ico {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+.recent-text {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.recent-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 第二行：形态 + 出处 + 数量/时间。三个都是行内小片，窄了只截最后一段 */
+.recent-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 10.8px;
+  color: var(--faint);
+  letter-spacing: 0.2px;
+}
+/* 形态：长文 / 图文 / 视频 / 帖子，和素材库的 shelf-kind 同款描边小签 */
+.recent-kind {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--hairline-strong);
+  font-size: 9.6px;
+  line-height: 1;
+  letter-spacing: 0.4px;
+  color: var(--sub);
+}
+/* 出处：素材库（采集来的）用墨蓝底，编辑中（本地文稿）用琥珀底 —— 琥珀是「还没收工」的信号，
+   和蓝色的库区分开，扫列表时不会把两条一样的标题看成同一条 */
+.recent-src {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9.6px;
+  line-height: 1;
+  letter-spacing: 0.4px;
+}
+.recent-src[data-src="collect"] {
+  background: rgba(35, 131, 226, 0.1);
+  color: #2265a8;
+}
+.recent-src[data-src="local"] {
+  background: rgba(203, 145, 47, 0.19);
+  color: #7d5310;
+}
+.recent-meta-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 空状态用虚线圈一块，和素材库的 shelf-empty 同一处理 */
+.recent-empty {
+  margin: 4px 10px 10px;
+  padding: 26px 14px;
+  border: 1px dashed var(--hairline-strong);
+  border-radius: 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--faint);
+}
+.recent-list > .recent-empty {
+  grid-column: 1 / -1;
+}
+
+/* ---------------- 窄屏 ---------------- */
+
+@media (max-width: 980px) {
+  /* 一条一行，两列会挤掉标题 */
+  .recent-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .home-top { padding: 18px 18px 0; }
+  .home-main { padding: 18px 18px 30px; }
+  .entries { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .entry { padding: 16px 18px 18px; }
+}

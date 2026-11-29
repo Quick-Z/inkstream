@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>图文 · 墨川 inkstream</title>
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="photo.css" />
+  </head>
+  <body class="photo-body">
+    <header class="topbar">
+      <a class="brand brand-link" href="index.html" title="回到主页">
+        <span class="brand-mark">墨川</span>
+        <span class="brand-mode">图文</span>
+      </a>
+      <button id="btn-toggle-sidebar" class="icon-btn" title="显示 / 隐藏图文列表" aria-label="图文列表">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/></svg>
+      </button>
+
+      <div class="doc-meta">
+        <span id="save-state">未保存</span>
+        <span class="meta-dot">·</span>
+        <span id="stat-images">0 张图</span>
+        <span class="meta-dot">·</span>
+        <span id="stat-chars">0 字</span>
+      </div>
+
+      <div class="top-actions">
+        <button id="btn-add-image" class="btn" title="选择图片">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="10" r="1.6"/><path d="m4.5 17 5-4.6 3.6 3.2 3-2.6 3.4 3"/></svg>
+          <span>加图片</span>
+        </button>
+        <button id="btn-download" class="btn" title="下载 Markdown 和图片（打包成 zip）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="m7.8 10.2 4.2 4.2 4.2-4.2"/><path d="M5 18.5h14"/></svg>
+          <span>下载</span>
+        </button>
+        <button id="btn-push" class="btn primary" title="推送到草稿">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5.5 11.5 6.5-6.5 6.5 6.5"/></svg>
+          <span>推送到草稿</span>
+        </button>
+        <button id="btn-settings" class="icon-btn" title="设置" aria-label="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="workspace" class="photo-workspace">
+      <aside id="sidebar" class="card photo-sidebar">
+        <div class="sidebar-head">
+          <span class="sidebar-title">图文</span>
+          <button id="btn-new-photo" class="btn tiny">新建</button>
+        </div>
+        <ul id="photo-list" class="article-list"></ul>
+      </aside>
+
+      <section class="card photo-card">
+        <div class="photo-scroll">
+          <div class="images-block">
+            <div class="block-head">
+              <div class="block-title">图片<span id="image-hint" class="block-hint">第一张是封面</span></div>
+              <div class="block-actions">
+                <span id="image-count" class="counter">0 / 18</span>
+                <button id="btn-clear-images" class="link-btn hidden">清空</button>
+              </div>
+            </div>
+            <div id="image-grid" class="image-grid"></div>
+          </div>
+
+          <div class="fields-block">
+            <div class="field">
+              <div class="field-head">
+                <label for="title-input">标题</label>
+                <span id="title-count" class="field-count">0 / 20</span>
+              </div>
+              <input id="title-input" class="field-input" type="text" spellcheck="false" placeholder="一句话说清这篇图文" />
+              <p id="title-note" class="field-note">小红书最多 20 字，公众号贴图可到 64 字。</p>
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <label for="body-input">正文</label>
+                <span id="body-count" class="field-count">0 / 1000</span>
+              </div>
+              <textarea id="body-input" class="field-textarea" spellcheck="false" placeholder="写点文案。空行会保留；#话题 推送时会选成小红书真话题。"></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card preview-card">
+        <div class="preview-head">
+          <div class="preview-title">预览<span class="preview-sub" id="preview-sub">小红书</span></div>
+          <span class="preview-note" id="preview-note"></span>
+        </div>
+        <div class="preview-scroll">
+          <div class="note">
+            <div id="note-cover" class="note-cover">
+              <span class="note-cover-empty">还没有图片</span>
+            </div>
+            <div class="note-body">
+              <h1 id="note-title" class="note-title"></h1>
+              <p id="note-text" class="note-text"></p>
+            </div>
+            <div class="note-meta">
+              <span class="note-avatar"></span>
+              <span class="note-name">你的账号</span>
+              <span class="note-like">♡ 赞</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="push-modal" class="modal-mask hidden">
+      <div class="modal">
+        <div class="modal-head">
+          <div>
+            <h2>推送到草稿</h2>
+            <p>墨川会打开平台的编辑器，把图片和文案填进去；有草稿箱的平台直接存草稿，没有的停在发布前一步。</p>
+          </div>
+          <button id="btn-close-modal" class="icon-btn" aria-label="关闭">×</button>
+        </div>
+        <div id="push-progress" class="push-progress hidden">
+          <div class="push-bar"><div id="push-bar-fill" class="push-bar-fill"></div></div>
+          <span id="push-progress-label" class="push-progress-label">0 / 2</span>
+        </div>
+        <div class="modal-body">
+          <div class="platform-head">
+            <span>选择平台</span>
+            <button id="btn-toggle-all" class="link-btn">全选</button>
+          </div>
+          <ul id="platform-list" class="platform-list"></ul>
+        </div>
+        <div class="modal-foot">
+          <div id="push-summary" class="push-summary"></div>
+          <div class="modal-actions">
+            <button id="btn-cancel-push" class="btn">关闭</button>
+            <button id="btn-start-push" class="btn primary">开始推送</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <button id="job-fab" class="job-fab hidden" title="查看推送进度">
+      <span class="job-fab-dot"></span>
+      <span id="job-fab-text">推送中</span>
+    </button>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <input id="image-input" type="file" accept="image/*" multiple hidden />
+    <script type="module" src="photo.js"></script>
+  </body>
+</html>

@@ -1,0 +1,672 @@
+/**
+ * 墨川 inkstream — 采集引擎
+ *
+ * 跑在 service worker 里：开/复用标签页 → 让页面里的采集器读内容 →
+ * 下载图片视频 → 写进 IndexedDB。弹窗、素材库、后台任务共用这一份。
+ *
+ * 素材尽量取「原图」：小红书去掉 `!xxx` 展示后缀并优先 ci.xiaohongshu.com，
+ * Instagram / Facebook 去掉 stp 缩放参数，X 用 name=orig —— 这些都是无水印的源。
+ */
+
+import { platformOf, PLATFORMS } from "./platforms.js";
+import { normalizeXhsTags } from "./text.js";
+import { putDoc, delDoc, readCollectIndex, INDEX_KEY, recordKey, imagesKey, videosKey } from "./collect-db.js";
+
+export const MAX_IMAGES = 30;
+export const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
+const IMG_MAX_EDGE = 2400;
+const IMG_KEEP_BYTES = 3 * 1024 * 1024;
+const READ_TIMEOUT = 120000;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ------------------------------------------------------------------ */
+/* 链接判断                                                            */
+/* ------------------------------------------------------------------ */
+
+const POST_PATTERNS = {
+  wechat: [/\/s\/[\w-]+/, /\/s\?/, /\/mp\/appmsg\/show/],
+  xhs: [/\/explore\/[0-9a-z]+/i, /\/discovery\/item\//i, /xhslink\.com\//i],
+  instagram: [/\/(p|reel|tv)\/[A-Za-z0-9_-]+/],
+  x: [/\/status\/\d+/],
+  facebook: [/\/posts\//, /permalink\.php/, /story_fbid=/, /\/photo/, /\/videos\//, /\/watch\/?\?v=/]
+};
+
+export function collectableInfo(url) {
+  const platform = platformOf(url);
+  if (!platform) return { platform: null, label: "", collectable: false, reason: "这个页面还不在支持列表里" };
+  const patterns = POST_PATTERNS[platform.id] || [];
+  const collectable = patterns.some((re) => re.test(String(url)));
+  return {
+    platform,
+    label: platform.label,
+    collectable,
+    reason: collectable ? "" : "当前页面看起来不是一条帖子，先打开具体的那一条"
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* 标签页                                                              */
+/* ------------------------------------------------------------------ */
+
+async function waitTabComplete(tabId, timeout = 45000) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab && tab.status === "complete") return tab;
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = async () => {
+      if (done) return;
+      done = true;
+      chrome.tabs.onUpdated.removeListener(listener);
+      clearTimeout(timer);
+      resolve(await chrome.tabs.get(tabId).catch(() => null));
+    };
+    const listener = (id, info) => {
+      if (id === tabId && info.status === "complete") setTimeout(finish, 350);
+    };
+    chrome.tabs.onUpdated.addListener(listener);
+    const timer = setTimeout(finish, timeout);
+  });
+}
+
+async function settleTab(tabId) {
+  let tab = await waitTabComplete(tabId);
+  for (let i = 0; i < 3; i += 1) {
+    if (!tab) return null;
+    const before = tab.url;
+    await sleep(800);
+    const now = await chrome.tabs.get(tabId).catch(() => null);
+    if (!now) return null;
+    if (now.status === "loading" || now.url !== before) {
+      tab = await waitTabComplete(tabId, 30000);
+      continue;
+    }
+    return now;
+  }
+  return tab;
+}
+
+async function resolveTab(url, tabId) {
+  if (tabId) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (tab) return { tab, owned: false };
+  }
+  const hit = await chrome.tabs.query({ url: String(url).split("#")[0] }).catch(() => []);
+  if (hit && hit.length) return { tab: hit[0], owned: false };
+  const tab = await chrome.tabs.create({ url, active: false });
+  return { tab, owned: true };
+}
+
+/* ------------------------------------------------------------------ */
+/* 页面脚本                                                            */
+/* ------------------------------------------------------------------ */
+
+const COLLECTOR_VERSION = 6; // 与 content/collector.js 里的 VERSION 保持一致
+
+async function pingBridge(tabId) {
+  try {
+    const res = await Promise.race([
+      chrome.tabs.sendMessage(tabId, { type: "inkstream:collect-ping" }),
+      sleep(2500).then(() => null)
+    ]);
+    return res && res.ok ? res : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/** 老标签页里可能没有采集脚本、或者还是旧版，直接补注入，不用刷新用户的页面 */
+async function ensureBridge(tabId) {
+  const pong = await pingBridge(tabId);
+  if (pong && (pong.version || 0) >= COLLECTOR_VERSION) return true;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["content/collector.js"],
+      world: "MAIN"
+    });
+    if (!pong) {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        files: ["content/collect-bridge.js"]
+      });
+    }
+  } catch (e) {
+    /* 受限页面注入不了，下面再试一次 ping */
+  }
+  for (let i = 0; i < 10; i += 1) {
+    await sleep(250);
+    if (await pingBridge(tabId)) return true;
+  }
+  return false;
+}
+
+function sendTab(tabId, message, timeout) {
+  return Promise.race([
+    chrome.tabs.sendMessage(tabId, message),
+    sleep(timeout).then(() => {
+      throw new Error("页面读得太久，先停在这里");
+    })
+  ]);
+}
+
+async function readPage(tabId, url) {
+  if (!(await ensureBridge(tabId))) {
+    throw new Error("这个页面读不了，可能不是普通网页，或者需要先登录");
+  }
+  let lastError = null;
+  for (let i = 0; i < 3; i += 1) {
+    try {
+      const res = await sendTab(tabId, { type: "inkstream:collect", url }, READ_TIMEOUT);
+      if (res) return res;
+      lastError = new Error("页面没有返回内容");
+    } catch (e) {
+      lastError = e;
+      await sleep(1000);
+      await ensureBridge(tabId);
+    }
+  }
+  throw lastError || new Error("没读到内容");
+}
+
+/* ------------------------------------------------------------------ */
+/* 无水印素材地址                                                      */
+/* ------------------------------------------------------------------ */
+
+function xhsImageToken(url) {
+  try {
+    const parts = new URL(url).pathname.split("/").filter(Boolean);
+    const spectrum = parts.indexOf("spectrum");
+    let raw = "";
+    if (spectrum >= 0) raw = parts[spectrum + 1] || "";
+    else if (parts.length >= 3) raw = parts.slice(2).join("/");
+    else if (parts.length === 2) raw = parts[1];
+    const token = raw.split("!")[0].replace(/^\/+/, "");
+    return token && !token.includes(".") ? token : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+/** 小红书：去掉 !nd_dft_wlteh 这类展示变体，优先原图服务 */
+function xhsCandidates(url) {
+  const out = [];
+  let clean = url;
+  try {
+    const u = new URL(url);
+    u.pathname = u.pathname.split("!")[0];
+    for (const key of [...u.searchParams.keys()]) {
+      if (/^(wm|watermark|crd_wm)$/i.test(key)) u.searchParams.delete(key);
+    }
+    clean = u.href;
+  } catch (e) {
+    /* keep url */
+  }
+  const token = xhsImageToken(clean);
+  if (token) out.push(`https://ci.xiaohongshu.com/${token}?imageView2/format/jpg`);
+  out.push(clean);
+  if (url && url !== clean) out.push(url);
+  return [...new Set(out.filter(Boolean))];
+}
+
+/** Instagram / Facebook：去掉 stp 的缩放/裁剪参数，拿原图 */
+function noStp(url) {
+  try {
+    const u = new URL(url);
+    if (!u.searchParams.has("stp")) return "";
+    u.searchParams.delete("stp");
+    return u.href;
+  } catch (e) {
+    return "";
+  }
+}
+
+function twimgOrig(url) {
+  try {
+    const u = new URL(url);
+    if (!/twimg\.com$/i.test(u.hostname)) return "";
+    u.searchParams.set("name", "orig");
+    return u.href;
+  } catch (e) {
+    return "";
+  }
+}
+
+export function mediaCandidates(url, platform) {
+  const raw = String(url || "");
+  if (!raw) return [];
+  const out = [];
+  const push = (u) => {
+    if (u && !out.includes(u)) out.push(u);
+  };
+  if (platform === "xhs") xhsCandidates(raw).forEach(push);
+  else if (platform === "instagram") {
+    // scontent 的参数是签名绑死的，动 stp 一律 403，采集器给什么就用什么
+    push(raw);
+  } else if (platform === "facebook") {
+    push(noStp(raw));
+    push(raw);
+  } else if (platform === "x") {
+    push(twimgOrig(raw));
+    push(raw);
+  } else {
+    push(raw);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* 下载                                                                */
+/* ------------------------------------------------------------------ */
+
+async function fetchBinary(candidates) {
+  let lastError = null;
+  for (const url of candidates) {
+    for (const credentials of ["omit", "include"]) {
+      try {
+        const res = await fetch(url, { credentials, referrerPolicy: "no-referrer", cache: "force-cache" });
+        if (!res.ok) {
+          lastError = new Error(`HTTP ${res.status}`);
+          continue;
+        }
+        const blob = await res.blob();
+        if (!blob.size) {
+          lastError = new Error("空文件");
+          continue;
+        }
+        // 防盗链常常返回 200 的 HTML，别把它当素材存下来
+        if (/^(text\/|application\/(json|xml))/i.test(blob.type || "")) {
+          lastError = new Error("返回的不是素材");
+          continue;
+        }
+        return { blob, url };
+      } catch (e) {
+        lastError = e;
+      }
+    }
+  }
+  throw lastError || new Error("下载失败");
+}
+
+function guessMime(url) {
+  const clean = String(url).split("?")[0].toLowerCase();
+  if (/\.png$/.test(clean)) return "image/png";
+  if (/\.gif$/.test(clean)) return "image/gif";
+  if (/\.webp$/.test(clean)) return "image/webp";
+  if (/\.(mp4|m4v)$/.test(clean)) return "video/mp4";
+  return "image/jpeg";
+}
+
+function fileNameFor(url, type, index) {
+  let base = "";
+  try {
+    base = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() || "");
+  } catch (e) {
+    base = "";
+  }
+  base = base.replace(/[^\w\u4e00-\u9fa5.-]/g, "").slice(0, 40);
+  if (!base || /^\d+$/.test(base)) base = `image-${index}`;
+  if (!/\.[a-z0-9]{2,5}$/i.test(base)) {
+    const ext = /png/i.test(type) ? ".png" : /gif/i.test(type) ? ".gif" : /webp/i.test(type) ? ".webp" : ".jpg";
+    base += ext;
+  }
+  return base;
+}
+
+function newId(prefix) {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function escapeLeadingHash(text) {
+  return String(text || "").replace(/^(\s*)#/gm, "$1\\#");
+}
+
+
+async function toImageAsset(hit, sourceUrl, alt, index) {
+  const { blob, url } = hit;
+  const type = /^image\//i.test(blob.type || "") ? blob.type : guessMime(url);
+
+  let outBlob = blob;
+  let width = 0;
+  let height = 0;
+  try {
+    const bmp = await createImageBitmap(blob);
+    width = bmp.width;
+    height = bmp.height;
+    const toJpeg = /webp/i.test(type);
+    const tooBig = Math.max(width, height) > IMG_MAX_EDGE || blob.size > IMG_KEEP_BYTES;
+    if (toJpeg || tooBig) {
+      const scale = Math.min(1, IMG_MAX_EDGE / Math.max(width, height));
+      const w = Math.max(1, Math.round(width * scale));
+      const h = Math.max(1, Math.round(height * scale));
+      const canvas = new OffscreenCanvas(w, h);
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bmp, 0, 0, w, h);
+      outBlob = await canvas.convertToBlob({
+        type: /png/i.test(type) ? "image/png" : "image/jpeg",
+        quality: 0.9
+      });
+      width = w;
+      height = h;
+    }
+    if (bmp.close) bmp.close();
+  } catch (e) {
+    /* 解码不了就按原文件存 */
+  }
+
+  return {
+    id: newId("ci"),
+    filename: fileNameFor(url, outBlob.type || type, index),
+    blob: outBlob,
+    width,
+    height,
+    srcUrl: sourceUrl || url,
+    fetchUrl: url,
+    alt: alt || ""
+  };
+}
+
+async function blobToDataUrl(blob) {
+  const buffer = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  const chunk = 8192;
+  for (let i = 0; i < buffer.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, buffer.subarray(i, i + chunk));
+  }
+  return `data:${blob.type || "application/octet-stream"};base64,${btoa(binary)}`;
+}
+
+async function makeCover(assets) {
+  const first = assets[0];
+  if (!first || !first.blob) return "";
+  try {
+    const bmp = await createImageBitmap(first.blob);
+    const w = 180;
+    const h = Math.min(320, Math.round((bmp.height / bmp.width) * w) || 240);
+    const canvas = new OffscreenCanvas(w, h);
+    canvas.getContext("2d").drawImage(bmp, 0, 0, w, h);
+    if (bmp.close) bmp.close();
+    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.72 });
+    return await blobToDataUrl(blob);
+  } catch (e) {
+    return "";
+  }
+}
+
+async function downloadImages(list, platform, onProgress, shouldStop) {
+  const seen = new Set();
+  const queue = (list || [])
+    .map((img) => ({ url: img.url, alt: img.alt || "" }))
+    .filter((img) => {
+      if (!img.url || seen.has(img.url)) return false;
+      seen.add(img.url);
+      return true;
+    });
+
+  const picked = queue.slice(0, MAX_IMAGES);
+  const out = [];
+  for (let i = 0; i < picked.length; i += 1) {
+    if (shouldStop && shouldStop()) throw new Error("已取消");
+    onProgress({
+      step: "images",
+      label: `下载图片 ${i + 1}/${picked.length}`,
+      ratio: 0.3 + 0.6 * ((i + 1) / Math.max(1, picked.length))
+    });
+    try {
+      const hit = await fetchBinary(mediaCandidates(picked[i].url, platform));
+      out.push(await toImageAsset(hit, picked[i].url, picked[i].alt, i + 1));
+    } catch (e) {
+      /* 单张失败不影响整条记录 */
+    }
+  }
+
+  if (queue.length > MAX_IMAGES) out.truncated = true;
+  const failed = picked.length - out.length;
+  if (failed > 0) out.failed = failed;
+  return out;
+}
+
+async function downloadVideos(list, platform, onProgress, shouldStop) {
+  const out = [];
+  const items = (list || []).slice(0, 4);
+  for (let i = 0; i < items.length; i += 1) {
+    if (shouldStop && shouldStop()) throw new Error("已取消");
+    const video = items[i];
+    onProgress({ step: "videos", label: `处理视频 ${i + 1}/${items.length}`, ratio: 0.92 });
+    const asset = {
+      id: newId("cv"),
+      url: video.url || "",
+      kind: video.kind || "video",
+      poster: "",
+      note: video.note || "",
+      blob: null,
+      mime: "",
+      size: 0
+    };
+    if (video.poster) {
+      try {
+        const poster = await fetchBinary(mediaCandidates(video.poster, platform));
+        if (/^image\//i.test(poster.blob.type)) asset.poster = await blobToDataUrl(poster.blob);
+      } catch (e) {
+        /* 封面拿不到就用正文第一张图 */
+      }
+    }
+    if (video.url && /^https?:/i.test(video.url)) {
+      try {
+        const hit = await fetchBinary(mediaCandidates(video.url, platform));
+        if (hit.blob.size <= MAX_VIDEO_BYTES) {
+          asset.blob = hit.blob;
+          asset.mime = hit.blob.type || "video/mp4";
+          asset.size = hit.blob.size;
+        } else {
+          asset.note = `视频约 ${(hit.blob.size / 1048576).toFixed(0)}MB，超过 80MB 只保留地址`;
+        }
+      } catch (e) {
+        asset.note = asset.note || "视频直链下载失败，只保留地址";
+      }
+    }
+    out.push(asset);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* 记录                                                                */
+/* ------------------------------------------------------------------ */
+
+function buildRecord(res, platform, href, images, videos, cover) {
+  let markdown = String(res.markdown || "");
+  let text = String(res.text || "");
+  if (platform === "xhs") {
+    markdown = normalizeXhsTags(markdown);
+    text = normalizeXhsTags(text);
+  }
+  for (const asset of images) {
+    if (!asset.srcUrl) continue;
+    markdown = markdown.split(`](${asset.srcUrl})`).join(`](inkstream-img:${asset.id})`);
+  }
+
+  const notes = [];
+  if (res.loggedOut) notes.push("这个平台没有登录，读到的是公开摘要；登录后重新采集可以拿到完整内容");
+  if (images.failed) notes.push(`${images.failed} 张图片没下载下来，原文里仍保留了地址`);
+  if (images.truncated) notes.push(`图片超过 ${MAX_IMAGES} 张，只取了前 ${MAX_IMAGES} 张`);
+  videos.forEach((v) => v.note && notes.push(v.note));
+  if (videos.some((v) => !v.blob && v.url)) notes.push("视频只存了地址和封面，源站链接可能会过期");
+
+  return {
+    id: newId("c"),
+    platform,
+    platformLabel: PLATFORMS[platform] ? PLATFORMS[platform].label : "网页",
+    kind: res.kind || "article",
+    url: res.url || href,
+    canonicalUrl: res.canonicalUrl || res.url || href,
+    title: res.title || "未命名采集",
+    author: res.author || "",
+    authorUrl: res.authorUrl || "",
+    publishedAt: res.publishedAt || "",
+    collectedAt: Date.now(),
+    text,
+    markdown,
+    cover: cover || "",
+    imageCount: images.length,
+    videoCount: videos.length,
+    extras: res.extras || {},
+    notes: [...new Set(notes)]
+  };
+}
+
+export function indexEntry(record) {
+  return {
+    id: record.id,
+    platform: record.platform,
+    kind: record.kind,
+    title: record.title,
+    author: record.author,
+    cover: record.cover,
+    url: record.url,
+    imageCount: record.imageCount,
+    videoCount: record.videoCount,
+    collectedAt: record.collectedAt
+  };
+}
+
+async function saveCollection(record, images, videos) {
+  await putDoc(imagesKey(record.id), images);
+  if (videos.length) await putDoc(videosKey(record.id), videos);
+  await putDoc(recordKey(record.id), record);
+
+  const index = await readCollectIndex();
+  const at = index.findIndex((it) => it.url === record.url);
+  if (at >= 0) {
+    const oldId = index[at].id;
+    if (oldId && oldId !== record.id) {
+      await delDoc(recordKey(oldId)).catch(() => {});
+      await delDoc(imagesKey(oldId)).catch(() => {});
+      await delDoc(videosKey(oldId)).catch(() => {});
+    }
+    index.splice(at, 1);
+  }
+  index.unshift(indexEntry(record));
+  await putDoc(INDEX_KEY, index);
+  return at >= 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* X 补全                                                              */
+/* ------------------------------------------------------------------ */
+
+async function enrichX(res) {
+  const m = String(res.url || "").match(/\/status\/(\d+)/);
+  if (!m) return null;
+  try {
+    const r = await fetch(`https://cdn.syndication.twimg.com/tweet-result?id=${m[1]}&lang=en&token=0`, {
+      credentials: "omit"
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (!j || !j.text) return null;
+
+    const images = [];
+    const videos = [];
+    (j.mediaDetails || []).forEach((item) => {
+      const base = item.media_url_https || "";
+      if (item.type === "photo" && base) {
+        images.push({ url: twimgOrig(base) || base, alt: "" });
+      }
+      if (item.type === "video" && item.video_info) {
+        const mp4 = (item.video_info.variants || [])
+          .filter((v) => /video\/mp4/i.test(v.content_type || ""))
+          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+        videos.push({ url: mp4 ? mp4.url : "", kind: "video", poster: base, note: mp4 ? "" : "只拿到封面地址" });
+      }
+    });
+
+    const text = String(j.text || "").replace(/\s*https:\/\/t\.co\/\w+\s*$/, "").trim();
+    if (!text) return null;
+
+    return {
+      ...res,
+      kind: videos.length ? "video" : images.length > 1 ? "gallery" : "post",
+      title: text.split("\n")[0].slice(0, 120),
+      author: (j.user && j.user.name) || res.author,
+      authorUrl: j.user && j.user.screen_name ? `https://x.com/${j.user.screen_name}` : res.authorUrl,
+      publishedAt: j.created_at || res.publishedAt,
+      text,
+      markdown: [escapeLeadingHash(text), images.map((img) => `![](${img.url})`).join("\n\n")].filter(Boolean).join("\n\n"),
+      images: images.map((img, i) => ({ ...img, order: i })),
+      videos,
+      loggedOut: false,
+      full: true
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 主流程                                                              */
+/* ------------------------------------------------------------------ */
+
+export async function collectUrl(url, options = {}) {
+  const { tabId = null, onProgress = () => {}, shouldStop = () => false } = options;
+  const info = collectableInfo(url);
+  let tab = null;
+  let owned = false;
+  let keepTab = false;
+
+  try {
+    onProgress({ step: "open", label: "打开页面", ratio: 0.04 });
+    const resolved = await resolveTab(url, tabId);
+    tab = resolved.tab;
+    owned = resolved.owned;
+
+    const ready = await settleTab(tab.id);
+    if (!ready) throw new Error("页面一直没加载完，可能网络太慢或者链接打不开");
+    if (shouldStop()) throw new Error("已取消");
+
+    onProgress({ step: "read", label: "读取页面内容", ratio: 0.2 });
+    let res = await readPage(tab.id, ready.url || url);
+    if (!res || !res.ok) {
+      const error = new Error((res && res.error) || "没读到内容");
+      error.needLogin = !!(res && res.needLogin);
+      throw error;
+    }
+
+    if (res.platform === "x") {
+      const full = await enrichX(res);
+      if (full) res = full;
+    }
+
+    const platform = res.platform && PLATFORMS[res.platform] ? res.platform : info.platform ? info.platform.id : "generic";
+    const images = await downloadImages(res.images || [], platform, onProgress, shouldStop);
+    const videos = await downloadVideos(res.videos || [], platform, onProgress, shouldStop);
+    const cover = await makeCover(images);
+
+    if (shouldStop()) throw new Error("已取消");
+    onProgress({ step: "save", label: "写入素材库", ratio: 0.98 });
+    const record = buildRecord(res, platform, ready.url || url, images, videos, cover);
+    const updated = await saveCollection(record, images, videos);
+
+    return { ok: true, record, recordId: record.id, updated, tabId: tab.id };
+  } catch (e) {
+    keepTab = !!(e && e.needLogin);
+    return {
+      ok: false,
+      error: String((e && e.message) || e),
+      needLogin: !!(e && e.needLogin),
+      tabId: tab ? tab.id : null
+    };
+  } finally {
+    // 复用用户的标签页就留着；自己开的，成功后关掉，需要登录则留在前台
+    if (tab && owned) {
+      if (keepTab) {
+        chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+        chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+      } else {
+        chrome.tabs.remove(tab.id).catch(() => {});
+      }
+    }
+  }
+}
+
+export { saveCollection };

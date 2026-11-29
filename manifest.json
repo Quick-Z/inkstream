@@ -1,0 +1,184 @@
+{
+  "manifest_version": 3,
+  "name": "墨川 inkstream",
+  "version": "0.1.0",
+  "description": "把长文和图文写进各大平台的草稿箱。只存草稿，绝不发布。",
+  "minimum_chrome_version": "111",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "storage",
+    "unlimitedStorage",
+    "alarms",
+    "declarativeNetRequestWithHostAccess",
+    "cookies"
+  ],
+  "host_permissions": [
+    "https://mp.weixin.qq.com/*",
+    "https://juejin.cn/*",
+    "https://segmentfault.com/*",
+    "https://editor.csdn.net/*",
+    "https://blog.csdn.net/*",
+    "https://i.cnblogs.com/*",
+    "https://blog.51cto.com/*",
+    "https://zhuanlan.zhihu.com/*",
+    "https://mp.toutiao.com/*",
+    "https://post.smzdm.com/*",
+    "https://creator.xiaohongshu.com/*",
+
+    "https://*.weixin.qq.com/*",
+    "https://*.juejin.cn/*",
+    "http://*.juejin.cn/*",
+    "https://*.segmentfault.com/*",
+    "https://*.csdn.net/*",
+    "http://*.csdn.net/*",
+    "https://*.cnblogs.com/*",
+    "http://*.cnblogs.com/*",
+    "https://*.51cto.com/*",
+    "http://*.51cto.com/*",
+    "https://*.zhihu.com/*",
+    "https://*.toutiao.com/*",
+    "http://*.toutiao.com/*",
+    "https://*.smzdm.com/*",
+    "http://*.smzdm.com/*",
+    "https://*.xiaohongshu.com/*",
+    "https://*.instagram.com/*",
+    "https://*.x.com/*",
+    "https://*.twitter.com/*",
+    "https://*.facebook.com/*",
+
+    "https://www.xiaohongshu.com/*",
+    "https://www.instagram.com/*",
+    "https://x.com/*",
+    "https://twitter.com/*",
+    "https://www.facebook.com/*",
+    "https://m.facebook.com/*",
+    "https://web.facebook.com/*",
+
+    "https://*.qpic.cn/*",
+    "https://*.xhscdn.com/*",
+    "https://*.cdninstagram.com/*",
+    "https://*.fbcdn.net/*",
+    "https://*.twimg.com/*",
+    "https://cdn.syndication.twimg.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "media-referer",
+        "enabled": true,
+        "path": "rules/media-referer.json"
+      }
+    ]
+  },
+  "action": {
+    "default_title": "墨川 inkstream",
+    "default_popup": "app/popup.html",
+    "default_icon": {
+      "16": "assets/icon16.png",
+      "48": "assets/icon48.png",
+      "128": "assets/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "assets/icon16.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://mp.weixin.qq.com/*",
+        "https://juejin.cn/*",
+        "https://segmentfault.com/*",
+        "https://editor.csdn.net/*",
+        "https://blog.csdn.net/*",
+        "https://i.cnblogs.com/*",
+        "https://blog.51cto.com/*",
+        "https://zhuanlan.zhihu.com/*",
+        "https://mp.toutiao.com/*",
+        "https://post.smzdm.com/*",
+        "https://creator.xiaohongshu.com/*",
+        "https://www.instagram.com/*",
+        "https://x.com/*",
+        "https://twitter.com/*",
+        "https://www.facebook.com/*"
+      ],
+      "js": [
+        "content/adapter.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://mp.weixin.qq.com/*",
+        "https://juejin.cn/*",
+        "https://segmentfault.com/*",
+        "https://editor.csdn.net/*",
+        "https://blog.csdn.net/*",
+        "https://i.cnblogs.com/*",
+        "https://blog.51cto.com/*",
+        "https://zhuanlan.zhihu.com/*",
+        "https://mp.toutiao.com/*",
+        "https://post.smzdm.com/*",
+        "https://creator.xiaohongshu.com/*",
+        "https://www.instagram.com/*",
+        "https://x.com/*",
+        "https://twitter.com/*",
+        "https://www.facebook.com/*"
+      ],
+      "js": [
+        "content/bridge.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://mp.weixin.qq.com/*",
+        "https://www.xiaohongshu.com/*",
+        "https://*.xiaohongshu.com/*",
+        "https://www.instagram.com/*",
+        "https://*.instagram.com/*",
+        "https://x.com/*",
+        "https://*.x.com/*",
+        "https://twitter.com/*",
+        "https://*.twitter.com/*",
+        "https://www.facebook.com/*",
+        "https://*.facebook.com/*",
+        "https://m.facebook.com/*",
+        "https://web.facebook.com/*"
+      ],
+      "js": [
+        "content/collector.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://mp.weixin.qq.com/*",
+        "https://www.xiaohongshu.com/*",
+        "https://*.xiaohongshu.com/*",
+        "https://www.instagram.com/*",
+        "https://*.instagram.com/*",
+        "https://x.com/*",
+        "https://*.x.com/*",
+        "https://twitter.com/*",
+        "https://*.twitter.com/*",
+        "https://www.facebook.com/*",
+        "https://*.facebook.com/*",
+        "https://m.facebook.com/*",
+        "https://web.facebook.com/*"
+      ],
+      "js": [
+        "content/collect-bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

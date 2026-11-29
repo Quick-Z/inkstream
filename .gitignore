@@ -1,0 +1,20 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# 系统/工具生成的索引缓存（非源码）
+_metadata/
+
+# Agent 工作区记忆，只在本地保留
+.workbuddy/
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+
+# 打包产物
+*.zip
+*.crx
+*.pem

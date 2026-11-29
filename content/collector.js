@@ -1,0 +1,1047 @@
+/**
+ * 墨川 inkstream — 采集器（页面主世界）
+ *
+ * 只有一件事：把当前页面读成一份「标题 + 正文 + 图片 + 视频」的结构化数据。
+ * 跑在 MAIN world，所以能读到小红书 / 公众号页面自己的全局数据；
+ * 结果通过 window.postMessage 交给隔离世界的 collect-bridge.js，再由它送回扩展。
+ *
+ * 不写任何东西回页面，不点关注、不点赞；只有 Instagram 多图会点「下一张」把图翻完。
+ */
+(() => {
+  const VERSION = 6;
+  // 版本一样的重复注入直接跳过；版本旧的话先摘掉旧监听再装上新的，
+  // 这样老标签页不用刷新也能用上新采集器（后台按版本号补注入）。
+  const prev = window.__inkstreamCollectorVersion || 0;
+  if (prev >= VERSION) return;
+  if (prev && typeof window.__inkstreamCollectorTeardown === "function") {
+    try {
+      window.__inkstreamCollectorTeardown();
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  window.__inkstreamCollectorVersion = VERSION;
+
+  const SRC_IN = "inkstream-collect-bridge";
+  const SRC_OUT = "inkstream-collect-page";
+
+  /* ------------------------------------------------------------------ */
+  /* 消息                                                                */
+  /* ------------------------------------------------------------------ */
+
+  let inFlight = null;
+
+  // 老版本（≤4）没有 teardown，旧监听摘不掉，会抢着回旧结果（比如 IG 的裁切图）。
+  // 这里统一给回复打上版本号，并把不带本版本号的回复丢掉，保证只有最新的实例说话。
+  const nativePost = window.postMessage.bind(window);
+  window.postMessage = function (message, targetOrigin, transfer) {
+    try {
+      if (message && message.source === SRC_OUT && message.version !== VERSION) return;
+    } catch (e) {
+      /* 不是我们能判断的消息，照常发出去 */
+    }
+    return nativePost(message, targetOrigin, transfer);
+  };
+
+  function onPageMessage(ev) {
+    if (ev.source !== window) return;
+    const data = ev.data;
+    if (!data || data.source !== SRC_IN || !data.id) return;
+
+    if (data.type === "ping") {
+      reply(data.id, { ok: true, version: VERSION, href: location.href });
+      return;
+    }
+    if (data.type === "collect") {
+      // 扩展那边可能因为页面跳转重发同一条请求，这里只跑一次
+      if (!inFlight) {
+        inFlight = collectSafely(data.url).finally(() => {
+          inFlight = null;
+        });
+      }
+      inFlight.then((result) => reply(data.id, result));
+    }
+  }
+
+  window.addEventListener("message", onPageMessage);
+  window.__inkstreamCollectorTeardown = () => window.removeEventListener("message", onPageMessage);
+
+  function reply(id, result) {
+    try {
+      nativePost({ source: SRC_OUT, id, result, version: VERSION }, "*");
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  async function collectSafely(url) {
+    try {
+      const platform = detectPlatform(url || location.href);
+      const data = await withTimeout(runCollector(platform, url || location.href), 60000);
+      return normalize(data, platform, url || location.href);
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e), platform: detectPlatform(location.href) };
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 工具                                                                */
+  /* ------------------------------------------------------------------ */
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function withTimeout(promise, ms) {
+    return Promise.race([
+      promise,
+      sleep(ms).then(() => {
+        throw new Error("页面读取超时");
+      })
+    ]);
+  }
+
+  async function waitFor(fn, timeout = 10000, step = 250) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      try {
+        const hit = fn();
+        if (hit) return hit;
+      } catch (e) {
+        /* ignore */
+      }
+      await sleep(step);
+    }
+    return null;
+  }
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+  function textOf(sel, root = document) {
+    const el = typeof sel === "string" ? $(sel, root) : sel;
+    return el ? String(el.innerText || el.textContent || "").replace(/\u00a0/g, " ").trim() : "";
+  }
+
+  function meta(prop) {
+    const el =
+      document.querySelector(`meta[property="${prop}"]`) ||
+      document.querySelector(`meta[name="${prop}"]`) ||
+      document.querySelector(`meta[itemprop="${prop}"]`);
+    return el ? String(el.getAttribute("content") || "").trim() : "";
+  }
+
+  function abs(url) {
+    const raw = String(url || "").trim();
+    if (!raw) return "";
+    if (/^(data:|blob:|javascript:)/i.test(raw)) return "";
+    try {
+      const u = new URL(raw, location.href);
+      // 老页面里常给 http 的图，扩展只申请了 https 权限，这里统一升级
+      if (u.protocol === "http:" && /(^|\.)(qpic\.cn|xhscdn\.com|twimg\.com|fbcdn\.net|cdninstagram\.com)$/i.test(u.hostname)) {
+        u.protocol = "https:";
+      }
+      return u.href;
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function hostOf(url) {
+    try {
+      return new URL(url).hostname.toLowerCase();
+    } catch (e) {
+      return "";
+    }
+  }
+
+  const AVATAR_HINT = /avatar|head_img|profile|t39\.3042|t51\.2885-19|emotion|emoji|qrcode|qr_code|icon/i;
+
+  function isJunkImage(url, width) {
+    if (!url) return true;
+    if (/^data:image\/(gif|svg)/i.test(url)) return true;
+    if (/\.svg(\?|$)/i.test(url)) return true;
+    if (AVATAR_HINT.test(url)) return true;
+    if (width && width < 120) return true;
+    return false;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Markdown                                                            */
+  /* ------------------------------------------------------------------ */
+
+  const BLOCK = new Set([
+    "ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "DIV", "DL", "DD", "DT", "FIELDSET",
+    "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "H1", "H2", "H3", "H4", "H5", "H6",
+    "HEADER", "HR", "LI", "MAIN", "NAV", "OL", "P", "PRE", "SECTION", "TABLE", "UL"
+  ]);
+
+  function escapeMd(text) {
+    return String(text || "")
+      .replace(/\u200b/g, "")
+      .replace(/\\/g, "\\\\")
+      .replace(/([`*_[\]])/g, "\\$1");
+  }
+
+  function imageSrc(img) {
+    const raw =
+      img.getAttribute("data-src") ||
+      img.getAttribute("data-original") ||
+      img.getAttribute("data-lazy-src") ||
+      img.getAttribute("data-actualsrc") ||
+      img.currentSrc ||
+      img.getAttribute("src") ||
+      "";
+    return abs(raw);
+  }
+
+  function inlineMd(node) {
+    let out = "";
+    node.childNodes.forEach((n) => {
+      if (n.nodeType === 3) {
+        out += escapeMd(String(n.nodeValue || "").replace(/\s+/g, " "));
+        return;
+      }
+      if (n.nodeType !== 1) return;
+      const tag = n.tagName;
+      if (tag === "BR") {
+        out += "  \n";
+        return;
+      }
+      if (tag === "IMG") {
+        const src = imageSrc(n);
+        if (!src) return;
+        const alt = String(n.getAttribute("alt") || "").replace(/[\]\n]/g, " ").trim();
+        out += `![${alt}](${src})`;
+        return;
+      }
+      if (tag === "STRONG" || tag === "B") {
+        const t = inlineMd(n).trim();
+        if (t) out += `**${t}**`;
+        return;
+      }
+      if (tag === "EM" || tag === "I") {
+        const t = inlineMd(n).trim();
+        if (t) out += `*${t}*`;
+        return;
+      }
+      if (tag === "CODE") {
+        out += "`" + String(n.textContent || "").replace(/`/g, "'") + "`";
+        return;
+      }
+      if (tag === "A") {
+        const href = abs(n.getAttribute("href"));
+        const t = inlineMd(n).trim();
+        if (!t) return;
+        out += href && !href.startsWith(location.origin) ? `[${t}](${href})` : t;
+        return;
+      }
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "IFRAME" || tag === "SVG") return;
+      if (BLOCK.has(tag)) {
+        const inner = blockMd(n);
+        if (inner) out += `\n\n${inner}\n\n`;
+        return;
+      }
+      out += inlineMd(n);
+    });
+    return out;
+  }
+
+  function blockMd(el) {
+    const tag = el.tagName;
+    if (/^H[1-6]$/.test(tag)) {
+      const t = inlineMd(el).trim();
+      return t ? `${"#".repeat(Number(tag[1]))} ${t}` : "";
+    }
+    if (tag === "P") return inlineMd(el).trim();
+    if (tag === "HR") return "---";
+    if (tag === "PRE") {
+      const code = String(el.textContent || "").replace(/\n+$/, "");
+      return code ? "```\n" + code + "\n```" : "";
+    }
+    if (tag === "BLOCKQUOTE") {
+      const inner = inlineMd(el).trim();
+      return inner ? inner.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n") : "";
+    }
+    if (tag === "UL" || tag === "OL") {
+      const items = [...el.children].filter((c) => c.tagName === "LI");
+      return items
+        .map((li, i) => {
+          const bullet = tag === "OL" ? `${i + 1}. ` : "- ";
+          const body = inlineMd(li)
+            .trim()
+            .replace(/\n{3,}/g, "\n\n");
+          return bullet + body.replace(/\n/g, "\n  ");
+        })
+        .join("\n");
+    }
+    if (tag === "TABLE") {
+      const rows = $$("tr", el).map((tr) =>
+        $$("th,td", tr).map((cell) => inlineMd(cell).replace(/\n+/g, " ").trim())
+      );
+      if (!rows.length) return "";
+      const width = Math.max(...rows.map((r) => r.length));
+      const line = (cells) => `| ${cells.concat(Array(width - cells.length).fill("")).join(" | ")} |`;
+      return [line(rows[0]), `| ${Array(width).fill("---").join(" | ")} |`, ...rows.slice(1).map(line)].join("\n");
+    }
+    return inlineMd(el).trim();
+  }
+
+  function cleanMarkdown(md) {
+    return String(md || "")
+      .replace(/\r\n/g, "\n")
+      .replace(/\u00a0/g, " ")
+      .replace(/[ \t]+$/gm, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
+  function textFromMarkdown(md) {
+    return String(md || "")
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/[#>*_`~\-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function mdImages(md) {
+    const out = [];
+    const seen = new Set();
+    const re = /!\[([^\]]*)\]\((https?:[^)\s]+)\)/g;
+    let m;
+    while ((m = re.exec(md))) {
+      const url = m[2];
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      out.push({ url, alt: m[1] || "" });
+    }
+    return out;
+  }
+
+  function imagesToMarkdown(images) {
+    return images.map((img) => `![](${img.url})`).join("\n\n");
+  }
+
+  /** 小红书 / X 的正文常以 #话题 开头，转 Markdown 时别让它变成标题 */
+  function escapeLeadingHash(text) {
+    return String(text || "").replace(/^(\s*)#/gm, "$1\\#");
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 平台判断                                                            */
+  /* ------------------------------------------------------------------ */
+
+  function detectPlatform(url) {
+    const host = hostOf(url || location.href);
+    if (!host) return "generic";
+    if (host === "mp.weixin.qq.com") return "wechat";
+    if (host.endsWith("xiaohongshu.com") || host.endsWith("xhslink.com")) return "xhs";
+    if (host.endsWith("instagram.com")) return "instagram";
+    if (host === "x.com" || host.endsWith("twitter.com")) return "x";
+    if (host.endsWith("facebook.com")) return "facebook";
+    return "generic";
+  }
+
+  function runCollector(platform, url) {
+    switch (platform) {
+      case "wechat":
+        return collectWechat();
+      case "xhs":
+        return collectXhs();
+      case "instagram":
+        return collectInstagram();
+      case "x":
+        return collectX();
+      case "facebook":
+        return collectFacebook();
+      default:
+        return collectGeneric();
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 公众号                                                              */
+  /* ------------------------------------------------------------------ */
+
+  async function collectWechat() {
+    await waitFor(() => $("#js_content") || window.cgiDataNew || $("#activity-name"), 12000);
+
+    const cgi = window.cgiDataNew || {};
+    const content = $("#js_content");
+    const gallery = !!(
+      (content && content.querySelector(".image_content, #js_image_content")) ||
+      document.body.classList.contains("page_share_img")
+    );
+
+    const title =
+      textOf("#activity-name") ||
+      textOf(".rich_media_title") ||
+      textOf("#js_image_content .rich_media_title") ||
+      cgi.title ||
+      meta("og:title") ||
+      document.title;
+
+    const author = textOf("#js_name") || textOf(".profile_nickname") || cgi.nick_name || meta("author");
+    const published = cgi.create_time || textOf("#publish_time") || "";
+    const desc = String(cgi.desc || "").trim();
+
+    let markdown = "";
+    let images = [];
+
+    if (gallery) {
+      const pics = Array.isArray(cgi.picture_page_info_list) ? cgi.picture_page_info_list : [];
+      images = pics
+        .map((p) => ({ url: abs(p && p.cdn_url), w: p && p.width, h: p && p.height }))
+        .filter((p) => p.url);
+      if (!images.length && content) {
+        images = $$("img", content)
+          .map((img) => ({ url: imageSrc(img), w: img.naturalWidth }))
+          .filter((p) => p.url && !isJunkImage(p.url, p.w));
+      }
+      // 图文可能同一张图既有原图又有水印图，按去掉参数后的路径去重
+      const seen = new Set();
+      images = images.filter((p) => {
+        const key = p.url.split("?")[0];
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      const body = cleanMarkdown(desc || "");
+      markdown = cleanMarkdown([body, imagesToMarkdown(images)].filter(Boolean).join("\n\n"));
+    } else if (content) {
+      markdown = cleanMarkdown(blockMd(content));
+      if (!markdown) markdown = cleanMarkdown(inlineMd(content));
+      if (!markdown) {
+        images = $$("img", content)
+          .map((img) => ({ url: imageSrc(img), w: img.naturalWidth }))
+          .filter((p) => p.url && !isJunkImage(p.url, p.w));
+        markdown = imagesToMarkdown(images);
+      }
+    }
+
+    const videos = [];
+    if (content) {
+      $$("iframe", content).forEach((f) => {
+        const src = abs(f.getAttribute("src") || f.getAttribute("data-src"));
+        const mpvid = f.getAttribute("data-mpvid") || "";
+        if (src && (/video|mpvideo/i.test(src) || /video_iframe/i.test(f.className))) {
+          videos.push({ url: src, kind: "embed", id: mpvid, poster: "" });
+        }
+      });
+      $$("video", content).forEach((v) => {
+        const src = abs(v.currentSrc || v.getAttribute("src"));
+        if (src) videos.push({ url: src, kind: "video", poster: abs(v.getAttribute("poster")) });
+      });
+    }
+
+    return {
+      kind: gallery ? "gallery" : "article",
+      title,
+      author,
+      authorUrl: "",
+      publishedAt: published,
+      text: gallery ? desc || "" : textFromMarkdown(markdown),
+      markdown,
+      videos,
+      extras: gallery ? { imageCount: images.length } : {}
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 小红书                                                              */
+  /* ------------------------------------------------------------------ */
+
+  function xhsNoteId() {
+    const m = location.pathname.match(/\/(?:explore|discovery\/item)\/([0-9a-z]+)/i);
+    return m ? m[1] : "";
+  }
+
+  function xhsState() {
+    const state = window.__INITIAL_STATE__;
+    const note = state && state.note;
+    const map = (note && note.noteDetailMap) || {};
+    const id = xhsNoteId();
+    if (id && map[id] && map[id].note) return map[id].note;
+    const current = note && note.currentNoteId;
+    if (current && map[current] && map[current].note) return map[current].note;
+    for (const key of Object.keys(map)) {
+      if (map[key] && map[key].note && map[key].note.noteId) return map[key].note;
+    }
+    return null;
+  }
+
+  function xhsVideoUrl(note) {
+    const video = note && note.video;
+    if (!video) return { url: "", poster: "" };
+    const found = [];
+    const walk = (node, depth) => {
+      if (!node || depth > 6) return;
+      if (Array.isArray(node)) {
+        node.forEach((n) => walk(n, depth + 1));
+        return;
+      }
+      if (typeof node !== "object") return;
+      if (typeof node.masterUrl === "string" && /^https?:/.test(node.masterUrl)) {
+        found.push({ url: node.masterUrl, w: node.width || 0, h: node.height || 0 });
+      }
+      Object.keys(node).forEach((k) => {
+        if (k === "masterUrl") return;
+        walk(node[k], depth + 1);
+      });
+    };
+    walk(video.media || video, 0);
+    found.sort((a, b) => (b.w || 0) - (a.w || 0));
+    const best = found[0];
+    const poster = abs(
+      (video.image && (video.image.firstFrame || video.image.thumbnail)) ||
+        (note.imageList && note.imageList[0] && note.imageList[0].urlDefault) ||
+        ""
+    );
+    return { url: best ? best.url : "", poster };
+  }
+
+  async function collectXhs() {
+    await waitFor(() => xhsState() || $("#detail-title") || $("#detail-desc"), 15000);
+
+    const note = xhsState();
+    if (note) {
+      const images = (note.imageList || [])
+        .map((img) => ({
+          url: abs(img.urlDefault || img.urlPre || (img.infoList && img.infoList[0] && img.infoList[0].url) || ""),
+          w: img.width,
+          h: img.height
+        }))
+        .filter((img) => img.url);
+      const body = String(note.desc || "").trim();
+      const bodyMd = escapeLeadingHash(body);
+      const title = String(note.title || "").trim();
+      const video = xhsVideoUrl(note);
+      const markdown = cleanMarkdown([bodyMd, imagesToMarkdown(images)].filter(Boolean).join("\n\n"));
+      return {
+        kind: note.type === "video" ? "video" : "gallery",
+        title: title || body.slice(0, 40),
+        author: (note.user && note.user.nickname) || "",
+        authorUrl: note.user && note.user.userId ? `https://www.xiaohongshu.com/user/profile/${note.user.userId}` : "",
+        publishedAt: note.time ? new Date(note.time).toISOString() : "",
+        text: body,
+        markdown,
+        videos: video.url ? [{ url: video.url, kind: "video", poster: video.poster, title }] : [],
+        extras: { ipLocation: note.ipLocation || "" }
+      };
+    }
+
+    // 页面结构变了就退回 DOM
+    const title = textOf("#detail-title") || meta("og:title");
+    const desc = textOf("#detail-desc") || meta("description");
+    const images = $$(".swiper-slide img, .note-slider img, .media-container img")
+      .map((img) => ({ url: imageSrc(img), w: img.naturalWidth }))
+      .filter((img) => img.url && !isJunkImage(img.url, img.w));
+    const markdown = cleanMarkdown([desc, imagesToMarkdown(images)].filter(Boolean).join("\n\n"));
+    return {
+      kind: $("video") ? "video" : "gallery",
+      title,
+      author: textOf(".author-wrapper .username") || textOf(".username"),
+      authorUrl: "",
+      publishedAt: textOf(".bottom-container .date"),
+      text: desc,
+      markdown,
+      videos: []
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Instagram                                                           */
+  /* ------------------------------------------------------------------ */
+
+  function igBest(src) {
+    const url = abs(src);
+    if (!url) return "";
+    // scontent 的参数是签名绑死的，改一个字节就 403，所以这里原样返回，
+    // 真正的原图得从页面内嵌 JSON 里拿（见下面的 igPostJson）。
+    return url;
+  }
+
+  /** 从候选里挑最好的：优先「没被裁过」的，再比面积 */
+  function igCandidatesPick(cands) {
+    let best = null;
+    let bestScore = -1;
+    for (const c of cands || []) {
+      if (!c || !c.url) continue;
+      // stp=c288.0.864.864a_dst-jpg_e35_s640x640_tt6 —— c…a 这一段是从原图上裁出来的方块
+      const cropped = /stp=[^&]*[_-]c\d+\.\d+\.\d+\.\d+a/.test(c.url);
+      const score = (cropped ? 0 : 1e12) + (c.width || 0) * (c.height || 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Instagram 的图片直链在 DOM 里是「裁切 + 缩到 640」的版本，
+   * 原图只在页面内嵌的 application/json 里（image_versions2.candidates）。
+   * 按帖子 shortcode 定位到这一条，别捞到下面推荐流里的别的帖子。
+   */
+  function igPostJson() {
+    const code = (location.pathname.match(/\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/) || [])[1] || "";
+    const scripts = $$('script[type="application/json"]').filter((s) => /image_versions2/.test(s.textContent || ""));
+    if (!scripts.length) return null;
+
+    let hit = null;
+    const visit = (node, depth) => {
+      if (hit || !node || typeof node !== "object" || depth > 80) return;
+      if (Array.isArray(node)) {
+        node.forEach((v) => visit(v, depth + 1));
+        return;
+      }
+      if (node.image_versions2 && Array.isArray(node.image_versions2.candidates)) {
+        if (!code || node.code === code || node.shortcode === code) {
+          hit = node;
+          return;
+        }
+      }
+      Object.keys(node).forEach((k) => visit(node[k], depth + 1));
+    };
+
+    for (const s of scripts) {
+      try {
+        visit(JSON.parse(s.textContent || ""), 0);
+      } catch (e) {
+        /* 不是纯 JSON 的脚本跳过 */
+      }
+      if (hit) break;
+    }
+    return hit;
+  }
+
+  function igFromPostJson() {
+    const media = igPostJson();
+    if (!media) return null;
+
+    const slides =
+      Array.isArray(media.carousel_media) && media.carousel_media.length ? media.carousel_media : [media];
+    const images = [];
+    const videos = [];
+    const seen = new Set();
+
+    for (const m of slides) {
+      if (!m || !m.image_versions2) continue;
+      const pick = igCandidatesPick(m.image_versions2.candidates);
+      const poster = pick ? abs(pick.url) : "";
+      const video = Array.isArray(m.video_versions) ? m.video_versions.find((v) => v && v.url) : null;
+      if (video) {
+        // 视频这一页只留封面，不塞进图片列表
+        videos.push({ url: abs(video.url), kind: "video", poster, note: "" });
+        continue;
+      }
+      if (!poster) continue;
+      const key = poster.split("?")[0];
+      if (seen.has(key)) continue;
+      seen.add(key);
+      images.push({ url: poster, alt: "" });
+    }
+
+    const caption = String((media.caption && media.caption.text) || "").trim();
+    const user = (media.owner && media.owner.username) || (media.user && media.user.username) || "";
+    const takenAt = media.taken_at ? new Date(media.taken_at * 1000).toISOString() : "";
+    const markdown = cleanMarkdown(
+      [escapeLeadingHash(caption), imagesToMarkdown(images)].filter(Boolean).join("\n\n")
+    );
+
+    return {
+      kind: videos.length ? "video" : images.length > 1 ? "gallery" : "post",
+      title: caption ? caption.split("\n")[0].slice(0, 80) : user,
+      author: user,
+      authorUrl: user ? `https://www.instagram.com/${user}/` : "",
+      publishedAt: takenAt,
+      text: caption,
+      markdown,
+      videos,
+      loggedOut: false
+    };
+  }
+
+  function igFromMeta() {
+    const ogTitle = meta("og:title");
+    const desc = meta("description") || meta("og:description");
+    const image = abs(meta("og:image"));
+    let author = "";
+    let title = "";
+    const m = ogTitle.match(/^Instagram\s*(?:用户)?\s*([^:：]+?)\s*[:：]\s*["“]([\s\S]*?)["”]\s*$/);
+    if (m) {
+      author = m[1].trim();
+      title = m[2].trim().split("\n")[0].slice(0, 80);
+    } else {
+      const m2 = ogTitle.match(/^(.*?)\s*[(@（]/);
+      author = (m2 ? m2[1] : ogTitle).trim();
+      title = author;
+    }
+    const text = desc.replace(/^.*?["“]/, "").replace(/["”].*$/, "").trim();
+    const markdown = cleanMarkdown([text, image ? `![](${image})` : ""].filter(Boolean).join("\n\n"));
+    return {
+      kind: "post",
+      title,
+      author,
+      authorUrl: author ? `https://www.instagram.com/${author.replace(/^@/, "")}/` : "",
+      publishedAt: textOf("time") ? $("time").getAttribute("datetime") || "" : "",
+      text,
+      markdown,
+      videos: [],
+      loggedOut: !$("article")
+    };
+  }
+
+  async function collectInstagram() {
+    await waitFor(() => $("article") || meta("og:title"), 12000);
+
+    // 先读内嵌 JSON：DOM 里的 <img> 是 640×640 的方形裁切图，而且一次只有一张
+    const fromJson = igFromPostJson();
+    if (fromJson && (fromJson.videos.length || /!\[[^\]]*\]\(https?:/.test(fromJson.markdown))) {
+      return fromJson;
+    }
+
+    const art = $("article");
+    if (!art) return igFromMeta();
+
+    const images = [];
+    const seen = new Set();
+    const grab = () => {
+      $$("img", art).forEach((img) => {
+        const url = igBest(img.currentSrc || img.getAttribute("src"));
+        if (!url || isJunkImage(url, img.naturalWidth)) return;
+        if (url.startsWith("data:")) return;
+        const key = url.split("?")[0];
+        if (seen.has(key)) return;
+        seen.add(key);
+        images.push({ url, w: img.naturalWidth, h: img.naturalHeight, alt: img.getAttribute("alt") || "" });
+      });
+    };
+    grab();
+
+    // 多图：点「下一张」把每一张都读一遍，最多 10 次
+    for (let i = 0; i < 10; i += 1) {
+      const next = $$("button", art).find((b) => /^(Next|下一步|下一张|Ver seguinte)$/i.test(b.getAttribute("aria-label") || ""));
+      if (!next) break;
+      next.click();
+      await sleep(650);
+      grab();
+    }
+
+    const caption = textOf("h1", art) || meta("og:description");
+    const authorLink = $('header a[href^="/"]', art);
+    const author = authorLink ? authorLink.getAttribute("href").replace(/\//g, "") : "";
+    const timeEl = $("time", art);
+    const imagesMd = images.map((img) => `![](${img.url})`).join("\n\n");
+    const markdown = cleanMarkdown([escapeLeadingHash(caption), imagesMd].filter(Boolean).join("\n\n"));
+
+    const videos = [];
+    const videoEl = $("video", art);
+    const perf = performance
+      .getEntriesByType("resource")
+      .map((e) => e.name)
+      .filter((n) => /\.mp4(\?|$)/i.test(n) && /cdninstagram|fbcdn/i.test(n));
+    if (videoEl || perf.length) {
+      videos.push({
+        url: perf[0] || "",
+        kind: "video",
+        poster: videoEl ? abs(videoEl.getAttribute("poster")) : images[0] ? images[0].url : "",
+        note: perf.length ? "" : "视频地址需要登录后重新采集"
+      });
+    }
+
+    return {
+      kind: videos.length ? "video" : images.length > 1 ? "gallery" : "post",
+      title: caption ? caption.split("\n")[0].slice(0, 80) : author,
+      author,
+      authorUrl: author ? `https://www.instagram.com/${author}/` : "",
+      publishedAt: timeEl ? timeEl.getAttribute("datetime") || "" : "",
+      text: caption,
+      markdown,
+      videos,
+      loggedOut: false
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* X                                                                   */
+  /* ------------------------------------------------------------------ */
+
+  function twimgBest(src) {
+    let url = abs(src);
+    if (!url) return "";
+    if (hostOf(url).endsWith("twimg.com")) {
+      url = url.replace(/([?&])name=[^&]+/, "$1name=orig");
+      if (!/[?&]name=/.test(url)) url += (url.includes("?") ? "&" : "?") + "name=orig";
+      url = url.replace(/[?&]name=orig&?$/, (m) => m.replace(/&$/, ""));
+    }
+    return url;
+  }
+
+  function xFromMeta() {
+    const ogTitle = meta("og:title");
+    const text = meta("og:description") || "";
+    const image = abs(meta("og:image"));
+    const author = (ogTitle.match(/X\s*上的\s*(.*?)\s*[(@（]/) || ogTitle.match(/^(.*?)\s*[(@（]/) || [])[1] || "";
+    const markdown = cleanMarkdown([text, image ? `![](${image})` : ""].filter(Boolean).join("\n\n"));
+    return {
+      kind: "post",
+      title: text.split("\n")[0].slice(0, 80),
+      author: author.trim(),
+      authorUrl: author ? `https://x.com/${author.trim()}` : "",
+      publishedAt: "",
+      text,
+      markdown,
+      videos: [],
+      loggedOut: !$('article[data-testid="tweet"]')
+    };
+  }
+
+  async function collectX() {
+    await waitFor(() => $('article[data-testid="tweet"]') || meta("og:description"), 15000);
+    const art = $('article[data-testid="tweet"]');
+    if (!art) return xFromMeta();
+
+    const text = textOf('[data-testid="tweetText"]', art) || meta("og:description");
+    const nameBlock = $('[data-testid="User-Name"]', art);
+    let author = "";
+    if (nameBlock) {
+      const link = $$('a[href^="/"]', nameBlock).find((a) => !a.href.includes("/status/"));
+      if (link) author = link.getAttribute("href").replace(/\//g, "");
+    }
+    const timeEl = $("time", art);
+
+    const images = [];
+    const seen = new Set();
+    $$('[data-testid="tweetPhoto"] img', art).forEach((img) => {
+      const url = twimgBest(img.currentSrc || img.getAttribute("src"));
+      if (!url || seen.has(url)) return;
+      seen.add(url);
+      images.push({ url, w: img.naturalWidth, h: img.naturalHeight });
+    });
+
+    const videos = [];
+    const videoEl = $("video", art);
+    const perf = performance
+      .getEntriesByType("resource")
+      .map((e) => e.name)
+      .filter((n) => /\.mp4(\?|$)/i.test(n) && /video\.twimg\.com/i.test(n));
+    if (videoEl || perf.length) {
+      videos.push({
+        url: perf.sort((a, b) => b.length - a.length)[0] || "",
+        kind: "video",
+        poster: videoEl ? abs(videoEl.getAttribute("poster")) : images[0] ? images[0].url : "",
+        note: perf.length ? "" : "视频需要登录后重新采集"
+      });
+    }
+
+    const markdown = cleanMarkdown(
+      [escapeLeadingHash(text), images.map((img) => `![](${img.url})`).join("\n\n")].filter(Boolean).join("\n\n")
+    );
+
+    return {
+      kind: videos.length ? "video" : images.length > 1 ? "gallery" : "post",
+      title: text.split("\n")[0].slice(0, 120),
+      author,
+      authorUrl: author ? `https://x.com/${author}` : "",
+      publishedAt: timeEl ? timeEl.getAttribute("datetime") || "" : "",
+      text,
+      markdown,
+      videos,
+      loggedOut: false
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Facebook                                                            */
+  /* ------------------------------------------------------------------ */
+
+  const FB_NOISE = /^(赞|评论|分享|所有心情|最相关|写评论|Like|Comment|Share|All reactions|Most relevant)$/i;
+
+  function fbFromMeta() {
+    const title = meta("og:title");
+    const text = meta("og:description") || "";
+    const image = abs(meta("og:image"));
+    const markdown = cleanMarkdown([text, image ? `![](${image})` : ""].filter(Boolean).join("\n\n"));
+    return {
+      kind: "post",
+      title: text.split("\n")[0].slice(0, 80) || title,
+      author: title,
+      authorUrl: "",
+      publishedAt: "",
+      text,
+      markdown,
+      videos: [],
+      loggedOut: !$('div[role="article"]')
+    };
+  }
+
+  async function collectFacebook() {
+    await waitFor(() => $('div[role="article"]') || meta("og:description"), 15000);
+    const arts = $$('div[role="article"]');
+    if (!arts.length) return fbFromMeta();
+
+    const post =
+      arts.find((a) =>
+        $('a[href*="/posts/"], a[href*="story_fbid"], a[href*="/videos/"], a[href*="/photo"]', a)
+      ) || arts[0];
+
+    // 正文：优先 FB 自己的正文容器，其次取最长的一段 dir=auto
+    let text = "";
+    const msgBox = $('[data-ad-preview="message"], [data-ad-comet-preview="message"]', post);
+    if (msgBox) {
+      text = $$('div[dir="auto"]', msgBox)
+        .map((el) => String(el.innerText || "").trim())
+        .filter((t) => t && !FB_NOISE.test(t))
+        .join("\n\n");
+    }
+    if (!text) {
+      const blocks = $$('div[dir="auto"]', post)
+        .map((el) => String(el.innerText || "").trim())
+        .filter((t) => t.length > 2 && !FB_NOISE.test(t));
+      blocks.sort((a, b) => b.length - a.length);
+      text = blocks[0] || meta("og:description") || "";
+    }
+
+    const images = [];
+    const seen = new Set();
+    $$('a[href*="/photo"] img, [data-imgperflogname] img', post).forEach((img) => {
+      const url = abs(img.currentSrc || img.getAttribute("src"));
+      if (!url || isJunkImage(url, img.naturalWidth)) return;
+      if (!/fbcdn/i.test(hostOf(url))) return;
+      const key = url.split("?")[0];
+      if (seen.has(key)) return;
+      seen.add(key);
+      images.push({ url, w: img.naturalWidth, h: img.naturalHeight });
+    });
+    if (!images.length) {
+      const cover = abs(meta("og:image"));
+      if (cover) images.push({ url: cover, w: 0, h: 0 });
+    }
+
+    const videos = [];
+    const videoEl = $("video", post);
+    const perf = performance
+      .getEntriesByType("resource")
+      .map((e) => e.name)
+      .filter((n) => /\.mp4(\?|$)/i.test(n) && /fbcdn/i.test(n));
+    if (videoEl || perf.length) {
+      videos.push({
+        url: perf[0] || "",
+        kind: "video",
+        poster: videoEl ? abs(videoEl.getAttribute("poster")) : images[0] ? images[0].url : "",
+        note: perf.length ? "" : "视频地址需要登录后重新采集"
+      });
+    }
+
+    const author =
+      textOf("h2 a, h3 a, strong a", post) ||
+      textOf('a[role="link"] span', post) ||
+      meta("og:title");
+
+    const markdown = cleanMarkdown(
+      [escapeLeadingHash(text), images.map((img) => `![](${img.url})`).join("\n\n")].filter(Boolean).join("\n\n")
+    );
+
+    return {
+      kind: videos.length ? "video" : images.length > 1 ? "gallery" : "post",
+      title: text.split("\n")[0].slice(0, 100) || meta("og:title"),
+      author,
+      authorUrl: "",
+      publishedAt: textOf("a[aria-label][href*='/posts/'] span", post) || "",
+      text,
+      markdown,
+      videos,
+      loggedOut: false
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 通用网页                                                            */
+  /* ------------------------------------------------------------------ */
+
+  function collectGeneric() {
+    const title = meta("og:title") || textOf("h1") || document.title;
+    const root =
+      $("article") ||
+      $("main") ||
+      $('[role="main"]') ||
+      (() => {
+        // 选正文段落最多的容器
+        let best = null;
+        let bestLen = 0;
+        $$("div,section").forEach((el) => {
+          const len = $$("p", el).reduce((sum, p) => sum + (p.innerText || "").length, 0);
+          if (len > bestLen) {
+            bestLen = len;
+            best = el;
+          }
+        });
+        return best || document.body;
+      })();
+
+    const markdown = cleanMarkdown(blockMd(root));
+    const images = mdImages(markdown).map((img) => ({ url: img.url, alt: img.alt }));
+    return {
+      kind: "article",
+      title,
+      author: meta("author") || meta("og:site_name") || hostOf(location.href),
+      authorUrl: location.origin,
+      publishedAt: meta("article:published_time") || "",
+      text: textFromMarkdown(markdown),
+      markdown,
+      videos: [],
+      extras: { images }
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 收尾                                                                */
+  /* ------------------------------------------------------------------ */
+
+  function normalize(data, platform, url) {
+    const markdown = cleanMarkdown(data.markdown || "");
+    let images = mdImages(markdown);
+    if (!images.length && data.extras && Array.isArray(data.extras.images)) {
+      images = data.extras.images.filter((img) => img && img.url);
+    }
+    // 图文类：markdown 里只有图，正文从 text 补
+    const text = String(data.text || textFromMarkdown(markdown)).trim();
+
+    if (!markdown && !text && !images.length) {
+      return {
+        ok: false,
+        platform,
+        needLogin: !!data.loggedOut,
+        error: data.loggedOut
+          ? "这个平台上没有读到内容，可能需要在浏览器里先登录"
+          : "没有在这个页面里读到正文"
+      };
+    }
+
+    const imagesOut = images.map((img, i) => ({
+      url: img.url,
+      alt: img.alt || "",
+      order: i
+    }));
+
+    return {
+      ok: true,
+      platform,
+      kind: data.kind || "article",
+      url: url.split("#")[0],
+      canonicalUrl: abs(meta("og:url")) || url.split("#")[0],
+      title: String(data.title || "").trim() || text.slice(0, 40) || "未命名采集",
+      author: String(data.author || "").trim(),
+      authorUrl: data.authorUrl || "",
+      publishedAt: data.publishedAt || "",
+      text,
+      markdown,
+      images: imagesOut,
+      videos: (data.videos || []).filter((v) => v && (v.url || v.poster)),
+      extras: data.extras || {},
+      loggedOut: !!data.loggedOut,
+      collectedAt: Date.now(),
+      collector: VERSION
+    };
+  }
+})();

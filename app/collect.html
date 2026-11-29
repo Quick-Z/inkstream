@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>素材库 · 墨川 inkstream</title>
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="progress.css" />
+    <link rel="stylesheet" href="collect.css" />
+  </head>
+  <body class="collect-body">
+    <header class="home-top collect-top">
+      <div class="brand">
+        <a class="brand-home" href="index.html" title="回首页">
+          <span class="brand-mark">墨川</span>
+          <span class="brand-latin">inkstream</span>
+        </a>
+        <span class="brand-sep">/</span>
+        <span class="brand-here">素材库</span>
+      </div>
+      <div class="home-top-right">
+        <button id="btn-settings" class="icon-btn" title="设置" aria-label="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="collect-main">
+      <section class="grab">
+        <div class="grab-box">
+          <span class="grab-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M13.5 10.5a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+          </span>
+          <input id="url-input" type="text" spellcheck="false" placeholder="粘贴帖子地址，或整段分享文案" autocomplete="off" />
+          <button id="btn-collect" class="btn primary">采集</button>
+        </div>
+
+        <div id="grab-status" class="grab-status hidden">
+          <div id="grab-bar" class="ink-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="采集进度"><span id="grab-bar-fill" class="is-live"></span></div>
+          <span id="grab-label" class="grab-label"></span>
+        </div>
+      </section>
+
+      <section class="shelf">
+        <aside class="shelf-list">
+          <div class="shelf-head">
+            <h2>采集记录</h2>
+            <!-- 筛选器就是数量本身（「全部 11」），右上角只留它一个，不再单独报条数 -->
+            <div id="shelf-filter" class="filter-row"></div>
+          </div>
+          <ul id="shelf" class="shelf-items"></ul>
+        </aside>
+        <article id="detail" class="detail">
+          <div class="detail-empty">
+            <p>还没有选中的记录</p>
+            <span>上面贴一个链接，或者从左边的记录里挑一条。</span>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="查看原图">
+      <div class="lb-top">
+        <span id="lb-count" class="lb-count"></span>
+        <span class="lb-gap"></span>
+        <button id="lb-download" class="lb-btn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>
+          下载图片
+        </button>
+        <button id="lb-close" class="lb-btn lb-icon" type="button" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <button id="lb-prev" class="lb-nav prev" type="button" aria-label="上一张">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></svg>
+      </button>
+      <img id="lb-img" class="lb-img" alt="" />
+      <button id="lb-next" class="lb-nav next" type="button" aria-label="下一张">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m10 6 6 6-6 6"/></svg>
+      </button>
+    </div>
+
+    <script src="vendor/markdown-it.min.js"></script>
+    <script type="module" src="collect.js"></script>
+  </body>
+</html>

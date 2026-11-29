@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>设置 · 墨川 inkstream</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body class="settings-page">
+    <header class="topbar">
+      <a class="brand brand-link" href="index.html" title="回到首页">
+        <span class="brand-mark">墨川</span>
+        <span class="brand-latin">inkstream</span>
+      </a>
+      <div class="settings-crumb">设置</div>
+      <div class="top-actions">
+        <button id="btn-back" class="btn" type="button">返回上一页</button>
+      </div>
+    </header>
+
+    <main class="settings-shell">
+      <nav class="settings-nav" aria-label="设置分类">
+        <button class="settings-nav-item active" data-pane="format">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.4"/><path d="m20.5 16-4.5-4.5L7 20"/></svg>
+          <span>图片引用格式</span>
+        </button>
+        <button class="settings-nav-item" data-pane="themes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V7"/><path d="M11 19V5"/><path d="M18 19v-8"/><path d="M4 19h16"/></svg>
+          <span>公众号文章主题</span>
+        </button>
+        <button class="settings-nav-item" data-pane="accounts">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.3-3.5 3.9-5.2 7-5.2s5.7 1.7 7 5.2"/></svg>
+          <span>平台账号</span>
+        </button>
+
+        <div class="settings-nav-sep" role="separator" aria-hidden="true"></div>
+
+        <button class="settings-nav-item" data-pane="cleanup">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.5 7V5.4c0-.8.6-1.4 1.4-1.4h2.2c.8 0 1.4.6 1.4 1.4V7"/><path d="m6.5 7 .8 12.1c0 .8.7 1.4 1.5 1.4h6.4c.8 0 1.5-.6 1.5-1.4L17.5 7"/><path d="M10.2 11v6"/><path d="M13.8 11v6"/></svg>
+          <span>清理</span>
+        </button>
+
+        <div class="settings-nav-sep" role="separator" aria-hidden="true"></div>
+
+        <button class="settings-nav-item" data-pane="syntax">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6 15V9l2.5 3L11 9v6"/><path d="M16 9v6"/><path d="m13.8 12.8 2.2 2.2 2.2-2.2"/></svg>
+          <span>编辑器语法</span>
+        </button>
+        <button class="settings-nav-item" data-pane="about">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 7.6v.6"/></svg>
+          <span>关于</span>
+        </button>
+      </nav>
+
+      <div class="settings-body">
+        <section id="format" class="settings-pane" data-pane="format">
+          <div class="card settings-card">
+            <h1 class="settings-h1">图片引用格式</h1>
+            <p class="settings-desc">
+              决定编辑器里图片写成什么形式。两种格式都能正常预览和推送，区别在于可移植性和抗改动能力。
+            </p>
+
+            <label class="option-card">
+              <input type="radio" name="image-mode" value="internal" />
+              <div class="option-body">
+                <div class="option-title">
+                  inkstream-img:<span class="option-badge">默认</span>
+                </div>
+                <div class="option-desc">
+                  用内部 id 记录图片。图片改名、换文件夹、整个目录搬走都不影响；
+                  但这段 Markdown 复制到别的编辑器里，图片会失效。
+                </div>
+                <code class="option-sample">![01](inkstream-img:img_mx0ijk5n_0_w42f)</code>
+              </div>
+            </label>
+
+            <label class="option-card">
+              <input type="radio" name="image-mode" value="path" />
+              <div class="option-body">
+                <div class="option-title">相对路径 ![]()</div>
+                <div class="option-desc">
+                  保留 <code>01.png</code> 这样的原始路径，Markdown 可以拿到别处用；
+                  代价是图片改名或移动后需要重新导入。
+                </div>
+                <code class="option-sample">![01](01.png)</code>
+              </div>
+            </label>
+
+            <p class="settings-note">
+              切换后会立刻把当前文稿转成新格式，之后打开或导入的文稿也会按新格式处理。
+              图片文件本身不会被改动。
+            </p>
+          </div>
+        </section>
+
+        <section id="themes" class="settings-pane hidden" data-pane="themes">
+          <div class="card settings-card">
+            <div class="settings-head">
+              <div class="settings-head-text">
+                <h1 class="settings-h1">公众号文章主题</h1>
+                <p class="settings-desc">
+                  决定推送到微信公众号后文章长什么样：字号、行高、颜色、引用和代码块。
+                  内置三套可以改，也可以新建自己的主题，数量不限。
+                  其他平台（掘金、知乎等）用不了这套排版，推送时按各自的默认样式走。
+                </p>
+              </div>
+              <button id="btn-add-theme" class="btn">＋ 新建主题</button>
+            </div>
+
+            <ul id="theme-rows" class="theme-rows"></ul>
+
+            <p class="settings-note">
+              标「默认」的那套会在新建文稿时自动选中，编辑器右上角仍可单独换。
+              文稿会记住自己用的主题；如果某个主题被删掉，用它的文稿会回退到当时的默认主题。
+            </p>
+          </div>
+        </section>
+
+        <section id="syntax" class="settings-pane hidden" data-pane="syntax">
+          <div class="card settings-card">
+            <h1 class="settings-h1">编辑器语法</h1>
+            <p class="settings-desc">
+              长文编辑器的「编辑」模式像 Typora 一样边打边变：在行首或行内敲 Markdown 符号，敲完就是排版好的样子，
+              不用切到源码。下面每个例子右侧的效果都是实时渲染的，和编辑区里看到的一致（按「墨川」主题显示）。
+            </p>
+            <div id="syntax-root" class="syntax-root"></div>
+            <p class="settings-note">
+              Windows 上把 ⌘ 换成 Ctrl。「源码」模式里就是普通 Markdown，上面的符号原样保留；在行首输入 / 也能调出菜单。
+            </p>
+          </div>
+        </section>
+
+        <section id="accounts" class="settings-pane hidden" data-pane="accounts">
+          <div class="card settings-card">
+            <div class="settings-head">
+              <div class="settings-head-text">
+                <h1 class="settings-h1">平台账号</h1>
+                <p class="settings-desc">
+                  读一遍浏览器里各个平台的登录态，看看哪些能直接推送、哪些还没登录。
+                  没登录的平台，点卡片里的名字或图标就会打开对应页面，登录完切回来会自动重新检测。
+                </p>
+              </div>
+              <button id="btn-check-accounts" class="btn" type="button">重新检测</button>
+            </div>
+
+            <div class="accounts-summary">
+              <span id="accounts-summary-text">还没检测</span>
+              <span id="accounts-summary-time" class="accounts-time"></span>
+            </div>
+
+            <ul id="account-list" class="account-list"></ul>
+
+            <p class="settings-note">
+              检测只读取该平台是否存在登录 Cookie，不读内容、不碰账号密码，也不会上传。
+              浏览器清过 Cookie 或平台登录过期时，这里会显示未登录，重新登录即可。
+            </p>
+          </div>
+        </section>
+
+        <section id="cleanup" class="settings-pane hidden" data-pane="cleanup">
+          <div class="card settings-card">
+            <h1 class="settings-h1">清理</h1>
+            <p class="settings-desc">
+              文章、贴图、采集记录都只存在这台电脑的这个浏览器里。清理会连同正文、图片和视频一起删掉，
+              已经推到各平台的草稿不受影响。
+            </p>
+
+            <div id="cleanup-total" class="cleanup-total">统计中…</div>
+
+            <div class="cleanup-list">
+              <div class="cleanup-row" data-family="articles">
+                <span class="cleanup-icon" aria-hidden="true">文</span>
+                <div class="cleanup-main">
+                  <div class="cleanup-title">文章</div>
+                  <div class="cleanup-note">长文稿件，连同文稿里用到的图片</div>
+                </div>
+                <div class="cleanup-meta">
+                  <span id="cleanup-count-articles">—</span>
+                  <span id="cleanup-size-articles" class="cleanup-size">—</span>
+                </div>
+                <button id="cleanup-btn-articles" class="btn tiny" type="button">清理</button>
+              </div>
+
+              <div class="cleanup-row" data-family="photos">
+                <span class="cleanup-icon" aria-hidden="true">图</span>
+                <div class="cleanup-main">
+                  <div class="cleanup-title">贴图</div>
+                  <div class="cleanup-note">图文稿件，连同图片和列表缩略图</div>
+                </div>
+                <div class="cleanup-meta">
+                  <span id="cleanup-count-photos">—</span>
+                  <span id="cleanup-size-photos" class="cleanup-size">—</span>
+                </div>
+                <button id="cleanup-btn-photos" class="btn tiny" type="button">清理</button>
+              </div>
+
+              <div class="cleanup-row" data-family="collect">
+                <span class="cleanup-icon" aria-hidden="true">采</span>
+                <div class="cleanup-main">
+                  <div class="cleanup-title">采集</div>
+                  <div class="cleanup-note">从各个平台收下来的正文、图片和视频</div>
+                </div>
+                <div class="cleanup-meta">
+                  <span id="cleanup-count-collect">—</span>
+                  <span id="cleanup-size-collect" class="cleanup-size">—</span>
+                </div>
+                <button id="cleanup-btn-collect" class="btn tiny" type="button">清理</button>
+              </div>
+            </div>
+
+            <div class="cleanup-all">
+              <div class="cleanup-all-text">
+                <b>一键全部清理</b>
+                <span>文章、贴图、采集一起删掉</span>
+              </div>
+              <button id="btn-clear-all" class="btn danger" type="button">全部清理</button>
+            </div>
+
+            <p class="settings-note">
+              删除后无法恢复。正在编辑的文稿如果被清掉，会回到空白状态；已经打开的文章、图文或采集页会跟着刷新。
+              只想删一条的话，在对应板块里点那一条旁边的「×」就行。
+            </p>
+          </div>
+        </section>
+
+        <section id="about" class="settings-pane hidden" data-pane="about">
+          <div class="about-stack">
+            <div class="card settings-card">
+              <h1 class="settings-h1">墨川 inkstream</h1>
+              <p class="settings-desc">
+                采集 → 编辑 → 分发，一条流水线。
+              </p>
+              <p class="settings-desc about-principle">
+                墨川不会点发布：每个平台填完就停在草稿，最后那个「发布」始终留在你手里。
+              </p>
+
+              <ul class="about-feats">
+                <li>
+                  <b>采集</b>
+                  <span>正文转 Markdown，图片和视频存原图原视频。在帖子页点工具栏图标就采，也可以直接粘链接或整段分享文案；采集跑在后台，关掉弹窗、切别的标签页都继续。</span>
+                </li>
+                <li>
+                  <b>编辑</b>
+                  <span>长文用 Markdown 写、所见即所得地改，主题随时切，编辑区看到的就是推出去的样式。图文第一张就是封面，可拖着排序，右侧按 3:4 实时预览。</span>
+                </li>
+                <li>
+                  <b>分发</b>
+                  <span>写完整篇推到公众号、掘金、知乎、CSDN、小红书等 13 个平台的草稿箱。图片走平台自己的上传器，落在平台图床上，发布之后不会出现外链裂图。</span>
+                </li>
+                <li>
+                  <b>只到草稿</b>
+                  <span>只点「保存草稿」，任何含「发布 / 发表 / 群发 / 提交 / 发送」的按钮都在代码里被排除。封面、标签、定时、可见范围这些只有你清楚，留给你自己补。</span>
+                </li>
+              </ul>
+
+              <div class="about-plats">
+                <span class="about-plats-label">支持采集的平台</span>
+                <ul class="plat-row" aria-label="支持采集的平台">
+                  <li><span class="plat-slot" data-plat-icon="wechat"></span>公众号</li>
+                  <li><span class="plat-slot" data-plat-icon="xhs"></span>小红书</li>
+                  <li><span class="plat-slot" data-plat-icon="instagram"></span>Instagram</li>
+                  <li><span class="plat-slot" data-plat-icon="x"></span>X（Twitter）</li>
+                  <li><span class="plat-slot" data-plat-icon="facebook"></span>Facebook</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="card settings-card about-hero-card">
+              <div class="about-hero">
+                <div class="about-hero-text">
+                  <p class="about-eyebrow">作者</p>
+                  <h1 class="about-name">雷猴</h1>
+                  <p class="about-tagline">「雷猴世界」和「德育处主任」两个账号，都是我在写。</p>
+                </div>
+              </div>
+              <p class="settings-desc about-bio">
+                墨川是给自己写稿准备的工具：文章写一次，就能落进各个平台的草稿箱，不用再复制粘贴一遍。
+                功能全部免费，不搞套路。如果它帮你省了点时间，顺手关注下面任意一个账号，就很够意思了。
+              </p>
+            </div>
+
+            <div class="about-accounts">
+              <article class="card about-account">
+                <h2 class="about-account-name">
+                  雷猴世界
+                  <span class="option-badge">日常</span>
+                </h2>
+                <p class="about-account-note">
+                  这个号我当朋友圈在更：游戏攻略、动漫杂谈，偶尔发点随手拍的照片，全是兴趣。
+                </p>
+                <div class="about-qrs">
+                  <figure class="about-qr">
+                    <a href="../assets/qr-leihou-wechat.jpg" target="_blank" rel="noreferrer" title="点击看大图">
+                      <img src="../assets/qr-leihou-wechat.jpg" alt="雷猴世界 公众号二维码" />
+                    </a>
+                    <figcaption>公众号</figcaption>
+                  </figure>
+                  <figure class="about-qr">
+                    <a href="../assets/qr-leihou-xhs.png" target="_blank" rel="noreferrer" title="点击看大图">
+                      <img src="../assets/qr-leihou-xhs.png" alt="雷猴世界 小红书二维码" />
+                    </a>
+                    <figcaption>小红书</figcaption>
+                  </figure>
+                </div>
+              </article>
+
+              <article class="card about-account">
+                <h2 class="about-account-name">
+                  德育处主任
+                  <span class="option-badge">干货</span>
+                </h2>
+                <p class="about-account-note">
+                  主打 AI、编程和办公技巧。墨川这类小工具是怎么做出来的，也会写在这里。
+                </p>
+                <div class="about-qrs">
+                  <figure class="about-qr">
+                    <a href="../assets/qr-deyu-wechat.jpg" target="_blank" rel="noreferrer" title="点击看大图">
+                      <img src="../assets/qr-deyu-wechat.jpg" alt="德育处主任 公众号二维码" />
+                    </a>
+                    <figcaption>公众号</figcaption>
+                  </figure>
+                  <figure class="about-qr">
+                    <a href="../assets/qr-deyu-xhs.png" target="_blank" rel="noreferrer" title="点击看大图">
+                      <img src="../assets/qr-deyu-xhs.png" alt="德育处主任 小红书二维码" />
+                    </a>
+                    <figcaption>小红书</figcaption>
+                  </figure>
+                </div>
+              </article>
+            </div>
+
+            <div class="card settings-card settings-about">
+              <div class="about-row">
+                <span>版本</span>
+                <span id="about-version">—</span>
+              </div>
+              <div class="about-row">
+                <span>本地数据</span>
+                <span>IndexedDB（文稿与图片）+ chrome.storage（推送任务）</span>
+              </div>
+              <div class="about-row">
+                <span>公众号排版</span>
+                <span>编辑器右上角下拉切换，设置页可改内置主题、新建自定义主题；只对公众号推送生效</span>
+              </div>
+              <p class="settings-note">
+                所有数据只存在这台电脑的这个浏览器里，不会上传到任何服务器。
+              </p>
+              <div class="about-links">
+                <span>源码</span>
+                <a href="https://github.com/Quick-Z/inkstream" target="_blank" rel="noreferrer">github.com/Quick-Z/inkstream</a>
+                <span class="about-links-note">还没上架 Chrome Web Store，只能从源码加载；问题和新平台需求可以提到仓库的 issue。</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <div id="theme-modal" class="modal-mask hidden" role="dialog" aria-modal="true" aria-labelledby="te-title">
+      <div class="modal theme-dialog">
+        <div class="modal-head te-head">
+          <div class="te-head-text">
+            <h2 id="te-title">编辑主题</h2>
+            <p id="te-hint" class="te-hint"></p>
+          </div>
+          <button id="te-close" class="icon-btn" aria-label="关闭">×</button>
+        </div>
+
+        <div class="modal-body te-body">
+          <div class="te-grid">
+            <label class="te-field te-wide">
+              <span class="te-label">主题名称</span>
+              <input id="te-name" class="te-input" type="text" maxlength="24" spellcheck="false" />
+            </label>
+            <label class="te-field te-wide">
+              <span class="te-label">一句话说明</span>
+              <input id="te-note" class="te-input" type="text" maxlength="60" spellcheck="false" placeholder="比如：适合技术长文，标题带竖线" />
+            </label>
+
+            <label class="te-field">
+              <span class="te-label">版式骨架</span>
+              <select id="te-structure" class="te-input">
+                <option value="ink">墨川 · 竖线小标题</option>
+                <option value="plain">素笺 · 极简</option>
+                <option value="magazine">杂志 · 居中大标题</option>
+              </select>
+            </label>
+            <label class="te-field">
+              <span class="te-label">字体</span>
+              <select id="te-font" class="te-input">
+                <option value="sans">黑体</option>
+                <option value="serif">宋体</option>
+              </select>
+            </label>
+
+            <label class="te-field">
+              <span class="te-label">正文字号 <b id="te-size-val">15</b> px</span>
+              <input id="te-size" type="range" min="12" max="20" step="0.5" />
+            </label>
+            <label class="te-field">
+              <span class="te-label">行高 <b id="te-lh-val">1.9</b></span>
+              <input id="te-lh" type="range" min="1.4" max="2.4" step="0.05" />
+            </label>
+
+            <label class="te-field">
+              <span class="te-label">正文颜色</span>
+              <span class="te-color">
+                <input id="te-text" type="color" />
+                <b id="te-text-val">#37352f</b>
+              </span>
+            </label>
+            <label class="te-field">
+              <span class="te-label">标题颜色</span>
+              <span class="te-color">
+                <input id="te-heading" type="color" />
+                <b id="te-heading-val">#1d1d1b</b>
+              </span>
+            </label>
+            <label class="te-field">
+              <span class="te-label">强调色（链接）</span>
+              <span class="te-color">
+                <input id="te-accent" type="color" />
+                <b id="te-accent-val">#2383e2</b>
+              </span>
+            </label>
+            <label class="te-field">
+              <span class="te-label">图片圆角 <b id="te-radius-val">4</b> px</span>
+              <input id="te-radius" type="range" min="0" max="20" step="1" />
+            </label>
+
+            <div class="te-field te-wide">
+              <span class="te-label">引用样式</span>
+              <div id="te-quote" class="te-segment">
+                <button type="button" data-value="bar">竖线 + 浅底</button>
+                <button type="button" data-value="line">细竖线</button>
+                <button type="button" data-value="block">底色块</button>
+              </div>
+            </div>
+
+            <div class="te-field te-wide">
+              <span class="te-label">标题对齐</span>
+              <div id="te-align" class="te-segment">
+                <button type="button" data-value="left">左对齐</button>
+                <button type="button" data-value="center">居中</button>
+              </div>
+            </div>
+
+            <label class="te-check te-wide">
+              <input id="te-code-dark" type="checkbox" />
+              <span>代码块用深色底</span>
+            </label>
+          </div>
+
+          <div class="te-preview">
+            <span class="te-preview-label">预览</span>
+            <div class="te-paper">
+              <div id="te-preview-body" class="te-paper-body"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-foot te-foot">
+          <div class="modal-actions">
+            <button id="te-cancel" class="btn">取消</button>
+            <button id="te-save" class="btn primary">保存主题</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="cleanup-modal" class="modal-mask hidden" role="dialog" aria-modal="true" aria-labelledby="cleanup-title">
+      <div class="modal cleanup-dialog">
+        <div class="modal-head">
+          <h2 id="cleanup-title">清理数据</h2>
+          <button id="cleanup-close" class="icon-btn" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="modal-body cleanup-body">
+          <p id="cleanup-desc" class="cleanup-desc"></p>
+          <p class="cleanup-warn">删除后无法恢复。正在编辑的文稿如果被清掉，会回到空白状态。</p>
+        </div>
+        <div class="modal-foot">
+          <div class="modal-actions">
+            <button id="cleanup-cancel" class="btn" type="button">取消</button>
+            <button id="cleanup-confirm" class="btn danger" type="button">确认清理</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="vendor/markdown-it.min.js"></script>
+    <script type="module" src="settings.js"></script>
+  </body>
+</html>

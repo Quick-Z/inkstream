@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>墨川 inkstream</title>
+    <link rel="stylesheet" href="progress.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="pop-head">
+      <a class="pop-brand" href="index.html" target="_blank" rel="noreferrer" title="回到墨川首页">
+        <span class="pop-mark">墨川</span>
+        <span class="pop-latin">inkstream</span>
+      </a>
+      <button id="btn-settings" class="pop-icon" title="设置" aria-label="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </header>
+
+    <section class="cur">
+      <span id="cur-icon" class="cur-icon"></span>
+      <h1 id="cur-title" class="cur-title">正在识别当前页面…</h1>
+    </section>
+
+    <button id="btn-collect" class="pop-primary" disabled>采集本页</button>
+
+    <div id="progress" class="progress hidden">
+      <div id="progress-bar" class="ink-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="采集进度">
+        <span id="progress-fill" class="is-live"></span>
+      </div>
+      <div class="progress-meta">
+        <span id="progress-label">打开页面…</span>
+        <button id="btn-cancel" class="pop-link">取消</button>
+      </div>
+    </div>
+
+    <p id="hint" class="hint hidden"></p>
+
+    <div class="paste">
+      <div class="paste-row">
+        <input
+          id="url-input"
+          class="paste-input"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="帖子链接"
+          placeholder="粘贴帖子链接，或整段分享文案"
+        />
+        <button id="btn-collect-url" class="paste-go" disabled>采集</button>
+      </div>
+      <p id="paste-note" class="paste-note hidden"></p>
+    </div>
+
+    <!-- 三个次级入口由 entries.js 统一渲染，图标和名称别在 HTML 里另写一份 -->
+    <div id="entry-actions" class="actions"></div>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

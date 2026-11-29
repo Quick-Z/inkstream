@@ -1,0 +1,577 @@
+/**
+ * 墨川 inkstream — 公众号主题
+ *
+ * 一套主题 = 一组排版参数（字号/行高/颜色/引用样式/圆角…），
+ * 由 buildStyles() 生成公众号能吃的内联样式。
+ *
+ * 内置三套（墨川 / 素笺 / 杂志）也可以改参数，存在 localStorage 里；
+ * 自定义主题和内置主题同构，只是多了一个可删除的标记。
+ */
+
+const STORE_KEY = "inkstream:themes:v1";
+
+const FONT_SANS =
+  "-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif";
+const FONT_SERIF =
+  "'Songti SC','Noto Serif SC','Source Han Serif SC',Georgia,'Times New Roman',serif";
+
+/** 结构骨架：决定标题层级关系、代码块与表格的形态 */
+export const STRUCTURES = {
+  ink: { label: "墨川（竖线小标题）", short: "墨川版式" },
+  plain: { label: "素笺（极简）", short: "素笺版式" },
+  magazine: { label: "杂志（居中大标题）", short: "杂志版式" }
+};
+
+export const QUOTE_STYLES = {
+  bar: "竖线 + 浅底",
+  line: "细竖线",
+  block: "底色块"
+};
+
+export const FONTS = {
+  sans: "黑体",
+  serif: "宋体"
+};
+
+export const DEFAULT_THEMES = [
+  {
+    id: "ink",
+    name: "墨川",
+    structure: "ink",
+    note: "深墨标题 + 竖线引用，适合技术长文",
+    font: "sans",
+    size: 15,
+    lineHeight: 1.9,
+    text: "#37352f",
+    heading: "#1d1d1b",
+    accent: "#2383e2",
+    quote: "bar",
+    align: "left",
+    radius: 4,
+    codeDark: true
+  },
+  {
+    id: "plain",
+    name: "素笺",
+    structure: "plain",
+    note: "几乎没有装饰，字号克制",
+    font: "sans",
+    size: 15,
+    lineHeight: 1.85,
+    text: "#2f2f2f",
+    heading: "#111111",
+    accent: "#2b5d8a",
+    quote: "line",
+    align: "left",
+    radius: 0,
+    codeDark: false
+  },
+  {
+    id: "magazine",
+    name: "杂志",
+    structure: "magazine",
+    note: "大标题、居中、图片圆角",
+    font: "sans",
+    size: 15.5,
+    lineHeight: 1.95,
+    text: "#2c2a27",
+    heading: "#111111",
+    accent: "#111111",
+    quote: "block",
+    align: "center",
+    radius: 10,
+    codeDark: true
+  }
+];
+
+const HEADING_OFFSETS = {
+  ink: [7, 4, 2, 0],
+  plain: [6, 3, 1, 0],
+  magazine: [8.5, 4.5, 1.5, 0]
+};
+
+/* ------------------------------------------------------------------ */
+/* 参数归一化                                                          */
+/* ------------------------------------------------------------------ */
+
+const clamp = (v, min, max, fallback) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+};
+
+function cleanHex(value, fallback) {
+  const raw = String(value || "").trim();
+  if (/^#[0-9a-f]{6}$/i.test(raw)) return raw.toLowerCase();
+  if (/^#[0-9a-f]{3}$/i.test(raw)) {
+    const [r, g, b] = raw.slice(1).split("");
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+  }
+  return fallback;
+}
+
+function normalize(cfg, base) {
+  const fallback = base || DEFAULT_THEMES[0];
+  const structure = STRUCTURES[cfg?.structure] ? cfg.structure : fallback.structure;
+  const out = {
+    id: String(cfg?.id || fallback.id),
+    name: String(cfg?.name || fallback.name).slice(0, 24) || fallback.name,
+    structure,
+    note: String(cfg?.note ?? fallback.note ?? "").slice(0, 60),
+    font: FONTS[cfg?.font] ? cfg.font : fallback.font,
+    size: clamp(cfg?.size, 12, 20, fallback.size),
+    lineHeight: clamp(cfg?.lineHeight, 1.4, 2.4, fallback.lineHeight),
+    text: cleanHex(cfg?.text, fallback.text),
+    heading: cleanHex(cfg?.heading, fallback.heading),
+    accent: cleanHex(cfg?.accent, fallback.accent),
+    quote: QUOTE_STYLES[cfg?.quote] ? cfg.quote : fallback.quote,
+    align: cfg?.align === "center" ? "center" : "left",
+    radius: clamp(cfg?.radius, 0, 20, fallback.radius),
+    codeDark: cfg?.codeDark == null ? fallback.codeDark : !!cfg.codeDark,
+    custom: !!cfg?.custom
+  };
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* 存储                                                                */
+/* ------------------------------------------------------------------ */
+
+export function themeStoreKey() {
+  return STORE_KEY;
+}
+
+/* 新建文稿默认用哪套主题：单独存一个 id，删掉主题后自动落回第一套内置 */
+const DEFAULT_KEY = "inkstream:default-theme";
+
+export function getDefaultThemeId() {
+  let raw = "";
+  try {
+    raw = localStorage.getItem(DEFAULT_KEY) || "";
+  } catch (err) {
+    raw = "";
+  }
+  return raw && findTheme(raw) ? raw : DEFAULT_THEMES[0].id;
+}
+
+export function isDefaultTheme(id) {
+  return !!id && getDefaultThemeId() === id;
+}
+
+export function setDefaultThemeId(id) {
+  let target = id;
+  if (!target || !findTheme(target)) target = DEFAULT_THEMES[0].id;
+  try {
+    localStorage.setItem(DEFAULT_KEY, target);
+  } catch (err) {
+    // 隐私模式下写不进去，下次按内置第一套走
+  }
+  return target;
+}
+
+function readStore() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+/** 全部主题：内置三套在前（可被覆盖），自定义按创建顺序在后 */
+export function listThemes() {
+  const stored = readStore().filter((t) => t && t.id);
+  const byId = new Map(stored.map((t) => [t.id, t]));
+  const out = [];
+
+  DEFAULT_THEMES.forEach((preset) => {
+    const hit = byId.get(preset.id);
+    // 内置主题的 id 和骨架不跟着存储走，避免改坏后找不回来
+    const merged = hit ? { ...preset, ...hit, id: preset.id, structure: preset.structure, custom: false } : preset;
+    out.push(normalize(merged, preset));
+  });
+
+  stored.forEach((t) => {
+    if (DEFAULT_THEMES.some((preset) => preset.id === t.id)) return;
+    out.push(normalize({ ...t, custom: true }, DEFAULT_THEMES[0]));
+  });
+
+  return out;
+}
+
+export function findTheme(id) {
+  return listThemes().find((t) => t.id === id) || null;
+}
+
+export function isThemeModified(id) {
+  const preset = DEFAULT_THEMES.find((t) => t.id === id);
+  if (!preset) return false;
+  const hit = readStore().find((t) => t.id === id);
+  if (!hit) return false;
+  const a = normalize({ ...preset, ...hit, structure: preset.structure, id }, preset);
+  const b = normalize(preset, preset);
+  return JSON.stringify(a) !== JSON.stringify(b);
+}
+
+export function newThemeId() {
+  return `theme_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+}
+
+/** 写入（新增或覆盖）一个主题，返回规范化后的配置 */
+export function saveTheme(cfg) {
+  const preset = DEFAULT_THEMES.find((t) => t.id === cfg.id);
+  const withId = !preset && !cfg.id ? { ...cfg, id: newThemeId() } : cfg;
+  const next = normalize({ ...withId, id: withId.id, custom: !preset }, preset || DEFAULT_THEMES[0]);
+  const all = listThemes().map((t) => normalize(t, DEFAULT_THEMES.find((d) => d.id === t.id) || DEFAULT_THEMES[0]));
+  const idx = all.findIndex((t) => t.id === next.id);
+  if (idx >= 0) all[idx] = next;
+  else all.push(next);
+  localStorage.setItem(
+    STORE_KEY,
+    JSON.stringify(all.map((t) => ({ ...t, custom: undefined })))
+  );
+  clearThemeCache();
+  return next;
+}
+
+export function deleteTheme(id) {
+  if (DEFAULT_THEMES.some((t) => t.id === id)) return false;
+  const all = listThemes().filter((t) => t.id !== id);
+  localStorage.setItem(STORE_KEY, JSON.stringify(all));
+  // 删掉的正好是默认主题：落回内置第一套，别留一个空指
+  try {
+    if (localStorage.getItem(DEFAULT_KEY) === id) localStorage.removeItem(DEFAULT_KEY);
+  } catch (err) {
+    // 忽略
+  }
+  clearThemeCache();
+  return true;
+}
+
+/** 内置主题恢复默认：把覆盖记录删掉 */
+export function resetTheme(id) {
+  if (!DEFAULT_THEMES.some((t) => t.id === id)) return false;
+  const all = listThemes().filter((t) => t.id !== id);
+  localStorage.setItem(STORE_KEY, JSON.stringify(all));
+  clearThemeCache();
+  return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* 内联样式                                                            */
+/* ------------------------------------------------------------------ */
+
+function styleMap(theme) {
+  if (theme && typeof theme === "object") return theme;
+  return themeStyles(theme);
+}
+
+const TAG_STYLE_KEY = {
+  H1: "h1",
+  H2: "h2",
+  H3: "h3",
+  H4: "h4",
+  H5: "h4",
+  H6: "h4",
+  P: "p",
+  BLOCKQUOTE: "blockquote",
+  UL: "ul",
+  OL: "ol",
+  LI: "li",
+  A: "a",
+  STRONG: "strong",
+  B: "strong",
+  EM: "em",
+  I: "em",
+  DEL: "del",
+  S: "del",
+  STRIKE: "del",
+  HR: "hr",
+  TABLE: "table",
+  TH: "th",
+  TD: "td",
+  IMG: "img"
+};
+
+/** 单个标签在当前主题下的内联样式（编辑区新增块时用） */
+export function styleFor(tag, themeId, opts = {}) {
+  const theme = styleMap(themeId);
+  const name = String(tag || "").toUpperCase();
+  if (name === "PRE") return theme.pre || "";
+  if (name === "CODE") return opts.inPre ? theme.preCode || "" : theme.code || "";
+  const key = TAG_STYLE_KEY[name];
+  return (key && theme[key]) || "";
+}
+
+/** 给一段 HTML 打上内联样式（公众号只认内联样式） */
+export function applyStyles(html, themeId) {
+  const box = document.createElement("div");
+  box.innerHTML = html;
+  const theme = styleMap(themeId);
+
+  box.querySelectorAll("*").forEach((el) => {
+    const tag = el.tagName;
+    if (tag === "PRE") {
+      el.setAttribute("style", theme.pre);
+      return;
+    }
+    if (tag === "CODE") {
+      const inPre = el.parentElement && el.parentElement.tagName === "PRE";
+      el.setAttribute("style", inPre ? theme.preCode : theme.code);
+      return;
+    }
+    const key = TAG_STYLE_KEY[tag];
+    if (key && theme[key]) {
+      const existing = el.getAttribute("style") || "";
+      el.setAttribute("style", theme[key] + existing);
+    }
+  });
+  return box.innerHTML;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* 生成样式                                                            */
+/* ------------------------------------------------------------------ */
+
+const cache = new Map();
+
+export function clearThemeCache() {
+  cache.clear();
+}
+
+export function makeDraftTheme(partial = {}) {
+  return normalize(
+    {
+      ...DEFAULT_THEMES[0],
+      id: newThemeId(),
+      name: "新主题",
+      note: "",
+      custom: true,
+      ...partial
+    },
+    DEFAULT_THEMES[0]
+  );
+}
+
+function withAlpha(hex, alpha) {
+  const h = cleanHex(hex, "#000000").slice(1);
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+const round1 = (n) => Math.round(n * 10) / 10;
+
+function quoteStyle(cfg) {
+  const size = round1(cfg.size - 1);
+  if (cfg.quote === "line") {
+    return `margin:0 0 18px;padding:2px 0 2px 14px;border-left:2px solid #d8d3c8;color:#6f6a60;font-size:${size}px;line-height:1.8;`;
+  }
+  if (cfg.quote === "block") {
+    return `margin:0 0 22px;padding:18px 20px;background:#faf8f4;border-radius:6px;color:#5f594f;font-size:${size}px;line-height:1.9;`;
+  }
+  return `margin:0 0 20px;padding:14px 16px;background:#f7f7f5;border-left:3px solid #d9d9d6;color:#6b6b6b;font-size:${size}px;line-height:1.85;`;
+}
+
+function codeTokens(cfg) {
+  if (cfg.codeDark) {
+    return {
+      inline: "background:rgba(135, 131, 120, 0.15);color:#eb5757;",
+      pre: `background:${cfg.structure === "magazine" ? "#16181c" : "#1e2126"};color:#e6edf3;`,
+      preCode: "color:#e6edf3;",
+      codeSize: 13
+    };
+  }
+  return {
+    inline:
+      cfg.structure === "magazine"
+        ? "background:#f2efe8;color:#a3422f;"
+        : "background:#f4f3f0;color:#444;",
+    pre: "background:#f7f6f3;color:#333;",
+    preCode: "color:#333;",
+    codeSize: 12.5
+  };
+}
+
+function tableStyle(cfg) {
+  if (cfg.structure === "magazine") {
+    return {
+      table: "width:100%;border-collapse:collapse;margin:0 0 24px;font-size:13.5px;",
+      th: `border-bottom:2px solid ${cfg.heading};padding:8px 10px;text-align:left;font-weight:700;`,
+      td: "border-bottom:1px solid #eae5da;padding:8px 10px;"
+    };
+  }
+  if (cfg.structure === "plain") {
+    return {
+      table: "width:100%;border-collapse:collapse;margin:0 0 20px;font-size:13.5px;",
+      th: "border:1px solid #e6e2d9;padding:7px 9px;text-align:left;font-weight:600;background:#faf9f6;",
+      td: "border:1px solid #e6e2d9;padding:7px 9px;"
+    };
+  }
+  return {
+    table: "width:100%;border-collapse:collapse;margin:0 0 22px;font-size:13.5px;",
+    th: "border:1px solid #e9e9e7;background:#f7f7f5;padding:8px 10px;text-align:left;font-weight:600;",
+    td: "border:1px solid #e9e9e7;padding:8px 10px;"
+  };
+}
+
+function linkStyle(cfg) {
+  if (cfg.structure === "plain") return `color:${cfg.accent};text-decoration:underline;`;
+  if (cfg.structure === "magazine")
+    return `color:${cfg.accent};text-decoration:none;border-bottom:1px solid ${cfg.accent};`;
+  return `color:${cfg.accent};text-decoration:none;border-bottom:1px solid ${withAlpha(cfg.accent, 0.35)};`;
+}
+
+function horizontalRule(cfg) {
+  const color = cfg.structure === "plain" ? "#e6e2d9" : cfg.structure === "magazine" ? "#e8e2d7" : "#e9e9e7";
+  return `border:none;border-top:1px solid ${color};margin:${cfg.structure === "ink" ? 30 : 28}px 0;`;
+}
+
+/** 各骨架的间距/字重细节：默认值刻意和原来手写的三套保持一致 */
+const STRUCT_SPEC = {
+  ink: {
+    bodyLs: ".4px",
+    h1: { weight: 700, margin: "34px 0 18px", lh: 1.5, ls: ".2px" },
+    h2: { weight: 700, margin: "32px 0 16px" },
+    h3: { weight: 700, margin: "26px 0 12px", lh: 1.6 },
+    h4: { weight: 700, margin: "22px 0 10px" },
+    strong: 700,
+    p: { margin: "0 0 18px", ls: ".4px" },
+    list: { margin: "0 0 18px", pad: "1.45em" },
+    code: { pad: "2px 5px", radius: 3 },
+    pre: { margin: "0 0 22px", pad: "16px 18px", radius: 6 },
+    img: { margin: "24px auto" },
+    hr: 30
+  },
+  plain: {
+    bodyLs: ".3px",
+    h1: { weight: 600, margin: "30px 0 16px", lh: 1.5, ls: "" },
+    h2: { weight: 600, margin: "28px 0 14px" },
+    h3: { weight: 600, margin: "24px 0 10px", lh: "" },
+    h4: { weight: 600, margin: "20px 0 8px" },
+    strong: 700,
+    p: { margin: "0 0 16px", ls: "" },
+    list: { margin: "0 0 16px", pad: "1.4em" },
+    code: { pad: "1px 4px", radius: 2 },
+    pre: { margin: "0 0 20px", pad: "14px 16px", radius: 4 },
+    img: { margin: "20px auto" },
+    hr: 26
+  },
+  magazine: {
+    bodyLs: ".5px",
+    h1: { weight: 800, margin: "36px 0 22px", lh: 1.4, ls: "1px" },
+    h2: { weight: 800, margin: "34px 0 18px" },
+    h3: { weight: 700, margin: "28px 0 12px", lh: "" },
+    h4: { weight: 700, margin: "22px 0 10px" },
+    strong: 800,
+    p: { margin: "0 0 20px", ls: "" },
+    list: { margin: "0 0 20px", pad: "1.5em" },
+    code: { pad: "2px 6px", radius: 3 },
+    pre: { margin: "0 0 24px", pad: "18px 20px", radius: 10 },
+    img: { margin: "26px auto" },
+    hr: 32
+  }
+};
+
+/**
+ * 由配置生成完整的样式表（每个 key 都是可以直接写进 style="" 的字符串）
+ */
+export function buildStyles(input) {
+  const cfg = normalize(input, DEFAULT_THEMES[0]);
+  const spec = STRUCT_SPEC[cfg.structure] || STRUCT_SPEC.ink;
+  const s = cfg.size;
+  const lh = cfg.lineHeight;
+  const font = cfg.font === "serif" ? FONT_SERIF : FONT_SANS;
+  const [d1, d2, d3] = HEADING_OFFSETS[cfg.structure] || HEADING_OFFSETS.ink;
+  const code = codeTokens(cfg);
+  const table = tableStyle(cfg);
+  const h1 = round1(s + d1);
+  const h2 = round1(s + d2);
+  const h3 = round1(s + d3);
+  const centerHeadings = cfg.structure === "magazine" || cfg.align === "center";
+
+  return {
+    id: cfg.id,
+    name: cfg.name,
+    note: cfg.note,
+    accent: cfg.accent,
+    textColor: cfg.text,
+    body: `font-size:${s}px;line-height:${lh};color:${cfg.text};letter-spacing:${spec.bodyLs};font-family:${font};`,
+    h1: `font-size:${h1}px;font-weight:${spec.h1.weight};color:${cfg.heading};margin:${spec.h1.margin};${
+      centerHeadings ? "text-align:center;" : ""
+    }line-height:${spec.h1.lh};${spec.h1.ls ? `letter-spacing:${spec.h1.ls};` : ""}`,
+    h2: `font-size:${h2}px;font-weight:${spec.h2.weight};color:${cfg.heading};margin:${spec.h2.margin};${
+      cfg.structure === "ink" && cfg.align !== "center"
+        ? `padding-left:11px;border-left:4px solid ${cfg.heading};`
+        : ""
+    }${centerHeadings ? "text-align:center;" : ""}line-height:1.5;`,
+    h3:
+      cfg.structure === "magazine"
+        ? `font-size:${h3}px;font-weight:${spec.h3.weight};color:${cfg.heading};margin:${spec.h3.margin};padding-bottom:6px;border-bottom:2px solid ${cfg.heading};display:inline-block;`
+        : `font-size:${h3}px;font-weight:${spec.h3.weight};color:${
+            cfg.structure === "plain" ? cfg.heading : cfg.text
+          };margin:${spec.h3.margin};${spec.h3.lh ? `line-height:${spec.h3.lh};` : ""}`,
+    h4: `font-size:${s}px;font-weight:${spec.h4.weight};color:${
+      cfg.structure === "plain" ? cfg.heading : cfg.text
+    };margin:${spec.h4.margin};`,
+    p: `margin:${spec.p.margin};font-size:${s}px;line-height:${lh};color:${cfg.text};${
+      spec.p.ls ? `letter-spacing:${spec.p.ls};` : ""
+    }`,
+    blockquote: quoteStyle(cfg),
+    ul: `margin:${spec.list.margin};padding-left:${spec.list.pad};`,
+    ol: `margin:${spec.list.margin};padding-left:${spec.list.pad};`,
+    li: `margin:6px 0;font-size:${s}px;line-height:${round1(lh - 0.05)};color:${cfg.text};`,
+    a: linkStyle(cfg),
+    strong: `font-weight:${spec.strong};color:${cfg.heading};`,
+    em: `font-style:italic;${cfg.structure === "ink" ? "color:#5f5e5b;" : ""}`,
+    del: `color:${
+      cfg.structure === "plain" ? "#999999" : cfg.structure === "magazine" ? "#9a948a" : "#9b9a97"
+    };`,
+    code: `${code.inline}padding:${spec.code.pad};border-radius:${spec.code.radius}px;font-size:${
+      code.codeSize
+    }px;font-family:'SFMono-Regular',Consolas,Menlo,monospace;`,
+    pre: `margin:${spec.pre.margin};padding:${spec.pre.pad};${code.pre}border-radius:${spec.pre.radius}px;overflow-x:auto;font-size:13px;line-height:1.7;`,
+    preCode: `background:none;${code.preCode}padding:0;font-size:13px;line-height:1.7;font-family:'SFMono-Regular',Consolas,Menlo,monospace;white-space:pre-wrap;word-break:break-word;`,
+    img: `display:block;max-width:100%;height:auto;margin:${spec.img.margin};${
+      cfg.radius ? `border-radius:${cfg.radius}px;` : ""
+    }`,
+    hr: `border:none;border-top:1px solid ${
+      cfg.structure === "plain" ? "#e6e2d9" : cfg.structure === "magazine" ? "#e8e2d7" : "#e9e9e7"
+    };margin:${spec.hr}px 0;`,
+    table: table.table,
+    th: table.th,
+    td: table.td
+  };
+}
+
+/** 编辑器/预览/推送统一从这里取当前主题的样式（带缓存） */
+export function themeStyles(id) {
+  const key = String(id || "ink");
+  if (cache.has(key)) return cache.get(key);
+  const cfg = findTheme(key) || findTheme("ink") || DEFAULT_THEMES[0];
+  const styles = buildStyles(cfg);
+  cache.set(key, styles);
+  return styles;
+}
+
+/** 没有写说明时，用版式和字号兜底 */
+export function describeTheme(t) {
+  if (t.note) return t.note;
+  const s = STRUCTURES[t.structure];
+  return `${s ? s.short : "自定义"} · ${t.size}px`;
+}
+
+/** 给选择器用：不带样式字符串，只有元信息 */
+export function themeOptions() {
+  return listThemes().map((t) => ({
+    id: t.id,
+    name: t.name,
+    note: describeTheme(t),
+    structure: t.structure,
+    accent: t.accent,
+    text: t.text,
+    custom: !!t.custom
+  }));
+}
