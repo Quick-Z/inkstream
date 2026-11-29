@@ -1,6 +1,7 @@
 import { buildSegments, previewHtml, rewriteImageRefs, styleFor, applyStyles } from "./pipeline.js";
 import { editorHtmlFromMarkdown, markdownFromEditor } from "./richtext.js";
 import { searchSlash, rememberSlash } from "./slash.js";
+import { docxToDom } from "./docx.js";
 import { jobFraction } from "../shared/job.js";
 import { loadDoc, saveDoc, deleteDoc } from "./store.js";
 import { wipedSince } from "../shared/wipe.js";
@@ -1160,13 +1161,21 @@ async function handleFiles(fileList) {
   if (!files.length) return;
   const images = files.filter((f) => (f.type || "").startsWith("image/"));
   const mds = files.filter((f) => /\.(md|markdown|txt)$/i.test(f.name));
+  const docs = files.filter((f) => /\.docx$/i.test(f.name));
+
+  if (!mds.length && docs.length) {
+    await importDocx(docs[0], docs.length);
+    return;
+  }
 
   if (!mds.length) {
-    if (images.length) {
+    if (files.some((f) => /\.(doc|wps)$/i.test(f.name))) {
+      toast("暂不支持老版 Word（.doc / .wps），请在 Word 或 WPS 里「另存为」.docx 后再导入");
+    } else if (images.length) {
       await insertImages(images);
       toast(`已加入 ${images.length} 张图片`);
     } else {
-      toast("没有找到 .md 文件");
+      toast("没有找到可导入的文章（支持 .md / .txt / .docx）");
     }
     return;
   }
@@ -1177,21 +1186,7 @@ async function handleFiles(fileList) {
   const { markdown: text, matched } = rewriteImageRefs(rawText, added, imageRefMode());
   const title = guessTitle(mdFile.name, text);
 
-  const currentEmpty = !state.title.trim() && !state.markdown.trim() && !state.images.length;
-  if (currentEmpty) {
-    state.title = title;
-    state.markdown = text;
-    state.images = added;
-    imagesDirty = true;
-    els.titleInput.value = title;
-    renderEditorSurface();
-    render();
-    resetHistory();
-    await doSave(true);
-  } else {
-    await createArticle({ title, markdown: text, images: added, theme: getDefaultThemeId() });
-    imagesDirty = false;
-  }
+  await openImported({ title, markdown: text, images: added });
 
   const missing = missingImages(state.markdown, state.images);
   if (added.length) {
@@ -1199,6 +1194,71 @@ async function handleFiles(fileList) {
   } else {
     toast(`已导入《${state.title}》${mds.length > 1 ? "（只取了第一个 md）" : ""}`);
   }
+}
+
+/** 导入的文章：当前文稿是空的就直接填进来，否则新开一篇 */
+async function openImported({ title, markdown, images }) {
+  const currentEmpty = !state.title.trim() && !state.markdown.trim() && !state.images.length;
+  if (currentEmpty) {
+    state.title = title;
+    state.markdown = markdown;
+    state.images = images;
+    imagesDirty = true;
+    els.titleInput.value = title;
+    renderEditorSurface();
+    render();
+    resetHistory();
+    await doSave(true);
+  } else {
+    await createArticle({ title, markdown, images, theme: getDefaultThemeId() });
+    imagesDirty = false;
+  }
+}
+
+/**
+ * Word 导入：docx.js 把文档读成编辑区同构的 DOM，这里把里面的图片登记成编辑器图片，
+ * 再用和编辑区同一个序列化器转成 Markdown——编辑器语法是唯一标准，Word 的排版不带进来。
+ */
+async function importDocx(file, count = 1) {
+  toast(`正在转换《${file.name.replace(/\.docx$/i, "")}》…`);
+  let parsed;
+  try {
+    parsed = await docxToDom(await file.arrayBuffer());
+  } catch (err) {
+    console.error("[inkstream] docx 导入失败", err);
+    toast(`没能读取《${file.name}》：${(err && err.message) || "文件可能已损坏"}`);
+    return;
+  }
+  const { root, media, stats } = parsed;
+
+  const added = await collectImages(media.map((m) => new File([m.blob], m.name, { type: m.mime })));
+  const byPath = new Map(media.map((m, i) => [m.path, added[i]]));
+  root.querySelectorAll("img[data-media]").forEach((img) => {
+    const hit = byPath.get(img.getAttribute("data-media"));
+    img.removeAttribute("data-media");
+    if (!hit) {
+      img.remove();
+      return;
+    }
+    img.setAttribute("data-img-id", hit.id);
+    img.setAttribute("src", hit.dataUrl);
+    if (!img.getAttribute("alt")) img.setAttribute("alt", hit.filename.replace(/\.[a-z0-9]+$/i, ""));
+  });
+
+  const markdown = markdownFromEditor(root, added, imageRefMode());
+  const title = parsed.title || file.name.replace(/\.docx$/i, "").trim() || "未命名文稿";
+  if (!markdown.trim() && !added.length) {
+    toast(`《${title}》里没有读到正文`);
+    return;
+  }
+  await openImported({ title, markdown, images: added });
+
+  const notes = [];
+  if (added.length) notes.push(`${added.length} 张图片`);
+  if (stats.skippedImages) notes.push(`${stats.skippedImages} 张 EMF/WMF 等格式的图浏览器显示不了，已跳过`);
+  if (stats.skippedCharts) notes.push(`${stats.skippedCharts} 个图表 / SmartArt 没法转换，已跳过`);
+  if (count > 1) notes.push("一次只导入第一个 Word 文件");
+  toast(`已导入《${title}》${notes.length ? `：${notes.join("；")}` : ""}`);
 }
 
 function guessTitle(filename, markdown) {

@@ -36,7 +36,7 @@
               <span class="upload-ico">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h7l5 5v13H6z"/><path d="M13 3v5h5"/></svg>
               </span>
-              <span class="upload-text"><strong>选择文章</strong><em>.md / .markdown / .txt</em></span>
+              <span class="upload-text"><strong>选择文章</strong><em>Word（.docx）/ .md / .txt</em></span>
             </button>
             <button class="upload-item" data-upload="folder" role="menuitem">
               <span class="upload-ico">
@@ -105,7 +105,7 @@
           id="md-input"
           class="md-input hidden"
           spellcheck="false"
-          placeholder="# 从这里开始写&#10;&#10;也可以把 Markdown 文件（连带图片所在文件夹）直接拖进来。&#10;写完点右上角「推送到草稿」，文章会落进各平台的草稿箱，不会发布。"
+          placeholder="# 从这里开始写&#10;&#10;也可以把 Word（.docx）或 Markdown 文件（连带图片所在文件夹）直接拖进来。&#10;写完点右上角「推送到草稿」，文章会落进各平台的草稿箱，不会发布。"
         ></textarea>
       </section>
 
@@ -172,7 +172,7 @@
 
     <div id="toast" class="toast hidden"></div>
 
-    <input id="file-input" type="file" accept=".md,.markdown,.txt,image/*" multiple hidden />
+    <input id="file-input" type="file" accept=".docx,.doc,.wps,.md,.markdown,.txt,image/*" multiple hidden />
     <input id="folder-input" type="file" webkitdirectory multiple hidden />
     <input id="image-input" type="file" accept="image/*" multiple hidden />
 

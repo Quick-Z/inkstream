@@ -160,10 +160,75 @@ function serializeBlocks(root, index, mode) {
   return parts.join("\n\n");
 }
 
+/* 行内的 <br> 先记成一个占位符，到块这一层再决定怎么落：
+ * 段落 / 列表项里是 Markdown 硬换行（"\" + 换行，渲染出来真的换行），首尾的（编辑器给空行垫的）直接去掉；
+ * 标题和表格单元格里只能是一行，换成空格。 */
+const BR_MARK = "\uE000";
+
+function finishLines(text, joiner = "\\\n", escapeStarts = false) {
+  const parts = text.replace(/^[\s\uE000]+|[\s\uE000]+$/g, "").split(/[ \t\n]*\uE000[ \t\n]*/);
+  return parts.map((part) => (escapeStarts ? part.split("\n").map(escapeLineStart).join("\n") : part)).join(joiner);
+}
+
+/* ---------------- 转义：编辑区里是什么字，存下来就还是什么字 ---------------- */
+
+/** 正文文字里的 Markdown 符号转义（* ` [ ] \\ ~~ 以及不在词中间的 _） */
+function escapeText(s) {
+  return s
+    .replace(/[\\`*[\]]/g, "\\$&")
+    .replace(/~~/g, "\\~\\~")
+    .replace(/&(?=#?[a-z0-9]+;)/gi, "\\&")
+    .replace(/_/g, (m, i, str) =>
+      /[\p{L}\p{N}]/u.test(str[i - 1] || "") && /[\p{L}\p{N}]/u.test(str[i + 1] || "") ? "_" : "\\_"
+    );
+}
+
+function textOut(raw) {
+  // \u200b 是编辑器在行内格式后面垫的零宽空格，不进正文
+  return escapeText(raw.replace(/\u00a0/g, " ").replace(/\u200b/g, ""));
+}
+
+/** 行首碰巧是块标记的文字（"- "、"1. "、"# "、"> "、"---"、"==="）：转义，免得被当成列表 / 标题 / 分隔线 */
+function escapeLineStart(line) {
+  if (/^\s*-(\s*-){2,}\s*$/.test(line) || /^\s*=+\s*$/.test(line)) return line.replace(/[-=]/, "\\$&");
+  return line
+    .replace(/^(\s*)(#{1,6}|[>+-])(?=\s|$)/, "$1\\$2")
+    .replace(/^(\s*)(\d{1,9})([.)])(?=\s|$)/, "$1$2\\$3");
+}
+
+/**
+ * 粗体 / 斜体 / 删除线：首尾的空白和标点挪到符号外面。
+ * 「**注意：**后面」在 Markdown 里认不出来（收尾的 ** 前面是标点、后面紧跟着字），挪成「**注意**：后面」就稳了。
+ */
+function wrapMark(el, mark, index, mode) {
+  const clone = el.cloneNode(true);
+  let lead = "";
+  let trail = "";
+  const first = clone.firstChild;
+  if (first && first.nodeType === Node.TEXT_NODE) {
+    const m = first.nodeValue.match(/^[\s\p{P}\u00a0\u200b]+/u);
+    if (m) {
+      lead = m[0];
+      first.nodeValue = first.nodeValue.slice(m[0].length);
+    }
+  }
+  const last = clone.lastChild;
+  if (last && last.nodeType === Node.TEXT_NODE) {
+    const m = last.nodeValue.match(/[\s\p{P}\u00a0\u200b]+$/u);
+    if (m) {
+      trail = m[0];
+      last.nodeValue = last.nodeValue.slice(0, last.nodeValue.length - m[0].length);
+    }
+  }
+  const body = inline(clone, index, mode);
+  const core = body.replace(/\uE000/g, "").trim() ? `${mark}${body}${mark}` : body;
+  return textOut(lead) + core + textOut(trail);
+}
+
 function serializeBlock(node, index, mode) {
   if (node.nodeType === Node.TEXT_NODE) {
-    const text = node.nodeValue.replace(/\u00a0/g, " ").replace(/\u200b/g, "");
-    return text.trim() ? text : null;
+    const text = textOut(node.nodeValue).trim();
+    return text ? escapeLineStart(text) : null;
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return null;
 
@@ -172,13 +237,13 @@ function serializeBlock(node, index, mode) {
 
   if (/^H[1-6]$/.test(tag)) {
     const level = Number(tag[1]);
-    const body = inline(node, index, mode).trim();
+    const body = finishLines(inline(node, index, mode), " ").replace(/\n/g, " ");
     if (!body) return null;
     return `${"#".repeat(level)} ${body}`;
   }
 
   if (tag === "P" || tag === "DIV" || tag === "FIGURE") {
-    return inline(node, index, mode).trim() || null;
+    return finishLines(inline(node, index, mode), "\\\n", true) || null;
   }
 
   if (tag === "BLOCKQUOTE") {
@@ -191,7 +256,7 @@ function serializeBlock(node, index, mode) {
   }
 
   if (tag === "UL" || tag === "OL") {
-    return serializeList(node, index, mode, 0) || null;
+    return serializeList(node, index, mode, "") || null;
   }
 
   if (tag === "PRE") {
@@ -204,12 +269,13 @@ function serializeBlock(node, index, mode) {
 
   if (tag === "TABLE") return serializeTable(node, index, mode) || null;
 
-  return inline(node, index, mode).trim() || null;
+  return finishLines(inline(node, index, mode), "\\\n", true) || null;
 }
 
-function serializeList(list, index, mode, depth) {
+/** pad：这一层列表前面的缩进。子列表要缩到父项内容的起点（"- " 是 2 格，"10. " 是 4 格），
+ *  否则有序列表下面的子项会被当成新列表 */
+function serializeList(list, index, mode, pad) {
   const ordered = list.tagName === "OL";
-  const pad = "  ".repeat(depth);
   const lines = [];
   // 有序列表保留起始序号（<ol start="3">）
   let seq = ordered ? Math.max(0, (parseInt(list.getAttribute("start"), 10) || 1) - 1) : 0;
@@ -231,10 +297,12 @@ function serializeList(list, index, mode, depth) {
     let marker = ordered ? `${seq}. ` : "- ";
     if (checked != null) marker = `- [${checked === "true" ? "x" : " "}] `;
 
-    const body = inline(contentNode, index, mode).trim();
+    const width = ordered && checked == null ? `${seq}. `.length : 2;
+    const childPad = pad + " ".repeat(width);
+    const body = finishLines(inline(contentNode, index, mode), "\\\n" + childPad, true);
     lines.push(pad + marker + body);
 
-    for (const child of nested) lines.push(serializeList(child, index, mode, depth + 1));
+    for (const child of nested) lines.push(serializeList(child, index, mode, childPad));
   }
 
   return lines.join("\n");
@@ -245,7 +313,7 @@ function serializeTable(table, index, mode) {
     [...tr.children]
       .filter((c) => c.tagName === "TH" || c.tagName === "TD")
       .map((c) =>
-        inline(c, index, mode)
+        finishLines(inline(c, index, mode), " ")
           .replace(/\n/g, " ")
           .replace(/\|/g, "\\|")
           .trim()
@@ -269,36 +337,35 @@ function inline(node, index, mode) {
   let out = "";
   for (const child of [...node.childNodes]) {
     if (child.nodeType === Node.TEXT_NODE) {
-      // \u200b 是编辑器在行内格式后面垫的零宽空格，不进正文
-      out += child.nodeValue.replace(/\u00a0/g, " ").replace(/\u200b/g, "");
+      out += textOut(child.nodeValue);
       continue;
     }
     if (child.nodeType !== Node.ELEMENT_NODE) continue;
 
     const tag = child.tagName;
     if (tag === "BR") {
-      out += "\n";
+      out += BR_MARK;
       continue;
     }
     if (tag === "STRONG" || tag === "B") {
-      const body = inline(child, index, mode);
-      out += body.trim() ? `**${body}**` : body;
+      out += wrapMark(child, "**", index, mode);
       continue;
     }
     if (tag === "EM" || tag === "I") {
-      const body = inline(child, index, mode);
-      out += body.trim() ? `*${body}*` : body;
+      out += wrapMark(child, "*", index, mode);
       continue;
     }
     if (tag === "DEL" || tag === "S" || tag === "STRIKE") {
-      out += `~~${inline(child, index, mode)}~~`;
+      out += wrapMark(child, "~~", index, mode);
       continue;
     }
     if (tag === "CODE") {
       if (child.closest("pre")) {
-        out += inline(child, index, mode);
+        out += child.textContent;
       } else {
-        out += "`" + child.textContent + "`";
+        // 代码里本身有反引号：外面用两个，并且两头留空格
+        const code = child.textContent.replace(/\u200b/g, "");
+        out += code.includes("`") ? "`` " + code + " ``" : "`" + code + "`";
       }
       continue;
     }
