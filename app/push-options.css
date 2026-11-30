@@ -86,6 +86,14 @@
   align-items: center;
   gap: 6px 10px;
 }
+.po-linkmode.is-note {
+  align-items: baseline;
+}
+.po-link-note {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--faint);
+}
 .po-label {
   font-size: 11px;
   color: var(--sub);

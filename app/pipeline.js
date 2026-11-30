@@ -108,11 +108,14 @@ function inlineFragment(children) {
 
 const LINK_MODES = ["keep", "footnote", "text"];
 
-/** 公众号站内链接（mp.weixin.qq.com）在正文里可以点，原样保留 */
-function isWechatHref(href) {
+/** 默认视为平台站内链接的域名（公众号） */
+const DEFAULT_INTERNAL_HOSTS = ["mp.weixin.qq.com", "weixin.qq.com"];
+
+/** 平台站内链接原样保留；hosts 由调用方按平台传入 */
+function isInternalHref(href, hosts = DEFAULT_INTERNAL_HOSTS) {
   try {
     const host = new URL(String(href || "")).hostname.toLowerCase();
-    return host === "mp.weixin.qq.com" || host.endsWith(".mp.weixin.qq.com");
+    return (hosts || DEFAULT_INTERNAL_HOSTS).some((h) => host === h || host.endsWith("." + h));
   } catch (e) {
     return false;
   }
@@ -161,7 +164,7 @@ function matchLinkClose(children, i) {
  * mp.weixin.qq.com 的链接两种模式都原样保留
  * @returns {Array<{n:number, text:string, href:string}>}
  */
-function rewriteLinkTokens(tokens, mode, supStyle) {
+function rewriteLinkTokens(tokens, mode, supStyle, internalHosts = DEFAULT_INTERNAL_HOSTS) {
   const refs = [];
   if (mode !== "footnote" && mode !== "text") return refs;
   const byHref = new Map();
@@ -181,7 +184,7 @@ function rewriteLinkTokens(tokens, mode, supStyle) {
       }
       const href = c.attrGet("href") || "";
       const inner = children.slice(i + 1, end);
-      if (isWechatHref(href)) {
+      if (isInternalHref(href, internalHosts)) {
         out.push(...children.slice(i, end + 1));
         i = end;
         continue;
@@ -247,7 +250,8 @@ function supStyleFor(theme) {
  * 推送面板的导流自查用：正文里可点的外链（不含 mp.weixin.qq.com）和正文纯文本
  * @returns {{links: Array<{href:string,text:string,bare:boolean}>, text: string}}
  */
-function inspectLinks(markdown) {
+function inspectLinks(markdown, options = {}) {
+  const internalHosts = Array.isArray(options.internalHosts) ? options.internalHosts : DEFAULT_INTERNAL_HOSTS;
   const tokens = md.parse(markdown || "", {});
   const links = [];
   const parts = [];
@@ -263,7 +267,7 @@ function inspectLinks(markdown) {
       const c = children[i];
       if (c.type !== "link_open") continue;
       const href = c.attrGet("href") || "";
-      if (!/^https?:\/\//i.test(href) || isWechatHref(href)) continue;
+      if (!/^https?:\/\//i.test(href) || isInternalHref(href, internalHosts)) continue;
       const end = matchLinkClose(children, i);
       const text = plainOfChildren(children.slice(i + 1, end < 0 ? children.length : end)).trim();
       links.push({
@@ -307,8 +311,11 @@ function buildSegments(markdown, images, themeId = "ink", options = {}) {
   const tokens = md.parse(markdown || "", {});
   const segments = [];
   const linkMode = LINK_MODES.includes(options && options.linkMode) ? options.linkMode : "keep";
+  const internalHosts = Array.isArray(options && options.internalHosts)
+    ? options.internalHosts
+    : DEFAULT_INTERNAL_HOSTS;
   const theme = linkMode === "footnote" ? themeStyles(themeId) : null;
-  const refs = rewriteLinkTokens(tokens, linkMode, theme ? supStyleFor(theme) : "");
+  const refs = rewriteLinkTokens(tokens, linkMode, theme ? supStyleFor(theme) : "", internalHosts);
 
   // 先把 Markdown 里的本地图片引用统一换成占位符
   const scanned = scanImages(markdown, images);

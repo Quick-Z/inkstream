@@ -18,6 +18,15 @@ import { titleLimit, titleLimitSource, titleLength, NO_TITLE_FIELD } from "../sh
 const LINK_MODE_KEY = "inkstream:wechat-link-mode";
 const OVERRIDE_PREFIX = "inkstream:title-overrides:";
 
+/** 平台站内链接：这些域名原样保留，其他外链转成文末引用 */
+export const PLATFORM_LINK_HOSTS = {
+  wechat: ["mp.weixin.qq.com", "weixin.qq.com"],
+  toutiao: ["toutiao.com"]
+};
+
+/** 长文推送时自动处理外链的平台（编辑器里保持原样，只改推送变体） */
+export const EXTERNAL_LINK_PLATFORMS = ["wechat", "toutiao"];
+
 export const WECHAT_LINK_MODES = [
   { id: "keep", label: "保留" },
   { id: "footnote", label: "转文末引用" },
@@ -106,26 +115,35 @@ export function titleVariants(selected, title, docId) {
 }
 
 /**
- * 公众号版正文：按记住的外链模式重新生成 segments；保留模式返回 null（沿用主 payload）
+ * 公众号 / 头条号版正文：外链转成上标 [n] + 文末参考链接。
+ * 编辑器里的原稿不动，只作用于推送时这一份。
  * @param {{markdown:string, images:Array, theme:string, buildSegments:Function}} article
+ * @param {"wechat"|"toutiao"} platformId
  */
-export function wechatLinkVariant(article, mode = getWechatLinkMode()) {
-  if (mode === "keep" || !article || typeof article.buildSegments !== "function") return null;
-  const built = article.buildSegments(article.markdown, article.images, article.theme, { linkMode: mode });
+export function externalLinkVariant(article, platformId) {
+  const hosts = PLATFORM_LINK_HOSTS[platformId];
+  if (!article || typeof article.buildSegments !== "function" || !hosts) return null;
+  const built = article.buildSegments(article.markdown, article.images, article.theme, {
+    linkMode: "footnote",
+    internalHosts: hosts
+  });
   return { segments: slimSegments(built.segments) };
 }
 
 /**
  * @param {{selected: string[], title: string, docId: string|null,
  *          article?: {markdown: string, images: Array, theme: string, buildSegments: Function}}} opts
- *   article 只在长文页传（buildSegments 取自 pipeline.js）；有它且勾了公众号时才生成公众号外链变体
+ *   article 只在长文页传（buildSegments 取自 pipeline.js）；公众号和头条号会自动生成外链变体
  * @returns {object|null} payload.variants
  */
 export function buildPushVariants({ selected, title, docId, article }) {
   const variants = titleVariants(selected, title, docId);
-  if (article && (selected || []).includes("wechat")) {
-    const wx = wechatLinkVariant(article);
-    if (wx) variants.wechat = { ...(variants.wechat || {}), ...wx };
+  if (article) {
+    for (const platformId of EXTERNAL_LINK_PLATFORMS) {
+      if (!(selected || []).includes(platformId)) continue;
+      const ext = externalLinkVariant(article, platformId);
+      if (ext) variants[platformId] = { ...(variants[platformId] || {}), ...ext };
+    }
   }
   return Object.keys(variants).length ? variants : null;
 }
@@ -181,13 +199,17 @@ export function createPushOptions(ctx) {
   const pipe = ctx.pipeline || null;
   const isArticle = !!(ctx.getArticle && pipe && typeof pipe.buildSegments === "function");
   let scanSeq = 0;
-  // 长文页：公众号的导流自查默认扫正文（外链按可点链接计数，不含 mp.weixin.qq.com）
+  // 长文页：公众号 / 头条号的导流自查默认扫正文（外链按可点击链接计数，不含各自站内链接）
   const scan = { ...(ctx.scan || {}) };
-  if (isArticle && !scan.wechat && typeof pipe.inspectLinks === "function") {
-    scan.wechat = () => {
-      const r = pipe.inspectLinks(ctx.getArticle().markdown);
-      return { text: r.text, links: r.links.length };
-    };
+  if (isArticle && typeof pipe.inspectLinks === "function") {
+    for (const platformId of EXTERNAL_LINK_PLATFORMS) {
+      if (scan[platformId]) continue;
+      const hosts = PLATFORM_LINK_HOSTS[platformId];
+      scan[platformId] = () => {
+        const r = pipe.inspectLinks(ctx.getArticle().markdown, { internalHosts: hosts });
+        return { text: r.text, links: r.links.length };
+      };
+    }
   }
 
   function sync() {
@@ -234,7 +256,7 @@ export function createPushOptions(ctx) {
       extra.appendChild(wrap);
     }
 
-    if (isArticle && id === "wechat") extra.appendChild(buildLinkMode(extra, id));
+    if (isArticle && EXTERNAL_LINK_PLATFORMS.includes(id)) extra.appendChild(buildLinkNotice(id));
     if (scan[id]) extra.appendChild(el("div", "po-drain"));
     return extra;
   }
@@ -278,35 +300,16 @@ export function createPushOptions(ctx) {
     }
   }
 
-  function buildLinkMode(extra, id) {
-    const row = el("div", "po-linkmode");
-    row.appendChild(el("span", "po-label", "公众号外链"));
-    const seg = el("div", "mode-switch po-seg");
-    seg.setAttribute("role", "radiogroup");
-    const current = getWechatLinkMode();
-    WECHAT_LINK_MODES.forEach((m) => {
-      const btn = el("button", m.id === current ? "active" : "", m.label);
-      btn.type = "button";
-      btn.dataset.mode = m.id;
-      btn.setAttribute("role", "radio");
-      btn.setAttribute("aria-checked", String(m.id === current));
-      btn.addEventListener("click", () => {
-        setWechatLinkMode(m.id);
-        seg.querySelectorAll("button").forEach((b) => {
-          const on = b.dataset.mode === m.id;
-          b.classList.toggle("active", on);
-          b.setAttribute("aria-checked", String(on));
-        });
-        if (extra.querySelector(".po-drain")) refreshScan(extra, id);
-      });
-      seg.appendChild(btn);
-    });
-    row.appendChild(seg);
-
-    const preview = el("button", "link-btn po-preview-btn", "预览公众号版");
-    preview.type = "button";
-    preview.addEventListener("click", () => openWechatPreview());
-    row.appendChild(preview);
+  function buildLinkNotice(id) {
+    const row = el("div", "po-linkmode is-note");
+    row.appendChild(el("span", "po-label", id === "wechat" ? "公众号外链" : "头条号外链"));
+    row.appendChild(
+      el(
+        "span",
+        "po-link-note",
+        "平台不允许外链：推送时会在链接后加 [n]，并在文末整理参考链接"
+      )
+    );
     return row;
   }
 
@@ -333,14 +336,8 @@ export function createPushOptions(ctx) {
     const parts = [urlWord];
     if (mod) parts.push(`疑似微信号/二维码字样 ${idHits.length} 处`);
     let tail = "";
-    if (isArticle && id === "wechat" && urlCount) {
-      const mode = getWechatLinkMode();
-      tail =
-        mode === "footnote"
-          ? "，推送时转成文末引用"
-          : mode === "text"
-          ? "，推送时只留链接文字"
-          : "，公众号正文外链点不开，也可能影响推荐";
+    if (isArticle && EXTERNAL_LINK_PLATFORMS.includes(id) && urlCount) {
+      tail = "，推送时转成文末引用并放到页尾";
     }
     box.textContent = `导流自查：${parts.join(" · ")}${tail}${mod ? "" : "（导流扫描模块没加载上）"}`;
     box.classList.toggle("has-hits", !!(urlCount || idHits.length));
