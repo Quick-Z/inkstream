@@ -231,6 +231,9 @@ function renderRich() {
   els.wysiwyg.innerHTML = applyStyles(raw, state.theme) || "<p><br></p>";
   els.wysiwyg.setAttribute("style", themeStyles(state.theme).body);
   if (!els.wysiwyg.firstChild) els.wysiwyg.innerHTML = "<p><br></p>";
+  els.wysiwyg.querySelectorAll("a[href]").forEach((a) => {
+    if (!a.getAttribute("title")) a.setAttribute("title", "双击编辑链接");
+  });
   updateEmptyState();
 }
 
@@ -388,6 +391,7 @@ function applyTagStyle(el) {
   const inPre = el.parentElement && el.parentElement.tagName === "PRE";
   const style = styleFor(el.tagName, state.theme, { inPre });
   if (style) el.setAttribute("style", style);
+  if (el.tagName === "A" && !el.getAttribute("title")) el.setAttribute("title", "双击编辑链接");
 }
 
 /* ------------------------------------------------------------------ */
@@ -2660,6 +2664,29 @@ function initEditorEnhancements() {
   rich.addEventListener("compositionend", onRichCompositionEnd);
   rich.addEventListener("mouseup", () => setTimeout(updateBubble, 10));
   rich.addEventListener("keyup", () => setTimeout(updateBubble, 10));
+  // 已有链接：悬停出现「URL + 编辑」浮条（Notion 式）
+  rich.addEventListener("mouseover", (e) => {
+    const a = linkElementAt(e.target);
+    if (!a || linkDialog) return;
+    if (e.relatedTarget && a.contains(e.relatedTarget)) return;
+    clearTimeout(linkPillTimer);
+    showLinkPill(a);
+  });
+  rich.addEventListener("mouseout", (e) => {
+    const a = linkElementAt(e.target);
+    if (!a) return;
+    if (e.relatedTarget && (a.contains(e.relatedTarget) || (linkPill && linkPill.contains(e.relatedTarget)))) return;
+    scheduleHideLinkPill();
+  });
+  // 双击链接打开编辑弹窗；单击仍按正常光标编辑文字
+  rich.addEventListener("dblclick", (e) => {
+    const a = linkElementAt(e.target);
+    if (!a) return;
+    e.preventDefault();
+    hideBubble();
+    hideLinkPill();
+    openLinkDialog({ anchor: a });
+  });
   rich.addEventListener("focus", updateEmptyState);
   rich.addEventListener("blur", () => {
     hideBubble();
@@ -2668,6 +2695,7 @@ function initEditorEnhancements() {
   });
   rich.addEventListener("scroll", () => {
     hideBubble();
+    hideLinkPill();
     if (!slash.open || !slash.rich) return;
     // 斜杠那行滚出编辑区就收起，否则跟着走
     const box = rich.getBoundingClientRect();
@@ -2703,10 +2731,14 @@ function initEditorEnhancements() {
     if (!els.slashMenu.contains(e.target)) closeSlash();
     const inRich = els.wysiwyg.contains(e.target);
     if (!els.bubbleBar.contains(e.target) && e.target !== ta && !inRich) hideBubble();
+    if (!linkPill || !linkPill.contains(e.target)) {
+      if (!linkDialog || !linkDialog.pop.contains(e.target)) hideLinkPill();
+    }
   });
 
   window.addEventListener("resize", () => {
     hideBubble();
+    hideLinkPill();
     closeSlash();
   });
 
@@ -2764,7 +2796,6 @@ function wrapInline(tagName) {
   if (!sel.rangeCount) return;
   const range = sel.getRangeAt(0);
   const el = document.createElement(tagName);
-  if (tagName === "a") el.setAttribute("href", "https://");
   applyTagStyle(el);
 
   if (range.collapsed) {
@@ -2782,6 +2813,318 @@ function wrapInline(tagName) {
   const r = document.createRange();
   r.selectNodeContents(el);
   sel.addRange(r);
+}
+
+/* ---------------- 链接：文案和 URL 都能改 ---------------- */
+
+let linkDialog = null;
+let linkPill = null;
+let linkPillAnchor = null;
+let linkPillTimer = null;
+
+function linkElementAt(node) {
+  const el = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+  return el && el.closest ? el.closest("a[href]") : null;
+}
+
+/** 当前选区是否落在同一个链接里（光标在链接里也算） */
+function linkInSelection() {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return null;
+  const range = sel.getRangeAt(0);
+  const anchor = linkElementAt(range.startContainer);
+  if (!anchor) return null;
+  if (range.collapsed) return anchor;
+  return anchor.contains(range.endContainer) ? anchor : null;
+}
+
+function safeLinkHref(raw) {
+  let href = String(raw || "").trim();
+  if (!href || /\s/.test(href)) return "";
+  // 不允许脚本类链接；普通网址没写协议就补 https://
+  if (/^(javascript|data|vbscript):/i.test(href)) return "";
+  if (/^(https?:\/\/|mailto:|tel:|#|\/)/i.test(href)) {
+    return /^https?:\/\/$/i.test(href) ? "" : href;
+  }
+  if (/^[\w.-]+\.[a-z]{2,}(?:[/:?#]|$)/i.test(href)) return "https://" + href;
+  return "";
+}
+
+/* ---------- 已有链接的悬停浮条（Notion 式：URL + 编辑） ---------- */
+
+function ensureLinkPill() {
+  if (linkPill) return linkPill;
+  const el = document.createElement("div");
+  el.className = "link-pill hidden";
+  el.innerHTML = `
+    <button type="button" class="link-pill-url" data-act="open">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
+      <span></span>
+    </button>
+    <button type="button" class="link-pill-edit" data-act="edit">编辑</button>`;
+  el.addEventListener("mouseenter", () => clearTimeout(linkPillTimer));
+  el.addEventListener("mouseleave", hideLinkPill);
+  el.querySelector('[data-act="open"]').addEventListener("click", () => {
+    const href = linkPillAnchor && linkPillAnchor.getAttribute("href");
+    if (href) window.open(href, "_blank", "noopener");
+  });
+  el.querySelector('[data-act="edit"]').addEventListener("click", () => {
+    const anchor = linkPillAnchor;
+    hideLinkPill();
+    if (anchor) openLinkDialog({ anchor });
+  });
+  document.body.appendChild(el);
+  linkPill = el;
+  return el;
+}
+
+function hideLinkPill() {
+  clearTimeout(linkPillTimer);
+  if (linkPill) linkPill.classList.add("hidden");
+  linkPillAnchor = null;
+}
+
+function showLinkPill(anchor) {
+  if (!anchor || linkDialog) return;
+  const el = ensureLinkPill();
+  linkPillAnchor = anchor;
+  const href = anchor.getAttribute("href") || "";
+  el.querySelector("span").textContent = href || "链接";
+  el.classList.remove("hidden");
+  const r = anchor.getBoundingClientRect();
+  const w = el.offsetWidth || 240;
+  const h = el.offsetHeight || 30;
+  const left = Math.min(Math.max(12, r.left), window.innerWidth - w - 12);
+  let top = r.bottom + 6;
+  if (top + h > window.innerHeight - 12) top = Math.max(12, r.top - h - 6);
+  el.style.left = `${left}px`;
+  el.style.top = `${top}px`;
+}
+
+function scheduleHideLinkPill(delay = 800) {
+  clearTimeout(linkPillTimer);
+  linkPillTimer = setTimeout(hideLinkPill, delay);
+}
+
+function openLinkDialog(args = {}) {
+  if (linkDialog) linkDialog.close();
+  hideLinkPill();
+
+  const sel = window.getSelection();
+  const anchor = args.anchor || linkInSelection();
+  let range = null;
+  let selected = "";
+  let originalHref = "";
+  let originalText = "";
+
+  if (anchor) {
+    originalHref = anchor.getAttribute("href") || "";
+    originalText = anchor.textContent || "";
+  } else {
+    if (!sel || !sel.rangeCount || !els.wysiwyg.contains(sel.anchorNode)) {
+      toast("先把光标放在正文里，或者选中一段文字");
+      return null;
+    }
+    range = sel.getRangeAt(0).cloneRange();
+    selected = range.toString().trim();
+  }
+
+  let created = null;
+  let draftText = anchor ? originalText : selected || "链接文字";
+  let draftHref = anchor ? originalHref : "";
+  let historyDone = false;
+
+  const pop = document.createElement("div");
+  pop.className = "link-pop";
+  pop.setAttribute("role", "dialog");
+  pop.setAttribute("aria-label", anchor ? "编辑链接" : "插入链接");
+  pop.innerHTML = `
+    <label class="link-pop-field">
+      <span>页面或 URL</span>
+      <input class="link-pop-input" data-field="url" type="text" maxlength="2000" spellcheck="false" placeholder="粘贴链接或输入网址" />
+    </label>
+    <label class="link-pop-field">
+      <span>链接标题</span>
+      <input class="link-pop-input" data-field="text" type="text" maxlength="200" spellcheck="false" placeholder="链接文字" />
+    </label>
+    <p class="link-pop-error" hidden></p>
+    <div class="link-pop-foot">
+      <button type="button" class="link-pop-remove">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9.5 7V5.4c0-.8.6-1.4 1.4-1.4h2.2c.8 0 1.4.6 1.4 1.4V7"/><path d="m6.5 7 .8 12.1c0 .8.7 1.4 1.5 1.4h6.4c.8 0 1.5-.6 1.5-1.4L17.5 7"/><path d="M10.2 11v6"/><path d="M13.8 11v6"/></svg>
+        移除链接
+      </button>
+      <span class="link-pop-hint">Enter 保存 · Esc 取消</span>
+    </div>`;
+  document.body.appendChild(pop);
+
+  const urlField = pop.querySelector('[data-field="url"]');
+  const titleField = pop.querySelector('[data-field="text"]');
+  const errorEl = pop.querySelector(".link-pop-error");
+  const removeBtn = pop.querySelector(".link-pop-remove");
+  urlField.value = draftHref;
+  titleField.value = draftText;
+  removeBtn.hidden = !anchor && !created;
+
+  const showError = (text) => {
+    errorEl.textContent = text;
+    errorEl.classList.toggle("hidden", !text);
+  };
+
+  const touchHistory = () => {
+    if (historyDone) return;
+    commitHistory();
+    historyDone = true;
+  };
+
+  const ensureCreated = () => {
+    if (anchor) return anchor;
+    if (created) return created;
+    if (!range || !els.wysiwyg.contains(range.startContainer)) return null;
+    const a = document.createElement("a");
+    a.setAttribute("href", draftHref || "https://");
+    a.textContent = draftText || draftHref || "链接文字";
+    applyTagStyle(a);
+    range.deleteContents();
+    range.insertNode(a);
+    created = a;
+    removeBtn.hidden = false;
+    return a;
+  };
+
+  /** URL 改了才动 href；新链接在第一次拿到合法 URL 时才真正插入 */
+  const applyUrl = () => {
+    const raw = urlField.value.trim();
+    if (!raw) {
+      showError("请填写链接地址");
+      return false;
+    }
+    const href = safeLinkHref(raw);
+    if (!href) {
+      showError("链接地址格式不对：支持 http(s)://、mailto: 和 #锚点。");
+      return false;
+    }
+    showError("");
+    draftHref = href;
+    if (!anchor && !created) {
+      const a = ensureCreated();
+      if (!a) {
+        showError("选区已经丢失，请关掉后重新选中文字。");
+        return false;
+      }
+      a.setAttribute("href", href);
+    } else {
+      touchHistory();
+      (anchor || created).setAttribute("href", href);
+    }
+    return true;
+  };
+
+  const applyText = () => {
+    const text = titleField.value.trim();
+    if (!text) return;
+    draftText = text;
+    const target = anchor || created;
+    if (!target) return;
+    if ((target.textContent || "").trim() === text) return;
+    touchHistory();
+    target.textContent = text;
+  };
+
+  urlField.addEventListener("input", () => {
+    // 已有链接：合法就实时更新；新链接：合法时才插入
+    const raw = urlField.value.trim();
+    if (!raw) {
+      showError("");
+      return;
+    }
+    applyUrl();
+  });
+  titleField.addEventListener("input", applyText);
+
+  const position = () => {
+    const rect = anchor
+      ? anchor.getBoundingClientRect()
+      : range
+      ? range.getBoundingClientRect()
+      : els.wysiwyg.getBoundingClientRect();
+    const w = pop.offsetWidth || 340;
+    const h = pop.offsetHeight || 170;
+    const left = Math.min(Math.max(12, rect.left), window.innerWidth - w - 12);
+    let top = rect.bottom + 8;
+    if (top + h > window.innerHeight - 12) top = Math.max(12, rect.top - h - 8);
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+  };
+
+  let closed = false;
+  const close = ({ cancel = false, commit = true } = {}) => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener("mousedown", onOutside, true);
+    document.removeEventListener("keydown", onKey, true);
+    if (cancel) {
+      if (anchor) {
+        anchor.setAttribute("href", originalHref);
+        anchor.textContent = originalText;
+      } else if (created) {
+        created.replaceWith(document.createTextNode(selected || draftText));
+      }
+    } else if (commit) {
+      applyText();
+      if (anchor || created) applyUrl();
+    }
+    pop.remove();
+    hideLinkPill();
+    if (linkDialog && linkDialog.pop === pop) linkDialog = null;
+    if (!cancel) syncFromRich();
+  };
+
+  const onOutside = (e) => {
+    if (pop.contains(e.target)) return;
+    close();
+  };
+
+  const onKey = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close({ cancel: true });
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.target === urlField || e.target === titleField)) {
+      e.preventDefault();
+      applyUrl();
+      applyText();
+      if (!errorEl.classList.contains("hidden")) return;
+      close();
+    }
+  };
+
+  pop.addEventListener("mousedown", (e) => e.stopPropagation());
+  removeBtn.addEventListener("click", () => {
+    const target = anchor || created;
+    if (!target) return;
+    touchHistory();
+    target.replaceWith(document.createTextNode(target.textContent || ""));
+    close({ commit: false });
+    syncFromRich();
+  });
+  document.addEventListener("mousedown", onOutside, true);
+  document.addEventListener("keydown", onKey, true);
+
+  linkDialog = { pop, close };
+  position();
+  requestAnimationFrame(() => {
+    if (anchor) {
+      titleField.focus({ preventScroll: true });
+      titleField.select();
+    } else {
+      urlField.focus({ preventScroll: true });
+      urlField.select();
+    }
+    position();
+  });
+  return linkDialog;
 }
 
 function toggleHeading(block, tag) {
@@ -2968,7 +3311,7 @@ function applyToolRich(action) {
       wrapInline("code");
       break;
     case "link":
-      wrapInline("a");
+      openLinkDialog();
       break;
     case "h1":
       toggleHeading(block, "H1");
@@ -3799,18 +4142,7 @@ function checkSlashCaretRich() {
 }
 
 function insertLinkAtCaret() {
-  const sel = window.getSelection();
-  if (!sel || !sel.rangeCount) return;
-  const a = document.createElement("a");
-  a.setAttribute("href", "https://");
-  a.textContent = "链接文字";
-  applyTagStyle(a);
-  const range = sel.getRangeAt(0);
-  range.insertNode(a);
-  const r = document.createRange();
-  r.selectNodeContents(a);
-  sel.removeAllRanges();
-  sel.addRange(r);
+  openLinkDialog();
 }
 
 function chooseSlashRich(item) {
@@ -3914,6 +4246,12 @@ function onRichKeydown(e) {
   if (mod && e.key.toLowerCase() === "b") {
     e.preventDefault();
     applyToolRich("bold");
+    return;
+  }
+  if (mod && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    hideBubble();
+    openLinkDialog();
     return;
   }
   if (mod && e.key.toLowerCase() === "i") {
