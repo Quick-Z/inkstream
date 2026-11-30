@@ -340,8 +340,8 @@ textarea.card-input.card-md {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -354,8 +354,9 @@ textarea.card-input.card-md {
   color: var(--ink);
 }
 .link-pill-icon svg {
-  width: 16px;
-  height: 16px;
+  display: block;
+  width: 17px;
+  height: 17px;
 }
 .link-pill-sep {
   width: 1px;
