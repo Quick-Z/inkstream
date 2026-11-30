@@ -1168,6 +1168,9 @@ function applyTool(action) {
     case "italic":
       wrap("*", "*", "斜体文字");
       break;
+    case "underline":
+      wrap("++", "++", "下划线文字");
+      break;
     case "quote":
       wrap("\n> ", "\n", "引用内容");
       break;
@@ -2434,9 +2437,14 @@ let bubbleRange = null;
 const BUBBLE_ITEMS = [
   { action: "bold", html: "<b>B</b>", title: "加粗" },
   { action: "italic", html: "<i>I</i>", title: "斜体" },
+  { action: "underline", html: "<u>U</u>", title: "下划线" },
   { action: "strike", html: "<s>S</s>", title: "删除线" },
   { action: "code", html: "&lt;/&gt;", title: "行内代码" },
-  { action: "link", html: "↗", title: "链接" }
+  {
+    action: "link",
+    html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.1-1.1"/></svg>',
+    title: "超链接（⌘K）"
+  }
 ];
 
 function buildBubble(rich) {
@@ -3299,7 +3307,7 @@ function applyToolRich(action) {
   if (!els.wysiwyg.contains(sel.anchorNode)) return;
 
   const block = blockOf(sel.anchorNode);
-  const exec = { bold: "bold", italic: "italic", strike: "strikeThrough" }[action];
+  const exec = { bold: "bold", italic: "italic", underline: "underline", strike: "strikeThrough" }[action];
   if (exec) {
     document.execCommand(exec);
     syncFromRich();
@@ -4252,6 +4260,11 @@ function onRichKeydown(e) {
     e.preventDefault();
     hideBubble();
     openLinkDialog();
+    return;
+  }
+  if (mod && e.key.toLowerCase() === "u") {
+    e.preventDefault();
+    applyToolRich("underline");
     return;
   }
   if (mod && e.key.toLowerCase() === "i") {

@@ -11,12 +11,15 @@
 
 const IMG_SCHEME = "inkstream-img:";
 
+import { underlinePlugin } from "../shared/underline.js";
+
 const md = window.markdownit({
   html: false,
   linkify: true,
   breaks: false,
   typographer: false
 });
+md.use(underlinePlugin);
 
 /* ------------------------------------------------------------------ */
 /* 图片索引                                                            */
@@ -177,6 +180,7 @@ function escapeText(s) {
   return s
     .replace(/[\\`*[\]]/g, "\\$&")
     .replace(/~~/g, "\\~\\~")
+    .replace(/\+\+/g, "\\+\\+")
     .replace(/&(?=#?[a-z0-9]+;)/gi, "\\&")
     .replace(/_/g, (m, i, str) =>
       /[\p{L}\p{N}]/u.test(str[i - 1] || "") && /[\p{L}\p{N}]/u.test(str[i + 1] || "") ? "_" : "\\_"
@@ -349,6 +353,10 @@ function inline(node, index, mode) {
     }
     if (tag === "STRONG" || tag === "B") {
       out += wrapMark(child, "**", index, mode);
+      continue;
+    }
+    if (tag === "U" || (tag === "SPAN" && /text-decoration[^;]*underline/i.test(child.getAttribute("style") || ""))) {
+      out += `++${inline(child, index, mode)}++`;
       continue;
     }
     if (tag === "EM" || tag === "I") {

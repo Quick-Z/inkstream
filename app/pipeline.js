@@ -10,6 +10,7 @@
  */
 
 import { themeStyles, applyStyles, styleFor } from "./themes.js";
+import { underlinePlugin } from "../shared/underline.js";
 
 const md = window.markdownit({
   html: false,
@@ -17,6 +18,7 @@ const md = window.markdownit({
   breaks: false,
   typographer: false
 });
+md.use(underlinePlugin);
 
 const IMG_SCHEME = "inkstream-img:";
 

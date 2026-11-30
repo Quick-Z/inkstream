@@ -286,6 +286,11 @@ textarea.card-input.card-md {
   opacity: 0.45;
   cursor: not-allowed;
 }
+.bubble-btn svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
 
 /* ---------------- 链接：悬停浮条 + 内联编辑面板 ---------------- */
 .link-pill {

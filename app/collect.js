@@ -10,6 +10,7 @@ import { loadDoc, saveDoc } from "./store.js";
 import { PLATFORM_LIST, PLATFORMS, extractUrl } from "../shared/platforms.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { readCollectIndex, loadCollection, deleteCollection, putDoc, recordKey } from "../shared/collect-db.js";
+import { underlinePlugin } from "../shared/underline.js";
 import { normalizeXhsTags } from "../shared/text.js";
 import { makeZip } from "../shared/zip.js";
 // 形态口径和首页「最近」共用一份，别在这里另写一套
@@ -44,6 +45,7 @@ const state = {
 };
 
 const md = window.markdownit({ html: false, linkify: true, breaks: true });
+md.use(underlinePlugin);
 md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
   tokens[idx].attrSet("target", "_blank");
   tokens[idx].attrSet("rel", "noreferrer noopener");

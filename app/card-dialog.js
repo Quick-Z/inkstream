@@ -14,6 +14,7 @@
 
 import { buildSegments } from "./pipeline.js";
 import { markdownFromEditor } from "./richtext.js";
+import { underlinePlugin } from "../shared/underline.js";
 import { themeStyles } from "./themes.js";
 import { safeFileName } from "./export.js";
 import {
@@ -88,7 +89,10 @@ function styleValue(style, prop) {
 
 function getMd() {
   if (typeof window.markdownit !== "function") throw new Error("markdown-it 没有加载");
-  if (!getMd.inst) getMd.inst = window.markdownit({ html: false, linkify: true, breaks: false, typographer: false });
+  if (!getMd.inst) {
+    getMd.inst = window.markdownit({ html: false, linkify: true, breaks: false, typographer: false });
+    getMd.inst.use(underlinePlugin);
+  }
   return getMd.inst;
 }
 
