@@ -2963,6 +2963,27 @@ function scheduleHideLinkPill(delay = 800) {
   linkPillTimer = setTimeout(hideLinkPill, delay);
 }
 
+/**
+ * 链接面板的锚点：优先用选区矩形。
+ * 空块 / <br> 上的折叠选区在 Chromium 里会量出 0×0（页面左上角），
+ * 这时退回光标所在块的矩形，保证面板还在编辑器里、跟着光标走。
+ */
+function linkRangeRect(range) {
+  if (!range) return null;
+  const direct = range.getBoundingClientRect();
+  if (direct && (direct.width || direct.height)) return direct;
+  const rects = typeof range.getClientRects === "function" ? range.getClientRects() : null;
+  if (rects && rects.length && (rects[0].width || rects[0].height)) return rects[0];
+  const node = range.startContainer;
+  const el = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+  const block = el && el.closest ? el.closest("p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th, div") : null;
+  if (block) {
+    const rect = block.getBoundingClientRect();
+    if (rect.width || rect.height) return rect;
+  }
+  return null;
+}
+
 function openLinkDialog(args = {}) {
   if (linkDialog) linkDialog.close();
   hideLinkPill();
@@ -3101,9 +3122,7 @@ function openLinkDialog(args = {}) {
   const position = () => {
     const rect = anchor
       ? anchor.getBoundingClientRect()
-      : range
-      ? range.getBoundingClientRect()
-      : els.wysiwyg.getBoundingClientRect();
+      : linkRangeRect(range) || els.wysiwyg.getBoundingClientRect();
     const w = pop.offsetWidth || 340;
     const h = pop.offsetHeight || 170;
     const left = Math.min(Math.max(12, rect.left), window.innerWidth - w - 12);
