@@ -2865,11 +2865,21 @@ function ensureLinkPill() {
   const el = document.createElement("div");
   el.className = "link-pill hidden";
   el.innerHTML = `
-    <button type="button" class="link-pill-url" data-act="open">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
+    <button type="button" class="link-pill-url" data-act="open" title="打开链接">
       <span></span>
     </button>
-    <button type="button" class="link-pill-edit" data-act="edit">编辑</button>`;
+    <span class="link-pill-actions">
+      <button type="button" class="link-pill-icon" data-act="edit" title="编辑链接" aria-label="编辑链接">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.12 2.12 0 0 0-3-3L5 17v3z"/><path d="m13.5 6.5 3 3"/><path d="M4 22h16"/></svg>
+      </button>
+      <button type="button" class="link-pill-icon" data-act="remove" title="移除链接" aria-label="移除链接">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.1-1.1"/><path d="m3 3 18 18"/></svg>
+      </button>
+      <span class="link-pill-sep" aria-hidden="true"></span>
+      <button type="button" class="link-pill-icon" data-act="copy" title="复制链接" aria-label="复制链接">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+      </button>
+    </span>`;
   el.addEventListener("mouseenter", () => clearTimeout(linkPillTimer));
   el.addEventListener("mouseleave", hideLinkPill);
   el.querySelector('[data-act="open"]').addEventListener("click", () => {
@@ -2881,9 +2891,48 @@ function ensureLinkPill() {
     hideLinkPill();
     if (anchor) openLinkDialog({ anchor });
   });
+  el.querySelector('[data-act="remove"]').addEventListener("click", () => {
+    const anchor = linkPillAnchor;
+    if (!anchor) return;
+    commitHistory();
+    const parent = anchor.parentNode;
+    parent.replaceChild(document.createTextNode(anchor.textContent || ""), anchor);
+    parent.normalize();
+    syncFromRich();
+    hideLinkPill();
+    toast("已移除链接");
+  });
+  el.querySelector('[data-act="copy"]').addEventListener("click", async () => {
+    const href = linkPillAnchor && linkPillAnchor.getAttribute("href");
+    if (!href) return;
+    const ok = await copyLinkUrl(href);
+    toast(ok ? "链接已复制" : "复制失败，请手动复制");
+  });
   document.body.appendChild(el);
   linkPill = el;
   return el;
+}
+
+async function copyLinkUrl(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (err) {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
 }
 
 function hideLinkPill() {
