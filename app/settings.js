@@ -17,6 +17,9 @@ import {
 import { mountAccounts, onAccountsShown } from "./settings-accounts.js";
 import { mountCleanup, onCleanupShown } from "./settings-cleanup.js";
 import { onSyntaxShown } from "./settings-syntax.js";
+import { mountBackup, onBackupShown } from "./settings-backup.js";
+import { mountThemeCode, copyThemeCode } from "./settings-theme-code.js";
+import { mountAbout } from "./settings-about.js";
 import { platformIcon } from "../shared/brand-icons.js";
 
 const IMAGE_MODE_KEY = "inkstream:image-ref-mode";
@@ -192,6 +195,13 @@ function renderRows() {
     edit.textContent = "编辑";
     edit.addEventListener("click", () => openEditor(t, false));
     actions.appendChild(edit);
+
+    const share = document.createElement("button");
+    share.className = "btn tiny";
+    share.textContent = "复制主题码";
+    share.title = "把这套主题的参数复制成一段文字，别人在设置页「粘贴导入」就能用";
+    share.addEventListener("click", () => copyThemeCode(t));
+    actions.appendChild(share);
 
     if (!isDefault) {
       const makeDefault = document.createElement("button");
@@ -412,7 +422,7 @@ const navItems = [...document.querySelectorAll(".settings-nav-item")];
 const panes = [...document.querySelectorAll(".settings-pane")];
 
 function showPane(name, { updateHash = true } = {}) {
-  const valid = panes.some((p) => p.dataset.pane === name) ? name : "format";
+  const valid = panes.some((p) => p.dataset.pane === name) ? name : "themes";
   panes.forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== valid));
   navItems.forEach((b) => b.classList.toggle("active", b.dataset.pane === valid));
   if (updateHash) history.replaceState(null, "", `#${valid}`);
@@ -420,6 +430,7 @@ function showPane(name, { updateHash = true } = {}) {
   if (valid === "accounts") onAccountsShown();
   else if (valid === "cleanup") onCleanupShown();
   else if (valid === "syntax") onSyntaxShown();
+  else if (valid === "backup") onBackupShown();
 }
 
 navItems.forEach((btn) => {
@@ -437,15 +448,13 @@ window.addEventListener("hashchange", () => {
 
 mountAccounts();
 mountCleanup();
+mountBackup();
+mountThemeCode({ onImported: () => renderRows() });
+mountAbout(); // 版本号、作者信息开关、[data-author] 显隐
 renderRows();
-showPane((location.hash || "").slice(1) || localStorage.getItem(NAV_KEY) || "format", {
+showPane((location.hash || "").slice(1) || localStorage.getItem(NAV_KEY) || "themes", {
   updateHash: false
 });
-
-const versionEl = document.getElementById("about-version");
-if (versionEl && typeof chrome !== "undefined" && chrome.runtime?.getManifest) {
-  versionEl.textContent = chrome.runtime.getManifest().version;
-}
 
 // 「关于」页里那排平台图标
 document.querySelectorAll("[data-plat-icon]").forEach((el) => {

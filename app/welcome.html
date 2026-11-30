@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>欢迎 · 墨川 inkstream</title>
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="welcome.css" />
+  </head>
+  <body class="welcome-body">
+    <header class="welcome-top">
+      <a class="brand brand-link" href="index.html" title="回到主页">
+        <span class="brand-mark">墨川</span>
+        <span class="brand-latin">inkstream</span>
+      </a>
+      <div class="welcome-top-right">
+        <span id="welcome-version" class="welcome-version"></span>
+        <a class="link-btn" href="https://github.com/Quick-Z/inkstream/releases" target="_blank" rel="noreferrer">Releases</a>
+      </div>
+    </header>
+
+    <main class="welcome-main">
+      <section id="upgrade-note" class="welcome-callout is-warn" hidden>
+        <b>如果你是从旧版升级、文稿不见了</b>
+        <p>
+          旧数据还在旧扩展里，先别删。回到旧扩展，打开「设置 → 备份与恢复」导出备份，
+          再到这里选那个 zip 导入。两份都留着确认无误后，再删旧扩展。
+        </p>
+      </section>
+
+      <section class="welcome-hero">
+        <p class="welcome-eyebrow">采集 → 编辑 → 分发</p>
+        <h1 id="welcome-title">欢迎用墨川写稿</h1>
+        <p class="welcome-lede">
+          文章写一次，就能落进各个平台的草稿箱。墨川不会点发布：每个平台填完就停在草稿，
+          最后那个「发布」始终留在你手里。
+        </p>
+        <div class="welcome-actions">
+          <a class="btn primary" href="index.html">开始写第一篇</a>
+          <a class="btn" href="settings.html#backup">先备份旧数据</a>
+        </div>
+      </section>
+
+      <section id="update-section" class="welcome-section" hidden>
+        <div class="welcome-section-head">
+          <h2>这一版更新了什么</h2>
+          <span id="update-version" class="welcome-version"></span>
+        </div>
+        <div id="update-notes" class="welcome-changelog"></div>
+        <div class="welcome-update-actions">
+          <button id="btn-refresh-tabs" class="btn tiny" type="button">刷新已打开的平台标签页</button>
+          <span id="refresh-status" class="welcome-muted"></span>
+        </div>
+        <p class="welcome-muted">
+          扩展重新加载后，旧标签页里的页面脚本会和新后台失联。刷新一下已经打开的平台页面，
+          进度和点击回执才会正常。
+        </p>
+        <p class="welcome-author-line" data-author>
+          这一版的取舍和踩坑写在德育处主任（回复「更新」）。
+        </p>
+      </section>
+
+      <section class="welcome-section">
+        <h2>三步上手</h2>
+        <ol class="welcome-steps">
+          <li>
+            <span class="welcome-step-no">1</span>
+            <div>
+              <b>在各平台登录一次</b>
+              <p>公众号、掘金、知乎、小红书……想推到哪儿就先在浏览器里登录。登录态由浏览器自己保存，墨川不接触账号密码。</p>
+            </div>
+          </li>
+          <li>
+            <span class="welcome-step-no">2</span>
+            <div>
+              <b>写稿，或者把已有内容导入</b>
+              <p>长文用 Markdown 写、所见即所得地改；也可以导入 Word（.docx）。图文第一张就是封面，拖着就能排序。</p>
+            </div>
+          </li>
+          <li>
+            <span class="welcome-step-no">3</span>
+            <div>
+              <b>推到草稿箱，最后由你自己点发布</b>
+              <p>墨川只点保存类按钮，并且每次都会在结果里列出实际点过的按钮，方便你核对。</p>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <section class="welcome-callout is-ok">
+        <b>只到草稿</b>
+        <p>
+          点击前会核对按钮文案：必须是「保存 / 存草稿 / 暂存」一类，且不含「发布 / 发表 / 群发 / 提交 / 发送」，
+          否则不点。什么值得买的「发布新文章」只是打开空白编辑器的入口，会在回执里标注「仅打开编辑器」。
+          Instagram 网页版没有草稿箱，墨川会把内容填好、停在分享前，发不发由你决定。
+        </p>
+      </section>
+
+      <section class="welcome-two">
+        <div class="welcome-section">
+          <h2>怎么更新</h2>
+          <ol class="welcome-mini-steps">
+            <li>到 GitHub Releases 下载新的 <code>inkstream-x.y.z.zip</code>，顺手核对页面上写的 SHA-256。</li>
+            <li>解压，用里面的 <code>inkstream</code> 文件夹覆盖原来那个文件夹（位置别换）。</li>
+            <li>打开 <code>chrome://extensions</code>，在墨川的卡片上点刷新 ↻；再刷新已经打开的平台页面。</li>
+          </ol>
+          <p class="welcome-muted">
+            唯一的官方来源是 <a href="https://github.com/Quick-Z/inkstream/releases" target="_blank" rel="noreferrer">GitHub Releases</a>。
+            不要从镜像站、网盘转存或别人二次打包的版本安装。
+          </p>
+        </div>
+
+        <div class="welcome-section">
+          <h2>先备份，再折腾</h2>
+          <p class="welcome-text">
+            文稿、图片和采集记录只存在这个浏览器里。清理浏览器数据、卸载扩展、换电脑，都可能把它们一起带走。
+          </p>
+          <p class="welcome-text">
+            在「设置 → 备份与恢复」里可以一键把文章、图文、素材库和设置打成一个 zip；
+            单篇稿子也可以点编辑器右上角的「下载」。重要的东西再往网盘或移动硬盘放一份。
+          </p>
+          <div class="welcome-actions">
+            <a class="btn tiny" href="settings.html#backup">去备份与恢复</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="welcome-section welcome-author" data-author>
+        <h2>作者</h2>
+        <div class="welcome-author-main">
+          <figure class="welcome-qr">
+            <a href="../assets/qr-deyu-wechat.jpg" target="_blank" rel="noreferrer" title="点击看大图">
+              <img src="../assets/qr-deyu-wechat.jpg" alt="德育处主任 公众号二维码" />
+            </a>
+            <figcaption>回复「墨川」收进阶用法<br />回复「主题」拿主题码</figcaption>
+          </figure>
+          <div class="welcome-author-text">
+            <h3>德育处主任</h3>
+            <p>
+              写墨川的人在这个公众号写 AI、编程和办公技巧，偶尔写墨川的幕后。<br />
+              每版的更新说明回复「更新」；主题码回复「主题」；进阶用法回复「墨川」。<br />
+              不关注不影响任何功能。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <footer class="welcome-foot">
+        <a href="https://github.com/Quick-Z/inkstream" target="_blank" rel="noreferrer">源码</a>
+        <span>·</span>
+        <a href="https://github.com/Quick-Z/inkstream/blob/main/STATUS.md" target="_blank" rel="noreferrer">已知问题</a>
+        <span>·</span>
+        <a href="https://github.com/Quick-Z/inkstream/issues/new" target="_blank" rel="noreferrer">反馈</a>
+        <span>·</span>
+        <a href="https://github.com/Quick-Z/inkstream/blob/main/THEMES.md" target="_blank" rel="noreferrer">主题码</a>
+      </footer>
+    </main>
+
+    <script src="vendor/markdown-it.min.js"></script>
+    <script type="module" src="welcome.js"></script>
+  </body>
+</html>

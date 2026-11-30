@@ -100,6 +100,180 @@ function inlineFragment(children) {
   return md.renderer.render([token], md.options, {});
 }
 
+/* ------------------------------------------------------------------ */
+/* 外链改写（公众号：保留 / 转文末引用 / 只留文字）                      */
+/* ------------------------------------------------------------------ */
+
+const LINK_MODES = ["keep", "footnote", "text"];
+
+/** 公众号站内链接（mp.weixin.qq.com）在正文里可以点，原样保留 */
+function isWechatHref(href) {
+  try {
+    const host = new URL(String(href || "")).hostname.toLowerCase();
+    return host === "mp.weixin.qq.com" || host.endsWith(".mp.weixin.qq.com");
+  } catch (e) {
+    return false;
+  }
+}
+
+/** 比较「链接文字是不是就是网址本身」时忽略协议、www 和末尾斜杠 */
+function looseUrl(s) {
+  return String(s || "")
+    .trim()
+    .replace(/^mailto:/i, "")
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
+    .replace(/^www\./i, "")
+    .replace(/\/+$/, "")
+    .toLowerCase();
+}
+
+function plainOfChildren(children) {
+  return children
+    .map((c) => {
+      if (c.type === "text" || c.type === "code_inline") return c.content || "";
+      if (c.type === "image") return c.content || "";
+      if (c.type === "softbreak" || c.type === "hardbreak") return " ";
+      return "";
+    })
+    .join("");
+}
+
+/** 找到和 children[i]（link_open）配对的 link_close 下标；找不到返回 -1 */
+function matchLinkClose(children, i) {
+  let depth = 0;
+  for (let j = i; j < children.length; j++) {
+    if (children[j].type === "link_open") depth += 1;
+    else if (children[j].type === "link_close") {
+      depth -= 1;
+      if (depth === 0) return j;
+    }
+  }
+  return -1;
+}
+
+/**
+ * 在 md.parse 的结果上改写链接（原地改 inline token 的 children）
+ * - footnote：外链去掉，文字后补上标 [n]，返回文末要列出的引用；
+ *   linkify 出来的裸网址（文字就是网址）只变成纯文本，不编号；同一网址共用编号
+ * - text：外链去掉，只留文字
+ * mp.weixin.qq.com 的链接两种模式都原样保留
+ * @returns {Array<{n:number, text:string, href:string}>}
+ */
+function rewriteLinkTokens(tokens, mode, supStyle) {
+  const refs = [];
+  if (mode !== "footnote" && mode !== "text") return refs;
+  const byHref = new Map();
+
+  const rewrite = (children) => {
+    const out = [];
+    for (let i = 0; i < children.length; i++) {
+      const c = children[i];
+      if (c.type !== "link_open") {
+        out.push(c);
+        continue;
+      }
+      const end = matchLinkClose(children, i);
+      if (end < 0) {
+        out.push(c);
+        continue;
+      }
+      const href = c.attrGet("href") || "";
+      const inner = children.slice(i + 1, end);
+      if (isWechatHref(href)) {
+        out.push(...children.slice(i, end + 1));
+        i = end;
+        continue;
+      }
+      // 去掉 <a> 外壳，只留里面的文字（以及链接里的图片）
+      out.push(...inner);
+      i = end;
+      if (mode !== "footnote") continue;
+      if (!/^https?:\/\//i.test(href)) continue;
+      const text = plainOfChildren(inner).replace(/\s+/g, " ").trim();
+      const bare =
+        c.markup === "linkify" || c.markup === "autolink" || !text || looseUrl(text) === looseUrl(href);
+      if (bare) continue;
+      let n = byHref.get(href);
+      if (!n) {
+        n = refs.length + 1;
+        byHref.set(href, n);
+        refs.push({ n, text, href });
+      }
+      const sup = new TokenCtor("html_inline", "", 0);
+      sup.content = `<sup style="${supStyle}">[${n}]</sup>`;
+      out.push(sup);
+    }
+    return out;
+  };
+
+  for (const token of tokens) {
+    if (token.type === "inline" && token.children && token.children.length) {
+      token.children = rewrite(token.children);
+    }
+  }
+  return refs;
+}
+
+/** 文末「参考链接」：纯文本，不可点 */
+function referencesHtml(refs, theme) {
+  const esc = md.utils.escapeHtml;
+  const size = bodyFontSize(theme);
+  const small = Math.max(12, Math.round(size * 0.86));
+  const lines = refs
+    .map(
+      (r) =>
+        `<p style="margin:4px 0;font-size:${small}px;line-height:1.7;color:#888888;word-break:break-all;">[${r.n}] ${esc(
+          r.text
+        )}：${esc(md.normalizeLinkText(r.href))}</p>`
+    )
+    .join("");
+  return `<p style="margin-top:2em;"><strong>参考链接</strong></p>${lines}`;
+}
+
+function bodyFontSize(theme) {
+  const m = /font-size:\s*([\d.]+)px/.exec((theme && theme.body) || "");
+  return m ? Number(m[1]) : 15;
+}
+
+function supStyleFor(theme) {
+  const size = bodyFontSize(theme);
+  const accent = (theme && theme.accent) || "#2383e2";
+  return `color:${accent};font-size:${Math.max(10, Math.round(size * 0.72))}px;line-height:0;vertical-align:super;margin:0 1px;`;
+}
+
+/**
+ * 推送面板的导流自查用：正文里可点的外链（不含 mp.weixin.qq.com）和正文纯文本
+ * @returns {{links: Array<{href:string,text:string,bare:boolean}>, text: string}}
+ */
+function inspectLinks(markdown) {
+  const tokens = md.parse(markdown || "", {});
+  const links = [];
+  const parts = [];
+  for (const token of tokens) {
+    if (token.type === "fence" || token.type === "code_block") {
+      parts.push(token.content || "");
+      continue;
+    }
+    if (token.type !== "inline" || !token.children) continue;
+    const children = token.children;
+    parts.push(plainOfChildren(children));
+    for (let i = 0; i < children.length; i++) {
+      const c = children[i];
+      if (c.type !== "link_open") continue;
+      const href = c.attrGet("href") || "";
+      if (!/^https?:\/\//i.test(href) || isWechatHref(href)) continue;
+      const end = matchLinkClose(children, i);
+      const text = plainOfChildren(children.slice(i + 1, end < 0 ? children.length : end)).trim();
+      links.push({
+        href,
+        text,
+        bare: c.markup === "linkify" || c.markup === "autolink" || !text || looseUrl(text) === looseUrl(href)
+      });
+    }
+  }
+  return { links, text: parts.join("\n") };
+}
+
 /**
  * 只扫图片：把正文里的本地图片引用换成 inkstream-img:占位符，
  * 并按出现顺序返回用到的图片（导出 zip 时按这个顺序编号 01、02…）
@@ -122,12 +296,17 @@ function scanImages(markdown, images) {
  * @param {string} markdown
  * @param {Array} images  [{id, filename, dataUrl, path}]
  * @param {string} themeId
+ * @param {{linkMode?: 'keep'|'footnote'|'text'}} [options]
+ *   linkMode：keep（默认，链接原样）/ footnote（外链转上标 + 文末参考链接）/ text（只留链接文字）
  * @returns {{segments: Array, resolvedMarkdown: string, title: string}}
  */
-function buildSegments(markdown, images, themeId = "ink") {
+function buildSegments(markdown, images, themeId = "ink", options = {}) {
   const index = buildImageIndex(images || []);
   const tokens = md.parse(markdown || "", {});
   const segments = [];
+  const linkMode = LINK_MODES.includes(options && options.linkMode) ? options.linkMode : "keep";
+  const theme = linkMode === "footnote" ? themeStyles(themeId) : null;
+  const refs = rewriteLinkTokens(tokens, linkMode, theme ? supStyleFor(theme) : "");
 
   // 先把 Markdown 里的本地图片引用统一换成占位符
   const scanned = scanImages(markdown, images);
@@ -202,7 +381,9 @@ function buildSegments(markdown, images, themeId = "ink") {
   }
   flushBuffer();
 
-  return { segments, resolvedMarkdown: resolved, usedImages: [...used.values()] };
+  if (refs.length) pushHtml(referencesHtml(refs, theme));
+
+  return { segments, resolvedMarkdown: resolved, usedImages: [...used.values()], links: refs };
 }
 
 /** 图片引用格式：internal = inkstream-img:<id>，path = 原来的相对路径 */
@@ -242,4 +423,14 @@ function previewHtml(segments, themeId) {
     .join("\n");
 }
 
-export { buildSegments, previewHtml, applyStyles, styleFor, rewriteImageRefs, scanImages, IMG_SCHEME };
+export {
+  buildSegments,
+  previewHtml,
+  applyStyles,
+  styleFor,
+  rewriteImageRefs,
+  scanImages,
+  inspectLinks,
+  LINK_MODES,
+  IMG_SCHEME
+};

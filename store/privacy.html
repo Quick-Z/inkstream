@@ -40,7 +40,7 @@
 
   <div class="brand"><img src="../assets/icon48.png" alt="" onerror="this.style.display='none'">墨川 inkstream</div>
   <h1>隐私政策</h1>
-  <div class="meta">最后更新：2026 年 11 月 29 日 · 适用于 Chrome / Edge 扩展「墨川 inkstream」</div>
+  <div class="meta">最后更新：2026 年 11 月 30 日 · 适用于 Chrome / Edge 扩展「墨川 inkstream」</div>
 
   <p class="lede">
     墨川没有服务器、没有账号体系，也不做任何数据分析。你的文稿、图片和采集记录只存在这台电脑的浏览器里，开发者看不到，也没有能力看到。
@@ -57,11 +57,11 @@
   </ul>
 
   <h2>3. 会读到的两类信息</h2>
-  <p><strong>登录状态。</strong>设置页需要知道「你在哪些平台登录过」，才能告诉你哪些平台可以直接推送。做法是检查指定名称的登录凭证 Cookie <em>是否存在</em>，只判断有无，不读取内容、不保存、不上传。</p>
+  <p><strong>登录状态与账号昵称。</strong>设置页需要知道「你在哪些平台登录过、登的是哪个号」，才能告诉你哪些平台可以直接推送。做法是：读取各平台指定名称的登录 Cookie 来判断是否已登录（个别平台会直接从 Cookie 里取账号名）；再带着你在浏览器里已有的登录态，请求该平台自己的页面或用户接口，读取账号昵称用于在设置页显示。读到的昵称只缓存在你本机的浏览器里，Cookie 的值不保存；以上信息都不会上传到开发者或任何第三方服务器，扩展也不接触账号密码。</p>
   <p><strong>你主动采集的网页内容。</strong>点击采集时，扩展会读取该帖子页面上公开可见的正文、图片和视频地址，转成 Markdown 和本地文件。这些内容同样只落在本地。</p>
 
   <h2>4. 与第三方平台的交互</h2>
-  <p>推送时，扩展在你已登录的平台上操作页面，把内容填进编辑框并点击「保存草稿」。填进去的内容会按该平台自身的隐私政策被平台处理，这一点与你在平台上手动编辑没有区别。扩展不会点击「发布」。</p>
+  <p>推送时，扩展在你已登录的平台上操作页面，把内容填进编辑框并点击「保存草稿」一类的按钮（有的平台会自动存草稿，就一个按钮都不点）。点击前会核对按钮文案：必须是保存类按钮，且不含「发布 / 发表 / 群发 / 提交 / 发送」等字样，否则不点。唯一的例外是什么值得买：它的投稿页只有一个「发布新文章」入口，点它只会打开空白编辑器、不会发出任何内容。每次推送结束，结果里都会列出这次在每个平台实际点过的按钮。填进去的内容会按该平台自身的隐私政策被平台处理，这一点与你在平台上手动编辑没有区别。扩展不会点击「发布」。</p>
 
   <h2>5. 不做什么</h2>
   <ul>
@@ -75,7 +75,7 @@
   <ul>
     <li><code>tabs</code> / <code>scripting</code>：打开目标平台页面并注入适配器脚本，用于把内容写进草稿箱。</li>
     <li><code>storage</code> / <code>unlimitedStorage</code>：在本地保存文稿和采集到的图片、视频。</li>
-    <li><code>cookies</code>：判断平台登录状态，只判断有无。</li>
+    <li><code>cookies</code>：读取平台登录 Cookie，判断登录状态（个别平台从中取账号名用于显示）；不保存 Cookie 值，不上传。</li>
     <li><code>alarms</code>：轮询推送 / 采集任务进度。</li>
     <li><code>declarativeNetRequestWithHostAccess</code>：采集时为 5 个 CDN 的图片、视频请求补 Referer，否则会被防盗链拦截。</li>
     <li>主机权限：仅限扩展支持的内容平台及其图片 CDN。</li>
@@ -91,7 +91,7 @@
 
   <div class="en">
     <h1 style="font-size:26px">Privacy Policy</h1>
-    <div class="meta">Last updated: November 29, 2026 · for the “墨川 inkstream” Chrome / Edge extension</div>
+    <div class="meta">Last updated: November 30, 2026 · for the “墨川 inkstream” Chrome / Edge extension</div>
 
     <h2>Summary</h2>
     <p>inkstream has no server and no user accounts. Everything you write, import, or collect stays in your own browser. No analytics, no telemetry, no third-party SDKs.</p>
@@ -102,14 +102,14 @@
     <h2>Local storage</h2>
     <p>Documents and settings are kept in <code>chrome.storage.local</code> / <code>localStorage</code>; collected images and videos are stored as Blobs in IndexedDB. Removing the extension or clearing browser data deletes them permanently.</p>
 
-    <h2>Login status</h2>
-    <p>To show which platforms you are signed in to, the extension checks whether a named authentication cookie <em>exists</em>. Cookie values are never read, stored, or transmitted.</p>
+    <h2>Login status and account nickname</h2>
+    <p>To show which platforms you are signed in to, the extension reads each platform’s named login cookies (for a few platforms the account name is taken directly from a cookie). Using the session already in your browser, it then requests that platform’s own page or user API to read your account nickname for display on the settings page. The nickname is cached only in your local browser; cookie values are not stored. Nothing is transmitted to the developer or any third party, and the extension never touches your passwords.</p>
 
     <h2>Page content</h2>
     <p>When you ask it to collect a post, the extension reads the publicly visible text, images and video URLs on that page and saves them locally. Nothing leaves your device.</p>
 
     <h2>Third-party platforms</h2>
-    <p>When drafting, the extension fills the platform’s own editor in your already-signed-in session and clicks “Save draft”. It never clicks publish. Content you submit is then handled by that platform under its own privacy policy.</p>
+    <p>When drafting, the extension fills the platform’s own editor in your already-signed-in session and clicks a “Save draft”-type button (platforms that auto-save get no click at all). Before clicking, it checks the button label: it must be a save-type button and must not contain words such as publish / post / send / submit, otherwise it is not clicked. The one exception is SMZDM, whose submission page only offers a “发布新文章” (new article) entry that opens a blank editor and publishes nothing. After every push, the result lists the exact buttons clicked on each platform. It never clicks publish. Content you submit is then handled by that platform under its own privacy policy.</p>
 
     <h2>What we never do</h2>
     <ul>

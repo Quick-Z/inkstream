@@ -1,0 +1,5 @@
+# 墨川 inkstream 的固定扩展 ID 公钥（RSA 2048，DER 转 base64）
+# 私钥在 store/keys/inkstream.pem，已被 .gitignore 的 *.pem 忽略，不要提交
+# 扩展 ID：kmfjpfihbgfkmackhfdbcjkcobfdjdap
+# 用法：FIXED_ID=1 bash store/package.sh
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAykTBe1+WqmQTc34EEEVTh2uq75zQG8pBrUCTwXvRghOANVIEUM4z3UMq0X9+PhvB9Gdw1d9rWIzczxdy0tghKxVS9UPSz9xebxoS+BDibiTUSOoCrCbiLsMZYKz6haLf6yFsxSS3KryuPI2gM0WFCFs0cuaUJgwMShSmeHyyCA6LPEWUlfKXN2TEio2a+8NFmJOeRhVidQ1tpMYJYNgdauc9lUflUvMaNqYJczPNpw6xZw2fGmfQVLgGt0lFYsT1DKaqdPMroVo1daHI0Y7MWMdzMuOZ4M8mBktulAeuSZe8kC7EXPlQW/Hm3Jay6rwt30p2ZR5eoyiX4zFR9zm4LQIDAQAB

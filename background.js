@@ -5,8 +5,9 @@
  * 编辑器页面刷新、关掉再打开，任务都还在，进度也能接着看。
  */
 
-import { labelFor, fractionFor } from "./shared/job.js";
+import { labelFor, fractionFor, receiptFields } from "./shared/job.js";
 import { collectUrl, collectableInfo } from "./shared/collect-core.js";
+import { changelogEntry, getOpenNotesOnUpdate } from "./app/version.js";
 
 const APP_PAGE = "app/index.html";
 const JOB_KEY = "inkstream:job";
@@ -53,10 +54,27 @@ const ZOMBIE_MS = 90 * 1000;
 /* ------------------------------------------------------------------ */
 
 chrome.runtime.onInstalled.addListener((details) => {
-  if (details.reason === "install") {
-    chrome.tabs.create({ url: chrome.runtime.getURL(APP_PAGE) });
-  }
+  handleInstalled(details).catch(() => {
+    /* 打开欢迎页失败不影响扩展本身 */
+  });
 });
+
+async function handleInstalled(details) {
+  // 首次安装：先看欢迎页，不再直接打开主页
+  if (details.reason === "install") {
+    chrome.tabs.create({ url: chrome.runtime.getURL("app/welcome.html") });
+    return;
+  }
+  if (details.reason !== "update") return;
+  const version = chrome.runtime.getManifest().version;
+  // 同一个版本重新加载不算更新
+  if (details.previousVersion && details.previousVersion === version) return;
+  const [entry, openNotes] = await Promise.all([changelogEntry(version), getOpenNotesOnUpdate()]);
+  // 只有 CHANGELOG 里带 notify 标记的版本、且用户没关掉开关，才自动打开说明页
+  if (entry && entry.notify && openNotes) {
+    chrome.tabs.create({ url: chrome.runtime.getURL("app/welcome.html?from=update") });
+  }
+}
 
 chrome.action.onClicked.addListener(async (tab) => {
   const url = chrome.runtime.getURL(APP_PAGE);
@@ -191,9 +209,13 @@ async function runJob() {
       await persistJob();
       emitJob();
 
+      // 分平台变体（公众号外链改写、各平台短标题）：先合并再去掉 variants，内容脚本只看到普通 payload
+      const per = { ...payload, ...((payload.variants && payload.variants[p.id]) || {}) };
+      delete per.variants;
+
       let res;
       try {
-        res = await pushToPlatform(p.id, payload, (patch) => {
+        res = await pushToPlatform(p.id, per, (patch) => {
           Object.assign(p, patch);
           persistJob();
           emitJob();
@@ -209,6 +231,8 @@ async function runJob() {
       // Instagram 没有草稿箱，填完就停在分享前，别报「已填入草稿」误导人
       p.label = res && res.ok ? (res.detail && res.detail.waiting ? "已填好待分享" : "已填入草稿") : "失败";
       p.message = res && res.ok ? res.message || "" : (res && (res.error || res.message)) || "写入失败";
+      // 点击回执与适配器版本：clicked / autoSaved / waiting / adapterVersion / warning（字段说明见 shared/job.js）
+      Object.assign(p, receiptFields(res));
       if (p.stale && res && res.ok) {
         p.message += "；页面脚本为旧版，重新加载插件后才有进度";
       }
@@ -298,9 +322,21 @@ async function pushToPlatform(platformId, payload, onInfo) {
   }
 
   let attempts = 0;
+  // 跳转前后是两份页面脚本：把每一轮带回来的点击回执拼起来（例如什么值得买先点入口、再进编辑器）
+  const clicked = [];
+  let sawReceipt = false;
+  const withClicks = (res) => {
+    if (!res || typeof res !== "object") return res;
+    if (Array.isArray(res.clicked)) {
+      sawReceipt = true;
+      clicked.push(...res.clicked);
+    }
+    if (sawReceipt) res.clicked = clicked.slice();
+    return res;
+  };
   while (attempts < 5) {
     attempts += 1;
-    const res = await sendToTabWithRetry(tab.id, { type: "inkstream:run", platformId, payload });
+    const res = withClicks(await sendToTabWithRetry(tab.id, { type: "inkstream:run", platformId, payload }));
     if (!res) return { ok: false, error: "页面脚本没有响应，可能是页面还没加载好" };
     if (res.ok || res.error) return res;
     if (res.navigate) {

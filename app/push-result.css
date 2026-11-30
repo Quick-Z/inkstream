@@ -1,0 +1,184 @@
+/* 墨川 inkstream — 推送结果页 + 来源条（editor.html / photo.html 共用，依赖 app.css 的变量） */
+
+/* ---------------- 平台行：点击回执 ---------------- */
+.platform-receipt {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ok);
+}
+.platform-receipt.is-auto {
+  color: var(--sub);
+}
+.platform-item:has(.platform-status.error) .platform-receipt {
+  color: var(--sub);
+}
+
+/* ---------------- 结果区 ---------------- */
+.push-result {
+  margin: 12px 2px 8px;
+}
+.push-result[hidden] {
+  display: none;
+}
+.push-result-block {
+  padding: 14px 16px 12px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--hairline);
+  background: rgba(55, 53, 47, 0.035);
+}
+.push-result-block.is-ok {
+  background: rgba(15, 123, 108, 0.05);
+  border-color: rgba(15, 123, 108, 0.14);
+}
+.push-result-block.is-error {
+  background: rgba(235, 87, 87, 0.05);
+  border-color: rgba(235, 87, 87, 0.16);
+}
+.push-result-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  margin-bottom: 8px;
+}
+.push-result-note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--sub);
+}
+.push-todo {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.push-todo li {
+  display: flex;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.push-todo-plat {
+  flex: 0 0 auto;
+  min-width: 84px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.push-todo-items {
+  color: var(--sub);
+}
+.push-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.push-result-actions a.btn {
+  text-decoration: none;
+}
+.push-result-age {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--faint);
+}
+.push-result-age[hidden] {
+  display: none;
+}
+.push-result-age a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+/* 一生一次的作者小字：比正文再小一号、再淡一点 */
+.push-thanks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--faint);
+}
+.push-thanks a {
+  color: var(--faint);
+  text-decoration: none;
+}
+.push-thanks a:hover {
+  color: var(--accent);
+}
+.push-thanks-close {
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+}
+.push-thanks-close:hover {
+  color: var(--ink-soft);
+}
+
+/* ---------------- 诊断预览弹窗（挂在 body 下，盖在推送弹窗上面） ---------------- */
+.modal-mask.push-diag-mask {
+  z-index: 60;
+}
+.push-diag {
+  width: min(620px, 100%);
+}
+.push-diag-body {
+  padding: 0 26px 6px;
+}
+.push-diag-text {
+  width: 100%;
+  min-height: 240px;
+  resize: vertical;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--hairline-strong);
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre;
+  overflow: auto;
+}
+
+/* ---------------- 来源条：编辑器顶部 ---------------- */
+.source-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 7px 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--sub);
+  background: rgba(35, 131, 226, 0.06);
+  border-bottom: 1px solid var(--hairline);
+}
+.source-bar[hidden] {
+  display: none;
+}
+.source-bar-lead {
+  color: var(--faint);
+}
+.source-bar-author {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+.source-bar-dot {
+  color: var(--faint);
+}
+.source-bar-link {
+  color: var(--accent);
+  text-decoration: none;
+}
+.source-bar-link:hover {
+  text-decoration: underline;
+}

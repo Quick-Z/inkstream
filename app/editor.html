@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>墨川 inkstream</title>
     <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="cards.css" />
+    <link rel="stylesheet" href="card-split.css" />
+    <link rel="stylesheet" href="push-result.css" />
+    <link rel="stylesheet" href="push-options.css" />
   </head>
   <body>
     <header class="topbar">
@@ -50,6 +54,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="m7.8 10.2 4.2 4.2 4.2-4.2"/><path d="M5 18.5h14"/></svg>
           <span>下载</span>
         </button>
+        <button id="btn-split-cards" class="btn" title="把这篇长文拆成一组小红书卡片">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.2"/><path d="M13.5 17h7"/><path d="M17 13.5v7"/></svg>
+          <span>拆成卡片</span>
+        </button>
         <button id="btn-push" class="btn primary" title="推送到各平台草稿">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5.5 11.5 6.5-6.5 6.5 6.5"/></svg>
           <span>推送到草稿</span>
@@ -93,6 +101,7 @@
           </div>
 
         </div>
+        <div id="source-bar" class="source-bar" hidden></div>
         <div
           id="wysiwyg"
           class="wysiwyg"
@@ -154,6 +163,7 @@
             <button id="btn-toggle-all" class="link-btn">全选</button>
           </div>
           <ul id="platform-list" class="platform-list"></ul>
+          <div id="push-result" class="push-result" hidden></div>
         </div>
         <div class="modal-foot">
           <div id="push-summary" class="push-summary"></div>

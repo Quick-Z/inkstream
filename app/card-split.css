@@ -1,0 +1,178 @@
+/* 墨川 inkstream — 长文拆卡预览 */
+
+.split-modal {
+  width: min(1040px, calc(100vw - 40px));
+  max-height: calc(100vh - 48px);
+}
+
+.split-body {
+  padding: 18px 24px 8px;
+  overflow: auto;
+}
+
+.split-platforms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.split-limits-label {
+  margin-right: 4px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.split-limit {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(55, 53, 47, 0.045);
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--sub);
+}
+
+.split-limit.is-over {
+  background: rgba(235, 87, 87, 0.09);
+  color: #b03b3b;
+}
+
+.split-pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 14px;
+  padding: 18px 0 8px;
+}
+
+.split-page {
+  min-width: 0;
+}
+
+.split-page-imgwrap {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background:
+    linear-gradient(45deg, rgba(55, 53, 47, 0.03) 25%, transparent 25%, transparent 75%, rgba(55, 53, 47, 0.03) 75%),
+    linear-gradient(45deg, rgba(55, 53, 47, 0.03) 25%, transparent 25%, transparent 75%, rgba(55, 53, 47, 0.03) 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 7px 7px;
+  overflow: hidden;
+}
+
+.split-page-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.split-page-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  text-align: center;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--faint);
+}
+
+.split-page-loading[hidden] {
+  display: none;
+}
+
+.split-page-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: var(--faint);
+}
+
+.split-page-no {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.split-page-kind {
+  white-space: nowrap;
+}
+
+.split-page-drain {
+  min-height: 18px;
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--faint);
+}
+
+.split-drain-ok {
+  color: #0f7b6c;
+}
+
+.split-drain-line {
+  color: #8a6414;
+}
+
+.split-page-drain .link-btn {
+  margin-top: 2px;
+  font-size: 10px;
+}
+
+.split-drain-other {
+  display: block;
+  color: var(--faint);
+}
+
+.split-hint {
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  font-size: 11px;
+  line-height: 1.8;
+  color: var(--faint);
+}
+
+.split-foot {
+  align-items: center;
+}
+
+.split-foot-note {
+  flex: 1;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--faint);
+}
+
+.split-foot-note.is-blocked {
+  color: #b03b3b;
+}
+
+.split-pages.is-blocked {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .split-body {
+    padding: 14px 16px 6px;
+  }
+  .split-pages {
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    gap: 10px;
+  }
+  .split-foot {
+    flex-wrap: wrap;
+  }
+  .split-foot-note {
+    flex-basis: 100%;
+  }
+}

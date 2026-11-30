@@ -1,0 +1,143 @@
+/* 墨川 inkstream — 推送面板里的分平台选项（push-options.js） */
+
+.platform-item.po-has-extra {
+  align-items: flex-start;
+}
+.platform-item.po-has-extra input[type="checkbox"] {
+  margin-top: 8px;
+}
+.platform-item.po-has-extra .platform-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.po-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 7px;
+  cursor: default;
+}
+
+.po-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--faint);
+}
+.po-title-count {
+  font-variant-numeric: tabular-nums;
+}
+.po-title-line.is-over .po-title-count {
+  color: var(--danger);
+  font-weight: 600;
+}
+.po-title-hint {
+  color: var(--sub);
+}
+
+.po-short {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.po-short.hidden {
+  display: none;
+}
+.po-short-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+.po-short-input::placeholder {
+  color: var(--faint);
+}
+.po-short-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(35, 131, 226, 0.12);
+}
+.po-short-count {
+  flex: 0 0 auto;
+  min-width: 38px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.po-short-count.is-over {
+  color: var(--danger);
+}
+
+.po-linkmode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.po-label {
+  font-size: 11px;
+  color: var(--sub);
+}
+.po-seg.mode-switch {
+  display: inline-flex;
+}
+.po-seg.mode-switch button {
+  height: 22px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+.po-preview-btn {
+  font-size: 11px;
+}
+
+.po-drain {
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--faint);
+}
+.po-drain.has-hits {
+  color: var(--warn);
+}
+
+/* 预览弹窗：盖在推送面板上面 */
+.po-preview-mask {
+  z-index: 60;
+}
+.modal.po-preview {
+  width: min(720px, 100%);
+}
+.po-preview-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 26px 24px;
+}
+.po-preview-article {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 18px 20px 28px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: #ffffff;
+}
+.po-preview-title {
+  margin: 0 0 16px;
+  font-size: 22px;
+  line-height: 1.4;
+  font-weight: 700;
+}
+.po-preview-article img {
+  max-width: 100%;
+}

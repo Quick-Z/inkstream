@@ -5,7 +5,10 @@
  * 1. 只用「粘贴」这一条最贴近真人的路径：先粘 HTML 段落，再逐张粘图片文件，
  *    让平台自己的上传器把图片传进它的图床。这样草稿里的图片一定是平台自己的地址。
  * 2. 顺序粘贴依赖编辑器把光标停在刚插入内容的末尾，所以每步之前都把光标推到末尾。
- * 3. 永远不点任何带「发布 / 发表 / 群发 / 提交」字样的按钮。
+ * 3. 永远不点任何带「发布 / 发表 / 群发 / 提交」字样的按钮。所有保存类点击都走 safeClick：
+ *    先读按钮文案，命中保存白名单且不含危险词才点，点过的文案随结果带回（clicked 回执）。
+ *    唯一例外是什么值得买投稿页的「发布新文章」：它只是打开空白编辑器的入口，
+ *    同样走 safeClick，并在回执里标注「仅打开编辑器」。
  */
 (() => {
   if (window.__inkstreamAdapterLoaded) return;
@@ -13,7 +16,7 @@
 
   const SRC_BRIDGE = "inkstream-bridge";
   const SRC_PAGE = "inkstream-page";
-  const ADAPTER_VERSION = 14;
+  const ADAPTER_VERSION = 15;
   // 用来确认页面里跑的是哪一版脚本（更新插件后可以用它验证）
   window.__inkstreamAdapterVersion = ADAPTER_VERSION;
   const LOG = (...args) => console.log("[墨川]", ...args);
@@ -249,10 +252,72 @@
     return null;
   }
 
-  async function clickSaveDraft(texts) {
+  /* ------------------------------------------------------------------ */
+  /* safeClick：所有「保存类」点击的唯一出口                              */
+  /*                                                                     */
+  /* 点之前先读按钮的可见文案：必须命中白名单，且不含任何发布类字样，     */
+  /* 否则不点、返回错误。点过的按钮文案记进 clickLog，随结果带回扩展，     */
+  /* 推送结果页据此显示「本次只点了「保存为草稿」」。                     */
+  /* ------------------------------------------------------------------ */
+
+  // 永远不点的字样。注意别误伤：X 的「Save / 保存」、FB 的「存为草稿」都不含这些词
+  const DANGER = /发布|发表|群发|提交|发送|分享|\bpost\b|publish|share|tweet|submit|\bsend\b/i;
+  // 通用保存白名单（各平台调用处会再给更窄的白名单）
+  const SAVE_ALLOW = /保存|存草稿|存为草稿|暂存|^save( as)?( draft)?$/i;
+  // 弹窗里「不保存、退回去」那一类按钮
+  const CANCEL_ALLOW = /^(取消|我知道了|知道了|关闭|cancel|close)$/i;
+  // 博客园：只认「存为草稿 / 保存草稿」。以前还泛匹配一个光秃秃的「保存」，
+  // 它说不清保存到哪（已发布随笔上可能就是更新线上版本），所以去掉了
+  const CNBLOGS_SAVE_TEXTS = ["存为草稿", "保存草稿"];
+  const CNBLOGS_SAVE_ALLOW = /^(存为草稿|保存草稿)$/;
+
+  // 本次任务里实际点过的保存类按钮（每次收到任务时清空）
+  let clickLog = [];
+
+  function buttonLabel(el) {
+    if (!el) return "";
+    const text = (el.innerText || el.value || "").replace(/\s+/g, " ").trim();
+    if (text) return text.slice(0, 24);
+    const aria = (el.getAttribute && (el.getAttribute("aria-label") || el.getAttribute("title"))) || "";
+    return aria.replace(/\s+/g, " ").trim().slice(0, 24);
+  }
+
+  /**
+   * @param {Element} el
+   * @param {{allow?: RegExp, deny?: RegExp|null, note?: string, delay?: number}} opts
+   *   allow 白名单（必填，默认 SAVE_ALLOW）；deny 危险词（默认 DANGER）；
+   *   note 记进回执时附在文案后的说明；delay>0 时先校验、记账，再延时点击。
+   * @returns {{ok: boolean, label: string, error?: string}}
+   */
+  function safeClick(el, { allow = SAVE_ALLOW, deny = DANGER, note = "", delay = 0 } = {}) {
+    if (!el) return { ok: false, label: "", error: "没找到要点的按钮" };
+    const label = buttonLabel(el);
+    // 按钮文案用“”引用，和正文片段的「」区分开（诊断脱敏只处理正文片段）
+    if (!label) return { ok: false, label, error: "按钮没有可见文案，墨川不点看不清的按钮" };
+    if (!allow || !allow.test(label)) {
+      return { ok: false, label, error: `按钮文案“${label}”不在保存类白名单里，墨川没有点它` };
+    }
+    if (deny && deny.test(label)) {
+      return { ok: false, label, error: `按钮文案“${label}”含发布类字样，墨川没有点它` };
+    }
+    clickLog.push(note ? `${label}（${note}）` : label);
+    LOG("点击", label, note || "");
+    if (delay > 0) setTimeout(() => el.click(), delay);
+    else el.click();
+    return { ok: true, label };
+  }
+
+  /** 保存后平台弹出的确认框：读出文案，只点「取消 / 我知道了」退回去，避免误操作 */
+  function dismissDialog(root) {
+    const cancel = findClickable(["取消", "我知道了", "知道了", "关闭", "Cancel", "Close"], { root });
+    if (cancel) safeClick(cancel, { allow: CANCEL_ALLOW });
+  }
+
+  async function clickSaveDraft(texts, allow = SAVE_ALLOW) {
     const btn = findClickable(texts);
     if (!btn) return { clicked: false, warning: "没有找到保存草稿按钮" };
-    btn.click();
+    const hit = safeClick(btn, { allow });
+    if (!hit.ok) return { clicked: false, warning: hit.error };
     await sleep(2500);
     // 若弹出确认框，读取文案，取消掉，避免误操作
     const modal = [...document.querySelectorAll(".weui-desktop-dialog, .byte-modal, [class*=modal], [class*=dialog]")]
@@ -260,8 +325,7 @@
       .find((m) => /保存|封面|确认|失败|错误/.test(m.innerText || ""));
     if (modal) {
       const text = (modal.innerText || "").replace(/\s+/g, " ").slice(0, 120);
-      const cancel = findClickable(["取消", "我知道了", "关闭"], { root: modal });
-      if (cancel) cancel.click();
+      dismissDialog(modal);
       return { clicked: true, warning: text };
     }
     return { clicked: true };
@@ -562,12 +626,25 @@
     let saveInfo = { clicked: false };
     if (cfg.saveTexts && cfg.saveTexts.length) {
       report({ stage: "save" });
-      saveInfo = await clickSaveDraft(cfg.saveTexts);
+      saveInfo = await clickSaveDraft(cfg.saveTexts, cfg.saveAllow || SAVE_ALLOW);
+    }
+    // 配置了保存按钮但没能点下去：内容填了，草稿并没有存成，按失败报给用户
+    if (cfg.saveTexts && cfg.saveTexts.length && !saveInfo.clicked) {
+      return {
+        ok: false,
+        error: `已填入内容，但没有点保存：${saveInfo.warning || "没找到保存草稿按钮，已停止（没有点击任何按钮）"}`,
+        detail: { images: imgCount, saved: false, warning: saveInfo.warning || null }
+      };
     }
     return {
       ok: true,
       message: `已填入草稿：${htmlSegs.length} 段文字、${imgCount} 张图片${saveInfo.clicked ? "，已点保存草稿" : ""}`,
-      detail: { images: imgCount, saved: !!saveInfo.clicked, warning: saveInfo.warning || null }
+      detail: {
+        images: imgCount,
+        // saveTexts 为空的平台（掘金 / 思否 / 51CTO / 知乎）由编辑器自动存草稿
+        saved: cfg.saveTexts && cfg.saveTexts.length ? !!saveInfo.clicked : true,
+        warning: saveInfo.warning || null
+      }
     };
   }
 
@@ -843,6 +920,8 @@
           htmlIdx += 1;
           reportSeg("text", htmlIdx, htmlSegs.length);
           const okSeg = await pasteHtmlVerified(body, seg);
+          // 诊断脱敏标记：「」里是用户正文的前 12 个字，界面照常显示；
+          // 「复制诊断 / 去 GitHub 反馈」时由 app/push-result.js 按「第 n 段「…」」替换成 [正文已隐去]
           if (!okSeg) failed.push(`第 ${htmlIdx} 段「${(seg.text || "").slice(0, 12)}」`);
           await waitDomQuiet(body, { quiet: 500, timeout: 8000 });
         } else if (seg.type === "image") {
@@ -854,36 +933,46 @@
         doneSegs += 1;
       }
 
+      // 保存为草稿：#js_submit 的文案必须是「保存…」且不含发布类字样，否则宁可不点
       const saveBtn = document.querySelector("#js_submit");
       let saved = false;
       let warning = null;
+      let saveBlocked = false;
       if (saveBtn) {
         report({ stage: "save" });
-        saveBtn.click();
-        await sleep(4000);
-        const dialog = [...document.querySelectorAll(".weui-desktop-dialog, .weui-desktop-modal, [class*=dialog]")]
-          .filter(isVisible)
-          .find((m) => /保存|封面|确认|失败/.test(m.innerText || ""));
-        if (dialog) {
-          const text = (dialog.innerText || "").replace(/\s+/g, " ").slice(0, 140);
-          // 封面之类的提醒：继续保存；其他提示一律取消，绝不冒险
-          const confirm = /封面|保存/.test(text)
-            ? findClickable(["继续保存", "仍要保存", "确定", "确定保存"], { root: dialog })
-            : null;
-          if (confirm) {
-            confirm.click();
-            await sleep(3000);
-            saved = true;
-          } else {
-            const cancel = findClickable(["取消", "我知道了", "关闭"], { root: dialog });
-            if (cancel) cancel.click();
-            warning = "保存时出现提示：" + text;
-          }
+        const hit = safeClick(saveBtn, { allow: /保存|存草稿|存为草稿/ });
+        if (!hit.ok) {
+          warning = hit.error;
+          saveBlocked = true;
         } else {
-          saved = true;
+          await sleep(4000);
+          const dialog = [...document.querySelectorAll(".weui-desktop-dialog, .weui-desktop-modal, [class*=dialog]")]
+            .filter(isVisible)
+            .find((m) => /保存|封面|确认|失败/.test(m.innerText || ""));
+          if (dialog) {
+            const text = (dialog.innerText || "").replace(/\s+/g, " ").slice(0, 140);
+            // 封面之类的提醒：继续保存；提示里一旦出现群发 / 发表 / 发布且没说保存，一律取消，绝不冒险
+            const aboutSave = /封面|保存/.test(text) && !(/群发|发表|发布/.test(text) && !/保存/.test(text));
+            const confirm = aboutSave
+              ? findClickable(["继续保存", "仍要保存", "确定", "确定保存"], { root: dialog })
+              : null;
+            const ok = confirm
+              ? safeClick(confirm, { allow: /^(继续保存|仍要保存|确定|确定保存)$/, note: "保存提示" }).ok
+              : false;
+            if (ok) {
+              await sleep(3000);
+              saved = true;
+            } else {
+              dismissDialog(dialog);
+              warning = "保存时出现提示：" + text;
+            }
+          } else {
+            saved = true;
+          }
         }
       } else {
         warning = "没找到「保存为草稿」按钮";
+        saveBlocked = true;
       }
 
       if (failed.length) {
@@ -892,6 +981,14 @@
           ok: false,
           error: `有 ${failed.length} 段没写进草稿：${failed.slice(0, 3).join("、")}${failed.length > 3 ? " 等" : ""}`,
           detail: { images: imgCount, saved, warning, failed }
+        };
+      }
+
+      if (saveBlocked) {
+        return {
+          ok: false,
+          error: `内容已填入，但没有点保存：${warning || "没找到保存草稿按钮，已停止（没有点击任何按钮）"}`,
+          detail: { images: imgCount, saved: false, warning }
         };
       }
 
@@ -1023,14 +1120,24 @@
       );
       if (saveBtn) {
         report({ stage: "save" });
-        saveBtn.click();
-        saveInfo.clicked = true;
-        await sleep(2500);
+        const hit = safeClick(saveBtn, { allow: /^保存草稿$/ });
+        saveInfo.clicked = hit.ok;
+        if (!hit.ok) saveInfo.warning = hit.error;
+        else await sleep(2500);
+      } else {
+        saveInfo.warning = "没找到「保存草稿」按钮";
+      }
+      if (!saveInfo.clicked) {
+        return {
+          ok: false,
+          error: `内容已填入，但没有点保存：${saveInfo.warning || "没找到保存草稿按钮，已停止（没有点击任何按钮）"}`,
+          detail: { images: payload.images.length, saved: false, warning: saveInfo.warning || null }
+        };
       }
       return {
         ok: true,
         message: `已填入 CSDN 草稿：${payload.images.length} 张图片已上传${saveInfo.clicked ? "，已点保存草稿" : ""}`,
-        detail: { images: payload.images.length, saved: saveInfo.clicked }
+        detail: { images: payload.images.length, saved: saveInfo.clicked, warning: saveInfo.warning || null }
       };
     },
 
@@ -1095,7 +1202,7 @@
         setNativeValue(ta, markdownWithUrls(payload.markdown, urls, payload.images));
         await sleep(500);
         report({ stage: "save" });
-        const saveInfo = await clickSaveDraft(["存为草稿", "保存草稿", "保存"]);
+        const saveInfo = await clickSaveDraft(CNBLOGS_SAVE_TEXTS, CNBLOGS_SAVE_ALLOW);
         return {
           ok: true,
           message: `已填入博客园草稿：${payload.images.length} 张图片已上传${saveInfo.clicked ? "，已点存为草稿" : ""}`,
@@ -1116,7 +1223,7 @@
           }
         });
         cm.setValue(markdownWithUrls(payload.markdown, urls, payload.images));
-        const saveInfo = await clickSaveDraft(["存为草稿", "保存草稿", "保存"]);
+        const saveInfo = await clickSaveDraft(CNBLOGS_SAVE_TEXTS, CNBLOGS_SAVE_ALLOW);
         return {
           ok: true,
           message: `已填入博客园草稿：${payload.images.length} 张图片已上传`,
@@ -1128,7 +1235,8 @@
         {
           title: "input[placeholder*='标题'], #post-title",
           body: "[contenteditable='true']",
-          saveTexts: ["存为草稿", "保存草稿", "保存"]
+          saveTexts: CNBLOGS_SAVE_TEXTS,
+          saveAllow: CNBLOGS_SAVE_ALLOW
         },
         payload,
         report
@@ -1207,9 +1315,17 @@
         // 入口本身就是一个指向草稿编辑器的链接，直接读出地址跳过去，避免跳转把回执弄丢
         const link = document.querySelector("a.release-new[href*='/edit/']");
         if (link) return { navigate: new URL(link.getAttribute("href"), location.origin).href };
+        // 唯一的例外：投稿页的「发布新文章」只是打开空白编辑器的入口，不会发出任何内容。
+        // 照样走 safeClick（危险词里单独放行「发布」），并记进回执、标注「仅打开编辑器」
         const btn = findClickable(["发布新文章", "写篇文章"], { allowDanger: [/^发布新文章$/] });
         if (!btn) return { ok: false, error: "没找到「发布新文章」入口" };
-        setTimeout(() => btn.click(), 400);
+        const hit = safeClick(btn, {
+          allow: /^(发布新文章|写篇文章)$/,
+          deny: /发表|群发|提交|发送|分享/,
+          note: "仅打开编辑器",
+          delay: 400
+        });
+        if (!hit.ok) return { ok: false, error: hit.error };
         return { pendingNavigation: true, waitMs: 3000 };
       }
       if (/\/edit\//.test(location.pathname)) {
@@ -1297,26 +1413,39 @@
 
       // 保存为草稿：按钮文案必须带「保存」，否则宁可不点
       const saveBtn = document.querySelector("#js_submit");
-      const saveLabel = saveBtn ? (saveBtn.innerText || "").trim() : "";
       let saved = false;
       let warning = null;
-      if (saveBtn && /保存/.test(saveLabel)) {
+      let saveBlocked = false;
+      if (saveBtn) {
         report({ stage: "save" });
-        saveBtn.click();
-        await sleep(4000);
-        const dialog = [...document.querySelectorAll(".weui-desktop-dialog, .weui-desktop-modal, [class*=dialog]")]
-          .filter(isVisible)
-          .find((m) => /保存|封面|确认|失败|错误/.test(m.innerText || ""));
-        if (dialog) {
-          const text = (dialog.innerText || "").replace(/\s+/g, " ").slice(0, 140);
-          const cancel = findClickable(["取消", "我知道了", "关闭"], { root: dialog });
-          if (cancel) cancel.click();
-          warning = "保存时出现提示：" + text;
+        const hit = safeClick(saveBtn, { allow: /保存|存草稿|存为草稿/ });
+        if (!hit.ok) {
+          warning = hit.error;
+          saveBlocked = true;
         } else {
-          saved = true;
+          await sleep(4000);
+          const dialog = [...document.querySelectorAll(".weui-desktop-dialog, .weui-desktop-modal, [class*=dialog]")]
+            .filter(isVisible)
+            .find((m) => /保存|封面|确认|失败|错误/.test(m.innerText || ""));
+          if (dialog) {
+            const text = (dialog.innerText || "").replace(/\s+/g, " ").slice(0, 140);
+            dismissDialog(dialog);
+            warning = "保存时出现提示：" + text;
+          } else {
+            saved = true;
+          }
         }
       } else {
         warning = "没找到「保存为草稿」按钮";
+        saveBlocked = true;
+      }
+
+      if (saveBlocked) {
+        return {
+          ok: false,
+          error: `内容已填入，但没有点保存：${warning || "没找到保存草稿按钮，已停止（没有点击任何按钮）"}`,
+          detail: { images: images.length, saved: false, warning }
+        };
       }
 
       return {
@@ -1502,8 +1631,9 @@
       const saveBtn = [...document.querySelectorAll("button")].find(
         (b) => (b.innerText || "").trim() === "暂存离开" && isVisible(b)
       );
-      if (saveBtn) {
-        saveBtn.click();
+      let clickedSave = false;
+      if (saveBtn && safeClick(saveBtn, { allow: /^暂存离开$/ }).ok) {
+        clickedSave = true;
         saved = !!(await waitFor(() => /保存成功/.test(document.body.innerText), { timeout: 20000, interval: 500 }));
       }
       if (!saved) await sleep(6000);
@@ -1514,6 +1644,8 @@
           `已填入小红书写长文：${htmlSegs.length} 段文字、${imgIdx} 张图片` +
           (failedImages.length ? `（${failedImages.join("、")} 没传上去）` : "") +
           (saved ? "，已暂存到草稿箱" : "；草稿靠编辑器自动保存"),
+        // 没点到「暂存离开」时靠编辑器自动保存
+        autoSaved: !clickedSave,
         detail: { images: imgIdx, saved, failedImages }
       };
     },
@@ -1661,13 +1793,21 @@
         );
       if (!closeBtn) {
         return {
-          ok: true,
-          message: "文字和图片已填好，但没找到关闭按钮，请手动点关闭并选「保存草稿」",
+          ok: false,
+          error: "文字和图片已填好，但没找到关闭按钮，没能存成草稿。请手动点关闭并选「保存草稿」",
           detail: { images: images.length, saved: false, warning: "没找到关闭按钮" }
         };
       }
 
-      closeBtn.click();
+      // 关闭按钮是图标，文案取 aria-label（关闭 / Close）
+      const closed = safeClick(closeBtn, { allow: /^(关闭|close)$/i });
+      if (!closed.ok) {
+        return {
+          ok: false,
+          error: `文字和图片已填好，但关闭按钮对不上，没能存成草稿：${closed.error}`,
+          detail: { images: images.length, saved: false, warning: closed.error }
+        };
+      }
       const saveBtn = await waitFor(
         () => {
           const t = [...document.querySelectorAll('[role="dialog"] button, [role="dialog"] [role="button"]')].find(
@@ -1681,18 +1821,31 @@
       let saved = false;
       let warning = null;
       if (saveBtn) {
-        saveBtn.click();
-        saved = true;
-        await sleep(1500);
+        // 确认框里是 Save / 保存（confirmationSheetConfirm）；旁边的 Discard 绝不点
+        const hit = safeClick(saveBtn, { allow: /^(保存|save|保存草稿|save draft)$/i });
+        if (hit.ok) {
+          saved = true;
+          await sleep(1500);
+        } else {
+          warning = hit.error;
+        }
       } else {
         warning = "点了关闭但没找到「保存」按钮，内容可能已经没了";
+      }
+
+      if (!saved) {
+        return {
+          ok: false,
+          error: `文字和图片已填入 X，但没有点成保存：${warning || "没找到「保存」按钮"}`,
+          detail: { images: images.length, saved: false, cut, failedImages, warning }
+        };
       }
 
       return {
         ok: true,
         message:
           `已填入 X：文字${images.length ? ` + ${images.length} 张图` : ""}` +
-          (saved ? "，已存进草稿（Unsent posts → Drafts）" : "，但草稿可能没存上") +
+          "，已存进草稿（Unsent posts → Drafts）" +
           (all.length > images.length ? `；X 一条最多 4 张图，其余 ${all.length - images.length} 张没放` : "") +
           (cut ? `；原文超 280 字，截掉 ${cut} 字` : "") +
           (failedImages.length ? `；${failedImages.join("、")} 没传上去` : ""),
@@ -1807,34 +1960,38 @@
       report({ stage: "save" });
       let saved = false;
       let warning = null;
+      const FB_SAVE_ALLOW = /^(保存草稿|存为草稿|save draft|save as draft)$/i;
       const draftBtn = findClickable(["保存草稿", "Save draft"], { root: dialog() || document });
-      if (draftBtn) {
-        draftBtn.click();
+      const direct = draftBtn ? safeClick(draftBtn, { allow: FB_SAVE_ALLOW }) : null;
+      if (direct && direct.ok) {
         saved = true;
         await sleep(1500);
+      } else if (direct) {
+        warning = direct.error;
       } else {
         const closeBtn = [...(dialog() || document).querySelectorAll('[role="button"], button')].find(
           (b) =>
             isVisible(b) &&
             /关闭编辑工具对话框|关闭发帖框|Close composer/i.test(b.getAttribute("aria-label") || "")
         );
-        if (closeBtn) {
-          closeBtn.click();
+        const closed = closeBtn ? safeClick(closeBtn, { allow: /关闭|close/i }) : null;
+        if (closed && closed.ok) {
           const sheetSave = await waitFor(
             () => findClickable(["存为草稿", "保存草稿", "Save as draft", "Save draft"]),
             { timeout: 8000, interval: 400 }
           ).catch(() => null);
-          if (sheetSave) {
-            sheetSave.click();
+          const hit = sheetSave ? safeClick(sheetSave, { allow: FB_SAVE_ALLOW }) : null;
+          if (hit && hit.ok) {
             saved = true;
             await sleep(1500);
           } else {
-            // 没给「存为草稿」就把确认框收回去，别把写好的内容弄丢
-            findClickable(["关闭", "取消", "Cancel", "Close"])?.click();
-            warning = "关闭后没出现「存为草稿」，已退回编辑框";
+            // 没给「存为草稿」就把确认框收回去，别把写好的内容弄丢（「删除草稿」任何情况下都不点）
+            const back = findClickable(["关闭", "取消", "Cancel", "Close"]);
+            if (back) safeClick(back, { allow: CANCEL_ALLOW });
+            warning = (hit && hit.error) || "关闭后没出现「存为草稿」，已退回编辑框";
           }
         } else {
-          warning = "没找到关闭按钮，停在编辑框里";
+          warning = (closed && closed.error) || "没找到关闭按钮，停在编辑框里";
         }
       }
 
@@ -1857,8 +2014,19 @@
     const data = ev.data;
     if (!data || data.source !== SRC_BRIDGE || !data.id) return;
 
-    const reply = (result) =>
+    // 每个结果都带上点击回执和适配器版本（ADAPTER_VERSION 只在主世界里，扩展页读不到）。
+    // clicked：本次实际点过的保存类按钮；没点任何按钮且平台自己存了草稿时 autoSaved=true。
+    // 中间态（navigate / pendingNavigation）也带，后台会把几次的 clicked 拼起来。
+    const reply = (raw) => {
+      const result = raw && typeof raw === "object" ? raw : { ok: false, error: "适配器没有返回结果" };
+      result.clicked = clickLog.slice();
+      if (typeof result.autoSaved !== "boolean") {
+        result.autoSaved = !!(result.ok && !result.clicked.length && result.detail && result.detail.saved);
+      }
+      result.adapterVersion = ADAPTER_VERSION;
       window.postMessage({ source: SRC_PAGE, id: data.id, result }, "*");
+    };
+    clickLog = [];
 
     const adapter = adapters[data.platformId];
     if (!adapter) {

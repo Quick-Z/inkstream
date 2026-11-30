@@ -1,0 +1,298 @@
+/* 墨川 inkstream — 卡片（出卡片弹窗；系列封面 / 长文拆卡可复用 .card-stage / .card-seg / .card-drain） */
+
+.modal.card-modal {
+  width: min(940px, 100%);
+  max-height: min(820px, 92vh);
+}
+
+.card-dlg-body {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 24px;
+  padding: 0 26px 14px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+/* ---------- 预览 ---------- */
+
+.card-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.card-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--r-md);
+  background:
+    linear-gradient(45deg, rgba(55, 53, 47, 0.04) 25%, transparent 25%, transparent 75%, rgba(55, 53, 47, 0.04) 75%),
+    linear-gradient(45deg, rgba(55, 53, 47, 0.04) 25%, transparent 25%, transparent 75%, rgba(55, 53, 47, 0.04) 75%),
+    var(--canvas);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+  border: 1px solid var(--hairline);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.card-stage[data-ratio="1:1"] {
+  aspect-ratio: 1 / 1;
+}
+.card-stage-img {
+  display: block;
+  width: calc(100% - 24px);
+  height: calc(100% - 24px);
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.06), 0 14px 30px -18px rgba(15, 15, 15, 0.35);
+}
+.card-stage-empty {
+  padding: 24px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--sub);
+  text-align: center;
+}
+.card-stage-empty.is-blocked {
+  color: var(--ink);
+}
+.card-stage-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.card-warn {
+  color: #9a6a12;
+}
+.card-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--faint);
+}
+
+/* ---------- 表单 ---------- */
+
+.card-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.card-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.card-field.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.card-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.card-label em {
+  margin-left: 6px;
+  font-style: normal;
+  font-weight: 400;
+  color: var(--faint);
+}
+.card-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hairline-strong);
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+.card-input:focus {
+  border-color: rgba(35, 131, 226, 0.55);
+  box-shadow: 0 0 0 3px rgba(35, 131, 226, 0.12);
+}
+.card-input:disabled {
+  background: var(--canvas);
+  color: var(--sub);
+}
+textarea.card-input.card-md {
+  height: auto;
+  min-height: 120px;
+  max-height: 260px;
+  padding: 8px 10px;
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.card-sign-warn {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: #9a6a12;
+  background: #fff6db;
+  border-radius: var(--r-sm);
+  padding: 4px 8px;
+}
+
+/* 分段按钮 */
+.card-seg {
+  display: inline-flex;
+  align-self: flex-start;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(55, 53, 47, 0.06);
+}
+.card-seg.card-seg-wrap {
+  flex-wrap: wrap;
+}
+.card-seg button {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sub);
+  font-family: var(--sans);
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.14s var(--ease), color 0.14s var(--ease);
+}
+.card-seg button:hover {
+  color: var(--ink);
+}
+.card-seg button.active {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.08);
+}
+.card-seg button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.card-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--hairline-strong);
+}
+
+/* ---------- 导流自查 ---------- */
+
+.card-drain {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.card-drain-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.card-drain-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.card-drain-ok {
+  font-size: 11.5px;
+  color: var(--ok);
+}
+.card-drain-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: rgba(203, 145, 47, 0.07);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.card-drain-kind {
+  font-size: 11px;
+  color: #9a6a12;
+  white-space: nowrap;
+}
+.card-drain-ctx {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sub);
+}
+.card-drain-ctx mark {
+  background: #ffe58a;
+  color: var(--ink);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.card-drain-acts {
+  display: inline-flex;
+  gap: 10px;
+  white-space: nowrap;
+}
+.card-drain-acts .link-btn,
+.card-drain-head .link-btn {
+  font-size: 11.5px;
+}
+.card-drain .link-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ---------- 底部 ---------- */
+
+.card-foot-note {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--sub);
+}
+.card-foot-note.is-blocked {
+  color: var(--ink);
+}
+
+/* 浮条里的「出卡片」：和格式按钮隔开一点 */
+.bubble-btn.bubble-btn-card {
+  margin-left: 2px;
+  padding: 0 9px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0 7px 7px 0;
+}
+.bubble-btn.bubble-btn-card:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 760px) {
+  .card-dlg-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .card-stage-wrap {
+    max-width: 320px;
+    margin: 0 auto;
+  }
+}

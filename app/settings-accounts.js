@@ -310,8 +310,38 @@ function paneVisible() {
 /* 对外                                                                */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* 如实说明：读了什么、存在哪                                           */
+/* ------------------------------------------------------------------ */
+
+const PRIVACY_NOTE =
+  "检测会读取各平台的登录 Cookie 来判断是否已登录（个别平台直接从 Cookie 里取账号名）；" +
+  "已登录的平台，还会带着你的登录态请求平台自己的页面或接口，读取账号昵称用于在这里显示" +
+  "（个别平台会在后台临时打开一个标签页，读到昵称就关掉）。" +
+  "昵称只存在本机，Cookie 不保存、不上传，也不碰账号密码。" +
+  "浏览器清过 Cookie 或平台登录过期时，这里会显示未登录，重新登录即可。";
+
+// 旧版页面上的说法（「只判断有无、不读内容」），与实际行为不符
+const STALE_NOTE = /只读取该平台是否存在登录\s*Cookie|只判断有无|不读内容/;
+
+/**
+ * 账号列表下方那行说明：页面上已经是如实的说法就不动；
+ * 还是旧的「只判断有无」写法就换掉；没有说明就补一行。
+ */
+function renderPrivacyNote() {
+  if (!listEl) return;
+  const next = listEl.nextElementSibling;
+  const existing = next && next.classList.contains("settings-note") ? next : null;
+  if (existing && !STALE_NOTE.test(existing.textContent || "")) return;
+  const note = existing || document.createElement("p");
+  note.classList.add("settings-note", "accounts-privacy-note");
+  note.textContent = PRIVACY_NOTE;
+  if (!note.isConnected) listEl.after(note);
+}
+
 export function mountAccounts() {
   if (!listEl) return;
+  renderPrivacyNote();
   hydrateIdentities();
   render();
   // 手动点「重新检测」时连账号名一起重问

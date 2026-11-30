@@ -10,10 +10,13 @@
 
 import { jobFraction, createFractionTracker } from "../shared/job.js";
 import { startPushJob } from "../shared/push-client.js";
+import { createPushOptions, buildPushVariants } from "./push-options.js";
 import { loadDoc, saveDoc, deleteDoc } from "./store.js";
 import { wipedSince } from "../shared/wipe.js";
 import { exportPhotoZip } from "./export.js";
 import { platformIcon } from "../shared/brand-icons.js";
+import { renderPushResult } from "./push-result.js";
+import { renderSourceBar, normalizeSource } from "./source-bar.js";
 import { ENTRY_ICONS, TRASH_ICON } from "./entries.js";
 
 const PHOTO_PREFIX = "photo:";
@@ -65,8 +68,33 @@ const state = {
   selection: {},
   running: false,
   job: null,
-  jobSeenAt: 0
+  jobSeenAt: 0,
+  // 图文上除 title/body/updatedAt 以外的字段（source / sample / own …），保存时原样合并回去
+  meta: {}
 };
+
+/* ---------------- 文稿元数据 ---------------- */
+
+// saveDoc 是整条 put：读稿时把编辑器不认识的字段存进 state.meta，保存时铺在最前面合并回去
+const PHOTO_FIELDS = new Set(["title", "body", "updatedAt", "images"]);
+
+function docMeta(doc) {
+  const meta = {};
+  if (!doc || typeof doc !== "object") return meta;
+  for (const [k, v] of Object.entries(doc)) {
+    if (!PHOTO_FIELDS.has(k) && v !== undefined) meta[k] = v;
+  }
+  return meta;
+}
+
+/** 当前图文的来源 { platform, url, author }；不是采集来的返回 null（跨组约定） */
+function currentDocSource() {
+  return normalizeSource(state.meta && state.meta.source);
+}
+
+function renderDocSource() {
+  renderSourceBar(document.getElementById("source-bar"), currentDocSource());
+}
 
 /* ------------------------------------------------------------------ */
 /* 启动                                                                */
@@ -85,6 +113,7 @@ async function init() {
     "image-count",
     "image-hint",
     "btn-add-image",
+    "btn-cover",
     "btn-clear-images",
     "btn-download",
     "btn-push",
@@ -197,6 +226,8 @@ async function openPhoto(id, { flush = true } = {}) {
   state.title = (doc && doc.title) || "";
   state.body = (doc && doc.body) || "";
   state.images = images;
+  state.meta = docMeta(doc);
+  renderDocSource();
   imagesDirty = false;
 
   els.titleInput.value = state.title;
@@ -213,7 +244,10 @@ async function openPhoto(id, { flush = true } = {}) {
 async function createPhoto(data = {}, { silent = false } = {}) {
   const id = newPhotoId();
   const now = Date.now();
-  await saveDoc({ title: data.title || "", body: data.body || "", updatedAt: now }, PHOTO_PREFIX + id);
+  await saveDoc(
+    { ...docMeta(data), title: data.title || "", body: data.body || "", updatedAt: now },
+    PHOTO_PREFIX + id
+  );
   if (data.images && data.images.length) {
     await saveDoc(data.images, IMAGES_PREFIX + id);
   }
@@ -440,6 +474,26 @@ async function addFiles(fileList) {
   autosave(true);
   if (files.length > room) toast(`只收下前 ${room} 张，最多 ${LIMIT.images} 张`);
   else toast(`已加入 ${prepared.length} 张图`);
+}
+
+/** 系列封面「插入为第一张」：复用图片列表的保存 / 渲染 / 计数逻辑 */
+async function insertCoverImage(img) {
+  if (!img || !img.dataUrl) return false;
+  if (state.images.length >= LIMIT.images) return false;
+  const item = {
+    id: `img_${Date.now().toString(36)}_cover_${Math.random().toString(36).slice(2, 6)}`,
+    filename: String(img.filename || "封面.png").replace(/[\\/:*?"<>|]/g, "-"),
+    dataUrl: img.dataUrl,
+    width: Number(img.width) || 1080,
+    height: Number(img.height) || 1440
+  };
+  state.images.unshift(item);
+  imagesDirty = true;
+  renderGrid();
+  renderPreview();
+  updateCounts();
+  autosave(true);
+  return true;
 }
 
 function moveImage(from, to) {
@@ -682,6 +736,17 @@ function bindEvents() {
   });
 
   els.btnAddImage.addEventListener("click", () => els.imageInput.click());
+  els.btnCover.addEventListener("click", () => {
+    import("./cover.js")
+      .then((mod) =>
+        mod.openCoverDialog({
+          currentTitle: state.title,
+          onInsert: insertCoverImage,
+          toast
+        })
+      )
+      .catch((err) => toast("封面面板没能打开：" + (err && err.message ? err.message : String(err))));
+  });
   els.imageInput.addEventListener("change", (e) => {
     addFiles(e.target.files);
     e.target.value = "";
@@ -776,7 +841,7 @@ async function ensureCurrentPhoto(startedAt) {
 
   const id = newPhotoId();
   const now = Date.now();
-  await saveDoc({ title: state.title, body: state.body, updatedAt: now }, PHOTO_PREFIX + id);
+  await saveDoc({ ...state.meta, title: state.title, body: state.body, updatedAt: now }, PHOTO_PREFIX + id);
   if (state.images.length) await saveDoc(state.images, IMAGES_PREFIX + id);
   if (wipedSince(startedAt, "photos")) {
     await deleteDoc(PHOTO_PREFIX + id).catch(() => {});
@@ -805,6 +870,8 @@ function resetAfterWipe() {
   state.body = "";
   state.images = [];
   state.photos = [];
+  state.meta = {};
+  renderDocSource();
   imagesDirty = false;
   els.titleInput.value = "";
   els.bodyInput.value = "";
@@ -866,7 +933,8 @@ async function doSave(manual) {
 
     const id = state.currentId;
     const now = Date.now();
-    await saveDoc({ title: state.title, body: state.body, updatedAt: now }, PHOTO_PREFIX + id);
+    // 先铺 state.meta：source / sample / own 等字段原样保留
+    await saveDoc({ ...state.meta, title: state.title, body: state.body, updatedAt: now }, PHOTO_PREFIX + id);
     if (imagesDirty) {
       await saveDoc(state.images, IMAGES_PREFIX + id);
       imagesDirty = false;
@@ -1011,6 +1079,25 @@ function updateSummary() {
   const count = PLATFORMS.filter((p) => state.selection[p.id]).length;
   els.pushSummary.textContent = count ? `已选 ${count} 个平台` : "至少选一个平台";
   els.btnStartPush.disabled = count === 0 || state.running;
+  pushOptionsUi().sync();
+}
+
+/* 推送面板里的分平台选项：标题上限/短标题、公众号贴图的导流自查（app/push-options.js） */
+let pushOptions = null;
+function pushOptionsUi() {
+  if (!pushOptions) {
+    pushOptions = createPushOptions({
+      listEl: els.platformList,
+      isSelected: (id) => !!state.selection[id],
+      getTitle: () => state.title.trim() || "未命名图文",
+      getDocId: () => state.currentId,
+      names: Object.fromEntries(PLATFORMS.map((p) => [p.id, p.name])),
+      scan: {
+        wechat_photo: () => ({ text: `${state.title}\n${state.body}` })
+      }
+    });
+  }
+  return pushOptions;
 }
 
 function toggleAll() {
@@ -1049,12 +1136,20 @@ function buildPayload() {
     filename: img.filename,
     dataUrl: img.dataUrl
   }));
-  return {
+  const payload = {
     kind: "photo",
-    title: (state.title.trim() || "未命名图文").slice(0, LIMIT.title),
+    title: state.title.trim() || "未命名图文",
     body: state.body.trim().slice(0, LIMIT.body),
     images
   };
+  // 分平台短标题（只有主标题在该平台超长、且填了短标题时才有）；后台推每个平台前合并
+  const variants = buildPushVariants({
+    selected: PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id),
+    title: payload.title,
+    docId: state.currentId
+  });
+  if (variants) payload.variants = variants;
+  return payload;
 }
 
 function setStatus(id, cls, text, detail) {
@@ -1168,6 +1263,14 @@ function renderJob(job) {
   }
 
   updateFab(job);
+
+  // 结果页：平台行的点击回执 + 完成清单 / 失败诊断（app/push-result.js）
+  renderPushResult(job, {
+    list: els.platformList,
+    box: document.getElementById("push-result"),
+    platformIds: PLATFORMS.map((p) => p.id),
+    page: "photo"
+  });
 
   if (job.status === "running") {
     els.btnStartPush.textContent = `推送中 ${done}/${total}`;

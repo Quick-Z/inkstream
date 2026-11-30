@@ -4,7 +4,7 @@
  * 设置页的「账号检测」用这份清单：每个平台给出
  *   - openUrl：点名字 / 图标时打开哪里（没登录时就是登录入口）
  *   - probeUrl：用哪个地址去问浏览器「有没有该平台的 Cookie」
- *   - cookies：命中任意一个就当作已登录（只判断有没有，不读取值）
+ *   - cookies：命中任意一个就当作已登录；有的平台会从 Cookie 的值里取账号名
  *
  * probeUrl 必须落在 manifest 的 host_permissions 里，否则 chrome.cookies 拿不到。
  * 这里只放登录态相关的 Cookie，像 a1 / device_id / guest_id 这类设备标识不算。

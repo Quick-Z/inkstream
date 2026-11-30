@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>设置 · 墨川 inkstream</title>
     <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="settings-plus.css" />
   </head>
   <body class="settings-page">
     <header class="topbar">
@@ -20,11 +21,11 @@
 
     <main class="settings-shell">
       <nav class="settings-nav" aria-label="设置分类">
-        <button class="settings-nav-item active" data-pane="format">
+        <button class="settings-nav-item" data-pane="format">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.4"/><path d="m20.5 16-4.5-4.5L7 20"/></svg>
           <span>图片引用格式</span>
         </button>
-        <button class="settings-nav-item" data-pane="themes">
+        <button class="settings-nav-item active" data-pane="themes">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V7"/><path d="M11 19V5"/><path d="M18 19v-8"/><path d="M4 19h16"/></svg>
           <span>公众号文章主题</span>
         </button>
@@ -35,6 +36,10 @@
 
         <div class="settings-nav-sep" role="separator" aria-hidden="true"></div>
 
+        <button class="settings-nav-item" data-pane="backup">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 8.5h15v10a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2z"/><path d="M3.5 4.5h17v4h-17z"/><path d="M12 11.5v6"/><path d="m9.5 15 2.5 2.5 2.5-2.5"/></svg>
+          <span>备份与恢复</span>
+        </button>
         <button class="settings-nav-item" data-pane="cleanup">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.5 7V5.4c0-.8.6-1.4 1.4-1.4h2.2c.8 0 1.4.6 1.4 1.4V7"/><path d="m6.5 7 .8 12.1c0 .8.7 1.4 1.5 1.4h6.4c.8 0 1.5-.6 1.5-1.4L17.5 7"/><path d="M10.2 11v6"/><path d="M13.8 11v6"/></svg>
           <span>清理</span>
@@ -48,12 +53,12 @@
         </button>
         <button class="settings-nav-item" data-pane="about">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 7.6v.6"/></svg>
-          <span>关于</span>
+          <span>关于与支持</span>
         </button>
       </nav>
 
       <div class="settings-body">
-        <section id="format" class="settings-pane" data-pane="format">
+        <section id="format" class="settings-pane hidden" data-pane="format">
           <div class="card settings-card">
             <h1 class="settings-h1">图片引用格式</h1>
             <p class="settings-desc">
@@ -93,7 +98,7 @@
           </div>
         </section>
 
-        <section id="themes" class="settings-pane hidden" data-pane="themes">
+        <section id="themes" class="settings-pane" data-pane="themes">
           <div class="card settings-card">
             <div class="settings-head">
               <div class="settings-head-text">
@@ -104,7 +109,10 @@
                   其他平台（掘金、知乎等）用不了这套排版，推送时按各自的默认样式走。
                 </p>
               </div>
-              <button id="btn-add-theme" class="btn">＋ 新建主题</button>
+              <div class="settings-head-actions">
+                <button id="btn-import-theme" class="btn" type="button" title="把别人分享的主题码粘进来，预览后导入">粘贴导入</button>
+                <button id="btn-add-theme" class="btn">＋ 新建主题</button>
+              </div>
             </div>
 
             <ul id="theme-rows" class="theme-rows"></ul>
@@ -112,6 +120,11 @@
             <p class="settings-note">
               标「默认」的那套会在新建文稿时自动选中，编辑器右上角仍可单独换。
               文稿会记住自己用的主题；如果某个主题被删掉，用它的文稿会回退到当时的默认主题。
+              「复制主题码」会把一套主题的参数复制成一段以 <code>inkstream-theme:v1:</code> 开头的文字，别人点「粘贴导入」就能用，不会覆盖他已有的主题。
+            </p>
+            <p class="settings-note theme-author-note" data-author>
+              作者偶尔在公众号「德育处主任」发新主题（回复「主题」），也会同步到 GitHub 的
+              <a href="https://github.com/Quick-Z/inkstream/blob/main/THEMES.md" target="_blank" rel="noreferrer">THEMES.md</a>。
             </p>
           </div>
         </section>
@@ -151,8 +164,55 @@
             <ul id="account-list" class="account-list"></ul>
 
             <p class="settings-note">
-              检测只读取该平台是否存在登录 Cookie，不读内容、不碰账号密码，也不会上传。
+              检测时会读取各平台的登录 Cookie 判断有没有登录；已登录的平台，还会带着你的登录态请求平台自己的接口或页面，读出账号昵称显示在这里
+              （个别平台会在后台临时打开一个标签页，读到昵称就关掉）。昵称只存在本机，Cookie 不保存、不上传，也不碰账号密码。
               浏览器清过 Cookie 或平台登录过期时，这里会显示未登录，重新登录即可。
+            </p>
+          </div>
+        </section>
+
+        <section id="backup" class="settings-pane hidden" data-pane="backup">
+          <div class="card settings-card">
+            <h1 class="settings-h1">备份与恢复</h1>
+            <p class="settings-desc">
+              文章、图文、素材库和设置都只存在这台电脑的这个浏览器里。换电脑、换浏览器、重装扩展或换文件夹之前，
+              先在这里导出一个备份 zip；到了新的墨川里，再从这里选这个 zip 导回来。
+            </p>
+
+            <div id="backup-total" class="cleanup-total">统计中…</div>
+
+            <div class="backup-blocks">
+              <div class="backup-block">
+                <span class="cleanup-icon" aria-hidden="true">备</span>
+                <div class="backup-block-main">
+                  <div class="cleanup-title">导出备份</div>
+                  <div class="cleanup-note">文章、图文、采集记录（含原图）、主题和各项设置，打成一个 zip 下载到本地。</div>
+                  <label class="backup-check">
+                    <input id="backup-include-videos" type="checkbox" />
+                    <span>包含采集来的视频<em id="backup-video-size"></em></span>
+                  </label>
+                </div>
+                <button id="btn-backup-export" class="btn primary" type="button">导出备份</button>
+              </div>
+
+              <div class="backup-block">
+                <span class="cleanup-icon" aria-hidden="true">恢</span>
+                <div class="backup-block-main">
+                  <div class="cleanup-title">从备份恢复</div>
+                  <div class="cleanup-note">
+                    选一个墨川导出的备份 zip，导入前会先列出数量让你确认。只做合并、不清空：同一篇两边都有时保留修改时间较新的一份，本机已有的设置不动。
+                  </div>
+                </div>
+                <button id="btn-backup-import" class="btn" type="button">选择备份文件…</button>
+                <input id="backup-file" type="file" accept=".zip,application/zip" hidden />
+              </div>
+            </div>
+
+            <p id="backup-last" class="settings-note backup-last"></p>
+            <p class="settings-note">
+              备份里不含：进行中的推送 / 采集任务，以及各平台的登录状态（换了浏览器要重新登录）。
+              默认不带采集来的视频，视频动辄几十 MB：不勾的话，恢复后视频只留地址和封面，点开会回到原帖。
+              备份文件就是普通 zip，建议往网盘或移动硬盘也放一份。
             </p>
           </div>
         </section>
@@ -228,7 +288,7 @@
             <div class="card settings-card">
               <h1 class="settings-h1">墨川 inkstream</h1>
               <p class="settings-desc">
-                采集 → 编辑 → 分发，一条流水线。
+                采集 → 编辑 → 分发，一条流水线。现有功能全部免费，不限次数不限平台，没有内购。
               </p>
               <p class="settings-desc about-principle">
                 墨川不会点发布：每个平台填完就停在草稿，最后那个「发布」始终留在你手里。
@@ -249,7 +309,7 @@
                 </li>
                 <li>
                   <b>只到草稿</b>
-                  <span>只点「保存草稿」，任何含「发布 / 发表 / 群发 / 提交 / 发送」的按钮都在代码里被排除。封面、标签、定时、可见范围这些只有你清楚，留给你自己补。</span>
+                  <span>只点保存类按钮，停在草稿；具体点了哪些按钮、有哪些例外，见下面「只到草稿」一节。封面、标签、定时、可见范围这些只有你清楚，留给你自己补。</span>
                 </li>
               </ul>
 
@@ -263,93 +323,129 @@
                   <li><span class="plat-slot" data-plat-icon="facebook"></span>Facebook</li>
                 </ul>
               </div>
+
+              <div class="about-version-line">
+                <span>版本 <b id="about-version">—</b></span>
+                <span id="about-released" class="about-version-date"></span>
+                <a id="about-notes-link" href="welcome.html?from=update" target="_blank" rel="noreferrer">这一版更新了什么</a>
+              </div>
             </div>
 
-            <div class="card settings-card about-hero-card">
-              <div class="about-hero">
-                <div class="about-hero-text">
-                  <p class="about-eyebrow">作者</p>
-                  <h1 class="about-name">雷猴</h1>
-                  <p class="about-tagline">「雷猴世界」和「德育处主任」两个账号，都是我在写。</p>
-                </div>
-              </div>
-              <p class="settings-desc about-bio">
-                墨川是给自己写稿准备的工具：文章写一次，就能落进各个平台的草稿箱，不用再复制粘贴一遍。
-                功能全部免费，不搞套路。如果它帮你省了点时间，顺手关注下面任意一个账号，就很够意思了。
+            <!-- 顺序：如何更新 → 备份数据 → 反馈与已知问题 → 隐私说明 → 只到草稿 → 作者 → 开关 -->
+
+            <div class="card settings-card about-sec">
+              <h2 class="about-sec-title">如何更新</h2>
+              <ol class="about-steps">
+                <li>到 GitHub Releases 下载新版的 <code>inkstream-x.y.z.zip</code>，顺手核对页面上写的 SHA-256。</li>
+                <li>解压，用里面的 <code>inkstream</code> 文件夹覆盖原来那个文件夹（位置别换）。</li>
+                <li>打开 <code>chrome://extensions</code>，在墨川的卡片上点刷新 ↻；已经打开的平台页面也刷新一下。</li>
+              </ol>
+              <p class="about-sec-note">
+                唯一的官方来源是 GitHub 仓库 Quick-Z/inkstream 的 Releases。不要从镜像站、网盘转存或别人二次打包的版本安装。
+                换了文件夹位置，Chrome 会把它当成另一个扩展，文稿看起来就「不见了」（其实还在旧扩展里，先别删）——要换位置，先备份。
               </p>
+              <div class="about-actions">
+                <a class="btn tiny" href="https://github.com/Quick-Z/inkstream/releases" target="_blank" rel="noreferrer">打开 Releases</a>
+              </div>
             </div>
 
-            <div class="about-accounts">
-              <article class="card about-account">
-                <h2 class="about-account-name">
-                  雷猴世界
-                  <span class="option-badge">日常</span>
-                </h2>
-                <p class="about-account-note">
-                  这个号我当朋友圈在更：游戏攻略、动漫杂谈，偶尔发点随手拍的照片，全是兴趣。
+            <div class="card settings-card about-sec">
+              <h2 class="about-sec-title">备份数据</h2>
+              <div class="about-data-warn">
+                <b>数据只在浏览器里，记得常存到本地</b>
+                <p>
+                  文稿、图片和采集记录都保存在这个浏览器的本地存储里，不会上传任何服务器。
+                  也正因为如此，清理浏览器缓存或网站数据、用清理软件扫一遍、卸载或重装扩展、换浏览器或重装系统，都可能把它们一起清掉，而且找不回来。
                 </p>
-                <div class="about-qrs">
-                  <figure class="about-qr">
-                    <a href="../assets/qr-leihou-wechat.jpg" target="_blank" rel="noreferrer" title="点击看大图">
-                      <img src="../assets/qr-leihou-wechat.jpg" alt="雷猴世界 公众号二维码" />
-                    </a>
-                    <figcaption>公众号</figcaption>
-                  </figure>
-                  <figure class="about-qr">
-                    <a href="../assets/qr-leihou-xhs.png" target="_blank" rel="noreferrer" title="点击看大图">
-                      <img src="../assets/qr-leihou-xhs.png" alt="雷猴世界 小红书二维码" />
-                    </a>
-                    <figcaption>小红书</figcaption>
-                  </figure>
-                </div>
-              </article>
-
-              <article class="card about-account">
-                <h2 class="about-account-name">
-                  德育处主任
-                  <span class="option-badge">干货</span>
-                </h2>
-                <p class="about-account-note">
-                  主打 AI、编程和办公技巧。墨川这类小工具是怎么做出来的，也会写在这里。
+                <p>
+                  在「备份与恢复」里可以一键把文章、图文、素材库和设置打成一个 zip；单篇稿子也可以点编辑器右上角的「下载」。重要的东西再往网盘或移动硬盘放一份。
                 </p>
-                <div class="about-qrs">
-                  <figure class="about-qr">
-                    <a href="../assets/qr-deyu-wechat.jpg" target="_blank" rel="noreferrer" title="点击看大图">
-                      <img src="../assets/qr-deyu-wechat.jpg" alt="德育处主任 公众号二维码" />
-                    </a>
-                    <figcaption>公众号</figcaption>
-                  </figure>
-                  <figure class="about-qr">
-                    <a href="../assets/qr-deyu-xhs.png" target="_blank" rel="noreferrer" title="点击看大图">
-                      <img src="../assets/qr-deyu-xhs.png" alt="德育处主任 小红书二维码" />
-                    </a>
-                    <figcaption>小红书</figcaption>
-                  </figure>
-                </div>
-              </article>
+              </div>
+              <div class="about-actions">
+                <button class="btn tiny" type="button" data-goto-pane="backup">去备份与恢复</button>
+              </div>
             </div>
 
-            <div class="card settings-card settings-about">
-              <div class="about-row">
-                <span>版本</span>
-                <span id="about-version">—</span>
-              </div>
-              <div class="about-row">
-                <span>本地数据</span>
-                <span>IndexedDB（文稿与图片）+ chrome.storage（推送任务）</span>
-              </div>
-              <div class="about-row">
-                <span>公众号排版</span>
-                <span>编辑器右上角下拉切换，设置页可改内置主题、新建自定义主题；只对公众号推送生效</span>
-              </div>
-              <p class="settings-note">
-                所有数据只存在这台电脑的这个浏览器里，不会上传到任何服务器。
+            <div class="card settings-card about-sec">
+              <h2 class="about-sec-title">反馈与已知问题</h2>
+              <p class="about-sec-text">
+                某个平台突然推不进去，多半是平台改版了。先看看「已知问题」里有没有，修好的会写明在哪个版本。
+                没有的话欢迎提 Issue：写清是哪个平台、卡在哪一步、墨川的版本号。Issue 是公开的，贴截图前把账号名和文稿内容遮一下。
               </p>
               <div class="about-links">
-                <span>源码</span>
-                <a href="https://github.com/Quick-Z/inkstream" target="_blank" rel="noreferrer">github.com/Quick-Z/inkstream</a>
-                <span class="about-links-note">还没上架 Chrome Web Store，只能从源码加载；问题和新平台需求可以提到仓库的 issue。</span>
+                <a href="https://github.com/Quick-Z/inkstream/blob/main/STATUS.md" target="_blank" rel="noreferrer">已知问题（STATUS.md）</a>
+                <a href="https://github.com/Quick-Z/inkstream/issues/new" target="_blank" rel="noreferrer">提一个 Issue</a>
+                <a href="https://github.com/Quick-Z/inkstream" target="_blank" rel="noreferrer">源码 github.com/Quick-Z/inkstream</a>
+                <span class="about-links-note" data-author>不方便用 GitHub 的话，也可以到公众号「德育处主任」留言。</span>
               </div>
+            </div>
+
+            <div class="card settings-card about-sec">
+              <h2 class="about-sec-title">隐私说明</h2>
+              <ul class="about-list">
+                <li>文稿、图片、采集记录、主题和设置只存在这个浏览器里（IndexedDB、localStorage、chrome.storage）。墨川没有服务器，不收集任何使用数据，也没有统计和遥测。</li>
+                <li>
+                  检测登录时会读取各平台的登录 Cookie；已登录的平台，会带着你的登录态请求平台自己的接口或页面，读出账号昵称显示在「平台账号」里
+                  （个别平台会在后台临时开一个标签页，读到就关）。昵称只存在本机；Cookie 不保存、不上传，也不碰账号密码。
+                </li>
+                <li>推送和采集时，墨川只和你选中的平台打交道，用的是浏览器里已有的登录态。</li>
+                <li>「检查更新」只是在新标签页打开 GitHub Releases，不会在后台发任何请求。</li>
+              </ul>
+            </div>
+
+            <div class="card settings-card about-sec">
+              <h2 class="about-sec-title">只到草稿</h2>
+              <ul class="about-list">
+                <li>墨川在平台页面上只点保存类按钮（保存、存草稿、暂存离开这一类），按钮文字里带发布、发表、群发等字样的一律不点。</li>
+                <li>例外：什么值得买要先点「发布新文章」入口，才能打开空白编辑器——这一下只是打开编辑器，不会发布任何东西。</li>
+                <li>小红书由平台自动存草稿，墨川不点保存；Instagram 网页版没有草稿箱，内容填好后停在分享前，发不发由你决定。</li>
+                <li>每次推送结束，结果里会列出在每个平台实际点过的按钮，可以逐条核对。</li>
+              </ul>
+            </div>
+
+            <div class="card settings-card about-sec about-author" data-author>
+              <h2 class="about-sec-title">作者</h2>
+              <div class="about-author-main">
+                <figure class="about-qr about-author-qr">
+                  <a href="../assets/qr-deyu-wechat.jpg" target="_blank" rel="noreferrer" title="点击看大图">
+                    <img src="../assets/qr-deyu-wechat.jpg" alt="德育处主任 公众号二维码" />
+                  </a>
+                  <figcaption>回复「墨川」收进阶用法<br />回复「主题」拿主题码</figcaption>
+                </figure>
+                <div class="about-author-text">
+                  <h3 class="about-account-name">
+                    德育处主任
+                    <span class="option-badge">公众号</span>
+                  </h3>
+                  <p class="about-account-note">
+                    写墨川的人在这个号写 AI、编程和办公技巧，偶尔写墨川的幕后；每一版的取舍和踩坑，回复「更新」就能看到。
+                    不关注不影响任何功能。
+                  </p>
+                  <p class="about-account-more">
+                    同名小红书也在更（<a href="../assets/qr-deyu-xhs.png" target="_blank" rel="noreferrer">二维码</a>）。
+                    另一个号「雷猴世界」是兴趣号，写游戏攻略和动漫杂谈（<a href="../assets/qr-leihou-wechat.jpg" target="_blank" rel="noreferrer">公众号</a> ·
+                    <a href="../assets/qr-leihou-xhs.png" target="_blank" rel="noreferrer">小红书</a>）。
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div class="card settings-card about-sec">
+              <h2 class="about-sec-title">开关</h2>
+              <label class="about-switch">
+                <input id="about-hide-author" type="checkbox" />
+                <span>
+                  <b>隐藏作者信息</b>
+                  <em>不想看到可以关掉：上面的作者卡、主题面板那行灰字、欢迎页和更新说明页底部的作者介绍都会一起隐藏。</em>
+                </span>
+              </label>
+              <label class="about-switch">
+                <input id="about-open-notes" type="checkbox" />
+                <span>
+                  <b>更新后自动打开说明</b>
+                  <em>只在有明显变化的版本更新后打开一次「这一版更新了什么」，平时不会弹。</em>
+                </span>
+              </label>
             </div>
           </div>
         </section>
@@ -484,6 +580,68 @@
           <div class="modal-actions">
             <button id="cleanup-cancel" class="btn" type="button">取消</button>
             <button id="cleanup-confirm" class="btn danger" type="button">确认清理</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 从备份恢复：确认弹窗（挂在 body 下，别放进 .card） -->
+    <div id="backup-modal" class="modal-mask hidden" role="dialog" aria-modal="true" aria-labelledby="backup-modal-title">
+      <div class="modal backup-dialog">
+        <div class="modal-head">
+          <div>
+            <h2 id="backup-modal-title">从备份恢复</h2>
+            <p id="backup-modal-meta"></p>
+          </div>
+          <button id="backup-modal-close" class="icon-btn" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="modal-body backup-modal-body">
+          <ul id="backup-modal-list" class="backup-plan"></ul>
+          <p id="backup-modal-warn" class="cleanup-warn hidden"></p>
+          <p class="backup-modal-note">
+            只做合并，不会清空本机：同一篇两边都有时保留修改时间较新的一份；本机已有的设置保持不变，主题只补上本机没有的。
+          </p>
+        </div>
+        <div class="modal-foot">
+          <span id="backup-modal-status" class="push-summary"></span>
+          <div class="modal-actions">
+            <button id="backup-modal-cancel" class="btn" type="button">取消</button>
+            <button id="backup-modal-confirm" class="btn primary" type="button">开始导入</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 粘贴主题码导入：预览弹窗（挂在 body 下） -->
+    <div id="theme-import-modal" class="modal-mask hidden" role="dialog" aria-modal="true" aria-labelledby="ti-title">
+      <div class="modal ti-dialog">
+        <div class="modal-head">
+          <div>
+            <h2 id="ti-title">粘贴主题码导入</h2>
+            <p>主题码以 <code>inkstream-theme:v1:</code> 开头。先看效果，确认后才保存为一套新的自定义主题，不会覆盖你已有的主题。</p>
+          </div>
+          <button id="ti-close" class="icon-btn" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="modal-body ti-body">
+          <textarea id="ti-input" class="te-input ti-input" rows="3" spellcheck="false" placeholder="把主题码粘贴到这里（⌘ / Ctrl + V）"></textarea>
+          <p id="ti-error" class="ti-error hidden"></p>
+          <div id="ti-preview" class="ti-preview hidden">
+            <div class="ti-info">
+              <div id="ti-name" class="ti-name"></div>
+              <div id="ti-note" class="ti-note"></div>
+              <div id="ti-swatches" class="ti-swatches"></div>
+              <div id="ti-specs" class="ti-specs"></div>
+            </div>
+            <div class="te-paper ti-paper">
+              <div id="ti-sample" class="te-paper-body"></div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <span class="push-summary">导入后还能在列表里继续编辑。</span>
+          <div class="modal-actions">
+            <button id="ti-cancel" class="btn" type="button">取消</button>
+            <button id="ti-save" class="btn primary" type="button" disabled>导入这套主题</button>
           </div>
         </div>
       </div>

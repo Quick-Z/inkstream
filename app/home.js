@@ -11,6 +11,7 @@ import { accountById } from "../shared/accounts.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { kindOf } from "../shared/kinds.js";
 import { ENTRIES, ENTRY_ICONS, arrowIcon } from "./entries.js";
+import { renderVersionFooter } from "./version.js";
 
 const els = {};
 
@@ -26,6 +27,7 @@ async function init() {
   });
 
   renderEntries();
+  renderVersionFooter(document.getElementById("ver-foot"));
 
   await renderRecent();
 

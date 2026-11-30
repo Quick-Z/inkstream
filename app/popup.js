@@ -11,6 +11,7 @@ import { extractUrl } from "../shared/platforms.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { collectableInfo } from "../shared/collect-core.js";
 import { ENTRIES, ENTRY_ICONS } from "./entries.js";
+import { renderVersionFooter } from "./version.js";
 
 /** 认不出平台时用的普通网页图标 */
 const PAGE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.2 12h17.6"/><path d="M12 3c3.4 4 3.4 14 0 18"/><path d="M12 3c-3.4 4-3.4 14 0 18"/></svg>`;
@@ -37,6 +38,7 @@ async function init() {
   });
 
   renderEntries();
+  renderVersionFooter(document.getElementById("ver-foot"), { popup: true });
 
   els.btnSettings.addEventListener("click", () => {
     // from=popup：设置页据此知道自己没有上一页，按钮显示「回到首页」

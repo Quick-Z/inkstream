@@ -4,6 +4,8 @@ import { searchSlash, rememberSlash } from "./slash.js";
 import { docxToDom } from "./docx.js";
 import { jobFraction, createFractionTracker } from "../shared/job.js";
 import { startPushJob } from "../shared/push-client.js";
+import { createPushOptions, buildPushVariants } from "./push-options.js";
+import * as pipelineApi from "./pipeline.js";
 import { loadDoc, saveDoc, deleteDoc } from "./store.js";
 import { wipedSince } from "../shared/wipe.js";
 import {
@@ -16,6 +18,8 @@ import {
 } from "./themes.js";
 import { exportArticleZip } from "./export.js";
 import { platformIcon } from "../shared/brand-icons.js";
+import { renderPushResult } from "./push-result.js";
+import { renderSourceBar, normalizeSource } from "./source-bar.js";
 import { ENTRY_ICONS, TRASH_ICON } from "./entries.js";
 
 const IMAGE_MODE_KEY = "inkstream:image-ref-mode";
@@ -30,10 +34,10 @@ const PLATFORMS = [
   { id: "segmentfault", name: "思否", desc: "Markdown 编辑器，自动存草稿" },
   { id: "csdn", name: "CSDN", desc: "Markdown 编辑器，点一次保存草稿" },
   { id: "cnblogs", name: "博客园", desc: "Markdown 编辑器，点一次保存草稿" },
-  { id: "cto51", name: "51CTO", desc: "富文本编辑器，点一次保存草稿" },
+  { id: "cto51", name: "51CTO", desc: "富文本编辑器，自动存草稿" },
   { id: "zhihu", name: "知乎", desc: "富文本编辑器，自动存草稿" },
   { id: "toutiao", name: "头条号", desc: "富文本编辑器，自动存草稿" },
-  { id: "smzdm", name: "什么值得买", desc: "富文本编辑器，自动存草稿" },
+  { id: "smzdm", name: "什么值得买", desc: "点「发布新文章」入口仅打开编辑器，之后自动存草稿" },
   { id: "xhs_article", name: "小红书写长文", desc: "长文编辑器，填完暂存到草稿箱" }
 ];
 
@@ -64,7 +68,9 @@ const state = {
   selection: {},
   running: false,
   job: null,
-  jobSeenAt: 0
+  jobSeenAt: 0,
+  // 文稿上除 title/markdown/theme/updatedAt 以外的字段（source / sample / own …），保存时原样合并回去
+  meta: {}
 };
 
 /* ------------------------------------------------------------------ */
@@ -88,6 +94,7 @@ async function init() {
     "btn-upload",
     "upload-menu",
     "btn-download",
+    "btn-split-cards",
     "btn-push",
     "theme-switch",
     "theme-trigger",
@@ -391,6 +398,38 @@ const ARTICLE_PREFIX = "article:";
 const IMAGES_PREFIX = "article-images:";
 const INDEX_KEY = "article-index";
 
+/* ---------------- 文稿元数据 ---------------- */
+
+// saveDoc 是整条 put：编辑器只管这几个字段，其余字段（source / sample / own …）读稿时存进
+// state.meta，保存时原样合并回去，否则第一次自动保存就会把「来自谁」抹掉
+const ARTICLE_FIELDS = new Set(["title", "markdown", "theme", "updatedAt", "images"]);
+
+function docMeta(doc) {
+  const meta = {};
+  if (!doc || typeof doc !== "object") return meta;
+  for (const [k, v] of Object.entries(doc)) {
+    if (!ARTICLE_FIELDS.has(k) && v !== undefined) meta[k] = v;
+  }
+  return meta;
+}
+
+/** 当前文稿的来源 { platform, url, author }；不是采集来的返回 null（跨组约定，其他模块据此判断「是否他人内容」） */
+function currentDocSource() {
+  return normalizeSource(state.meta && state.meta.source);
+}
+
+function renderDocSource() {
+  renderSourceBar(document.getElementById("source-bar"), currentDocSource());
+  const btn = els.btnSplitCards;
+  if (btn) {
+    const blocked = !!currentDocSource();
+    btn.disabled = blocked;
+    btn.title = blocked
+      ? "这篇来自采集，拆卡只用于你自己写的内容"
+      : "把这篇长文拆成一组小红书卡片";
+  }
+}
+
 /* 多窗口：同一个扩展可以在不同窗口各开一份，用 BroadcastChannel 同步文稿 */
 const SYNC_CHANNEL = "inkstream:sync";
 let syncChannel = null;
@@ -508,6 +547,8 @@ async function openArticle(id, { flush = true } = {}) {
   // 主题可能已经被删掉，回退到新建文稿的默认主题
   state.theme = findTheme(wantedTheme) ? wantedTheme : getDefaultThemeId();
   state.images = images;
+  state.meta = docMeta(doc);
+  renderDocSource();
   imagesDirty = false;
   docDirty = false;
 
@@ -527,6 +568,7 @@ async function createArticle(data = {}, { silent = false } = {}) {
   const now = Date.now();
   await saveDoc(
     {
+      ...docMeta(data),
       title: data.title || "",
       markdown: data.markdown || "",
       theme: data.theme || getDefaultThemeId(),
@@ -592,6 +634,8 @@ async function adoptRemoteDoc(id) {
   const wantedTheme = doc.theme || state.theme;
   state.theme = findTheme(wantedTheme) ? wantedTheme : getDefaultThemeId();
   state.images = images;
+  state.meta = docMeta(doc);
+  renderDocSource();
   imagesDirty = false;
   docDirty = false;
 
@@ -1021,6 +1065,7 @@ function bindEvents() {
   });
 
   els.btnDownload.addEventListener("click", downloadArticle);
+  els.btnSplitCards.addEventListener("click", openSplitCards);
   els.btnPush.addEventListener("click", openPushModal);
   els.jobFab.addEventListener("click", () => {
     els.pushModal.classList.remove("hidden");
@@ -1459,6 +1504,7 @@ async function ensureCurrentArticle(startedAt) {
   const now = Date.now();
   await saveDoc(
     {
+      ...state.meta,
       title: state.title,
       markdown: state.markdown,
       theme: state.theme,
@@ -1489,6 +1535,8 @@ function resetAfterWipe() {
   state.markdown = "";
   state.images = [];
   state.articles = [];
+  state.meta = {};
+  renderDocSource();
   imagesDirty = false;
   docDirty = false;
   els.titleInput.value = "";
@@ -1533,8 +1581,10 @@ async function doSave(manual) {
 
     const id = state.currentId;
     const now = Date.now();
+    // 先铺 state.meta：source / sample / own 等编辑器不认识的字段原样保留
     await saveDoc(
       {
+        ...state.meta,
         title: state.title,
         markdown: state.markdown,
         theme: state.theme,
@@ -1586,6 +1636,35 @@ function setSaveState(text) {
 /* ------------------------------------------------------------------ */
 /* 下载：文章名.zip（文章名/文章名.md + 01、02… 图片）                  */
 /* ------------------------------------------------------------------ */
+
+/** 长文拆卡：把当前长文交给 card-split.js，采集来的稿子直接拦下 */
+function openSplitCards() {
+  if (isRich()) {
+    clearTimeout(syncTimer);
+    state.markdown = serializeRich();
+  }
+  if (!state.markdown.trim()) {
+    toast("先写点内容再拆卡");
+    return;
+  }
+  const source = currentDocSource();
+  if (source) {
+    toast("这篇来自采集，拆卡只用于你自己写的内容");
+    return;
+  }
+  import("./card-split.js")
+    .then((mod) =>
+      mod.openCardSplit({
+        title: state.title.trim() || "未命名文章",
+        markdown: state.markdown,
+        images: state.images,
+        themeId: state.theme,
+        source,
+        toast
+      })
+    )
+    .catch((err) => toast("拆卡面板没能打开：" + (err && err.message ? err.message : String(err))));
+}
 
 async function downloadArticle() {
   if (isRich()) {
@@ -1658,6 +1737,28 @@ function updateSummary() {
   const count = PLATFORMS.filter((p) => state.selection[p.id]).length;
   els.pushSummary.textContent = count ? `已选 ${count} 个平台` : "至少选一个平台";
   els.btnStartPush.disabled = count === 0 || state.running;
+  pushOptionsUi().sync();
+}
+
+/* 推送面板里的分平台选项：标题上限/短标题、公众号外链模式与导流自查（app/push-options.js） */
+let pushOptions = null;
+function pushOptionsUi() {
+  if (!pushOptions) {
+    pushOptions = createPushOptions({
+      listEl: els.platformList,
+      isSelected: (id) => !!state.selection[id],
+      getTitle: () => state.title.trim() || "未命名文章",
+      getDocId: () => state.currentId,
+      names: Object.fromEntries(PLATFORMS.map((p) => [p.id, p.name])),
+      pipeline: pipelineApi,
+      getArticle: () => ({
+        markdown: isRich() ? serializeRich() : state.markdown,
+        images: state.images,
+        theme: state.theme
+      })
+    });
+  }
+  return pushOptions;
 }
 
 function restoreSelection() {
@@ -1700,7 +1801,7 @@ function buildPayload() {
     filename: img.filename,
     dataUrl: img.dataUrl
   }));
-  return {
+  const payload = {
     title: state.title.trim() || "未命名文章",
     theme: state.theme,
     // 图片只带 id 和文件名，二进制统一放在 images 里，避免消息体翻倍
@@ -1712,6 +1813,15 @@ function buildPayload() {
     images,
     markdown: built.resolvedMarkdown
   };
+  // 分平台变体：公众号外链改写（转文末引用/只留文字）、超长平台的短标题；后台推每个平台前合并
+  const variants = buildPushVariants({
+    selected: PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id),
+    title: payload.title,
+    docId: state.currentId,
+    article: { markdown: state.markdown, images: state.images, theme: state.theme, buildSegments }
+  });
+  if (variants) payload.variants = variants;
+  return payload;
 }
 
 /* ---------------- 推送任务（后台执行） ---------------- */
@@ -1768,6 +1878,14 @@ function renderJob(job) {
   }
 
   updateFab(job);
+
+  // 结果页：平台行的点击回执 + 完成清单 / 失败诊断（app/push-result.js）
+  renderPushResult(job, {
+    list: els.platformList,
+    box: document.getElementById("push-result"),
+    platformIds: PLATFORMS.map((p) => p.id),
+    page: "editor"
+  });
 
   if (els.statusbarNote) {
     els.statusbarNote.textContent =
@@ -2338,7 +2456,51 @@ function buildBubble(rich) {
     });
     bar.appendChild(btn);
   });
+  // 出卡片（卡片线一期）：取选区所在的整块，弹窗在 card-dialog.js
+  const cardBtn = document.createElement("button");
+  cardBtn.type = "button";
+  cardBtn.className = "bubble-btn bubble-btn-card";
+  cardBtn.textContent = "出卡片";
+  const blockedSource = typeof currentDocSource === "function" ? currentDocSource() : null;
+  cardBtn.disabled = !!blockedSource;
+  cardBtn.title = blockedSource
+    ? "这篇来自采集，卡片只用于你自己写的内容"
+    : "把选中的段落 / 列表 / 引用 / 代码块出成一张卡片图";
+  cardBtn.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    if (cardBtn.disabled) return;
+    openCardFromBubble(rich);
+    hideBubble();
+  });
+  bar.appendChild(cardBtn);
   bar.classList.remove("hidden");
+}
+
+/** 先同步记下选区（弹窗模块是按需加载的，await 之后选区可能已经变了） */
+function openCardFromBubble(rich) {
+  const sel = window.getSelection();
+  const selection = rich
+    ? { rich: true, root: els.wysiwyg, range: sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null }
+    : {
+        rich: false,
+        text: els.mdInput.value,
+        start: bubbleRange ? bubbleRange.start : els.mdInput.selectionStart,
+        end: bubbleRange ? bubbleRange.end : els.mdInput.selectionEnd
+      };
+  // currentDocSource() 由「文稿元数据」那组提供；还没接上时按自己写的处理
+  const source = typeof currentDocSource === "function" ? currentDocSource() : null;
+  import("./card-dialog.js")
+    .then((mod) =>
+      mod.openCardDialog({
+        selection,
+        images: state.images,
+        themeId: state.theme,
+        title: state.title,
+        source,
+        toast
+      })
+    )
+    .catch((err) => toast("卡片面板没能打开：" + (err && err.message ? err.message : String(err))));
 }
 
 function placeBubble(x, top) {

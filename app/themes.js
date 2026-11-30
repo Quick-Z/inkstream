@@ -563,6 +563,91 @@ export function describeTheme(t) {
   return `${s ? s.short : "自定义"} · ${t.size}px`;
 }
 
+/* ------------------------------------------------------------------ */
+/* 主题码：inkstream-theme:v1:<base64(UTF-8 JSON)>                     */
+/* ------------------------------------------------------------------ */
+
+export const THEME_CODE_PREFIX = "inkstream-theme:v1:";
+
+/** 主题码只带排版参数，不带 id / custom（导入时一律换新 id） */
+const THEME_CODE_FIELDS = [
+  "name",
+  "note",
+  "structure",
+  "font",
+  "size",
+  "lineHeight",
+  "text",
+  "heading",
+  "accent",
+  "quote",
+  "align",
+  "radius",
+  "codeDark"
+];
+
+function bytesToBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const clean = String(b64 || "")
+    .replace(/[\s]/g, "")
+    .replace(/-/g, "+")
+    .replace(/_/g, "/");
+  const padded = clean + "===".slice((clean.length + 3) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** 把一套主题编码成主题码（中文名先转 UTF-8 字节再 base64） */
+export function encodeThemeCode(theme) {
+  const preset = DEFAULT_THEMES.find((t) => t.id === theme?.id);
+  const cfg = normalize(theme, preset || DEFAULT_THEMES[0]);
+  const data = {};
+  THEME_CODE_FIELDS.forEach((key) => {
+    data[key] = cfg[key];
+  });
+  return THEME_CODE_PREFIX + bytesToBase64(new TextEncoder().encode(JSON.stringify(data)));
+}
+
+/**
+ * 解析主题码。允许前后夹着别的文字（比如从公众号回复里整段复制）。
+ * 返回经过 normalize() 清洗、去掉 id / custom 的配置；解析失败抛出带中文说明的 Error。
+ */
+export function decodeThemeCode(input) {
+  const raw = String(input || "").slice(0, 8000);
+  const at = raw.indexOf(THEME_CODE_PREFIX);
+  if (at < 0) {
+    if (/inkstream-theme:v\d+:/.test(raw)) throw new Error("这个主题码来自更新的版本，先把墨川更新到最新版再导入");
+    throw new Error("没有找到主题码：应以 inkstream-theme:v1: 开头");
+  }
+  const body = (raw.slice(at + THEME_CODE_PREFIX.length).match(/^[A-Za-z0-9+/=_-]+/) || [""])[0];
+  if (!body.trim()) throw new Error("主题码不完整，复制时可能少了一截");
+
+  let data;
+  try {
+    data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(base64ToBytes(body)));
+  } catch (e) {
+    throw new Error("主题码不完整或已损坏，复制时可能少了一截");
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("主题码内容不对");
+
+  const picked = {};
+  THEME_CODE_FIELDS.forEach((key) => {
+    if (key in data) picked[key] = data[key];
+  });
+  // 没写说明就留空，别从内置第一套继承一句不相干的说明
+  const cfg = normalize({ note: "", ...picked, id: "imported" }, DEFAULT_THEMES[0]);
+  delete cfg.id;
+  delete cfg.custom;
+  return cfg;
+}
+
 /** 给选择器用：不带样式字符串，只有元信息 */
 export function themeOptions() {
   return listThemes().map((t) => ({

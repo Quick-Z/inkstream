@@ -1,0 +1,392 @@
+/*
+ * 墨川 inkstream — 设置页新增的几块：备份与恢复、主题码、关于与支持
+ *
+ * 只补新类名，沿用 app.css 的变量、卡片、按钮、弹窗和 toast；不改已有规则。
+ */
+
+/* [data-author] 受「隐藏作者信息」控制；.card 是 display:flex，必须盖掉 */
+[data-author][hidden] {
+  display: none !important;
+}
+
+.settings-note code {
+  background: rgba(55, 53, 47, 0.06);
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+/* ---------------- 主题：粘贴导入 / 复制主题码 ---------------- */
+
+.settings-head-actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+}
+.theme-row-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.theme-author-note {
+  margin-top: 8px;
+}
+.theme-author-note a {
+  color: var(--sub);
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(55, 53, 47, 0.22);
+}
+.theme-author-note a:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.ti-dialog {
+  width: min(760px, 100%);
+}
+.ti-body {
+  padding: 4px 26px 16px;
+}
+.ti-input {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 74px;
+  padding: 9px 11px;
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  word-break: break-all;
+}
+.ti-error {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(235, 87, 87, 0.06);
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: #b03b3b;
+}
+.ti-preview {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 680px) {
+  .ti-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.ti-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.ti-name {
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.ti-note {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+.ti-swatches {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ti-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--sub);
+}
+.ti-swatch i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(55, 53, 47, 0.14);
+  flex: 0 0 auto;
+}
+.ti-specs {
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--faint);
+}
+.ti-paper {
+  margin-top: 0;
+  max-height: min(340px, 46vh);
+}
+
+/* ---------------- 备份与恢复 ---------------- */
+
+.backup-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.backup-block {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.45);
+  transition: background 0.16s var(--ease);
+}
+.backup-block:hover {
+  background: rgba(255, 255, 255, 0.82);
+}
+.backup-block-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.backup-block .btn {
+  flex: 0 0 auto;
+}
+.backup-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.backup-check input {
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+.backup-check input:disabled + span {
+  color: var(--faint);
+}
+.backup-check em {
+  font-style: normal;
+  color: var(--faint);
+}
+.backup-last {
+  margin-top: 14px;
+  color: var(--sub);
+}
+
+.backup-dialog {
+  width: min(520px, 100%);
+}
+.backup-modal-body {
+  padding: 4px 26px 14px;
+}
+.backup-plan {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.backup-plan li {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+.backup-plan li + li {
+  border-top: 1px solid var(--hairline);
+}
+.backup-plan b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.backup-modal-note {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  line-height: 1.75;
+  color: var(--faint);
+}
+.backup-modal-body .cleanup-warn {
+  margin-top: 4px;
+  background: rgba(203, 145, 47, 0.08);
+  color: #8a6414;
+}
+
+/* ---------------- 关于与支持 ---------------- */
+
+.about-version-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.about-version-line b {
+  font-weight: 600;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.about-version-line a {
+  margin-left: auto;
+  color: var(--sub);
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(55, 53, 47, 0.22);
+}
+.about-version-line a:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.about-sec {
+  padding: 22px 26px 20px;
+}
+.about-sec-title {
+  margin: 0 0 12px;
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  color: var(--ink);
+}
+.about-sec-text,
+.about-sec-note {
+  margin: 0;
+  font-size: 12.2px;
+  line-height: 1.85;
+  color: var(--sub);
+}
+.about-sec-note {
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.about-sec .about-links {
+  margin-top: 12px;
+}
+.about-sec .about-data-warn {
+  margin-top: 0;
+}
+.about-steps {
+  margin: 0;
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--ink-soft);
+}
+.about-steps code,
+.about-sec-text code {
+  background: rgba(55, 53, 47, 0.06);
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.about-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.about-list {
+  margin: 0;
+  padding-left: 1.2em;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12.2px;
+  line-height: 1.8;
+  color: var(--sub);
+}
+.about-list li::marker {
+  color: var(--faint);
+}
+
+.about-author-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+.about-author-qr {
+  flex: 0 0 132px;
+}
+.about-author-qr figcaption {
+  text-align: center;
+  line-height: 1.6;
+}
+.about-author-text {
+  min-width: 0;
+  padding-top: 2px;
+}
+.about-account-more {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  line-height: 1.8;
+  color: var(--faint);
+}
+.about-account-more a {
+  color: var(--sub);
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(55, 53, 47, 0.22);
+}
+.about-account-more a:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+@media (max-width: 640px) {
+  .about-author-main {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+
+.about-switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.about-switch + .about-switch {
+  border-top: 1px solid var(--hairline);
+}
+.about-switch input {
+  margin: 3px 0 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+.about-switch b {
+  display: block;
+  font-size: 12.8px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.about-switch em {
+  display: block;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--faint);
+}
