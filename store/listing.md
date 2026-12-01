@@ -1,6 +1,6 @@
 # 墨川 inkstream — 商店上架素材
 
-版本 1.0.0 · 打包文件 `store/build/inkstream-1.0.0.zip`（558 KB，72 个条目）
+版本 1.0.1 · 打包文件 `store/build/inkstream-1.0.1.zip`（696 KB，101 个条目）
 
 ---
 
@@ -9,7 +9,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | 墨川 inkstream |
-| 版本 | 1.0.0 |
+| 版本 | 1.0.1 |
 | 分类（Chrome） | 生产力工具 / Productivity |
 | 分类（Edge） | Productivity |
 | 语言 | 中文（简体） |
