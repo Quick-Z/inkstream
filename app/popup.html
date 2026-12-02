@@ -2,27 +2,30 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <title>墨川 inkstream</title>
+    <title>墨川</title>
     <link rel="stylesheet" href="progress.css" />
     <link rel="stylesheet" href="popup.css" />
+    <link rel="stylesheet" href="dark.css" />
   </head>
   <body>
     <header class="pop-head">
-      <a class="pop-brand" href="index.html" target="_blank" rel="noreferrer" title="回到墨川首页">
+      <a class="pop-brand" href="index.html" target="_blank" title="回到墨川首页">
         <span class="pop-mark">墨川</span>
-        <span class="pop-latin">inkstream</span>
       </a>
       <button id="btn-settings" class="pop-icon" title="设置" aria-label="设置">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
     </header>
 
+    <!-- UI-71：上一次推送的结局（编辑器以外也看得到）；没有推送任务或已经过时就隐藏，由 popup.js 渲染 -->
+    <div id="push-line" class="push-line hidden" role="status" aria-live="polite"></div>
+
     <section class="cur">
       <span id="cur-icon" class="cur-icon"></span>
       <h1 id="cur-title" class="cur-title">正在识别当前页面…</h1>
     </section>
 
-    <button id="btn-collect" class="pop-primary" disabled>采集本页</button>
+    <button id="btn-collect" class="pop-primary" disabled aria-describedby="hint">采集本页</button>
 
     <div id="progress" class="progress hidden">
       <div id="progress-bar" class="ink-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="采集进度">
@@ -34,10 +37,14 @@
       </div>
     </div>
 
-    <p id="hint" class="hint hidden"></p>
+    <!-- UI-86：进度和结果要播报给读屏；出错时 popup.js 把 role 换成 alert -->
+    <p id="hint" class="hint hidden" role="status" aria-live="polite"></p>
 
     <div class="paste">
-      <div class="paste-row">
+      <div class="paste-box">
+        <span class="paste-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M13.5 10.5a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+        </span>
         <input
           id="url-input"
           class="paste-input"
@@ -45,18 +52,25 @@
           spellcheck="false"
           autocomplete="off"
           aria-label="帖子链接"
-          placeholder="粘贴帖子链接，或整段分享文案"
+          placeholder="粘贴帖子地址，或整段分享文案"
         />
-        <button id="btn-collect-url" class="paste-go" disabled>采集</button>
+        <button id="btn-collect-url" class="paste-go" disabled aria-describedby="paste-note">采集</button>
       </div>
-      <p id="paste-note" class="paste-note hidden"></p>
+      <!-- UI-44：粘链接采集的进度和结果都在粘贴框下面，不再挂到上面的「采集本页」上 -->
+      <div id="paste-progress" class="progress paste-progress hidden">
+        <div id="paste-bar" class="ink-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="链接采集进度">
+          <span id="paste-fill" class="is-live"></span>
+        </div>
+        <div class="progress-meta">
+          <span id="paste-label">打开页面…</span>
+          <button id="btn-paste-cancel" class="pop-link">取消</button>
+        </div>
+      </div>
+      <p id="paste-note" class="paste-note hidden" role="status" aria-live="polite"></p>
     </div>
 
     <!-- 三个次级入口由 entries.js 统一渲染，图标和名称别在 HTML 里另写一份 -->
     <div id="entry-actions" class="actions"></div>
-
-    <!-- 版本页脚：v1.1.0 · 检查更新 · 备份 · 关于（由 version.js 渲染，不放作者信息） -->
-    <footer id="ver-foot" class="ver-foot"></footer>
 
     <script type="module" src="popup.js"></script>
   </body>

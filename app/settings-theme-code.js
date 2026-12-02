@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — 设置页「主题码」
+ * 墨川 — 设置页「主题码」
  *
  * 复制：每行主题的「复制主题码」→ inkstream-theme:v1:<base64(UTF-8 JSON)>
  * 导入：列表上方「粘贴导入」→ 弹窗里粘贴 → 解码 + normalize() 清洗 → 预览 → 确认后 saveTheme（一律新 id）
@@ -18,6 +18,10 @@ import {
   QUOTE_STYLES,
   FONTS
 } from "./themes.js";
+// UI-19：提示统一走 delete-undo.js；UI-18：点遮罩判定统一；UI-52：快捷键按系统写
+import { toast } from "./delete-undo.js";
+import { bindBackdropClose, modalOpen } from "./push-dialog.js";
+import { platformKey } from "./keys.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -65,7 +69,8 @@ async function writeClipboard(text) {
 export async function copyThemeCode(theme) {
   const code = encodeThemeCode(theme);
   const ok = await writeClipboard(code);
-  toast(ok ? `已复制「${theme.name}」的主题码，发给别人粘贴导入即可` : "复制失败，浏览器没给剪贴板权限");
+  if (ok) toast(`已复制「${theme.name}」的主题码，发给别人粘贴导入即可`, { tone: "success" });
+  else toast("复制失败，浏览器没给剪贴板权限", { tone: "error" });
 }
 
 /* ------------------------------------------------------------------ */
@@ -171,7 +176,7 @@ function onSave() {
   const saved = saveTheme({ ...pending, id: newThemeId() });
   closeModal();
   onImported(saved);
-  toast(`已导入主题「${saved.name}」，在编辑器右上角的主题下拉里就能用`);
+  toast(`已导入主题「${saved.name}」，在编辑器右上角的主题下拉里就能用`, { tone: "success" });
 }
 
 /**
@@ -192,19 +197,19 @@ export function mountThemeCode(opts = {}) {
   els.save = $("ti-save");
   els.cancel = $("ti-cancel");
   els.close = $("ti-close");
-  els.toast = $("toast");
   if (!els.open || !els.modal) return;
 
+  els.input.placeholder = `把主题码粘贴到这里（${platformKey("⌘V")}）`;
+  els.save.title = `导入这套主题（${platformKey("⌘Enter")}）`;
   els.open.addEventListener("click", openModal);
   els.input.addEventListener("input", parseInput);
   els.save.addEventListener("click", onSave);
   els.cancel.addEventListener("click", closeModal);
   els.close.addEventListener("click", closeModal);
-  els.modal.addEventListener("mousedown", (e) => {
-    if (e.target === els.modal) closeModal();
-  });
+  // UI-13 / UI-18：粘了主题码以后点遮罩不关（Esc / × / 取消照常关：主题码还在剪贴板里，重新粘一下就回来）
+  bindBackdropClose(els.modal, closeModal, { guard: () => !els.input.value.trim() });
   document.addEventListener("keydown", (e) => {
-    if (els.modal.classList.contains("hidden")) return;
+    if (els.modal.classList.contains("hidden") || modalOpen(els.modal)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       closeModal();
@@ -213,14 +218,4 @@ export function mountThemeCode(opts = {}) {
       onSave();
     }
   });
-}
-
-let toastTimer = null;
-function toast(text) {
-  const el = els.toast || $("toast");
-  if (!el) return;
-  el.textContent = text;
-  el.classList.remove("hidden");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
 }

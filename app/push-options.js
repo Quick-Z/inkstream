@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — 推送面板里的分平台选项
+ * 墨川 — 推送面板里的分平台选项
  *
  * 1. 每个勾选的平台显示「标题 n/上限」，超长时展开短标题输入框（不填就沿用主标题，适配器的 slice 兜底）。
  *    短标题按文稿存：localStorage "inkstream:title-overrides:<docId>" = { [platformId]: "短标题" }
@@ -14,6 +14,9 @@
 // 长文页把 pipeline 的函数从 ctx.pipeline / article.buildSegments 传进来。
 import { themeStyles } from "./themes.js";
 import { titleLimit, titleLimitSource, titleLength, NO_TITLE_FIELD } from "../shared/title-limits.js";
+import { MARKDOWN_PLATFORM_IDS } from "../shared/md-syntax.js";
+import { decorateLoginLine } from "./push-login.js";
+import { openModal } from "./push-dialog.js";
 
 const LINK_MODE_KEY = "inkstream:wechat-link-mode";
 const OVERRIDE_PREFIX = "inkstream:title-overrides:";
@@ -125,8 +128,39 @@ export function externalLinkVariant(article, platformId) {
   if (!article || typeof article.buildSegments !== "function" || !hosts) return null;
   const built = article.buildSegments(article.markdown, article.images, article.theme, {
     linkMode: "footnote",
-    internalHosts: hosts
+    internalHosts: hosts,
+    // 头条号同时要把高亮降成加粗（P1-5），和外链改写出在同一份变体里
+    degrade: syntaxDegradeFor(platformId, article.markdown) || undefined
   });
+  return { segments: slimSegments(built.segments) };
+}
+
+/**
+ * P1-4 / P1-5：HTML 平台里会清掉底色的，先降级再推（实测某家能保留后再从这里放开）：
+ *   高亮 → 加粗（头条号、知乎、值得买、51CTO）；提示框 → 普通引用 + 加粗首行（知乎，Draft.js 清样式）
+ * 公众号原样（底色 span / 带底色的提示框）；小红书长文只取文字，标签和 ☐/☑ 本来就是真实字符。
+ */
+export const PLATFORM_SYNTAX_DEGRADE = {
+  toutiao: { mark: "strong" },
+  zhihu: { mark: "strong", callout: "quote" },
+  smzdm: { mark: "strong" },
+  cto51: { mark: "strong" }
+};
+
+/** 稿子里确实用到了高亮 / 提示框才出降级变体（没用到就不多带一份正文） */
+function syntaxDegradeFor(platformId, markdown) {
+  const rule = PLATFORM_SYNTAX_DEGRADE[platformId];
+  if (!rule) return null;
+  const text = String(markdown || "");
+  const uses = (rule.mark && /==/.test(text)) || (rule.callout && /\[!/.test(text));
+  return uses ? rule : null;
+}
+
+export function syntaxDegradeVariant(article, platformId) {
+  if (!article || typeof article.buildSegments !== "function") return null;
+  const degrade = syntaxDegradeFor(platformId, article.markdown);
+  if (!degrade) return null;
+  const built = article.buildSegments(article.markdown, article.images, article.theme, { degrade });
   return { segments: slimSegments(built.segments) };
 }
 
@@ -143,6 +177,12 @@ export function buildPushVariants({ selected, title, docId, article }) {
       if (!(selected || []).includes(platformId)) continue;
       const ext = externalLinkVariant(article, platformId);
       if (ext) variants[platformId] = { ...(variants[platformId] || {}), ...ext };
+    }
+    for (const platformId of Object.keys(PLATFORM_SYNTAX_DEGRADE)) {
+      if (!(selected || []).includes(platformId)) continue;
+      if (variants[platformId] && variants[platformId].segments) continue; // 外链变体里已经降过了
+      const deg = syntaxDegradeVariant(article, platformId);
+      if (deg) variants[platformId] = { ...(variants[platformId] || {}), ...deg };
     }
   }
   return Object.keys(variants).length ? variants : null;
@@ -165,13 +205,6 @@ function loadDrainage() {
 
 const ID_KINDS = new Set(["wechat-id", "qrcode"]);
 
-function describeHits(hits, label) {
-  return hits
-    .slice(0, 12)
-    .map((h) => `${(label && label[h.kind]) || h.kind}：${h.match}`)
-    .join("\n");
-}
-
 /* ------------------------------------------------------------------ */
 /* 面板 UI                                                              */
 /* ------------------------------------------------------------------ */
@@ -193,6 +226,7 @@ function el(tag, cls, text) {
  * @param {()=>{markdown:string, images:Array, theme:string}} [ctx.getArticle]  长文页才有：公众号外链选项 + 预览
  * @param {{buildSegments:Function, previewHtml:Function, inspectLinks:Function}} [ctx.pipeline]  长文页传 pipeline.js 的导出
  * @param {Object<string, ()=>{text:string, links?:number}>} [ctx.scan]  需要导流自查的平台
+ * @param {(extra:HTMLElement, id:string)=>void} [ctx.decorate]  每次 sync 时给勾选平台的 .po-extra 补自己的行
  */
 export function createPushOptions(ctx) {
   const names = ctx.names || {};
@@ -215,6 +249,17 @@ export function createPushOptions(ctx) {
   function sync() {
     const list = ctx.listEl;
     if (!list) return;
+    // 稿子里用到的墨川私有语法：一次 sync 只算一遍，只有勾了 Markdown 平台时才会去算
+    let usage = null;
+    const syntaxUsed = () => {
+      if (usage) return usage;
+      try {
+        usage = typeof pipe.portableSyntaxUsage === "function" ? pipe.portableSyntaxUsage(ctx.getArticle().markdown) : [];
+      } catch (e) {
+        usage = [];
+      }
+      return usage;
+    };
     list.querySelectorAll(".platform-item[data-id]").forEach((li) => {
       const id = li.dataset.id;
       let extra = li.querySelector(".po-extra");
@@ -230,8 +275,33 @@ export function createPushOptions(ctx) {
         li.classList.add("po-has-extra");
       }
       updateTitleLine(extra, id);
+      updateLinkNotice(extra, id);
+      // U4：没登录的平台在勾选时就提示，并给「去登录」（app/push-login.js）
+      decorateLoginLine(extra, id);
+      if (isArticle) updateSyntaxNote(extra, id, syntaxUsed);
+      // 页面自己的附加行（图文页：各平台会截掉多少图 / 字，见 photo-clip.js）
+      if (typeof ctx.decorate === "function") ctx.decorate(extra, id);
       if (extra.querySelector(".po-drain")) refreshScan(extra, id);
     });
+  }
+
+  /** P0-3：Markdown 平台拿到的是降级后的 Markdown，稿子里用了墨川私有语法时灰字提示一句 */
+  function updateSyntaxNote(extra, id, syntaxUsed) {
+    if (!MARKDOWN_PLATFORM_IDS.includes(id)) return;
+    const used = syntaxUsed();
+    let line = extra.querySelector(".po-syntax-note");
+    if (!used.length) {
+      if (line) line.remove();
+      return;
+    }
+    if (!line) {
+      line = el("div", "po-link-note po-syntax-note");
+      extra.insertBefore(line, extra.querySelector(".po-drain"));
+    }
+    line.textContent = `${used.map((u) => u.label).join("、")}会转成标准写法`;
+    line.title =
+      used.map((u) => `${u.label}：${u.note || "转成标准 Markdown"}`).join("\n") +
+      "\n这个平台不认墨川自己的写法；下载 .md、导出 zip 保留原写法";
   }
 
   function buildExtra(id) {
@@ -261,6 +331,29 @@ export function createPushOptions(ctx) {
     return extra;
   }
 
+  /** 稿件里实际的外链数（平台站内链接不算）；没有外链时整行说明不显示（P1-3） */
+  function externalLinkCount(id) {
+    if (!isArticle) return 0;
+    const hosts = PLATFORM_LINK_HOSTS[id];
+    if (!hosts || !pipe || typeof pipe.inspectLinks !== "function") return 0;
+    try {
+      const r = pipe.inspectLinks(ctx.getArticle().markdown, { internalHosts: hosts });
+      return (r.links || []).length;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function updateLinkNotice(extra, id) {
+    if (!isArticle || !EXTERNAL_LINK_PLATFORMS.includes(id)) return;
+    const row = extra.querySelector(".po-linkmode.is-note");
+    if (!row) return;
+    const count = externalLinkCount(id);
+    row.hidden = count === 0;
+    const note = row.querySelector(".po-link-note");
+    if (note) note.textContent = `外链 ${count} 个，推送时会在链接后加 [n] 并整理到文末参考链接`;
+  }
+
   function updateTitleLine(extra, id) {
     const line = extra.querySelector(".po-title-line");
     const title = ctx.getTitle();
@@ -274,7 +367,7 @@ export function createPushOptions(ctx) {
     const over = len > limit;
     line.className = "po-title-line" + (over ? " is-over" : "");
     line.textContent = "";
-    const count = el("span", "po-title-count", `标题 ${len}/${limit}`);
+    const count = el("span", "po-title-count", `标题 ${len} / ${limit}`);
     count.title = `上限 ${limit} 字（${titleLimitSource(id)}）`;
     line.appendChild(count);
 
@@ -295,21 +388,26 @@ export function createPushOptions(ctx) {
       input.placeholder = `${name}短标题（${limit} 字以内，不填就沿用主标题）`;
       const shortLen = titleLength(short);
       const counter = wrap.querySelector(".po-short-count");
-      counter.textContent = `${shortLen}/${limit}`;
+      counter.textContent = `${shortLen} / ${limit}`;
       counter.classList.toggle("is-over", shortLen > limit);
     }
   }
 
   function buildLinkNotice(id) {
     const row = el("div", "po-linkmode is-note");
+    row.hidden = true;
     row.appendChild(el("span", "po-label", id === "wechat" ? "公众号外链" : "头条号外链"));
-    row.appendChild(
-      el(
-        "span",
-        "po-link-note",
-        "平台不允许外链：推送时会在链接后加 [n]，并在文末整理参考链接"
-      )
-    );
+    row.appendChild(el("span", "po-link-note", ""));
+    if (id === "wechat") {
+      const preview = el("button", "link-btn po-preview-btn", "预览");
+      preview.type = "button";
+      preview.title = "按公众号的排版预览这一篇";
+      preview.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openWechatPreview();
+      });
+      row.appendChild(preview);
+    }
     return row;
   }
 
@@ -331,17 +429,33 @@ export function createPushOptions(ctx) {
     const idHits = hits.filter((h) => ID_KINDS.has(h.kind));
     const urlCount =
       typeof info.links === "number" ? info.links : hits.filter((h) => h.kind === "url" || h.kind === "domain").length;
-    const urlWord = typeof info.links === "number" ? `外链 ${urlCount} 个` : `网址 ${urlCount} 处`;
 
-    const parts = [urlWord];
-    if (mod) parts.push(`疑似微信号/二维码字样 ${idHits.length} 处`);
-    let tail = "";
-    if (isArticle && EXTERNAL_LINK_PLATFORMS.includes(id) && urlCount) {
-      tail = "，推送时转成文末引用并放到页尾";
+    // P1-3 / P1-15：公众号 / 头条号的外链已经有一行专门说明，这里不再重复；
+    // 0 计数不摆出来，有命中才展开
+    const showUrl = !(isArticle && EXTERNAL_LINK_PLATFORMS.includes(id));
+    const urlShown = showUrl ? urlCount : 0;
+    const totalHits = urlShown + idHits.length;
+    if (!totalHits) {
+      box.hidden = true;
+      box.textContent = "";
+      return;
     }
-    box.textContent = `导流自查：${parts.join(" · ")}${tail}${mod ? "" : "（导流扫描模块没加载上）"}`;
-    box.classList.toggle("has-hits", !!(urlCount || idHits.length));
-    box.title = hits.length ? describeHits(hits, label) + "\n只提示，不拦截推送" : "只提示，不拦截推送";
+    box.hidden = false;
+    box.classList.toggle("has-hits", !!(urlShown || idHits.length));
+    box.textContent = "";
+    const parts = [];
+    if (urlShown) parts.push(`外链 ${urlShown} 个`);
+    if (idHits.length) parts.push(`疑似微信号/二维码字样 ${idHits.length} 处`);
+    const summary = el("div", "po-drain-sum", `导流自查：${parts.join(" · ")}`);
+    box.appendChild(summary);
+    if (hits.length) {
+      const details = el("details", "po-drain-hits");
+      const sum = el("summary", "", "查看命中的词");
+      const ul = el("ul");
+      hits.slice(0, 20).forEach((h) => ul.appendChild(el("li", "", `${label[h.kind] || h.kind}：${h.match}`)));
+      details.append(sum, ul);
+      box.appendChild(details);
+    }
   }
 
   function openWechatPreview() {
@@ -363,31 +477,10 @@ export function createPushOptions(ctx) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 预览弹窗（挂在 body 下：.card 等有 backdrop-filter，会成为 fixed 的包含块） */
+/* 预览弹窗（UI-17 / P1-14：走 openModal，和全站弹窗同一套遮罩 / Esc / 焦点） */
 /* ------------------------------------------------------------------ */
 
-let previewMask = null;
-let escHandler = null;
-
-function closePreviewModal() {
-  if (previewMask) previewMask.remove();
-  previewMask = null;
-  if (escHandler) window.removeEventListener("keydown", escHandler, true);
-  escHandler = null;
-}
-
 function showPreviewModal({ title, note, html, bodyStyle }) {
-  closePreviewModal();
-  const mask = el("div", "modal-mask po-preview-mask");
-  const modal = el("div", "modal po-preview");
-  const head = el("div", "modal-head");
-  const headText = el("div");
-  headText.append(el("h2", "", "公众号版预览"), el("p", "", note));
-  const close = el("button", "icon-btn", "×");
-  close.setAttribute("aria-label", "关闭");
-  close.addEventListener("click", closePreviewModal);
-  head.append(headText, close);
-
   const body = el("div", "po-preview-scroll");
   const article = el("div", "po-preview-article");
   if (bodyStyle) article.setAttribute("style", bodyStyle);
@@ -397,20 +490,13 @@ function showPreviewModal({ title, note, html, bodyStyle }) {
   article.appendChild(content);
   body.appendChild(article);
 
-  modal.append(head, body);
-  mask.appendChild(modal);
-  mask.addEventListener("click", (e) => {
-    if (e.target === mask) closePreviewModal();
-  });
-  document.body.appendChild(mask);
-  previewMask = mask;
-
-  // Esc 只关预览，别把下面的推送面板一起关了
-  escHandler = (e) => {
-    if (e.key !== "Escape") return;
-    e.stopPropagation();
-    e.preventDefault();
-    closePreviewModal();
-  };
-  window.addEventListener("keydown", escHandler, true);
+  openModal({
+    title: "公众号版预览",
+    text: note,
+    body,
+    size: "l",
+    className: "po-preview",
+    maskClassName: "po-preview-mask",
+    buttons: [{ id: "close", label: "关闭", focus: true }]
+  }).catch(() => {});
 }

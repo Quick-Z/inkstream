@@ -1,0 +1,1037 @@
+/**
+ * 墨川 — 推送面板的任务控制（长文 editor.html 与图文 photo.html 共用）
+ *
+ *   U2  推送中「停止」：面板底部 + 右下角悬浮进度旁各一个，点了先确认，再发 inkstream:cancel-job
+ *   U3  平台状态用后台给的 p.label，停在最终提交前的（Instagram / Facebook / 博客园）黄色「已填好待确认」
+ *   U4  开始推送前探测登录态：没登录的平台先问「跳过 / 仍然推 / 先去登录」
+ *   U5  任务绑定文稿：别的文稿的任务只在顶部说明「正在推送《A》」，不当成本篇进度；adopted 时 toast
+ *   U6  「推送记录」入口 + 「上次推送」一行；任务结束时页面在后台就改标题「✓ 推送完成」
+ *   U7  结束后主按钮改「重试失败的 n 个」，「按勾选全部再推」降为次级且先确认重复草稿；⌘Enter 不重推
+ *   U11 推送面板 role=dialog、打开聚焦第一个复选框、Tab 不出面板、关闭后焦点还回去、读屏播报进度
+ *
+ * 页面只需要：
+ *   const panel = createPushPanel({...});
+ *   renderJob 交给 pushPanel().render(job)；面板打开 / 关闭 / 全选 / 悬浮按钮也在 pushPanel() 里
+ */
+
+import { startPushJob, cancelPushJob } from "../shared/push-client.js";
+import {
+  jobIsForDoc,
+  platformName,
+  jobFraction,
+  summarizeJob,
+  isJobFresh,
+  isUserStopped,
+  createFractionTracker
+} from "../shared/job.js";
+import { probePushLogins, loginUrlForPush } from "../shared/account-probe.js";
+import { openPushDialog, trapTab, overlayOpen, announce, bindBackdropClose } from "./push-dialog.js";
+import { openPushHistory, renderLastPush } from "./push-history-ui.js";
+import { renderPushResult, platformStatusView } from "./push-result.js";
+import { paintActionBadge } from "../shared/update-check.js";
+import { titleOr } from "../shared/text.js";
+
+const KIND_LABEL = { article: "长文", photo: "图文" };
+// 以前写死的标题前缀（兼容旧会话里可能残留的写法）
+const LEGACY_TITLE_FLAG_RE = /^(✓ 推送完成|! 推送有失败) · /;
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function names(ids) {
+  return ids.map((id) => platformName(id)).join("、");
+}
+
+function withTimeout(promise, ms) {
+  return Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), ms))]);
+}
+
+/**
+ * @param {object} cfg
+ * @param {"editor"|"photo"} cfg.page
+ * @param {object} cfg.els            页面的 els（pushModal / platformList / btnStartPush / pushSummary / pushProgress / jobFab / jobFabText / toast / statusbarNote?）
+ * @param {object} cfg.state          页面状态（running / job / jobSeenAt）
+ * @param {Array<{id:string,name:string}>} cfg.platforms   本页面的平台
+ * @param {()=>{id:any,title:string}} cfg.getDoc
+ * @param {()=>string} [cfg.getRawTitle]  标题框里的原文（空标题提示用）
+ * @param {()=>string[]} cfg.getSelected
+ * @param {(id:string,on:boolean)=>void} [cfg.setSelected]
+ * @param {()=>void} [cfg.persistSelection]
+ * @param {()=>void} [cfg.renderPlatformList]
+ * @param {()=>string} [cfg.validateOpen]  打开前的检查，返回原因（空串 = 可以打开）
+ * @param {(job:object)=>boolean} cfg.isFresh
+ * @param {(opts:{only?:string[], retryOf?:string})=>any} cfg.runPush
+ * @param {(text:string)=>void} cfg.toast
+ */
+export function createPushPanel(cfg) {
+  const { els } = cfg;
+  const kind = cfg.page === "photo" ? "photo" : "article";
+  const pageIds = () => cfg.platforms.map((p) => p.id);
+
+  let mode = "start"; // start | running | foreign | retry | again
+  let current = null; // 本篇的任务（最近一次 update 的）
+  let foreign = null; // 别的文稿的任务（最近一次 renderForeign 的）
+  let retryIds = [];
+  let dialogBusy = false;
+  const seenStatus = new Map(); // `${jobId}:${platformId}` -> status（读屏播报用）
+  const seenJob = new Map(); // jobId -> status
+  const state = cfg.state || {}; // 页面状态（running / job / jobSeenAt；两个编辑器结构一样）
+  const trackFraction = createFractionTracker();
+  let titleFlag = ""; // 我们加到 document.title 前面的那一段，关闭 / 切回前台时只删它
+  let fabHideTimer = null;
+  let seenFinish = ""; // 用户已经在面板里看过结果的 `${jobId}:${finishedAt}`
+  let showUnselected = false;
+  let jobTicker = null;
+
+  /* ---------------- 额外的节点 ---------------- */
+
+  const modal = els.pushModal;
+  const dialog = modal ? modal.querySelector(".modal") : null;
+  const body = modal ? modal.querySelector(".modal-body") : null;
+  const actions = modal ? modal.querySelector(".modal-actions") : null;
+
+  const banner = el("div", "push-foreign");
+  banner.hidden = true;
+  banner.setAttribute("role", "note");
+  const lastLine = el("div", "push-last");
+  lastLine.hidden = true;
+  const titleHint = el("div", "push-title-empty");
+  titleHint.hidden = true;
+  if (body) body.prepend(banner, lastLine, titleHint);
+
+  const historyBtn = el("button", "link-btn push-history-btn", "推送记录");
+  historyBtn.type = "button";
+  historyBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openPushHistory({ docId: docId() });
+  });
+  const head = modal ? modal.querySelector(".platform-head") : null;
+  if (head) {
+    const toggle = head.querySelector("#btn-toggle-all");
+    const group = el("div", "push-head-actions");
+    head.appendChild(group);
+    group.appendChild(historyBtn);
+    if (toggle) group.appendChild(toggle);
+  }
+
+  const stopBtn = el("button", "btn push-stop-btn", "停止");
+  stopBtn.type = "button";
+  stopBtn.hidden = true;
+  stopBtn.title = "停止这次推送（已推好的草稿会保留）";
+  stopBtn.addEventListener("click", () => stop());
+
+  const againBtn = el("button", "btn push-again-btn", "按勾选全部再推");
+  againBtn.type = "button";
+  againBtn.hidden = true;
+  againBtn.addEventListener("click", () => pushAgain());
+
+  if (actions && els.btnStartPush) {
+    actions.insertBefore(stopBtn, els.btnStartPush);
+    actions.insertBefore(againBtn, els.btnStartPush);
+  }
+
+  // UI-79 / P1-9：停止并进悬浮按钮本体；结束后没看过的悬浮按钮 9 秒后自动淡出，带 × 可手动收起
+  const fabOpen = els.jobFab ? els.jobFab.querySelector("#job-fab-open") : null;
+  const fabStop = els.jobFab ? els.jobFab.querySelector("#job-fab-stop") : null;
+  const fabClose = els.jobFab ? els.jobFab.querySelector("#job-fab-close") : null;
+  if (fabStop) {
+    fabStop.addEventListener("click", (e) => {
+      e.stopPropagation();
+      stop();
+    });
+  }
+  if (fabClose) {
+    fabClose.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hideFab();
+    });
+  }
+  if (fabOpen) {
+    fabOpen.addEventListener("click", () => open());
+  }
+
+  /* ---------------- 文稿 ---------------- */
+
+  function docId() {
+    const d = cfg.getDoc() || {};
+    return d.id != null && d.id !== "" ? String(d.id) : "";
+  }
+
+  function docMeta() {
+    const d = cfg.getDoc() || {};
+    return { id: docId(), kind, title: String(d.title || "").slice(0, 120) };
+  }
+
+  function isMine(job) {
+    if (!job) return false;
+    if (!jobIsForDoc(job, docId())) return false;
+    return !job.doc.kind || job.doc.kind === kind;
+  }
+
+  /* ---------------- 别的文稿的任务（U5） ---------------- */
+
+  function foreignText(job) {
+    const d = job.doc || {};
+    const title = d.title ? `《${d.title}》` : "另一篇";
+    const k = KIND_LABEL[d.kind] ? `（${KIND_LABEL[d.kind]}）` : "";
+    const total = (job.platforms || []).length;
+    const done = (job.platforms || []).filter((p) => p.status === "done" || p.status === "error").length;
+    return `正在推送${title}${k} · ${done}/${total}。同一时间只能推一篇，等它推完再推这篇`;
+  }
+
+  function setBanner(text) {
+    banner.textContent = text || "";
+    banner.hidden = !text;
+  }
+
+  function clearRows() {
+    if (!els.platformList) return;
+    els.platformList.querySelectorAll(".platform-item[data-id]").forEach((li) => {
+      const st = li.querySelector('[data-role="status"]');
+      if (st) {
+        st.className = "platform-status";
+        st.textContent = "";
+        st.title = "";
+      }
+      li.querySelectorAll(".platform-receipt, .platform-note").forEach((n) => n.remove());
+    });
+  }
+
+  function resetStart() {
+    mode = "start";
+    current = null;
+    retryIds = [];
+    stopBtn.hidden = true;
+    againBtn.hidden = true;
+    if (dialog) {
+      dialog.classList.remove("is-running");
+      dialog.classList.remove("show-unselected");
+    }
+    showUnselected = false;
+    if (els.btnStartPush) {
+      els.btnStartPush.textContent = "开始推送";
+      els.btnStartPush.disabled = !cfg.getSelected().length;
+    }
+    toggleAllLabel();
+    // 过期的结果别留在面板里冒充这次的
+    if (els.pushProgress) {
+      els.pushProgress.classList.add("hidden");
+      els.pushProgress.classList.remove("is-error", "is-stopped");
+    }
+    if (els.pushBarFill) els.pushBarFill.classList.remove("is-live");
+    const result = document.getElementById("push-result");
+    if (result) {
+      result.hidden = true;
+      result.textContent = "";
+    }
+  }
+
+  function renderForeign(job) {
+    foreign = job;
+    const running = !!job && job.status === "running";
+    clearRows();
+    if (els.pushProgress) els.pushProgress.classList.add("hidden");
+    const result = document.getElementById("push-result");
+    if (result) {
+      result.hidden = true;
+      result.textContent = "";
+    }
+    resetStart();
+    setBanner(running ? foreignText(job) : "");
+    if (running) {
+      mode = "foreign";
+      if (els.btnStartPush) {
+        els.btnStartPush.disabled = true;
+        els.btnStartPush.textContent = "等另一篇推完";
+      }
+    }
+    if (els.statusbarNote) {
+      els.statusbarNote.textContent = running ? `另一篇正在推送 · ${Math.round(jobFraction(job) * 100)}%` : "";
+    }
+    refreshLastPush();
+    syncFab();
+  }
+
+  /* ---------------- 本篇的任务 ---------------- */
+
+  function mineOf(job) {
+    const ids = pageIds();
+    return (job.platforms || []).filter((p) => ids.includes(p.id));
+  }
+
+  /** 本篇平台的任务摘要（UI-70）：面板底栏、读屏、标题、角标、悬浮按钮只认这一份 */
+  function summaryOf(job) {
+    const mine = mineOf(job);
+    return summarizeJob(job, { ids: mine.map((p) => p.id) });
+  }
+
+  function finishedSummary(job) {
+    return summaryOf(job).long;
+  }
+
+  function setStatus(id, cls, text, detail) {
+    const li = els.platformList && els.platformList.querySelector(`.platform-item[data-id="${id}"]`);
+    if (!li) return;
+    const node = li.querySelector('[data-role="status"]');
+    if (!node) return;
+    node.className = "platform-status " + (cls || "");
+    node.textContent = "";
+    if (cls === "running") {
+      const spinner = el("span", "spinner");
+      node.appendChild(spinner);
+    }
+    node.appendChild(document.createTextNode(text || ""));
+    node.title = detail || text || "";
+  }
+
+  function setBarWidth(frac) {
+    if (!els.pushBarFill) return;
+    const pct = Math.max(0, Math.min(100, frac * 100));
+    els.pushBarFill.style.width = `${pct.toFixed(1)}%`;
+    if (els.pushProgressLabel) els.pushProgressLabel.textContent = `${Math.round(pct)}%`;
+  }
+
+  /** 只显示本次勾选的平台；其余收进「其他 n 个平台 ▸」（UI-73 / P1-4） */
+  function paintRunningFilter(job, running) {
+    if (!els.platformList || !dialog) return;
+    let row = els.platformList.querySelector(".platform-more-row");
+    dialog.classList.toggle("is-running", running);
+    if (!running) {
+      dialog.classList.remove("show-unselected");
+      showUnselected = false;
+      if (row) row.remove();
+      return;
+    }
+    const selected = cfg.getSelected();
+    const hidden = (job.platforms || []).filter((p) => !selected.includes(p.id)).length + (pageIds().length - selected.length);
+    // 用页面的全部平台算更直观：没勾的都收起来
+    const rest = pageIds().filter((id) => !selected.includes(id)).length;
+    const count = Math.max(rest, hidden);
+    if (!count) {
+      if (row) row.remove();
+      return;
+    }
+    if (!row) {
+      row = el("li", "platform-more-row");
+      const btn = el("button", "link-btn platform-more-btn");
+      btn.type = "button";
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        showUnselected = !showUnselected;
+        dialog.classList.toggle("show-unselected", showUnselected);
+        paintRunningFilter(job, true);
+      });
+      row.appendChild(btn);
+      els.platformList.appendChild(row);
+    }
+    const btn = row.querySelector(".platform-more-btn");
+    btn.textContent = showUnselected ? "收起其他平台 ▴" : `其他 ${count} 个平台 ▸`;
+  }
+
+  function toggleAllLabel() {
+    if (!els.btnToggleAll) return;
+    const allOn = pageIds().every((id) => cfg.getSelected().includes(id));
+    els.btnToggleAll.textContent = allOn ? "全不选" : "全选";
+    els.btnToggleAll.disabled = !!state.running;
+  }
+
+  /** 打开面板前检查（空稿等情况由页面给原因） */
+  function validateOpen() {
+    const problem = typeof cfg.validateOpen === "function" ? cfg.validateOpen() : "";
+    if (problem) {
+      cfg.toast(problem);
+      return false;
+    }
+    return true;
+  }
+
+  function open() {
+    if (!validateOpen()) return false;
+    if (typeof cfg.renderPlatformList === "function") cfg.renderPlatformList();
+    showUnselected = false;
+    if (dialog) dialog.classList.remove("show-unselected");
+    els.pushModal.classList.remove("hidden");
+    paintTitleHint();
+    if (state.job && isJobFresh(state.job)) {
+      if (els.pushProgress) els.pushProgress.classList.remove("hidden");
+      render(state.job);
+    } else {
+      updateFab(state.job);
+    }
+    restore().catch(() => {});
+    return true;
+  }
+
+  function close() {
+    els.pushModal.classList.add("hidden");
+    if (dialog) {
+      dialog.classList.remove("is-running");
+      dialog.classList.remove("show-unselected");
+    }
+    showUnselected = false;
+    updateFab(state.job);
+  }
+
+  function toggleAll() {
+    if (state.running) return;
+    const allOn = pageIds().every((id) => cfg.getSelected().includes(id));
+    pageIds().forEach((id) => {
+      if (typeof cfg.setSelected === "function") cfg.setSelected(id, !allOn);
+    });
+    if (typeof cfg.persistSelection === "function") cfg.persistSelection();
+    if (typeof cfg.renderPlatformList === "function") cfg.renderPlatformList();
+    toggleAllLabel();
+  }
+
+  function paintTitleHint() {
+    if (!titleHint) return;
+    const raw = typeof cfg.getRawTitle === "function" ? String(cfg.getRawTitle() || "").trim() : "";
+    if (raw) {
+      titleHint.hidden = true;
+      return;
+    }
+    titleHint.textContent = `标题为空，将用《${titleOr("", kind)}》`;
+    titleHint.hidden = false;
+  }
+
+  /** 任务的完整渲染：平台状态、进度、结果区、底栏、主按钮、悬浮按钮（UI-73 / UI-76 / UI-78） */
+  function render(job) {
+    if (!job) return;
+    trackRunning(job);
+    state.job = job;
+    state.jobSeenAt = Date.now();
+    if (!isMine(job)) {
+      state.running = false;
+      updateFab(job);
+      renderForeign(job);
+      return;
+    }
+    current = job;
+    foreign = null;
+    setBanner("");
+    lastLine.hidden = true;
+    announceChanges(job);
+    paintTitleHint();
+
+    const wasRunning = !!state.running;
+    const running = job.status === "running";
+    state.running = running;
+    // 进行中禁用复选框 / 全选：重画一次列表（并即时反映这次勾选的平台）
+    if (wasRunning !== running && typeof cfg.renderPlatformList === "function") cfg.renderPlatformList();
+
+    const mine = mineOf(job);
+    const sum = summaryOf(job);
+    const total = job.platforms.length || 1;
+    const done = job.platforms.filter((p) => p.status === "done" || p.status === "error").length;
+    const frac = trackFraction(job);
+    if (els.pushProgress) els.pushProgress.classList.remove("hidden");
+    setBarWidth(frac);
+    const prog = els.pushProgress;
+    if (prog) {
+      prog.classList.toggle("is-error", !running && (sum.tone === "error" || sum.tone === "partial"));
+      prog.classList.toggle("is-stopped", !running && sum.tone === "stopped");
+    }
+    if (els.pushBarFill) els.pushBarFill.classList.toggle("is-live", running);
+
+    const jobIds = new Set(job.platforms.map((p) => p.id));
+    pageIds().forEach((id) => {
+      if (!jobIds.has(id)) setStatus(id, "idle", "");
+    });
+    job.platforms.forEach((p) => {
+      const view = platformStatusView(p);
+      setStatus(p.id, view.cls, view.text, view.detail);
+    });
+    paintRunningFilter(job, running);
+
+    // 结果区：点击回执 / 失败诊断 / 没登录的一组 / 成功平台的待办
+    renderPushResult(job, {
+      list: els.platformList,
+      box: document.getElementById("push-result"),
+      platformIds: pageIds(),
+      page: cfg.page,
+      onRetry: (ids) => cfg.runPush({ only: ids, retryOf: running ? null : job.id })
+    });
+
+    if (els.statusbarNote) {
+      els.statusbarNote.textContent = running
+        ? `推送中 ${done}/${total} · ${Math.round(frac * 100)}%`
+        : sum.short || "";
+    }
+
+    if (running) {
+      mode = "running";
+      stopBtn.hidden = false;
+      stopBtn.disabled = false;
+      againBtn.hidden = true;
+      if (els.btnStartPush) {
+        els.btnStartPush.textContent = "推送中…";
+        els.btnStartPush.disabled = true;
+      }
+      if (els.pushSummary) els.pushSummary.textContent = `第 ${Math.min(done + 1, total)} / ${total} 个`;
+      if (!jobTicker) {
+        jobTicker = setInterval(() => {
+          if (current && current.status === "running") render(current);
+          else {
+            clearInterval(jobTicker);
+            jobTicker = null;
+          }
+        }, 1000);
+      }
+    } else {
+      stopBtn.hidden = true;
+      clearInterval(jobTicker);
+      jobTicker = null;
+      retryIds = mine.filter((p) => p.status === "error" || p.status === "queued").map((p) => p.id);
+      if (els.btnStartPush) {
+        if (retryIds.length) {
+          mode = "retry";
+          els.btnStartPush.textContent = sum.counts.error
+            ? `重试失败的 ${retryIds.length} 个`
+            : `接着推剩下的 ${retryIds.length} 个`;
+          els.btnStartPush.disabled = false;
+          againBtn.hidden = false;
+        } else {
+          mode = "again";
+          els.btnStartPush.textContent = "再推一次";
+          els.btnStartPush.disabled = !cfg.getSelected().length;
+          againBtn.hidden = true;
+        }
+      }
+      if (els.pushSummary) els.pushSummary.textContent = finishedSummary(job);
+      flagFinished(job, sum);
+      clearBadgeIfSeen();
+      // 结束后把结果区滚进视野（UI-73）：只在这次从进行中变成结束时滚，重画旧结果不抢滚动
+      const result = document.getElementById("push-result");
+      if (wasRunning && result && !result.hidden) {
+        const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        requestAnimationFrame(() => {
+          try {
+            result.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+          } catch (e) {
+            result.scrollIntoView(false);
+          }
+        });
+      }
+    }
+    toggleAllLabel();
+    updateFab(job);
+    syncFab();
+  }
+
+  /** 平台状态的显示（U3），页面的 setStatus 直接用 */
+  function statusView(p) {
+    return platformStatusView(p);
+  }
+
+  /* ---------------- 主按钮 / 重试 / 再推（U7） ---------------- */
+
+  async function primary({ keyboard = false } = {}) {
+    if (dialogBusy) return;
+    if (mode === "running") return;
+    if (mode === "foreign") {
+      cfg.toast(foreign ? foreignText(foreign) : "另一篇正在推送，等它推完再推这篇");
+      return;
+    }
+    if (keyboard && (mode === "retry" || mode === "again")) {
+      cfg.toast(`这次推送已经结束。要${mode === "retry" ? "重试" : "再推一次"}请点「${els.btnStartPush.textContent}」，免得重复存草稿`);
+      return;
+    }
+    if (mode === "retry" && current) return cfg.runPush({ only: retryIds.slice(), retryOf: current.id });
+    if (mode === "again" && current) return pushAgain();
+    return cfg.runPush({});
+  }
+
+  async function pushAgain() {
+    if (dialogBusy) return;
+    const selected = cfg.getSelected();
+    if (!selected.length) {
+      cfg.toast("先选一个平台");
+      return;
+    }
+    const doneIds = current ? mineOf(current).filter((p) => p.status === "done").map((p) => p.id) : [];
+    const dup = selected.filter((id) => doneIds.includes(id));
+    if (dup.length) {
+      const fb = dup.includes("facebook") ? "Facebook 只能留一条草稿，已有草稿时会报错。" : "";
+      dialogBusy = true;
+      const choice = await openPushDialog({
+        title: "再推会多出重复草稿",
+        text: `${names(dup)} 上一次已经存好了，再推一次会在草稿箱里多一份。${fb}`,
+        buttons: [
+          { id: "cancel", label: "取消", focus: true },
+          ...(retryIds.length && current ? [{ id: "retry", label: `只重试失败的 ${retryIds.length} 个` }] : []),
+          { id: "all", label: `仍然推这 ${selected.length} 个`, kind: "primary" }
+        ]
+      });
+      dialogBusy = false;
+      if (choice === "retry" && current) return cfg.runPush({ only: retryIds.slice(), retryOf: current.id });
+      if (choice !== "all") return;
+    }
+    return cfg.runPush({});
+  }
+
+  /* ---------------- 开始前：登录检查（U4） ---------------- */
+
+  async function beforeStart(ids) {
+    if (dialogBusy) return null;
+    let statuses;
+    try {
+      statuses = await withTimeout(probePushLogins(ids), 2500);
+    } catch (e) {
+      return ids; // 探测不出来就别拦
+    }
+    const out = ids.filter((id) => statuses.get(id) === "out");
+    if (!out.length) return ids;
+    const rest = ids.filter((id) => !out.includes(id));
+    const links = el("div", "push-login-links");
+    out.forEach((id) => {
+      const url = loginUrlForPush(id);
+      if (!url) return;
+      const a = el("a", "btn tiny", `去登录${platformName(id)}`);
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      links.appendChild(a);
+    });
+    dialogBusy = true;
+    const choice = await openPushDialog({
+      title: "没检测到登录",
+      text: `这个浏览器里没有 ${names(out)} 的登录记录。没登录时要白等二三十秒才会失败；可以先去登录，回来再推。`,
+      body: links.childNodes.length ? links : null,
+      buttons: [
+        { id: "cancel", label: "取消", focus: true },
+        { id: "all", label: "仍然全部推" },
+        ...(rest.length ? [{ id: "skip", label: `跳过它们，推其余 ${rest.length} 个`, kind: "primary" }] : [])
+      ]
+    });
+    dialogBusy = false;
+    if (choice === "skip") return rest;
+    if (choice === "all") return ids;
+    return null;
+  }
+
+  function onStarted(res) {
+    if (!res || !res.ok || !res.adopted) return;
+    const job = res.job;
+    if (job && !isMine(job)) {
+      cfg.toast(`${foreignText(job)}`);
+    } else {
+      cfg.toast("这篇已经在推送中，接着显示它的进度");
+    }
+  }
+
+  /* ---------------- 停止（U2） ---------------- */
+
+  async function stop() {
+    if (dialogBusy) return;
+    if (!current || current.status !== "running") return;
+    dialogBusy = true;
+    const choice = await openPushDialog({
+      title: "停止这次推送？",
+      text:
+        "正在推的平台会停在保存前、不再点任何按钮（有的平台会自己存草稿，请到草稿箱确认）；已经推完的平台草稿会保留；还没开始的不会再推。",
+      buttons: [
+        { id: "cancel", label: "继续推送", focus: true },
+        { id: "stop", label: "停止", kind: "danger" }
+      ]
+    });
+    dialogBusy = false;
+    if (choice !== "stop") return;
+    stopBtn.disabled = true;
+    fabStop.disabled = true;
+    const res = await cancelPushJob("手动停止");
+    stopBtn.disabled = false;
+    fabStop.disabled = false;
+    if (!res || !res.ok) {
+      cfg.toast("没能停止：" + ((res && res.error) || "后台没有响应"), { tone: "error" });
+      return;
+    }
+    if (res.job) render(res.job);
+    cfg.toast("已停止推送；已推好的草稿会保留", { tone: "info" });
+  }
+
+  /* ---------------- 悬浮进度按钮（UI-79 / P1-9） ---------------- */
+
+  function fabKey(job) {
+    return job ? `${job.id}:${job.finishedAt || 0}` : "";
+  }
+
+  function hideFab() {
+    if (fabHideTimer) {
+      clearTimeout(fabHideTimer);
+      fabHideTimer = null;
+    }
+    if (els.jobFab) els.jobFab.classList.add("hidden");
+  }
+
+  /** 结束且用户已经在面板里看过：悬浮按钮不再打扰 */
+  function seenCurrent() {
+    return !!current && current.status !== "running" && seenFinish === fabKey(current);
+  }
+
+  function updateFab(job) {
+    const fab = els.jobFab;
+    if (!fab) return;
+    if (!job || !isJobFresh(job) || modalOpen() || seenCurrent()) {
+      hideFab();
+      return;
+    }
+    const sum = summaryOf(job);
+    const running = job.status === "running";
+    if (!running && seenCurrent()) {
+      hideFab();
+      return;
+    }
+    if (fabHideTimer) {
+      clearTimeout(fabHideTimer);
+      fabHideTimer = null;
+    }
+    fab.classList.remove("hidden", "done", "waiting", "stopped", "error", "running");
+    fab.classList.add(sum.tone === "partial" ? "error" : sum.tone);
+    if (els.jobFabText) els.jobFabText.textContent = sum.short || (running ? "推送中…" : "推送结束");
+    if (fabStop) {
+      fabStop.classList.toggle("hidden", !running);
+      fabStop.disabled = false;
+    }
+    if (fabClose) fabClose.classList.toggle("hidden", running);
+    fab.title = sum.long || "查看推送进度";
+    // 没看过的结果：8–10 秒后淡出，别一直挂在页面上
+    if (!running) {
+      fabHideTimer = setTimeout(() => {
+        fabHideTimer = null;
+        if (!modalOpen()) hideFab();
+      }, 9000);
+    }
+  }
+
+  function syncFab() {
+    const fab = els.jobFab;
+    if (!fab) return;
+    const fabVisible = !fab.classList.contains("hidden");
+    // 别的文稿的任务：进行中写明是哪篇，结束了不在这篇里显示它的结果
+    if (foreign && fabVisible) {
+      if (foreign.status !== "running") {
+        hideFab();
+        return;
+      }
+      if (els.jobFabText) {
+        const d = foreign.doc || {};
+        els.jobFabText.textContent = `正在推送${d.title ? `《${d.title.slice(0, 12)}》` : "另一篇"} ${Math.round(jobFraction(foreign) * 100)}%`;
+      }
+    }
+    const running = !!current && current.status === "running" && !foreign;
+    if (fabStop) fabStop.classList.toggle("hidden", !running || !fabVisible);
+    if (fabClose) fabClose.classList.toggle("hidden", running || !fabVisible);
+  }
+
+  /** 用户看到了结果：记下，工具栏角标让位给更新红点，悬浮按钮收起（UI-71 / UI-79） */
+  let badgeMarked = "";
+  async function markBadgeSeen(job) {
+    if (!job || job.status === "running") return;
+    const key = fabKey(job);
+    if (!key || badgeMarked === key) return;
+    badgeMarked = key;
+    try {
+      const sent =
+        typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage
+          ? await chrome.runtime.sendMessage({ type: "inkstream:job-seen", jobId: job.id }).catch(() => null)
+          : null;
+      // 后台不在（或测试环境）：直接写存储，下一次检查更新时也不会把角标抢回来
+      if (!sent || !sent.ok) {
+        if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
+          const got = await chrome.storage.local.get("inkstream:job");
+          const stored = got && got["inkstream:job"];
+          if (stored && stored.id === job.id) {
+            stored.badgeSeen = true;
+            await chrome.storage.local.set({ "inkstream:job": stored });
+          }
+        }
+      }
+    } catch (e) {
+      /* 存储失败也不影响继续看结果 */
+    }
+    paintActionBadge().catch(() => {});
+  }
+
+  if (els.jobFab) {
+    new MutationObserver(() => syncFab()).observe(els.jobFab, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  // U5：切到别的文稿时，面板 / 悬浮按钮立刻按新文稿重画（上一篇的结果不能留着冒充这一篇的）
+  let lastDocId = null;
+  setInterval(() => {
+    const id = docId();
+    if (lastDocId === null) {
+      lastDocId = id;
+      return;
+    }
+    if (id === lastDocId) return;
+    lastDocId = id;
+    const rendered = typeof cfg.rerender === "function" ? cfg.rerender() : false;
+    if (!rendered) {
+      foreign = null;
+      resetStart();
+      clearRows();
+      if (els.jobFab) els.jobFab.classList.add("hidden");
+      if (els.statusbarNote) els.statusbarNote.textContent = "";
+      syncFab();
+    }
+    refreshLastPush();
+  }, 1000);
+
+  /* ---------------- 结束提示：读屏 / 标题 / 角标（U6、U11） ---------------- */
+
+  function announceChanges(job) {
+    const first = !seenJob.has(job.id);
+    const prevJob = seenJob.get(job.id);
+    seenJob.set(job.id, job.status);
+    const lines = [];
+    mineOf(job).forEach((p) => {
+      const key = `${job.id}:${p.id}`;
+      const prev = seenStatus.get(key);
+      seenStatus.set(key, p.status);
+      if (first || prev === p.status) return;
+      if (p.status === "done" || p.status === "error") {
+        lines.push(`${platformName(p.id)}：${statusView(p).text}`);
+      }
+    });
+    if (!first && prevJob === "running" && job.status !== "running") {
+      lines.push(summaryOf(job).long);
+    }
+    if (lines.length) announce(lines.join("。"));
+  }
+
+  let wasRunningSeen = new Set();
+  function stripTitleFlag() {
+    let title = document.title;
+    if (titleFlag && title.startsWith(titleFlag)) title = title.slice(titleFlag.length);
+    title = title.replace(LEGACY_TITLE_FLAG_RE, "");
+    document.title = title;
+    titleFlag = "";
+  }
+
+  function flagFinished(job, sum) {
+    // 只在「看着它从进行中变成结束」时改标题；打开页面时读到的旧结果不算
+    if (!wasRunningSeen.has(job.id)) return;
+    wasRunningSeen.delete(job.id);
+    if (document.visibilityState === "visible") return;
+    if (!sum || !sum.short) return;
+    stripTitleFlag();
+    const base = document.title;
+    titleFlag = `${sum.short} · `;
+    document.title = titleFlag + base;
+  }
+  const trackRunning = (job) => {
+    if (job && job.status === "running") wasRunningSeen.add(job.id);
+  };
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    stripTitleFlag();
+    clearBadgeIfSeen();
+  });
+
+  function modalOpen() {
+    return !!modal && !modal.classList.contains("hidden");
+  }
+
+  /** 用户在推送面板里看到了这次的结果：角标让位给更新红点，悬浮按钮收起 */
+  function clearBadgeIfSeen() {
+    if (!current || current.status === "running" || !modalOpen() || document.visibilityState !== "visible") return;
+    seenFinish = fabKey(current);
+    markBadgeSeen(current);
+    hideFab();
+  }
+
+  /* ---------------- 上次推送（U6） ---------------- */
+
+  function refreshLastPush() {
+    // 面板里正显示着本篇的结果时不需要这一行
+    if (current) {
+      lastLine.hidden = true;
+      return;
+    }
+    renderLastPush(lastLine, docId())
+      .then(() => {
+        if (current) lastLine.hidden = true; // 读记录期间本篇的任务已经显示出来了
+      })
+      .catch(() => {});
+  }
+
+  /* ---------------- 无障碍：面板的键盘与读屏（U11） ---------------- */
+
+  let lastFocus = null;
+  let wasOpen = modalOpen();
+
+  function labelRows() {
+    if (!els.platformList) return;
+    els.platformList.querySelectorAll(".platform-item[data-id]").forEach((li) => {
+      const cb = li.querySelector('input[type="checkbox"]');
+      if (!cb || cb.hasAttribute("aria-label")) return;
+      const name = (li.querySelector(".platform-name") || {}).textContent || platformName(li.dataset.id);
+      cb.setAttribute("aria-label", name);
+      const st = li.querySelector('[data-role="status"]');
+      if (st) {
+        if (!st.id) st.id = `push-status-${li.dataset.id}`;
+        cb.setAttribute("aria-describedby", st.id);
+      }
+    });
+  }
+
+  function focusFirst() {
+    if (!modalOpen() || !dialog) return;
+    if (dialog.contains(document.activeElement) && document.activeElement !== dialog) return;
+    const first = els.platformList && els.platformList.querySelector('input[type="checkbox"]:not([disabled])');
+    const target = first || els.btnStartPush;
+    if (target) {
+      try {
+        target.focus({ preventScroll: true });
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  }
+
+  function onOpen() {
+    const active = document.activeElement;
+    lastFocus = active && active !== document.body && !(dialog && dialog.contains(active)) ? active : null;
+    if (current && !cfg.isFresh(current)) resetStart();
+    labelRows();
+    paintTitleHint();
+    refreshLastPush();
+    clearBadgeIfSeen();
+    updateFab(state.job);
+    requestAnimationFrame(focusFirst);
+  }
+
+  function onClose() {
+    const target = lastFocus;
+    lastFocus = null;
+    if (overlayOpen()) return;
+    if (target && target.isConnected && typeof target.focus === "function") {
+      try {
+        target.focus({ preventScroll: true });
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    updateFab(state.job);
+  }
+
+  if (dialog) {
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    const h2 = dialog.querySelector(".modal-head h2");
+    if (h2) {
+      if (!h2.id) h2.id = "push-modal-title";
+      dialog.setAttribute("aria-labelledby", h2.id);
+    }
+    const desc = dialog.querySelector(".modal-head p");
+    if (desc) {
+      if (!desc.id) desc.id = "push-modal-desc";
+      dialog.setAttribute("aria-describedby", desc.id);
+    }
+  }
+  if (els.toast && !els.toast.hasAttribute("aria-live")) {
+    els.toast.setAttribute("role", "status");
+    els.toast.setAttribute("aria-live", "polite");
+  }
+  if (els.platformList) {
+    labelRows();
+    new MutationObserver(() => {
+      labelRows();
+      // 平台列表重画时焦点会掉到 body：面板开着就把它接回来
+      if (modalOpen() && (document.activeElement === document.body || !document.activeElement)) focusFirst();
+    }).observe(els.platformList, { childList: true });
+  }
+  if (modal) {
+    new MutationObserver(() => {
+      const open = modalOpen();
+      if (open === wasOpen) return;
+      wasOpen = open;
+      if (open) onOpen();
+      else onClose();
+    }).observe(modal, { attributes: true, attributeFilter: ["class"] });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || !modalOpen() || overlayOpen()) return;
+    trapTab(e, dialog);
+  });
+
+  /* ---------------- 跟后台对账 / 返回 ---------------- */
+
+  /** 面板打开时跟后台对一次账：后台被回收留下的「推送中」别把按钮锁死（UI-80 / P1-10） */
+  async function restore() {
+    if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
+    const res = await chrome.runtime.sendMessage({ type: "inkstream:get-job" }).catch(() => null);
+    const fresh = !!(res && res.ok && cfg.isFresh(res.job));
+    const alive = fresh && res.job.status === "running";
+    if (!alive && state.running) {
+      state.running = false;
+      if (typeof cfg.renderPlatformList === "function") cfg.renderPlatformList();
+      if (els.btnStartPush) {
+        els.btnStartPush.disabled = !cfg.getSelected().length;
+        els.btnStartPush.textContent = "开始推送";
+      }
+    }
+    if (!fresh) return;
+    state.job = res.job;
+    state.jobSeenAt = Date.now();
+    if (typeof cfg.renderPlatformList === "function") cfg.renderPlatformList();
+    render(res.job);
+  }
+
+  /** 勾选变化：开始态更新主按钮；结束后只动按钮可用性，不覆盖结束文案（UI-74 / P1-5） */
+  function refreshSelection() {
+    const count = cfg.getSelected().length;
+    toggleAllLabel();
+    if (state.running || mode === "running") {
+      if (els.btnStartPush) els.btnStartPush.disabled = true;
+      return;
+    }
+    if (mode === "start") {
+      if (els.btnStartPush) {
+        els.btnStartPush.textContent = "开始推送";
+        els.btnStartPush.disabled = count === 0;
+      }
+      return;
+    }
+    if (mode === "again" && els.btnStartPush) {
+      els.btnStartPush.disabled = count === 0;
+      return;
+    }
+    // retry：重试的是失败的那些，和当前勾选无关，保持可点
+  }
+
+  if (modal) {
+    // UI-18：mousedown 和 click 都落在遮罩上才关；刚打开 300ms 内不算（防双击误关）
+    bindBackdropClose(modal, () => close());
+  }
+
+  return {
+    docMeta,
+    isMine,
+    statusView,
+    renderForeign,
+    render,
+    update: render,
+    open,
+    close,
+    toggleAll,
+    refreshSelection,
+    restore,
+    updateFab,
+    primary,
+    pushAgain,
+    beforeStart,
+    onStarted,
+    stop,
+    reset: resetStart,
+    get mode() {
+      return mode;
+    }
+  };
+}

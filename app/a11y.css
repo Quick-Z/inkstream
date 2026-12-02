@@ -1,0 +1,42 @@
+/* 墨川 — 键盘可达（U11），配合 a11y.js
+ * 焦点框统一用 --focus-ring（UI-83）；普通按钮、链接的焦点框在 app.css 全局写了，这里只放需要特殊偏移的。 */
+
+/* 侧栏条目可以 Tab 到：给一个清楚的焦点框，行尾的删除 / 历史按钮跟着现身。
+   列表会滚动（overflow），焦点框往里收，别被裁掉 */
+.article-item:focus-visible,
+.shelf-item:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+.article-item:focus-visible .article-del,
+.article-item:has(:focus-visible) .article-del,
+.shelf-item:focus-visible .shelf-del {
+  opacity: 1;
+}
+
+/* 图文图片块：← → × 原来只在悬停时出现，Tab 移过去时也要看得见 */
+.image-tile:focus-within .tile-actions {
+  opacity: 1;
+}
+.tile-btn:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+.image-tile:has(:focus-visible) {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* 分段按钮：按钮之间只有 2px 间距，焦点框贴近一点，别压到隔壁 */
+.mode-switch button:focus-visible,
+.te-segment button:focus-visible,
+.card-seg button:focus-visible,
+.cover-seg button:focus-visible,
+.settings-nav-item:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* a11y.js 把焦点放到对话框本身时（让读屏念标题），不画整块焦点框 */
+[data-a11y-dialog]:focus {
+  outline: none;
+}

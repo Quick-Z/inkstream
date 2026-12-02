@@ -3,17 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>设置 · 墨川 inkstream</title>
+    <title>设置 · 墨川</title>
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="settings-plus.css" />
+    <link rel="stylesheet" href="settings-data.css" />
+    <link rel="stylesheet" href="editor-syntax.css" />
+    <link rel="stylesheet" href="a11y.css" />
+    <link rel="stylesheet" href="dark.css" />
   </head>
   <body class="settings-page">
     <header class="topbar">
-      <a class="brand brand-link" href="index.html" title="回到首页">
-        <span class="brand-mark">墨川</span>
-        <span class="brand-latin">inkstream</span>
-      </a>
-      <div class="settings-crumb">设置</div>
+      <div class="brand">
+        <a class="brand-link" href="index.html" title="回到首页"><span class="brand-mark">墨川</span></a>
+        <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">设置</button>
+      </div>
       <div class="top-actions">
         <button id="btn-back" class="btn" type="button">返回上一页</button>
       </div>
@@ -27,7 +30,7 @@
         </button>
         <button class="settings-nav-item active" data-pane="themes">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V7"/><path d="M11 19V5"/><path d="M18 19v-8"/><path d="M4 19h16"/></svg>
-          <span>公众号文章主题</span>
+          <span>排版主题</span>
         </button>
         <button class="settings-nav-item" data-pane="accounts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.3-3.5 3.9-5.2 7-5.2s5.7 1.7 7 5.2"/></svg>
@@ -54,6 +57,8 @@
         <button class="settings-nav-item" data-pane="about">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 7.6v.6"/></svg>
           <span>关于与支持</span>
+          <!-- 查到新版本才显示，由 settings-about.js 切换；和工具栏图标、齿轮上的一样是一颗小红点（UI-57） -->
+          <span id="nav-about-new" class="settings-nav-new" title="有新版本" hidden><span class="sr-only">有新版本</span></span>
         </button>
       </nav>
 
@@ -61,20 +66,15 @@
         <section id="format" class="settings-pane hidden" data-pane="format">
           <div class="card settings-card">
             <h1 class="settings-h1">图片引用格式</h1>
-            <p class="settings-desc">
-              决定编辑器里图片写成什么形式。两种格式都能正常预览和推送，区别在于可移植性和抗改动能力。
-            </p>
+            <p class="settings-desc">决定编辑器里图片写成什么形式。两种格式都能正常预览和推送，区别在于可移植性和抗改动能力。</p>
 
             <label class="option-card">
               <input type="radio" name="image-mode" value="internal" />
               <div class="option-body">
                 <div class="option-title">
-                  inkstream-img:<span class="option-badge">默认</span>
+                  inkstream-img:<span class="option-badge option-badge-default">默认</span>
                 </div>
-                <div class="option-desc">
-                  用内部 id 记录图片。图片改名、换文件夹、整个目录搬走都不影响；
-                  但这段 Markdown 复制到别的编辑器里，图片会失效。
-                </div>
+                <div class="option-desc">用内部 id 记录图片。图片改名、换文件夹、整个目录搬走都不影响；但这段 Markdown 复制到别的编辑器里，图片会失效。</div>
                 <code class="option-sample">![01](inkstream-img:img_mx0ijk5n_0_w42f)</code>
               </div>
             </label>
@@ -83,18 +83,12 @@
               <input type="radio" name="image-mode" value="path" />
               <div class="option-body">
                 <div class="option-title">相对路径 ![]()</div>
-                <div class="option-desc">
-                  保留 <code>01.png</code> 这样的原始路径，Markdown 可以拿到别处用；
-                  代价是图片改名或移动后需要重新导入。
-                </div>
+                <div class="option-desc">保留 <code>01.png</code> 这样的原始路径，Markdown 可以拿到别处用；代价是图片改名或移动后需要重新导入。</div>
                 <code class="option-sample">![01](01.png)</code>
               </div>
             </label>
 
-            <p class="settings-note">
-              切换后会立刻把当前文稿转成新格式，之后打开或导入的文稿也会按新格式处理。
-              图片文件本身不会被改动。
-            </p>
+            <p class="settings-note">切换后会立刻把当前文稿转成新格式，之后打开或导入的文稿也会按新格式处理。图片文件本身不会被改动。</p>
           </div>
         </section>
 
@@ -102,12 +96,8 @@
           <div class="card settings-card">
             <div class="settings-head">
               <div class="settings-head-text">
-                <h1 class="settings-h1">公众号文章主题</h1>
-                <p class="settings-desc">
-                  决定推送到微信公众号后文章长什么样：字号、行高、颜色、引用和代码块。
-                  内置三套可以改，也可以新建自己的主题，数量不限。
-                  其他平台（掘金、知乎等）用不了这套排版，推送时按各自的默认样式走。
-                </p>
+                <h1 class="settings-h1">排版主题</h1>
+                <p class="settings-desc">长文预览、公众号和卡片共用。新建文稿默认用标着「默认」的那套，编辑器里还能随时单独换。</p>
               </div>
               <div class="settings-head-actions">
                 <button id="btn-import-theme" class="btn" type="button" title="把别人分享的主题码粘进来，预览后导入">粘贴导入</button>
@@ -117,29 +107,16 @@
 
             <ul id="theme-rows" class="theme-rows"></ul>
 
-            <p class="settings-note">
-              标「默认」的那套会在新建文稿时自动选中，编辑器右上角仍可单独换。
-              文稿会记住自己用的主题；如果某个主题被删掉，用它的文稿会回退到当时的默认主题。
-              「复制主题码」会把一套主题的参数复制成一段以 <code>inkstream-theme:v1:</code> 开头的文字，别人点「粘贴导入」就能用，不会覆盖他已有的主题。
-            </p>
-            <p class="settings-note theme-author-note" data-author>
-              作者偶尔在公众号「德育处主任」发新主题（回复「主题」），也会同步到 GitHub 的
-              <a href="https://github.com/Quick-Z/inkstream/blob/main/THEMES.md" target="_blank" rel="noreferrer">THEMES.md</a>。
-            </p>
+            <p class="settings-note theme-author-note" data-author>作者偶尔在公众号「德育处主任」发新主题（回复「主题」），也会同步到 GitHub 的 <a href="https://github.com/Quick-Z/inkstream/blob/main/THEMES.md" target="_blank" rel="noreferrer">THEMES.md</a>。</p>
           </div>
         </section>
 
         <section id="syntax" class="settings-pane hidden" data-pane="syntax">
           <div class="card settings-card">
             <h1 class="settings-h1">编辑器语法</h1>
-            <p class="settings-desc">
-              长文编辑器的「编辑」模式像 Typora 一样边打边变：在行首或行内敲 Markdown 符号，敲完就是排版好的样子，
-              不用切到源码。下面每个例子右侧的效果都是实时渲染的，和编辑区里看到的一致（按「墨川」主题显示）。
-            </p>
+            <p class="settings-desc">长文编辑器的「编辑」模式像 Typora 一样边打边变：在行首或行内敲 Markdown 符号，敲完就是排版好的样子，不用切到源码。下面每个例子右侧的效果都是实时渲染的，和编辑区里看到的一致（按「墨川」主题显示）。</p>
             <div id="syntax-root" class="syntax-root"></div>
-            <p class="settings-note">
-              Windows 上把 ⌘ 换成 Ctrl。「源码」模式里就是普通 Markdown，上面的符号原样保留；在行首输入 / 也能调出菜单。
-            </p>
+            <p class="settings-note">快捷键按这台电脑的系统显示（Mac 写 ⌘ ⌥ ⇧，Windows 写 Ctrl、Alt、Shift）。「源码」模式里就是普通 Markdown，上面的符号原样保留；在行首输入 / 也能调出菜单。</p>
           </div>
         </section>
 
@@ -148,12 +125,8 @@
             <div class="settings-head">
               <div class="settings-head-text">
                 <h1 class="settings-h1">平台账号</h1>
-                <p class="settings-desc">
-                  读一遍浏览器里各个平台的登录态，看看哪些能直接推送、哪些还没登录。
-                  没登录的平台，点卡片里的名字或图标就会打开对应页面，登录完切回来会自动重新检测。
-                </p>
               </div>
-              <button id="btn-check-accounts" class="btn" type="button">重新检测</button>
+              <button id="btn-check-accounts" class="btn" type="button">检测账号</button>
             </div>
 
             <div class="accounts-summary">
@@ -163,45 +136,36 @@
 
             <ul id="account-list" class="account-list"></ul>
 
-            <p class="settings-note">
-              检测时会读取各平台的登录 Cookie 判断有没有登录；已登录的平台，还会带着你的登录态请求平台自己的接口或页面，读出账号昵称显示在这里
-              （个别平台会在后台临时打开一个标签页，读到昵称就关掉）。昵称只存在本机，Cookie 不保存、不上传，也不碰账号密码。
-              浏览器清过 Cookie 或平台登录过期时，这里会显示未登录，重新登录即可。
-            </p>
+            <p class="settings-note">检测时会读取各平台的登录 Cookie 判断有没有登录；已登录的平台，还会带着你的登录态请求平台自己的接口或页面，读出账号昵称显示在这里（个别平台会在后台临时打开一个标签页，读到昵称就关掉）。昵称只存在本机，Cookie 不保存、不上传，也不碰账号密码。浏览器清过 Cookie 或平台登录过期时，这里会显示没检测到登录，重新登录即可。</p>
           </div>
         </section>
 
         <section id="backup" class="settings-pane hidden" data-pane="backup">
           <div class="card settings-card">
             <h1 class="settings-h1">备份与恢复</h1>
-            <p class="settings-desc">
-              文章、图文、素材库和设置都只存在这台电脑的这个浏览器里。换电脑、换浏览器、重装扩展或换文件夹之前，
-              先在这里导出一个备份 zip；到了新的墨川里，再从这里选这个 zip 导回来。
-            </p>
+            <p class="settings-desc">长文、图文、素材库和设置都只存在这台电脑的这个浏览器里。换电脑、换浏览器、重装扩展或换文件夹之前，先在这里导出一个备份 zip；到了新的墨川里，再从这里选这个 zip 导回来。</p>
 
             <div id="backup-total" class="cleanup-total">统计中…</div>
 
             <div class="backup-blocks">
               <div class="backup-block">
-                <span class="cleanup-icon" aria-hidden="true">备</span>
+                <span class="cleanup-icon" data-icon="backup" aria-hidden="true"></span>
                 <div class="backup-block-main">
                   <div class="cleanup-title">导出备份</div>
-                  <div class="cleanup-note">文章、图文、采集记录（含原图）、主题和各项设置，打成一个 zip 下载到本地。</div>
+                  <div class="cleanup-note">长文、图文、素材库（含原图）、主题和各项设置，打成一个 zip 下载到本地。</div>
                   <label class="backup-check">
                     <input id="backup-include-videos" type="checkbox" />
-                    <span>包含采集来的视频<em id="backup-video-size"></em></span>
+                    <span>包含素材库里的视频<em id="backup-video-size"></em></span>
                   </label>
                 </div>
                 <button id="btn-backup-export" class="btn primary" type="button">导出备份</button>
               </div>
 
               <div class="backup-block">
-                <span class="cleanup-icon" aria-hidden="true">恢</span>
+                <span class="cleanup-icon" data-icon="restore" aria-hidden="true"></span>
                 <div class="backup-block-main">
                   <div class="cleanup-title">从备份恢复</div>
-                  <div class="cleanup-note">
-                    选一个墨川导出的备份 zip，导入前会先列出数量让你确认。只做合并、不清空：同一篇两边都有时保留修改时间较新的一份，本机已有的设置不动。
-                  </div>
+                  <div class="cleanup-note">选一个墨川导出的备份 zip，导入前会先列出数量让你确认。只做合并、不清空：同一篇两边都有时保留修改时间较新的一份，本机已有的设置不动。</div>
                 </div>
                 <button id="btn-backup-import" class="btn" type="button">选择备份文件…</button>
                 <input id="backup-file" type="file" accept=".zip,application/zip" hidden />
@@ -209,89 +173,79 @@
             </div>
 
             <p id="backup-last" class="settings-note backup-last"></p>
-            <p class="settings-note">
-              备份里不含：进行中的推送 / 采集任务，以及各平台的登录状态（换了浏览器要重新登录）。
-              默认不带采集来的视频，视频动辄几十 MB：不勾的话，恢复后视频只留地址和封面，点开会回到原帖。
-              备份文件就是普通 zip，建议往网盘或移动硬盘也放一份。
-            </p>
+            <p class="settings-note">备份里不含：进行中的推送 / 采集任务，各平台的登录状态和账号昵称（换了浏览器要重新登录），以及上次打开哪篇、平台勾选这类只属于这台电脑的状态。默认不带采集来的视频，视频动辄几十 MB：不勾的话，恢复后视频只留地址和封面，点开会回到原帖。备份文件就是普通 zip，建议往网盘或移动硬盘也放一份。</p>
           </div>
         </section>
 
         <section id="cleanup" class="settings-pane hidden" data-pane="cleanup">
           <div class="card settings-card">
             <h1 class="settings-h1">清理</h1>
-            <p class="settings-desc">
-              文章、贴图、采集记录都只存在这台电脑的这个浏览器里。清理会连同正文、图片和视频一起删掉，
-              已经推到各平台的草稿不受影响。
-            </p>
+            <p class="settings-desc">长文、图文和素材库都只存在这台电脑的这个浏览器里。清理会连同正文、图片和视频一起删掉，已经推到各平台草稿箱的内容不受影响。</p>
 
             <div id="cleanup-total" class="cleanup-total">统计中…</div>
 
             <div class="cleanup-list">
               <div class="cleanup-row" data-family="articles">
-                <span class="cleanup-icon" aria-hidden="true">文</span>
+                <span class="cleanup-icon" data-icon="article" aria-hidden="true"></span>
                 <div class="cleanup-main">
-                  <div class="cleanup-title">文章</div>
-                  <div class="cleanup-note">长文稿件，连同文稿里用到的图片</div>
+                  <div class="cleanup-title">长文</div>
+                  <div class="cleanup-note">长文文稿，连同文稿里用到的图片、历史版本和最近删除里的文稿</div>
                 </div>
                 <div class="cleanup-meta">
                   <span id="cleanup-count-articles">—</span>
                   <span id="cleanup-size-articles" class="cleanup-size">—</span>
                 </div>
-                <button id="cleanup-btn-articles" class="btn tiny" type="button">清理</button>
+                <button id="cleanup-btn-articles" class="btn tiny danger" type="button">清理</button>
               </div>
 
               <div class="cleanup-row" data-family="photos">
-                <span class="cleanup-icon" aria-hidden="true">图</span>
+                <span class="cleanup-icon" data-icon="photo" aria-hidden="true"></span>
                 <div class="cleanup-main">
-                  <div class="cleanup-title">贴图</div>
-                  <div class="cleanup-note">图文稿件，连同图片和列表缩略图</div>
+                  <div class="cleanup-title">图文</div>
+                  <div class="cleanup-note">图文文稿，连同图片、列表缩略图和最近删除里的图文</div>
                 </div>
                 <div class="cleanup-meta">
                   <span id="cleanup-count-photos">—</span>
                   <span id="cleanup-size-photos" class="cleanup-size">—</span>
                 </div>
-                <button id="cleanup-btn-photos" class="btn tiny" type="button">清理</button>
+                <button id="cleanup-btn-photos" class="btn tiny danger" type="button">清理</button>
               </div>
 
               <div class="cleanup-row" data-family="collect">
-                <span class="cleanup-icon" aria-hidden="true">采</span>
+                <span class="cleanup-icon" data-icon="collect" aria-hidden="true"></span>
                 <div class="cleanup-main">
-                  <div class="cleanup-title">采集</div>
+                  <div class="cleanup-title">素材库</div>
                   <div class="cleanup-note">从各个平台收下来的正文、图片和视频</div>
                 </div>
                 <div class="cleanup-meta">
                   <span id="cleanup-count-collect">—</span>
                   <span id="cleanup-size-collect" class="cleanup-size">—</span>
                 </div>
-                <button id="cleanup-btn-collect" class="btn tiny" type="button">清理</button>
+                <button id="cleanup-btn-collect" class="btn tiny danger" type="button">清理</button>
               </div>
             </div>
 
             <div class="cleanup-all">
               <div class="cleanup-all-text">
                 <b>一键全部清理</b>
-                <span>文章、贴图、采集一起删掉</span>
+                <span>长文、图文、素材库一起删掉</span>
               </div>
               <button id="btn-clear-all" class="btn danger" type="button">全部清理</button>
             </div>
 
-            <p class="settings-note">
-              删除后无法恢复。正在编辑的文稿如果被清掉，会回到空白状态；已经打开的文章、图文或采集页会跟着刷新。
-              只想删一条的话，在对应板块里点那一条旁边的「×」就行。
-            </p>
+            <p class="settings-note">删除后无法恢复，「最近删除」和历史版本也会一起清空。正在编辑的文稿如果被清掉，会回到空白状态；已经打开的长文、图文或素材库页面会跟着刷新。只想删一篇的话，在长文、图文的侧栏或素材库的列表里，把鼠标移到那一条上，点行尾的垃圾桶图标就行。</p>
           </div>
         </section>
 
         <section id="about" class="settings-pane hidden" data-pane="about">
           <div class="about-stack">
             <div class="card settings-card">
-              <h1 class="settings-h1">墨川 inkstream</h1>
+              <h1 class="settings-h1">墨川</h1>
               <p class="settings-desc">
-                采集 → 编辑 → 分发，一条流水线。现有功能全部免费，不限次数不限平台，没有内购。
+                <b>采集 → 编辑 → 分发</b>，功能全部免费，不限次数不限平台，没有内购。
               </p>
               <p class="settings-desc about-principle">
-                墨川不会点发布：每个平台填完就停在草稿，最后那个「发布」始终留在你手里。
+                <b>墨川不会点发布</b>，每个平台填完就停在草稿箱，最后那个「发布」始终留在你手里。
               </p>
 
               <ul class="about-feats">
@@ -327,7 +281,8 @@
               <div class="about-version-line">
                 <span>版本 <b id="about-version">—</b></span>
                 <span id="about-released" class="about-version-date"></span>
-                <a id="about-notes-link" href="welcome.html?from=update" target="_blank" rel="noreferrer">这一版更新了什么</a>
+                <span id="about-update" class="about-update" hidden></span>
+                <button id="btn-check-update" class="about-check" type="button">检查更新</button>
               </div>
             </div>
 
@@ -335,16 +290,15 @@
 
             <div class="card settings-card about-sec">
               <h2 class="about-sec-title">如何更新</h2>
+              <p class="about-sec-text">墨川是解压加载的扩展，Chrome 不会替它升级，得自己换一次文件。后台每 12 小时会问一次 GitHub 的版本号，有新版本时工具栏图标右上角会出现一颗小红点，首页和工具栏弹窗的设置齿轮上也有；这一页的版本行和下面会直接给出下载按钮。</p>
               <ol class="about-steps">
-                <li>到 GitHub Releases 下载新版的 <code>inkstream-x.y.z.zip</code>，顺手核对页面上写的 SHA-256。</li>
-                <li>解压，用里面的 <code>inkstream</code> 文件夹覆盖原来那个文件夹（位置别换）。</li>
+                <li>有新版本时点下面的「下载 v版本号（zip）」，或者到 <a class="text-link" href="https://github.com/Quick-Z/inkstream/releases" target="_blank" rel="noopener">GitHub Releases</a> 自己挑一个版本。</li>
+                <li>解压，用里面的文件夹覆盖原来那个文件夹（位置别换）。</li>
                 <li>打开 <code>chrome://extensions</code>，在墨川的卡片上点刷新 ↻；已经打开的平台页面也刷新一下。</li>
               </ol>
-              <p class="about-sec-note">
-                唯一的官方来源是 GitHub 仓库 Quick-Z/inkstream 的 Releases。不要从镜像站、网盘转存或别人二次打包的版本安装。
-                换了文件夹位置，Chrome 会把它当成另一个扩展，文稿看起来就「不见了」（其实还在旧扩展里，先别删）——要换位置，先备份。
-              </p>
+              <p class="about-sec-note">唯一的官方来源是 GitHub 仓库的 Releases。不要从镜像站、网盘转存或别人二次打包的版本安装。换了文件夹位置，Chrome 会把它当成另一个扩展，文稿看起来就「不见了」（其实还在旧扩展里，先别删）——要换位置，先备份。</p>
               <div class="about-actions">
+                <a id="about-download" class="btn tiny primary" href="https://github.com/Quick-Z/inkstream/releases" target="_blank" rel="noreferrer" hidden>下载新版（zip）</a>
                 <a class="btn tiny" href="https://github.com/Quick-Z/inkstream/releases" target="_blank" rel="noreferrer">打开 Releases</a>
               </div>
             </div>
@@ -353,13 +307,8 @@
               <h2 class="about-sec-title">备份数据</h2>
               <div class="about-data-warn">
                 <b>数据只在浏览器里，记得常存到本地</b>
-                <p>
-                  文稿、图片和采集记录都保存在这个浏览器的本地存储里，不会上传任何服务器。
-                  也正因为如此，清理浏览器缓存或网站数据、用清理软件扫一遍、卸载或重装扩展、换浏览器或重装系统，都可能把它们一起清掉，而且找不回来。
-                </p>
-                <p>
-                  在「备份与恢复」里可以一键把文章、图文、素材库和设置打成一个 zip；单篇稿子也可以点编辑器右上角的「下载」。重要的东西再往网盘或移动硬盘放一份。
-                </p>
+                <p>文稿、图片和素材库都保存在这个浏览器的本地存储里，不会上传任何服务器。也正因为如此，清理浏览器缓存或网站数据、用清理软件扫一遍、卸载或重装扩展、换浏览器或重装系统，都可能把它们一起清掉，而且找不回来。</p>
+                <p>在「备份与恢复」里可以一键把长文、图文、素材库和设置打成一个 zip；单篇文稿也可以点编辑器右上角的「下载」。重要的东西再往网盘或移动硬盘放一份。</p>
               </div>
               <div class="about-actions">
                 <button class="btn tiny" type="button" data-goto-pane="backup">去备份与恢复</button>
@@ -368,14 +317,11 @@
 
             <div class="card settings-card about-sec">
               <h2 class="about-sec-title">反馈与已知问题</h2>
-              <p class="about-sec-text">
-                某个平台突然推不进去，多半是平台改版了。先看看「已知问题」里有没有，修好的会写明在哪个版本。
-                没有的话欢迎提 Issue：写清是哪个平台、卡在哪一步、墨川的版本号。Issue 是公开的，贴截图前把账号名和文稿内容遮一下。
-              </p>
+              <p class="about-sec-text">某个平台突然推不进去，多半是平台改版了。先看看「已知问题」里有没有，修好的会写明在哪个版本。没有的话欢迎提 Issue：写清是哪个平台、卡在哪一步、墨川的版本号。Issue 是公开的，贴截图前把账号名和文稿内容遮一下。</p>
               <div class="about-links">
                 <a href="https://github.com/Quick-Z/inkstream/blob/main/STATUS.md" target="_blank" rel="noreferrer">已知问题（STATUS.md）</a>
                 <a href="https://github.com/Quick-Z/inkstream/issues/new" target="_blank" rel="noreferrer">提一个 Issue</a>
-                <a href="https://github.com/Quick-Z/inkstream" target="_blank" rel="noreferrer">源码 github.com/Quick-Z/inkstream</a>
+                <a href="https://github.com/Quick-Z/inkstream" target="_blank" rel="noreferrer">源码</a>
                 <span class="about-links-note" data-author>不方便用 GitHub 的话，也可以到公众号「德育处主任」留言。</span>
               </div>
             </div>
@@ -383,13 +329,10 @@
             <div class="card settings-card about-sec">
               <h2 class="about-sec-title">隐私说明</h2>
               <ul class="about-list">
-                <li>文稿、图片、采集记录、主题和设置只存在这个浏览器里（IndexedDB、localStorage、chrome.storage）。墨川没有服务器，不收集任何使用数据，也没有统计和遥测。</li>
-                <li>
-                  检测登录时会读取各平台的登录 Cookie；已登录的平台，会带着你的登录态请求平台自己的接口或页面，读出账号昵称显示在「平台账号」里
-                  （个别平台会在后台临时开一个标签页，读到就关）。昵称只存在本机；Cookie 不保存、不上传，也不碰账号密码。
-                </li>
+                <li>文稿、图片、素材库、主题和设置只存在这个浏览器里（IndexedDB、localStorage、chrome.storage）。墨川没有服务器，不收集任何使用数据，也没有统计和遥测。</li>
+                <li>检测登录时会读取各平台的登录 Cookie；已登录的平台，会带着你的登录态请求平台自己的接口或页面，读出账号昵称显示在「平台账号」里（个别平台会在后台临时开一个标签页，读到就关）。昵称只存在本机；Cookie 不保存、不上传，也不碰账号密码。</li>
                 <li>推送和采集时，墨川只和你选中的平台打交道，用的是浏览器里已有的登录态。</li>
-                <li>「检查更新」只是在新标签页打开 GitHub Releases，不会在后台发任何请求。</li>
+                <li>「检查更新」会向 GitHub 的公开接口读一次版本号（只读，不带你写的东西，也不带账号信息），结果缓存 6 小时；除此之外墨川不主动往外发任何请求。</li>
               </ul>
             </div>
 
@@ -413,19 +356,9 @@
                   <figcaption>回复「墨川」收进阶用法<br />回复「主题」拿主题码</figcaption>
                 </figure>
                 <div class="about-author-text">
-                  <h3 class="about-account-name">
-                    德育处主任
-                    <span class="option-badge">公众号</span>
-                  </h3>
-                  <p class="about-account-note">
-                    写墨川的人在这个号写 AI、编程和办公技巧，偶尔写墨川的幕后；每一版的取舍和踩坑，回复「更新」就能看到。
-                    不关注不影响任何功能。
-                  </p>
-                  <p class="about-account-more">
-                    同名小红书也在更（<a href="../assets/qr-deyu-xhs.png" target="_blank" rel="noreferrer">二维码</a>）。
-                    另一个号「雷猴世界」是兴趣号，写游戏攻略和动漫杂谈（<a href="../assets/qr-leihou-wechat.jpg" target="_blank" rel="noreferrer">公众号</a> ·
-                    <a href="../assets/qr-leihou-xhs.png" target="_blank" rel="noreferrer">小红书</a>）。
-                  </p>
+                  <h3 class="about-account-name">德育处主任 <span class="option-badge">公众号</span></h3>
+                  <p class="about-account-note">写墨川的人在这个号写 AI、编程和办公技巧，偶尔写墨川的幕后；每一版的取舍和踩坑，回复「更新」就能看到。不关注不影响任何功能。</p>
+                  <p class="about-account-more">同名小红书也在更（<a href="../assets/qr-deyu-xhs.png" target="_blank" rel="noreferrer">二维码</a>）。另一个号「雷猴世界」是兴趣号，写游戏攻略和动漫杂谈（<a href="../assets/qr-leihou-wechat.jpg" target="_blank" rel="noreferrer">公众号</a> · <a href="../assets/qr-leihou-xhs.png" target="_blank" rel="noreferrer">小红书</a>）。</p>
                 </div>
               </div>
             </div>
@@ -436,14 +369,7 @@
                 <input id="about-hide-author" type="checkbox" />
                 <span>
                   <b>隐藏作者信息</b>
-                  <em>不想看到可以关掉：上面的作者卡、主题面板那行灰字、欢迎页和更新说明页底部的作者介绍都会一起隐藏。</em>
-                </span>
-              </label>
-              <label class="about-switch">
-                <input id="about-open-notes" type="checkbox" />
-                <span>
-                  <b>更新后自动打开说明</b>
-                  <em>只在有明显变化的版本更新后打开一次「这一版更新了什么」，平时不会弹。</em>
+                  <em>不想看到可以关掉：上面的作者卡和主题面板那行灰字都会一起隐藏。</em>
                 </span>
               </label>
             </div>
@@ -452,7 +378,7 @@
       </div>
     </main>
 
-    <div id="toast" class="toast hidden"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
     <div id="theme-modal" class="modal-mask hidden" role="dialog" aria-modal="true" aria-labelledby="te-title">
       <div class="modal theme-dialog">
@@ -461,7 +387,7 @@
             <h2 id="te-title">编辑主题</h2>
             <p id="te-hint" class="te-hint"></p>
           </div>
-          <button id="te-close" class="icon-btn" aria-label="关闭">×</button>
+          <button id="te-close" class="icon-btn" type="button" aria-label="关闭" title="关闭（Esc）" data-icon="close">×</button>
         </div>
 
         <div class="modal-body te-body">
@@ -521,6 +447,14 @@
                 <b id="te-accent-val">#2383e2</b>
               </span>
             </label>
+            <div class="te-field">
+              <span class="te-label">高亮底色（==文字==）</span>
+              <span class="te-color">
+                <input id="te-mark" type="color" />
+                <b id="te-mark-val">跟随强调色</b>
+                <label class="te-mark-auto"><input id="te-mark-auto" type="checkbox" /> 跟随强调色</label>
+              </span>
+            </div>
             <label class="te-field">
               <span class="te-label">图片圆角 <b id="te-radius-val">4</b> px</span>
               <input id="te-radius" type="range" min="0" max="20" step="1" />
@@ -570,16 +504,16 @@
       <div class="modal cleanup-dialog">
         <div class="modal-head">
           <h2 id="cleanup-title">清理数据</h2>
-          <button id="cleanup-close" class="icon-btn" type="button" aria-label="关闭">×</button>
+          <button id="cleanup-close" class="icon-btn" type="button" aria-label="关闭" title="关闭（Esc）" data-icon="close">×</button>
         </div>
         <div class="modal-body cleanup-body">
           <p id="cleanup-desc" class="cleanup-desc"></p>
-          <p class="cleanup-warn">删除后无法恢复。正在编辑的文稿如果被清掉，会回到空白状态。</p>
+          <p class="cleanup-warn">删除后无法恢复，「最近删除」里也找不回来。正在编辑的文稿如果被清掉，会回到空白状态。</p>
         </div>
         <div class="modal-foot">
           <div class="modal-actions">
             <button id="cleanup-cancel" class="btn" type="button">取消</button>
-            <button id="cleanup-confirm" class="btn danger" type="button">确认清理</button>
+            <button id="cleanup-confirm" class="btn danger solid" type="button">确认清理</button>
           </div>
         </div>
       </div>
@@ -593,7 +527,7 @@
             <h2 id="backup-modal-title">从备份恢复</h2>
             <p id="backup-modal-meta"></p>
           </div>
-          <button id="backup-modal-close" class="icon-btn" type="button" aria-label="关闭">×</button>
+          <button id="backup-modal-close" class="icon-btn" type="button" aria-label="关闭" title="关闭（Esc）" data-icon="close">×</button>
         </div>
         <div class="modal-body backup-modal-body">
           <ul id="backup-modal-list" class="backup-plan"></ul>
@@ -620,7 +554,7 @@
             <h2 id="ti-title">粘贴主题码导入</h2>
             <p>主题码以 <code>inkstream-theme:v1:</code> 开头。先看效果，确认后才保存为一套新的自定义主题，不会覆盖你已有的主题。</p>
           </div>
-          <button id="ti-close" class="icon-btn" type="button" aria-label="关闭">×</button>
+          <button id="ti-close" class="icon-btn" type="button" aria-label="关闭" title="关闭（Esc）" data-icon="close">×</button>
         </div>
         <div class="modal-body ti-body">
           <textarea id="ti-input" class="te-input ti-input" rows="3" spellcheck="false" placeholder="把主题码粘贴到这里（⌘ / Ctrl + V）"></textarea>
@@ -649,5 +583,7 @@
 
     <script src="vendor/markdown-it.min.js"></script>
     <script type="module" src="settings.js"></script>
+    <script type="module" src="page-switch.js"></script>
+    <script type="module" src="a11y.js"></script>
   </body>
 </html>

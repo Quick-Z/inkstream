@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — 导出为 zip
+ * 墨川 — 导出为 zip
  *
  * 长文和图文都用「一个文件夹」的形式打包：
  *   文章名/
@@ -11,6 +11,7 @@
  */
 
 import { makeZip } from "../shared/zip.js";
+import { untitledLabel } from "../shared/text.js";
 
 const MIME_EXT = {
   "image/png": ".png",
@@ -25,7 +26,7 @@ const MIME_EXT = {
 };
 
 /** 文件夹 / 文件名：去掉系统不允许的字符，留中文 */
-export function safeFileName(text, fallback = "未命名文章") {
+export function safeFileName(text, fallback = untitledLabel("article")) {
   const name = String(text || "")
     .replace(/[\\/:*?"<>|\n\r\t]/g, " ")
     .replace(/\s+/g, " ")
@@ -138,12 +139,16 @@ export async function exportArticleZip({ title, markdown, images, theme = "ink" 
   ];
 
   const { entries, nameById, count } = buildImageEntries(ordered);
-  const body = scanned.markdown.replace(/!\[([^\]]*)\]\(\s*inkstream-img:([^\s)]+)\s*\)/g, (whole, alt, id) => {
-    const name = nameById.get(id);
-    return name ? `![${alt}](${name})` : whole;
-  });
+  // 图注（P1-9）是图片的 title：`![alt](inkstream-img:id "图注")`，换成文件名时原样保留
+  const body = scanned.markdown.replace(
+    /!\[([^\]]*)\]\(\s*inkstream-img:([^\s)]+)(\s+"(?:[^"\\\n]|\\.)*")?\s*\)/g,
+    (whole, alt, id, title) => {
+      const name = nameById.get(id);
+      return name ? `![${alt}](${name}${title || ""})` : whole;
+    }
+  );
 
-  const folder = safeFileName(title, "未命名文章");
+  const folder = safeFileName(title, untitledLabel("article"));
   const md = withTitleHeading(title, body);
   const zipEntries = [{ name: `${folder}/${folder}.md`, data: md }, ...entries.map((e) => ({ name: `${folder}/${e.name}`, blob: e.blob }))];
 

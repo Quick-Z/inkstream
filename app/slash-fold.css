@@ -1,0 +1,157 @@
+/* 墨川 — 斜杠菜单预览卡（P2-1）、编辑态折叠标题（P2-2）、大纲拖动整节 / 拖进上一项当子项（P2-6）
+ * 预览卡挂在 body 下（slash-preview.js）；折叠只是编辑区里的临时标记（fold.js），不进存储。 */
+
+/* ---------------- P2-1 预览卡 ---------------- */
+
+.slash-preview {
+  position: fixed;
+  z-index: 51;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  /* UI-7：和旁边的斜杠菜单同一套外观（--r-menu / --shadow-menu + hairline 外圈） */
+  border-radius: var(--r-menu);
+  background: rgb(255, 255, 255);
+  box-shadow: var(--shadow-menu), 0 0 0 1px var(--hairline);
+  font-family: var(--sans);
+  pointer-events: none;
+  user-select: none;
+  animation: slash-in 0.16s var(--ease);
+}
+.slash-preview.hidden {
+  display: none;
+}
+.slash-preview .wysiwyg.slash-preview-demo {
+  max-height: 168px;
+  overflow: hidden;
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  zoom: 0.82;
+}
+.slash-preview-text {
+  padding: 0 4px 2px;
+}
+.slash-preview-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.slash-preview-desc {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--sub);
+}
+
+/* ---------------- P2-2 折叠标题 ---------------- */
+
+#wysiwyg .is-folded {
+  display: none !important;
+}
+/* 标题后面的「已折叠 n 段」，点它展开（fold.js 按点击位置判断） */
+#wysiwyg .is-fold-head::after {
+  content: "已折叠 " attr(data-tmp-fold-n) " 段";
+  display: inline-block;
+  margin-left: 10px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(55, 53, 47, 0.06);
+  color: rgba(55, 53, 47, 0.55);
+  -webkit-text-fill-color: rgba(55, 53, 47, 0.55);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 400;
+  font-style: normal;
+  line-height: 20px;
+  letter-spacing: 0;
+  text-decoration: none;
+  vertical-align: 0.15em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+#wysiwyg .is-fold-head:hover::after {
+  background: rgba(55, 53, 47, 0.1);
+  color: rgba(55, 53, 47, 0.75);
+  -webkit-text-fill-color: rgba(55, 53, 47, 0.75);
+}
+
+/* 手柄旁的 ▸/▾：只有 H1–H3（下面有内容）才出现 */
+.bg-btn.bg-fold {
+  display: none;
+  width: 20px;
+}
+.bg-handle.has-fold .bg-fold {
+  display: grid;
+}
+.bg-fold svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.14s var(--ease);
+}
+.bg-handle.is-folded .bg-fold svg {
+  transform: rotate(-90deg);
+}
+.bg-handle.is-folded .bg-fold {
+  color: rgba(55, 53, 47, 0.6);
+}
+
+/* ---------------- P2-6 拖进上一项当子项：蓝线缩进 ---------------- */
+
+.bg-drop-line.is-nest::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: #fff;
+}
+
+/* ---------------- P2-6 大纲里拖动整节 ---------------- */
+
+.ink-outline-list {
+  position: relative;
+}
+.ink-outline-item {
+  touch-action: none;
+}
+.ink-outline.is-dragging .ink-outline-panel {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+.ink-outline.is-dragging,
+.ink-outline.is-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.ink-outline-item.is-drag-src {
+  opacity: 0.4;
+}
+.ink-outline-drop {
+  position: absolute;
+  right: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.ink-outline-drop[hidden] {
+  display: none;
+}
+
+/* UI-88：减少动态效果时，预览卡直接出现，折叠箭头不转动画 */
+@media (prefers-reduced-motion: reduce) {
+  .slash-preview {
+    animation: none;
+  }
+  .bg-fold svg {
+    transition: none;
+  }
+}

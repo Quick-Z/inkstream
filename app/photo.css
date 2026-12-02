@@ -1,4 +1,4 @@
-/* 墨川 inkstream — 图文编辑器 */
+/* 墨川 — 图文编辑器 */
 
 .photo-workspace {
   min-height: 0;
@@ -47,9 +47,9 @@
   color: var(--ink-soft);
 }
 .block-hint {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 400;
-  color: var(--faint);
+  color: var(--meta);
   letter-spacing: 0.3px;
 }
 .block-actions {
@@ -57,14 +57,15 @@
   align-items: center;
   gap: 10px;
 }
+/* UI-2 / UI-76：计数用 --meta；18 / 18 是「满了」不是「推不出去」→ 琥珀 */
 .counter {
   font-size: 11px;
-  color: var(--faint);
+  color: var(--meta);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.3px;
 }
 .counter.over {
-  color: var(--danger);
+  color: var(--warn-ink);
 }
 
 .image-grid {
@@ -75,7 +76,7 @@
 .image-tile {
   position: relative;
   aspect-ratio: 3 / 4;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   overflow: hidden;
   background: #f2f2ef;
   border: 1px solid var(--hairline);
@@ -119,12 +120,14 @@
   right: 6px;
   top: 6px;
   padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.94);
-  color: #a34400;
-  font-size: 9.5px;
+  border-radius: var(--r-pill);
+  /* 底色跟着外壳走：深色下 --warn-ink 是浅琥珀，压在白片上看不清 */
+  background: color-mix(in srgb, var(--surface-2) 94%, transparent);
+  color: var(--warn-ink);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
   letter-spacing: 0.6px;
-  border: 1px solid rgba(163, 68, 0, 0.16);
+  border: 1px solid var(--warn-line);
 }
 .tile-actions {
   position: absolute;
@@ -135,10 +138,46 @@
   opacity: 0;
   transition: opacity 0.16s var(--ease);
 }
-.image-tile:hover .tile-actions {
+/* 键盘 Tab 进这张图时按钮也要看得见（以前只认悬停） */
+.image-tile:hover .tile-actions,
+.image-tile:focus-within .tile-actions {
   opacity: 1;
 }
+/* UI-98：「设为封面」——悬停或键盘聚焦时出现在第一张「封面」签的位置，点一下挪到第一张 */
+.tile-set-cover {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  /* 底色、描边跟着外壳走（和「封面」签一样），深色下不会是白底浅字 */
+  border: 1px solid var(--hairline-strong);
+  background: color-mix(in srgb, var(--surface-2) 94%, transparent);
+  color: var(--ink-soft);
+  font-family: var(--sans);
+  font-size: var(--fs-xs);
+  line-height: 18px;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.16s var(--ease), background 0.16s var(--ease), color 0.16s var(--ease);
+}
+.image-tile:hover .tile-set-cover,
+.image-tile:focus-within .tile-set-cover {
+  opacity: 1;
+}
+.tile-set-cover:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile-set-cover {
+    transition: none;
+  }
+}
 .tile-btn {
+  position: relative;
   width: 22px;
   height: 22px;
   display: inline-flex;
@@ -153,12 +192,24 @@
   cursor: pointer;
   padding: 0;
 }
+/* UI-89：看上去仍是 22px，可点区域用伪元素扩到 28px */
+.tile-btn::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
 .tile-btn:hover {
   background: #fff;
   color: var(--ink);
 }
-.tile-btn.danger:hover {
-  color: var(--danger);
+.tile-btn svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+/* UI-67：删除图片平时墨色，悬停或键盘聚焦才变红 */
+.tile-btn.danger:is(:hover, :focus-visible) {
+  color: var(--danger-ink);
 }
 .tile-btn:disabled {
   opacity: 0.35;
@@ -167,7 +218,7 @@
 
 .image-add {
   aspect-ratio: 3 / 4;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   border: 1px dashed var(--hairline-strong);
   background: rgba(55, 53, 47, 0.02);
   display: flex;
@@ -175,7 +226,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  color: var(--faint);
+  color: var(--meta);
   font-family: var(--sans);
   font-size: 11.5px;
   cursor: pointer;
@@ -187,12 +238,12 @@
   opacity: 0.7;
 }
 .image-add span {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   opacity: 0.8;
 }
 .image-add:hover {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--link-ink);
   background: rgba(35, 131, 226, 0.04);
 }
 
@@ -216,24 +267,28 @@
   letter-spacing: 0.4px;
   color: var(--sub);
 }
+/* UI-76：标题超 20 / 64、正文超 1000 都是「推的时候截掉、仍能推」→ 一律琥珀；
+   红色只留给推不出去的情况。.danger 是 photo.js 的类名（超得更多），这里只加粗不变红 */
 .field-count {
   font-size: 11px;
-  color: var(--faint);
+  color: var(--meta);
   font-variant-numeric: tabular-nums;
 }
-.field-count.over {
-  color: var(--warn);
+.field-count.over,
+.field-count.danger {
+  color: var(--warn-ink);
 }
 .field-count.danger {
-  color: var(--danger);
+  font-weight: 600;
 }
+/* UI-6：大号输入框（.input-lg）：描边、圆角、聚焦光晕和其它输入框同一套 */
 .field-input {
   width: 100%;
   height: 48px;
   padding: 0 14px;
-  border: 1px solid var(--hairline);
-  border-radius: 11px;
-  background: #fff;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
   font-family: var(--serif);
   font-size: 16.5px;
   letter-spacing: 0.3px;
@@ -248,16 +303,16 @@
   letter-spacing: 0;
 }
 .field-input:focus {
-  border-color: rgba(35, 131, 226, 0.55);
-  box-shadow: 0 0 0 3px rgba(35, 131, 226, 0.1);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .field-textarea {
   width: 100%;
   min-height: 200px;
   padding: 13px 14px;
-  border: 1px solid var(--hairline);
-  border-radius: 11px;
-  background: #fff;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
   font-family: var(--sans);
   font-size: 13.5px;
   line-height: 1.9;
@@ -270,14 +325,31 @@
   color: var(--faint);
 }
 .field-textarea:focus {
-  border-color: rgba(35, 131, 226, 0.55);
-  box-shadow: 0 0 0 3px rgba(35, 131, 226, 0.1);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .field-note {
   margin: 7px 0 0;
   font-size: 11px;
-  color: var(--faint);
+  color: var(--meta);
   line-height: 1.6;
+}
+/* 标题超出平台上限：推送时截断、仍能推 → 琥珀（UI-76；以前是 JS 写死的 --danger / --warn 行内色） */
+.field-note.is-over {
+  color: var(--warn-ink);
+}
+
+/* ---------------- 各平台张数上限条（UI-98） ---------------- */
+/* 外观来自 card-split.css 的 .split-platforms / .split-limit（拆成卡片同一条）；这里只改间距。
+   card-split.css 在 photo.css 之后加载，所以带上 .split-platforms 抬一级 */
+.split-platforms.photo-limits {
+  margin: -4px 0 12px;
+  padding-bottom: 0;
+  border-bottom: none;
+  gap: 4px 6px;
+}
+.split-platforms.photo-limits[hidden] {
+  display: none;
 }
 
 /* ---------------- 预览 ---------------- */
@@ -352,7 +424,8 @@
 .note-text:empty {
   display: none;
 }
-.note-text .tag {
+/* #话题：类名是 note-tag（UI-10，别和全站的 .tag 小签撞名） */
+.note-text .note-tag {
   color: #1f5f9e;
 }
 .note-meta {
@@ -379,29 +452,14 @@
 
 @media (max-width: 1240px) {
   .photo-workspace {
-    grid-template-columns: 210px minmax(0, 1fr) 300px;
+    grid-template-columns: 226px minmax(0, 1fr) 300px;
   }
 }
 @media (max-width: 1080px) {
   .photo-workspace {
     grid-template-columns: minmax(0, 1fr) 300px;
   }
-  .photo-sidebar {
-    display: none;
-    position: absolute;
-    left: 16px;
-    top: 82px;
-    bottom: 14px;
-    width: 226px;
-    z-index: 30;
-    background: #fff;
-    border: 1px solid var(--glass-line);
-    border-radius: var(--r-lg);
-    box-shadow: var(--shadow-pop);
-  }
-  .photo-workspace.sidebar-open .photo-sidebar {
-    display: flex;
-  }
+  /* 列表收成抽屉：样子和长文共用一份，在 app.css「窄屏：列表抽屉」（UI-23 / UI-29） */
 }
 @media (max-width: 900px) {
   .photo-workspace {

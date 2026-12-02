@@ -1,0 +1,67 @@
+/* 墨川 — 素材库补充样式（collect-plus.js）：搜索框、分批「再显示」、按钮进行中、已转过的确认框 */
+
+/* ---------------- 搜索 ---------------- */
+
+/* UI-6：照 app.css 的 .input-search（灰底无边）：32 高、r6、0 10px、聚焦光晕和其它输入框同一个值。
+   原生蓝色 × 已由 app.css 对 input[type=search] 全局隐藏，清空靠 Esc（collect-plus.js） */
+.cp-search {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  margin: 0 12px 8px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--tint-1);
+  color: var(--faint);
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease), background 0.15s var(--ease);
+}
+.cp-search:hover:not(:focus-within) {
+  background: var(--tint-2);
+}
+.cp-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.cp-search svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+.cp-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--fs-base);
+}
+.cp-search input::placeholder {
+  color: var(--faint);
+}
+
+/* ---------------- 分批「再显示」 ---------------- */
+
+.shelf-more {
+  list-style: none;
+  display: flex;
+  justify-content: center;
+  padding: 10px 0 4px;
+}
+
+/* ---------------- 按钮进行中 ---------------- */
+
+.detail-actions .btn.is-busy {
+  cursor: progress;
+  opacity: 0.72;
+}
+
+/* ---------------- 已转过：打开它 / 再建一份 ---------------- */
+
+/* UI-17：弹窗走 openModal（.modal.size-s，宽度、×、按钮排布都由 app.css 统一），这里不再另写宽度 */

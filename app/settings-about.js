@@ -1,23 +1,22 @@
 /**
- * 墨川 inkstream — 设置页「关于与支持」
+ * 墨川 — 设置页「关于与支持」
  *
- * - 版本号、「发布于 N 天前」（日期取自打进包里的 CHANGELOG.md，不联网）
- * - 两个开关：隐藏作者信息（localStorage inkstream:hide-author）、
- *   更新后自动打开说明（chrome.storage.local inkstream:open-notes-on-update）
+ * - 版本号、「发布于 12 月 1 日」（日期取自打进包里的 CHANGELOG.md，不联网；UI-51 统一用 formatWhen）
+ * - 检查更新：去 GitHub 的公开接口问一次版本号，有新版本就在这一行给出下载直链
+ * - 开关：隐藏作者信息（localStorage inkstream:hide-author）
  * - 页面里所有 [data-author] 节点都受「隐藏作者信息」控制（主题面板那行灰字也是）
  * - [data-goto-pane] 按钮跳到设置页的其他面板
  */
 
 import {
   appVersion,
-  daysSinceRelease,
   changelogEntry,
   isAuthorHidden,
   setAuthorHidden,
-  getOpenNotesOnUpdate,
-  setOpenNotesOnUpdate,
   HIDE_AUTHOR_KEY
 } from "./version.js";
+import { checkForUpdate, cachedUpdate, RELEASES_URL } from "../shared/update-check.js";
+import { formatWhen } from "../shared/text.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -37,18 +36,110 @@ async function renderVersion() {
 
   const releasedEl = $("about-released");
   if (!releasedEl) return;
-  const [entry, days] = await Promise.all([changelogEntry(version), daysSinceRelease(version)]);
-  if (!entry || days == null) {
-    releasedEl.textContent = "";
-    return;
-  }
-  releasedEl.textContent =
-    days === 0 ? `发布于 ${entry.date}（今天）` : `发布于 ${entry.date}（${days} 天前）`;
+  const entry = await changelogEntry(version);
+  // CHANGELOG 里写的是 2026-12-01：按本地日期拆开，别用 new Date("2026-12-01")（那是 UTC 零点，西半球会差一天）
+  const m = entry && /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(entry.date || "").trim());
+  const when = m ? formatWhen(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), { time: false }) : "";
+  releasedEl.textContent = when ? `发布于 ${when}` : "";
+  if (when) releasedEl.title = `CHANGELOG 里的发布日期：${entry.date}`;
 }
+
+/* ------------------------------------------------------------------ */
+/* 检查更新                                                            */
+/* ------------------------------------------------------------------ */
+
+/** 下载入口统一一种写法（UI-57）：有 zip 直链时「下载 v0.9.1（zip）」，没有时去 Releases 页面 */
+function downloadLabel(result) {
+  return result.latest.asset ? `下载 v${result.latest.version}（zip）` : "去 Releases 下载";
+}
+
+/**
+ * 把一次检查结果画到版本行上（UI-57：和首页页脚同一组说法）：
+ *   有新版本 v0.9.1 · 下载 v0.9.1（zip）   /   已是最新   /   检查失败，稍后再试
+ * @param {object|null} result shared/update-check.js 的返回值
+ */
+function paintUpdate(result) {
+  const box = $("about-update");
+  const btn = $("btn-check-update");
+  const dl = $("about-download");
+  if (!box || !btn) return;
+
+  const checked = !!(result && result.checkedAt);
+  const hasNew = !!(result && result.hasUpdate);
+  const failed = checked && result && !result.ok;
+
+  box.textContent = "";
+  box.className = "about-update" + (hasNew ? " is-new" : failed ? " is-err" : "");
+  box.hidden = !checked;
+
+  if (hasNew) {
+    const label = document.createElement("span");
+    label.textContent = `有新版本 v${result.latest.version}`;
+    box.appendChild(label);
+    const a = document.createElement("a");
+    a.href = (result.latest.asset && result.latest.asset.url) || result.latest.url || RELEASES_URL;
+    a.target = "_blank";
+    a.rel = "noreferrer";
+    a.textContent = downloadLabel(result);
+    box.appendChild(a);
+  } else if (failed) {
+    box.textContent = "检查失败，稍后再试";
+    box.title = result.error ? `原因：${result.error}` : "";
+  } else if (checked && result.ok && !result.latest) {
+    box.textContent = "仓库里还没有发布记录";
+  } else if (checked) {
+    box.textContent = "已是最新";
+  }
+
+  btn.textContent = hasNew ? "重新检查" : "检查更新";
+  btn.title = checked
+    ? `上次检查：${formatWhen(result.checkedAt)}（只读 GitHub 的版本号）`
+    : "问一次 GitHub 的公开接口，看有没有新版本";
+  if (!failed) box.removeAttribute("title");
+
+  // 侧栏「关于与支持」上的小红点（和工具栏图标、齿轮上的一样）：不管当前停在哪一面都要跟着亮
+  const navNew = $("nav-about-new");
+  if (navNew) navNew.hidden = !hasNew;
+
+  // 「如何更新」那节里的下载直链
+  if (dl) {
+    const asset = hasNew && result.latest.asset;
+    dl.hidden = !(asset && asset.url);
+    if (asset && asset.url) {
+      dl.href = asset.url;
+      dl.textContent = downloadLabel(result);
+    }
+  }
+}
+
+async function runUpdateCheck(force) {
+  const btn = $("btn-check-update");
+  if (!btn || btn.dataset.busy) return;
+  btn.dataset.busy = "1";
+  btn.disabled = true;
+  btn.textContent = "检查中…";
+  const result = await checkForUpdate({ force });
+  delete btn.dataset.busy;
+  btn.disabled = false;
+  paintUpdate(result);
+}
+
+/* ------------------------------------------------------------------ */
 
 export function mountAbout() {
   applyAuthorVisibility();
   renderVersion();
+
+  // 先把缓存画出来，再决定要不要联网；没缓存就先空着，别闪一下「已是最新」
+  cachedUpdate()
+    .then((cached) => {
+      if (cached.checkedAt) paintUpdate(cached);
+    })
+    .catch(() => {});
+  checkForUpdate().then(paintUpdate).catch(() => {});
+
+  const checkBtn = $("btn-check-update");
+  if (checkBtn) checkBtn.addEventListener("click", () => runUpdateCheck(true));
 
   const hideBox = $("about-hide-author");
   if (hideBox) {
@@ -58,17 +149,6 @@ export function mountAbout() {
     });
   }
 
-  const notesBox = $("about-open-notes");
-  if (notesBox) {
-    getOpenNotesOnUpdate().then((on) => {
-      notesBox.checked = on;
-    });
-    notesBox.addEventListener("change", () => {
-      setOpenNotesOnUpdate(notesBox.checked);
-    });
-  }
-
-  // 别的页面（比如欢迎页）改了开关，这边跟着变
   window.addEventListener("storage", (e) => {
     if (e.key === HIDE_AUTHOR_KEY) applyAuthorVisibility();
   });
@@ -80,7 +160,4 @@ export function mountAbout() {
       window.scrollTo({ top: 0, behavior: "auto" });
     });
   });
-
-  const notesLink = $("about-notes-link");
-  if (notesLink) notesLink.href = "welcome.html?from=update";
 }

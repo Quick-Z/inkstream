@@ -1,17 +1,20 @@
-/* 墨川 inkstream — 卡片（出卡片弹窗；系列封面 / 长文拆卡可复用 .card-stage / .card-seg / .card-drain） */
+/* 墨川 — 卡片（出卡片弹窗；系列封面 / 长文拆卡可复用 .card-stage / .card-seg / .card-drain） */
 
+/* 外壳是 openModal（push-dialog.js）：.modal.size-l（940）> .modal-head / .modal-body / .modal-foot（UI-17） */
 .modal.card-modal {
-  width: min(940px, 100%);
   max-height: min(820px, 92vh);
+}
+/* openModal 的正文容器负责滚动和留白（.push-dialog-body 的值在 push-result.css，这里写全，不依赖它） */
+.card-modal > .modal-body {
+  padding: 0 26px 14px;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 .card-dlg-body {
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
   gap: 24px;
-  padding: 0 26px 14px;
-  overflow-y: auto;
-  min-height: 0;
 }
 
 /* ---------- 预览 ---------- */
@@ -69,14 +72,15 @@
   color: var(--sub);
   font-variant-numeric: tabular-nums;
 }
+/* 会被裁掉、但仍能出图 → 琥珀字（UI-1） */
 .card-warn {
-  color: #9a6a12;
+  color: var(--warn-ink);
 }
 .card-hint {
   margin: 0;
   font-size: 11px;
   line-height: 1.6;
-  color: var(--faint);
+  color: var(--meta);
 }
 
 /* ---------- 表单 ---------- */
@@ -106,15 +110,17 @@
   margin-left: 6px;
   font-style: normal;
   font-weight: 400;
-  color: var(--faint);
+  color: var(--meta);
 }
+/* UI-6：和 app.css 的 .input 同一套：hairline-strong 描边、r6、0 10px、
+   聚焦 = accent 55% 描边 + 3px accent 14% 光圈；做封面、推送短标题、图文标题都照这一套 */
 .card-input {
   width: 100%;
   height: 34px;
   padding: 0 10px;
   border-radius: var(--r-sm);
   border: 1px solid var(--hairline-strong);
-  background: #fff;
+  background: var(--surface-2);
   color: var(--ink);
   font-family: var(--sans);
   font-size: 13px;
@@ -122,8 +128,8 @@
   transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
 }
 .card-input:focus {
-  border-color: rgba(35, 131, 226, 0.55);
-  box-shadow: 0 0 0 3px rgba(35, 131, 226, 0.12);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .card-input:disabled {
   background: var(--canvas);
@@ -142,59 +148,14 @@ textarea.card-input.card-md {
 .card-sign-warn {
   font-size: 11.5px;
   line-height: 1.6;
-  color: #9a6a12;
-  background: #fff6db;
+  color: var(--warn-ink);
+  background: var(--warn-bg);
   border-radius: var(--r-sm);
   padding: 4px 8px;
 }
 
-/* 分段按钮 */
-.card-seg {
-  display: inline-flex;
-  align-self: flex-start;
-  flex-wrap: nowrap;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: rgba(55, 53, 47, 0.06);
-}
-.card-seg.card-seg-wrap {
-  flex-wrap: wrap;
-}
-.card-seg button {
-  height: 26px;
-  padding: 0 10px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--sub);
-  font-family: var(--sans);
-  font-size: 12px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  transition: background 0.14s var(--ease), color 0.14s var(--ease);
-}
-.card-seg button:hover {
-  color: var(--ink);
-}
-.card-seg button.active {
-  background: #fff;
-  color: var(--ink);
-  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.08);
-}
-.card-seg button:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-.card-swatch {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1px solid var(--hairline-strong);
-}
+/* 比例 / 底色 / 文字大小：直接用 app.css 的 .seg（灰轨 + 选中白块，深色选中态在 dark.css），
+   色块是 .seg-swatch 10px 圆点；做封面、拆成卡片同一套（UI-3 / UI-94），这里不再另写一份 */
 
 /* ---------- 导流自查 ---------- */
 
@@ -219,7 +180,7 @@ textarea.card-input.card-md {
 }
 .card-drain-ok {
   font-size: 11.5px;
-  color: var(--ok);
+  color: var(--ok-ink);
 }
 .card-drain-item {
   display: grid;
@@ -228,13 +189,13 @@ textarea.card-input.card-md {
   gap: 8px;
   padding: 6px 8px;
   border-radius: var(--r-sm);
-  background: rgba(203, 145, 47, 0.07);
+  background: var(--warn-bg);
   font-size: 12px;
   line-height: 1.5;
 }
 .card-drain-kind {
   font-size: 11px;
-  color: #9a6a12;
+  color: var(--warn-ink);
   white-space: nowrap;
 }
 .card-drain-ctx {
@@ -266,6 +227,11 @@ textarea.card-input.card-md {
 
 /* ---------- 底部 ---------- */
 
+/* 页脚左边的说明：可以缩、换行，不把按钮挤下去 */
+.card-modal .modal-foot-note {
+  flex: 1 1 260px;
+  min-width: 0;
+}
 .card-foot-note {
   font-size: 11.5px;
   line-height: 1.6;
@@ -293,6 +259,7 @@ textarea.card-input.card-md {
 }
 
 /* ---------------- 链接：悬停工具条 + 内联编辑面板 ---------------- */
+/* UI-7：浮层外观和菜单同一套（--r-menu / --shadow-menu / hairline） */
 .link-pill {
   position: fixed;
   z-index: 80;
@@ -302,9 +269,9 @@ textarea.card-input.card-md {
   max-width: 520px;
   padding: 4px 6px 4px 10px;
   border: 1px solid var(--hairline);
-  border-radius: 8px;
+  border-radius: var(--r-menu);
   background: rgba(255, 255, 255, 0.98);
-  box-shadow: 0 8px 24px -12px rgba(15, 15, 15, 0.38), 0 1px 3px rgba(15, 15, 15, 0.08);
+  box-shadow: var(--shadow-menu);
   backdrop-filter: blur(10px);
 }
 .link-pill.hidden {
@@ -329,7 +296,7 @@ textarea.card-input.card-md {
   white-space: nowrap;
 }
 .link-pill-url:hover span {
-  color: var(--accent);
+  color: var(--link-ink);
 }
 .link-pill-actions {
   display: inline-flex;
@@ -344,14 +311,18 @@ textarea.card-input.card-md {
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--ink-soft);
   cursor: pointer;
 }
 .link-pill-icon:hover {
-  background: rgba(55, 53, 47, 0.07);
+  background: var(--tint-2);
   color: var(--ink);
+}
+/* UI-67 / UI-55：「取消链接」平时和其它图标一样，悬停或键盘聚焦时才变红；面板里用同一个断链图标 */
+.link-pill-icon[data-act="remove"]:is(:hover, :focus-visible) {
+  color: var(--danger-ink);
 }
 .link-pill-icon svg {
   display: block;
@@ -372,41 +343,43 @@ textarea.card-input.card-md {
   max-width: calc(100vw - 24px);
   padding: 10px 12px 8px;
   border: 1px solid var(--hairline);
-  border-radius: 10px;
+  border-radius: var(--r-menu);
   background: #fff;
-  box-shadow: 0 14px 36px -16px rgba(15, 15, 15, 0.35), 0 2px 6px rgba(15, 15, 15, 0.06);
+  box-shadow: var(--shadow-menu);
 }
 .link-pop-field {
   display: block;
   margin-bottom: 8px;
 }
+/* 字段名是要读的字：--meta、不小于 11px（UI-2） */
 .link-pop-field span {
   display: block;
   margin-bottom: 3px;
-  font-size: 10px;
-  color: var(--faint);
+  font-size: var(--fs-xs);
+  color: var(--meta);
 }
 .link-pop-input {
   width: 100%;
-  height: 30px;
-  padding: 0 8px;
+  height: 32px;
+  padding: 0 10px;
   border: 1px solid var(--hairline-strong);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: #fff;
   font-family: var(--sans);
-  font-size: 12.5px;
+  font-size: var(--fs-base);
   color: var(--ink);
 }
+/* UI-6：聚焦光晕和其它输入框同一个值 */
 .link-pop-input:focus {
   outline: none;
-  border-color: rgba(35, 131, 226, 0.55);
-  box-shadow: 0 0 0 2px rgba(35, 131, 226, 0.1);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .link-pop-error {
   margin: 0 0 6px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   line-height: 1.6;
-  color: #b03b3b;
+  color: var(--danger-ink);
 }
 .link-pop-error[hidden] {
   display: none;
@@ -419,6 +392,7 @@ textarea.card-input.card-md {
   padding-top: 6px;
   border-top: 1px solid var(--hairline);
 }
+/* UI-67：危险项默认墨色，悬停或键盘聚焦时才变 --danger-ink（原来常红） */
 .link-pop-remove {
   display: inline-flex;
   align-items: center;
@@ -426,9 +400,9 @@ textarea.card-input.card-md {
   padding: 2px 0;
   border: 0;
   background: none;
-  color: #b03b3b;
+  color: var(--ink-soft);
   font-family: var(--sans);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   cursor: pointer;
 }
 .link-pop-remove[hidden] {
@@ -438,14 +412,16 @@ textarea.card-input.card-md {
   width: 13px;
   height: 13px;
 }
-.link-pop-remove:hover {
+.link-pop-remove:hover,
+.link-pop-remove:focus-visible {
+  color: var(--danger-ink);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 .link-pop-hint {
   margin-left: auto;
-  font-size: 9.5px;
-  color: var(--faint);
+  font-size: var(--fs-xs);
+  color: var(--meta);
   white-space: nowrap;
 }
 

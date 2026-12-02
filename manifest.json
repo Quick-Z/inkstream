@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "墨川 inkstream",
-  "version": "1.0.1",
+  "name": "墨川",
+  "version": "0.9.2",
   "description": "把长文和图文写进各大平台的草稿箱。只存草稿，绝不发布。",
   "minimum_chrome_version": "111",
   "permissions": [
@@ -66,17 +66,8 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "declarative_net_request": {
-    "rule_resources": [
-      {
-        "id": "media-referer",
-        "enabled": true,
-        "path": "rules/media-referer.json"
-      }
-    ]
-  },
   "action": {
-    "default_title": "墨川 inkstream",
+    "default_title": "墨川",
     "default_popup": "app/popup.html",
     "default_icon": {
       "16": "assets/icon16.png",

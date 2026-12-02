@@ -1,0 +1,107 @@
+/* 墨川 — 图文页补充样式：推送前的截断预览（photo-clip.js）、窄屏「编辑｜预览」切换（photo-narrow.js） */
+
+/* ---------------- 推送面板：各平台会截掉什么 ---------------- */
+
+/* P1-3：正常计数并进 .po-title-line；只有超限时才多一行说明 */
+.pc-clip-note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--warn-ink);
+}
+.pc-clip-dot {
+  color: rgba(55, 53, 47, 0.22);
+}
+/* 会被截掉但仍能推 → 琥珀字（UI-76；--warn 只做底色 / 圆点） */
+.pc-clip-part.is-over {
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+.pc-clip-part[title] {
+  cursor: help;
+}
+
+.pc-short {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.pc-short.hidden {
+  display: none;
+}
+.pc-short-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 54px;
+  max-height: 140px;
+  padding: 6px 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--fs-base);
+  line-height: 1.55;
+  resize: vertical;
+  outline: none;
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+.pc-short-input::placeholder {
+  color: var(--faint);
+}
+/* UI-6：聚焦光晕和其它输入框同一个值 */
+.pc-short-input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.pc-short-count {
+  flex: 0 0 auto;
+  min-width: 46px;
+  padding-bottom: 4px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--meta);
+  font-variant-numeric: tabular-nums;
+}
+/* X 短文案超了：截完存进草稿，要在发帖框里再删 —— 需要你处理、但推得出去 → 琥珀（UI-76） */
+.pc-short-count.is-over {
+  color: var(--warn-ink);
+}
+
+/* ---------------- 窄屏：「编辑｜预览」分段控件（≤900px 才出现，UI-43） ---------------- */
+
+/* 外观就是 app.css 的 .seg（灰轨 + 选中白块，深色选中态在 dark.css）；这里只管什么时候出现 */
+.photo-view-switch {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .photo-view-switch {
+    display: inline-flex;
+  }
+  /* 编辑 / 预览二选一：打开预览时把编辑卡片换下来，网格仍是一列 */
+  .photo-workspace.preview-open .photo-card {
+    display: none;
+  }
+  .photo-workspace.preview-open .preview-card {
+    display: flex;
+    min-height: 0;
+  }
+}
+
+/* ---------------- 顶栏保存状态 ---------------- */
+/* 窄屏收成彩色圆点、还没有图文时只留保存状态（.doc-meta.is-empty）：规则在 app.css「保存状态（UI-25）」，
+   长文、图文共用一份（以前这里单独给图文写了一套圆点）。 */
+
+@media (max-width: 760px) {
+  /* 顶栏多了「编辑｜预览」，次要按钮只留图标（title 里有说明），别把推送按钮挤出屏幕 */
+  .photo-body #btn-add-image > span,
+  .photo-body #btn-cover > span,
+  .photo-body #btn-download > span {
+    display: none;
+  }
+  .photo-body #btn-add-image,
+  .photo-body #btn-cover,
+  .photo-body #btn-download {
+    padding: 0 10px;
+  }
+}

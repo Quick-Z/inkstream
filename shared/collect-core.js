@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — 采集引擎
+ * 墨川 — 采集引擎
  *
  * 跑在 service worker 里：开/复用标签页 → 让页面里的采集器读内容 →
  * 下载图片视频 → 写进 IndexedDB。弹窗、素材库、后台任务共用这一份。
@@ -10,7 +10,9 @@
 
 import { platformOf, PLATFORMS } from "./platforms.js";
 import { normalizeXhsTags } from "./text.js";
-import { putDoc, delDoc, readCollectIndex, INDEX_KEY, recordKey, imagesKey, videosKey } from "./collect-db.js";
+import { putDoc, delDoc, updateDoc, INDEX_KEY, recordKey, imagesKey, videosKey } from "./collect-db.js";
+import { armMainWorld, probeMainWorld, COLLECTOR_ARM_EVENT, COLLECTOR_PROBE_EVENT } from "./msg-guard.js";
+import { acquireMediaReferer, releaseMediaReferer } from "./media-referer.js";
 
 export const MAX_IMAGES = 30;
 export const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
@@ -101,42 +103,57 @@ async function resolveTab(url, tabId) {
 /* 页面脚本                                                            */
 /* ------------------------------------------------------------------ */
 
-const COLLECTOR_VERSION = 6; // 与 content/collector.js 里的 VERSION 保持一致
+const COLLECTOR_VERSION = 7; // 与 content/collector.js 里的 VERSION 保持一致
+// content/collect-bridge.js 的 BRIDGE_PROTOCOL：4 起请求 / 回包都带一次性密钥（S5）
+const BRIDGE_PROTOCOL = 4;
 
+/** 隔离世界的中继在不在（它自己回答，不经过页面消息） */
 async function pingBridge(tabId) {
   try {
     const res = await Promise.race([
       chrome.tabs.sendMessage(tabId, { type: "inkstream:collect-ping" }),
       sleep(2500).then(() => null)
     ]);
-    return res && res.ok ? res : null;
+    return res && res.ok && (res.bridge || 0) >= BRIDGE_PROTOCOL ? res : null;
   } catch (e) {
     return null;
   }
 }
 
+/** 主世界采集器的版本：后台直接用 executeScript 派发私有探测事件去问，页面伪造不了 postMessage 回包来冒充 */
+function collectorVersion(tabId) {
+  return probeMainWorld(tabId, COLLECTOR_PROBE_EVENT);
+}
+
 /** 老标签页里可能没有采集脚本、或者还是旧版，直接补注入，不用刷新用户的页面 */
 async function ensureBridge(tabId) {
-  const pong = await pingBridge(tabId);
-  if (pong && (pong.version || 0) >= COLLECTOR_VERSION) return true;
-  try {
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ["content/collector.js"],
-      world: "MAIN"
-    });
-    if (!pong) {
+  const [pong, version] = await Promise.all([pingBridge(tabId), collectorVersion(tabId)]);
+  if (pong && version >= COLLECTOR_VERSION) return true;
+  if (version < COLLECTOR_VERSION) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        files: ["content/collector.js"],
+        world: "MAIN"
+      });
+    } catch (e) {
+      /* 受限页面注入不了，下面再探测一次 */
+    }
+  }
+  if (!pong) {
+    try {
       await chrome.scripting.executeScript({
         target: { tabId },
         files: ["content/collect-bridge.js"]
       });
+    } catch (e) {
+      /* ignore */
     }
-  } catch (e) {
-    /* 受限页面注入不了，下面再试一次 ping */
   }
   for (let i = 0; i < 10; i += 1) {
     await sleep(250);
-    if (await pingBridge(tabId)) return true;
+    const [p, v] = await Promise.all([pingBridge(tabId), collectorVersion(tabId)]);
+    if (p && v >= COLLECTOR_VERSION) return true;
   }
   return false;
 }
@@ -157,7 +174,19 @@ async function readPage(tabId, url) {
   let lastError = null;
   for (let i = 0; i < 3; i += 1) {
     try {
-      const res = await sendTab(tabId, { type: "inkstream:collect", url }, READ_TIMEOUT);
+      // S5：每一轮先给主世界的采集器上膛（一次性密钥），同一对密钥交给中继；只收密钥对得上的回包
+      const keys = await armMainWorld(tabId, COLLECTOR_ARM_EVENT);
+      if (!keys) throw new Error("页面里的采集脚本没有响应");
+      const res = await sendTab(
+        tabId,
+        { type: "inkstream:collect", url, keys: { req: keys.req, reply: keys.reply } },
+        READ_TIMEOUT
+      );
+      if (res && res.unarmed) {
+        lastError = new Error("页面里的采集脚本没有对上密钥，再试一次");
+        await sleep(500);
+        continue;
+      }
       if (res) return res;
       lastError = new Error("页面没有返回内容");
     } catch (e) {
@@ -259,29 +288,145 @@ export function mediaCandidates(url, platform) {
 /* 下载                                                                */
 /* ------------------------------------------------------------------ */
 
-async function fetchBinary(candidates) {
+// R10：每个请求都能被中断；超过这么久没有收到新字节就当传输卡死
+const FETCH_IDLE_MS = 60000;
+
+function abortedError() {
+  const e = new Error("已停止");
+  e.aborted = true;
+  return e;
+}
+
+function tooLargeError(bytes, maxBytes) {
+  const e = new Error(`文件超过 ${Math.round(maxBytes / 1048576)}MB`);
+  e.tooLarge = true;
+  e.bytes = bytes || 0;
+  return e;
+}
+
+/**
+ * 下载一个地址：AbortController + 空闲超时；流式读取并累计字节数，超过 maxBytes 立刻中止，
+ * 不用把几百 MB 的视频整段拉进内存才发现太大。外部 signal 中止时抛 aborted。
+ */
+async function fetchOnce(url, credentials, { signal = null, maxBytes = 0, cache = "force-cache", onBytes = null } = {}) {
+  if (signal && signal.aborted) throw abortedError();
+  const ctrl = new AbortController();
+  const onOuterAbort = () => ctrl.abort();
+  if (signal) signal.addEventListener("abort", onOuterAbort, { once: true });
+  let idleTimer = null;
+  let stalled = false;
+  const kick = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      stalled = true;
+      ctrl.abort();
+    }, FETCH_IDLE_MS);
+  };
+  try {
+    kick();
+    const res = await fetch(url, { credentials, referrerPolicy: "no-referrer", cache, signal: ctrl.signal });
+    if (!res.ok) return { res, blob: null };
+    const declared = Number(res.headers.get("content-length")) || 0;
+    if (maxBytes && declared > maxBytes) {
+      ctrl.abort();
+      throw tooLargeError(declared, maxBytes);
+    }
+    const type = String(res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (!res.body || typeof res.body.getReader !== "function") {
+      const blob = await res.blob();
+      if (maxBytes && blob.size > maxBytes) throw tooLargeError(blob.size, maxBytes);
+      return { res, blob };
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let size = 0;
+    for (;;) {
+      kick();
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      size += value.byteLength;
+      if (maxBytes && size > maxBytes) {
+        ctrl.abort();
+        throw tooLargeError(declared, maxBytes); // 没声明长度时只知道「超过了」
+      }
+      chunks.push(value);
+      if (onBytes) {
+        try {
+          onBytes(size, declared);
+        } catch (e) {
+          /* 进度回调出错不影响下载 */
+        }
+      }
+    }
+    return { res, blob: new Blob(chunks, { type }) };
+  } catch (e) {
+    if (e && e.tooLarge) throw e;
+    if (signal && signal.aborted) throw abortedError();
+    if (stalled) {
+      const err = new Error(`下载超过 ${FETCH_IDLE_MS / 1000} 秒没有进展，已中止`);
+      err.stalled = true;
+      throw err;
+    }
+    throw e;
+  } finally {
+    clearTimeout(idleTimer);
+    if (signal) signal.removeEventListener("abort", onOuterAbort);
+  }
+}
+
+/* S5：素材地址来自页面（采集器回包），后台不能替页面带着 Cookie 去拉任意地址。
+ * 只有 https、且在各平台媒体 CDN 白名单里的地址，omit 失败后才带凭据再试一次；
+ * 其它 http(s) 地址只做不带 Cookie 的请求；非 http(s) 一律不拉。白名单和 DNR 补 Referer 的五个 CDN 一致，
+ * 外加小红书原图服务 ci.xiaohongshu.com（xhsCandidates 会优先用它）。 */
+const MEDIA_CRED_HOSTS = ["qpic.cn", "xhscdn.com", "ci.xiaohongshu.com", "cdninstagram.com", "fbcdn.net", "twimg.com"];
+
+export function credentialModesFor(url) {
+  let u = null;
+  try {
+    u = new URL(String(url || ""));
+  } catch (e) {
+    return [];
+  }
+  if (u.username || u.password) return [];
+  if (u.protocol === "http:") return ["omit"];
+  if (u.protocol !== "https:") return [];
+  const host = u.hostname.toLowerCase();
+  const trusted = MEDIA_CRED_HOSTS.some((d) => host === d || host.endsWith("." + d));
+  return trusted ? ["omit", "include"] : ["omit"];
+}
+
+async function fetchBinary(candidates, opts = {}) {
   let lastError = null;
   for (const url of candidates) {
-    for (const credentials of ["omit", "include"]) {
+    const modes = credentialModesFor(url);
+    if (!modes.length) {
+      lastError = new Error("图片或视频地址不是 http(s)，没有下载");
+      continue;
+    }
+    for (const credentials of modes) {
       try {
-        const res = await fetch(url, { credentials, referrerPolicy: "no-referrer", cache: "force-cache" });
-        if (!res.ok) {
+        const { res, blob } = await fetchOnce(url, credentials, opts);
+        if (!res.ok || !blob) {
           lastError = new Error(`HTTP ${res.status}`);
           continue;
         }
-        const blob = await res.blob();
         if (!blob.size) {
           lastError = new Error("空文件");
           continue;
         }
         // 防盗链常常返回 200 的 HTML，别把它当素材存下来
         if (/^(text\/|application\/(json|xml))/i.test(blob.type || "")) {
-          lastError = new Error("返回的不是素材");
+          lastError = new Error("返回的不是图片或视频");
           continue;
         }
         return { blob, url };
       } catch (e) {
+        // 取消、太大：换地址换凭据也一样，直接抛出去
+        if (e && (e.aborted || e.tooLarge)) throw e;
         lastError = e;
+        // 传输卡死：同一个地址带凭据再试多半也卡，换下一个候选
+        if (e && e.stalled) break;
       }
     }
   }
@@ -393,7 +538,7 @@ async function makeCover(assets) {
   }
 }
 
-async function downloadImages(list, platform, onProgress, shouldStop) {
+async function downloadImages(list, platform, onProgress, shouldStop, signal = null) {
   const seen = new Set();
   const queue = (list || [])
     .map((img) => ({ url: img.url, alt: img.alt || "" }))
@@ -406,16 +551,17 @@ async function downloadImages(list, platform, onProgress, shouldStop) {
   const picked = queue.slice(0, MAX_IMAGES);
   const out = [];
   for (let i = 0; i < picked.length; i += 1) {
-    if (shouldStop && shouldStop()) throw new Error("已取消");
+    if ((shouldStop && shouldStop()) || (signal && signal.aborted)) throw new Error("已停止");
     onProgress({
       step: "images",
-      label: `下载图片 ${i + 1}/${picked.length}`,
+      label: `下载图片 ${i + 1} / ${picked.length}`,
       ratio: 0.3 + 0.6 * ((i + 1) / Math.max(1, picked.length))
     });
     try {
-      const hit = await fetchBinary(mediaCandidates(picked[i].url, platform));
+      const hit = await fetchBinary(mediaCandidates(picked[i].url, platform), { signal });
       out.push(await toImageAsset(hit, picked[i].url, picked[i].alt, i + 1));
     } catch (e) {
+      if (e && e.aborted) throw e;
       /* 单张失败不影响整条记录 */
     }
   }
@@ -426,13 +572,13 @@ async function downloadImages(list, platform, onProgress, shouldStop) {
   return out;
 }
 
-async function downloadVideos(list, platform, onProgress, shouldStop) {
+async function downloadVideos(list, platform, onProgress, shouldStop, signal = null) {
   const out = [];
   const items = (list || []).slice(0, 4);
   for (let i = 0; i < items.length; i += 1) {
-    if (shouldStop && shouldStop()) throw new Error("已取消");
+    if ((shouldStop && shouldStop()) || (signal && signal.aborted)) throw new Error("已停止");
     const video = items[i];
-    onProgress({ step: "videos", label: `处理视频 ${i + 1}/${items.length}`, ratio: 0.92 });
+    onProgress({ step: "videos", label: `处理视频 ${i + 1} / ${items.length}`, ratio: 0.92 });
     const asset = {
       id: newId("cv"),
       url: video.url || "",
@@ -445,24 +591,42 @@ async function downloadVideos(list, platform, onProgress, shouldStop) {
     };
     if (video.poster) {
       try {
-        const poster = await fetchBinary(mediaCandidates(video.poster, platform));
+        const poster = await fetchBinary(mediaCandidates(video.poster, platform), { signal });
         if (/^image\//i.test(poster.blob.type)) asset.poster = await blobToDataUrl(poster.blob);
       } catch (e) {
+        if (e && e.aborted) throw e;
         /* 封面拿不到就用正文第一张图 */
       }
     }
     if (video.url && /^https?:/i.test(video.url)) {
       try {
-        const hit = await fetchBinary(mediaCandidates(video.url, platform));
-        if (hit.blob.size <= MAX_VIDEO_BYTES) {
-          asset.blob = hit.blob;
-          asset.mime = hit.blob.type || "video/mp4";
-          asset.size = hit.blob.size;
-        } else {
-          asset.note = `视频约 ${(hit.blob.size / 1048576).toFixed(0)}MB，超过 80MB 只保留地址`;
-        }
+        // R10：视频不走 force-cache；流式累计字节，超过 80MB 立刻中止；下载中持续报进度，免得被判卡死
+        let lastTick = 0;
+        const hit = await fetchBinary(mediaCandidates(video.url, platform), {
+          signal,
+          maxBytes: MAX_VIDEO_BYTES,
+          cache: "no-store",
+          onBytes: (bytes, total) => {
+            const now = Date.now();
+            if (now - lastTick < 1000) return;
+            lastTick = now;
+            const mb = (n) => (n / 1048576).toFixed(1) + "MB";
+            const amount = total ? `${mb(bytes)} / ${mb(total)}` : mb(bytes);
+            onProgress({ step: "videos", label: `下载视频 ${i + 1} / ${items.length} · ${amount}`, ratio: 0.92 });
+          }
+        });
+        asset.blob = hit.blob;
+        asset.mime = hit.blob.type || "video/mp4";
+        asset.size = hit.blob.size;
       } catch (e) {
-        asset.note = asset.note || "视频直链下载失败，只保留地址";
+        if (e && e.aborted) throw e;
+        if (e && e.tooLarge) {
+          asset.note = e.bytes
+            ? `视频约 ${(e.bytes / 1048576).toFixed(0)}MB，超过 80MB 只保留地址`
+            : "视频超过 80MB，只保留地址";
+        } else {
+          asset.note = asset.note || "视频直链下载失败，只保留地址";
+        }
       }
     }
     out.push(asset);
@@ -474,7 +638,22 @@ async function downloadVideos(list, platform, onProgress, shouldStop) {
 /* 记录                                                                */
 /* ------------------------------------------------------------------ */
 
+/** S12：入库的原文 / 视频地址只认 http(s)，别的协议当作没有 */
+function httpOnly(url) {
+  try {
+    const raw = String(url || "").trim();
+    const u = new URL(raw);
+    // 原样返回（不用 u.href），saveCollection 按 url 全等去重，别因为规范化多出一条
+    return u.protocol === "https:" || u.protocol === "http:" ? raw : "";
+  } catch (e) {
+    return "";
+  }
+}
+
 function buildRecord(res, platform, href, images, videos, cover) {
+  for (const v of videos) {
+    if (v && v.url && !httpOnly(v.url)) v.url = "";
+  }
   let markdown = String(res.markdown || "");
   let text = String(res.text || "");
   if (platform === "xhs") {
@@ -487,7 +666,8 @@ function buildRecord(res, platform, href, images, videos, cover) {
   }
 
   const notes = [];
-  if (res.loggedOut) notes.push("这个平台没有登录，读到的是公开摘要；登录后重新采集可以拿到完整内容");
+  // 登录状态的说法见 docs/UI-SPEC.md §5（没检测到登录 · 去登录）；素材库据此在提示条上放「去登录 / 重新采集」（UI-95）
+  if (res.loggedOut) notes.push("没检测到这个平台的登录，读到的是公开摘要；登录后重新采集可以拿到完整内容");
   if (images.failed) notes.push(`${images.failed} 张图片没下载下来，原文里仍保留了地址`);
   if (images.truncated) notes.push(`图片超过 ${MAX_IMAGES} 张，只取了前 ${MAX_IMAGES} 张`);
   videos.forEach((v) => v.note && notes.push(v.note));
@@ -498,9 +678,9 @@ function buildRecord(res, platform, href, images, videos, cover) {
     platform,
     platformLabel: PLATFORMS[platform] ? PLATFORMS[platform].label : "网页",
     kind: res.kind || "article",
-    url: res.url || href,
-    canonicalUrl: res.canonicalUrl || res.url || href,
-    title: res.title || "未命名采集",
+    url: httpOnly(res.url) || httpOnly(href),
+    canonicalUrl: httpOnly(res.canonicalUrl) || httpOnly(res.url) || httpOnly(href),
+    title: res.title || "未命名素材",
     author: res.author || "",
     authorUrl: res.authorUrl || "",
     publishedAt: res.publishedAt || "",
@@ -535,20 +715,27 @@ async function saveCollection(record, images, videos) {
   if (videos.length) await putDoc(videosKey(record.id), videos);
   await putDoc(recordKey(record.id), record);
 
-  const index = await readCollectIndex();
-  const at = index.findIndex((it) => it.url === record.url);
-  if (at >= 0) {
-    const oldId = index[at].id;
-    if (oldId && oldId !== record.id) {
-      await delDoc(recordKey(oldId)).catch(() => {});
-      await delDoc(imagesKey(oldId)).catch(() => {});
-      await delDoc(videosKey(oldId)).catch(() => {});
+  // 读-合并-写在同一个事务里：素材库页面同时在删 / 撤销删除时，不会被这里读到的旧列表整份覆盖
+  let oldId = "";
+  let replaced = false;
+  await updateDoc(INDEX_KEY, (current) => {
+    const index = (Array.isArray(current) ? current : []).filter((it) => it && it.id !== record.id);
+    const at = index.findIndex((it) => it.url === record.url);
+    if (at >= 0) {
+      replaced = true;
+      oldId = index[at].id || "";
+      index.splice(at, 1);
     }
-    index.splice(at, 1);
+    index.unshift(indexEntry(record));
+    return index;
+  });
+  // 同链接的旧记录：索引已经指向新记录了，再删它的正文和素材
+  if (oldId && oldId !== record.id) {
+    await delDoc(recordKey(oldId)).catch(() => {});
+    await delDoc(imagesKey(oldId)).catch(() => {});
+    await delDoc(videosKey(oldId)).catch(() => {});
   }
-  index.unshift(indexEntry(record));
-  await putDoc(INDEX_KEY, index);
-  return at >= 0;
+  return replaced;
 }
 
 /* ------------------------------------------------------------------ */
@@ -560,7 +747,9 @@ async function enrichX(res) {
   if (!m) return null;
   try {
     const r = await fetch(`https://cdn.syndication.twimg.com/tweet-result?id=${m[1]}&lang=en&token=0`, {
-      credentials: "omit"
+      credentials: "omit",
+      // 补全只是锦上添花，卡住就别等了（R10）
+      signal: typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(20000) : undefined
     });
     if (!r.ok) return null;
     const j = await r.json();
@@ -608,11 +797,19 @@ async function enrichX(res) {
 /* ------------------------------------------------------------------ */
 
 export async function collectUrl(url, options = {}) {
-  const { tabId = null, onProgress = () => {}, shouldStop = () => false } = options;
+  // signal：外部取消（后台 cancelCollect / 判卡死时 abort），会立刻中断正在进行的下载
+  const { tabId = null, onProgress = () => {}, shouldStop = () => false, signal = null } = options;
   const info = collectableInfo(url);
   let tab = null;
   let owned = false;
   let keepTab = false;
+  // S8：补 Referer 的会话规则只在「X 补全 + 下载素材」这一段启用，结束（含失败 / 取消）就撤
+  let refererHeld = false;
+  const dropReferer = () => {
+    if (!refererHeld) return;
+    refererHeld = false;
+    releaseMediaReferer();
+  };
 
   try {
     onProgress({ step: "open", label: "打开页面", ratio: 0.04 });
@@ -622,7 +819,7 @@ export async function collectUrl(url, options = {}) {
 
     const ready = await settleTab(tab.id);
     if (!ready) throw new Error("页面一直没加载完，可能网络太慢或者链接打不开");
-    if (shouldStop()) throw new Error("已取消");
+    if (shouldStop()) throw new Error("已停止");
 
     onProgress({ step: "read", label: "读取页面内容", ratio: 0.2 });
     let res = await readPage(tab.id, ready.url || url);
@@ -632,17 +829,21 @@ export async function collectUrl(url, options = {}) {
       throw error;
     }
 
+    refererHeld = true;
+    await acquireMediaReferer();
     if (res.platform === "x") {
       const full = await enrichX(res);
       if (full) res = full;
     }
 
     const platform = res.platform && PLATFORMS[res.platform] ? res.platform : info.platform ? info.platform.id : "generic";
-    const images = await downloadImages(res.images || [], platform, onProgress, shouldStop);
-    const videos = await downloadVideos(res.videos || [], platform, onProgress, shouldStop);
+    if (shouldStop() || (signal && signal.aborted)) throw new Error("已停止");
+    const images = await downloadImages(res.images || [], platform, onProgress, shouldStop, signal);
+    const videos = await downloadVideos(res.videos || [], platform, onProgress, shouldStop, signal);
+    dropReferer();
     const cover = await makeCover(images);
 
-    if (shouldStop()) throw new Error("已取消");
+    if (shouldStop()) throw new Error("已停止");
     onProgress({ step: "save", label: "写入素材库", ratio: 0.98 });
     const record = buildRecord(res, platform, ready.url || url, images, videos, cover);
     const updated = await saveCollection(record, images, videos);
@@ -657,6 +858,7 @@ export async function collectUrl(url, options = {}) {
       tabId: tab ? tab.id : null
     };
   } finally {
+    dropReferer();
     // 复用用户的标签页就留着；自己开的，成功后关掉，需要登录则留在前台
     if (tab && owned) {
       if (keepTab) {

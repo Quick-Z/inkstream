@@ -3,38 +3,49 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>墨川 inkstream</title>
+    <title>首页 · 墨川</title>
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="home.css" />
+    <link rel="stylesheet" href="versions.css" />
+    <link rel="stylesheet" href="dark.css" />
   </head>
   <body class="home-body">
-    <header class="home-top">
+    <header class="topbar">
       <div class="brand">
-        <span class="brand-mark">墨川</span>
-        <span class="brand-latin">inkstream</span>
+        <a class="brand-link" href="index.html" title="回到首页"><span class="brand-mark">墨川</span></a>
+        <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">首页</button>
       </div>
-      <button id="btn-settings" class="icon-btn" title="设置" aria-label="设置">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-      </button>
+      <div class="top-actions">
+        <button id="btn-settings" class="icon-btn" title="设置" aria-label="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
     </header>
 
     <main class="home-main">
       <!-- 三个入口由 entries.js 统一渲染，图标和名称别在 HTML 里另写一份 -->
       <div id="entries" class="entries"></div>
 
+      <!-- UI-90：第一次用时的四步上手卡（home.js 渲染；老用户、关掉过、四步都完成时不出现） -->
+      <section id="onboard" class="onboard" aria-labelledby="onboard-title" hidden></section>
+
       <section class="recent">
         <div class="recent-head">
           <h2>最近</h2>
           <span id="recent-note" class="recent-note"></span>
+          <!-- UI-28：只列了一部分时给「查看全部」 -->
+          <button id="recent-more" class="recent-more" type="button" hidden aria-controls="recent-list" aria-expanded="false">查看全部</button>
         </div>
         <ul id="recent-list" class="recent-list"></ul>
       </section>
     </main>
 
-    <!-- 版本页脚：v1.1.0 · 检查更新 · 备份 · 关于（由 version.js 渲染，不放作者信息） -->
+    <!-- 版本页脚：v0.9.0 · 检查更新 · 备份 · 关于（由 version.js 渲染，不放作者信息） -->
     <footer id="ver-foot" class="ver-foot home-foot"></footer>
 
-    <div id="toast" class="toast hidden"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
     <script type="module" src="home.js"></script>
+    <script type="module" src="page-switch.js"></script>
+    <script type="module" src="a11y.js"></script>
   </body>
 </html>

@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — 页面适配器（主世界）
+ * 墨川 — 页面适配器（主世界）
  *
  * 设计原则：
  * 1. 只用「粘贴」这一条最贴近真人的路径：先粘 HTML 段落，再逐张粘图片文件，
@@ -11,15 +11,73 @@
  *    同样走 safeClick，并在回执里标注「仅打开编辑器」。
  */
 (() => {
-  if (window.__inkstreamAdapterLoaded) return;
-  window.__inkstreamAdapterLoaded = true;
+  // S1：bridge ↔ 适配器通道（协议 3）。来源字符串换了新名字：同一页面里残留的旧版实例收不到新请求，
+  // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
+  const SRC_BRIDGE = "inkstream-run";
+  const SRC_PAGE = "inkstream-result";
+  const ADAPTER_VERSION = 22;
+  const PROBE_EVENT = "inkstream:adapter-probe";
+  const ARM_EVENT = "inkstream:adapter-arm";
 
-  const SRC_BRIDGE = "inkstream-bridge";
-  const SRC_PAGE = "inkstream-page";
-  const ADAPTER_VERSION = 15;
-  // 用来确认页面里跑的是哪一版脚本（更新插件后可以用它验证）
-  window.__inkstreamAdapterVersion = ADAPTER_VERSION;
+  // S6：幂等不再靠 window 上可写的「已加载」标记（页面能抢先写、能零成本识别）。
+  // 改成私有探测事件：已有实例在捕获阶段回版本号并拦下事件，之后挂上的页面监听收不到
+  {
+    const probe = {};
+    try {
+      window.dispatchEvent(new CustomEvent(PROBE_EVENT, { detail: probe }));
+    } catch (e) {
+      /* ignore */
+    }
+    if (probe.version) return;
+  }
+
+  // 调试 / ego 验证用：保留 __inkstreamAdapterLoaded / __inkstreamAdapterVersion，但不可枚举、只读，
+  // Object.keys、for…in 扫不到；逻辑上不再依赖它们（页面改写它们拦不住加载，也冒充不了适配器）。
+  // 不用全局也能读版本：派发 PROBE_EVENT（detail 传一个空对象），detail.version 就是版本号
+  [
+    ["__inkstreamAdapterLoaded", true],
+    ["__inkstreamAdapterVersion", ADAPTER_VERSION]
+  ].forEach(([key, value]) => {
+    try {
+      Object.defineProperty(window, key, { value, enumerable: false, writable: false, configurable: true });
+    } catch (e) {
+      /* 页面抢先定义成不可改的也没关系，只影响调试 */
+    }
+  });
   const LOG = (...args) => console.log("[墨川]", ...args);
+  // 先把原生 postMessage 拿在手里：之后页面再改写 window.postMessage，也截不到、改不了回包
+  const postToWindow = window.postMessage.bind(window);
+
+  // 一次性密钥：后台每发一轮 run 之前，用 chrome.scripting.executeScript(world: MAIN) 派发 ARM_EVENT，
+  // detail 里带 { req, reply } 两段随机串（不经过 postMessage）。req 用来认请求、用一次就作废；
+  // reply 写进回包，bridge 只收密钥对得上的回包，页面伪造的回执一律丢掉。
+  let armed = null;
+  window.addEventListener(
+    PROBE_EVENT,
+    (ev) => {
+      ev.stopImmediatePropagation();
+      const d = ev.detail;
+      if (d && typeof d === "object") d.version = ADAPTER_VERSION;
+    },
+    true
+  );
+  window.addEventListener(
+    ARM_EVENT,
+    (ev) => {
+      ev.stopImmediatePropagation();
+      const d = ev.detail;
+      if (!d || typeof d !== "object") return;
+      const req = typeof d.req === "string" ? d.req : "";
+      const reply = typeof d.reply === "string" ? d.reply : "";
+      d.req = "";
+      d.reply = "";
+      if (req.length < 16 || reply.length < 16) return;
+      armed = { req, reply };
+      d.ok = true;
+      d.version = ADAPTER_VERSION;
+    },
+    true
+  );
 
   // 当前任务标识，用来把进度事件送回扩展
   let currentJobId = null;
@@ -27,7 +85,7 @@
   function sendProgress(info) {
     if (!currentJobId) return;
     try {
-      window.postMessage(
+      postToWindow(
         { source: "inkstream-progress", id: currentJobId, platformId: currentPlatform, info },
         "*"
       );
@@ -36,12 +94,31 @@
     }
   }
 
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // R8：后台取消任务或 bridge 超时后会发 inkstream:abort，这里置位。
+  // 置位后 sleep / waitFor 立刻抛错让流程停下，safeClick 一律不点；每次新任务开始时清掉
+  let aborted = false;
+  let abortReason = "";
+  const SRC_ABORT = "inkstream-abort";
+  function abortError() {
+    const e = new Error(`已停止（${abortReason || "任务已取消"}）：墨川已停手，之后不会再点任何按钮`);
+    e.inkstreamAborted = true;
+    return e;
+  }
+  function checkAborted() {
+    if (aborted) throw abortError();
+  }
+
+  const sleep = (ms) =>
+    new Promise((resolve, reject) => {
+      if (aborted) return reject(abortError());
+      setTimeout(() => (aborted ? reject(abortError()) : resolve()), ms);
+    });
 
   async function waitFor(fn, { timeout = 25000, interval = 250 } = {}) {
     const deadline = Date.now() + timeout;
     let lastErr = null;
     while (Date.now() < deadline) {
+      checkAborted();
       try {
         const v = await fn();
         if (v) return v;
@@ -266,10 +343,6 @@
   const SAVE_ALLOW = /保存|存草稿|存为草稿|暂存|^save( as)?( draft)?$/i;
   // 弹窗里「不保存、退回去」那一类按钮
   const CANCEL_ALLOW = /^(取消|我知道了|知道了|关闭|cancel|close)$/i;
-  // 博客园：只认「存为草稿 / 保存草稿」。以前还泛匹配一个光秃秃的「保存」，
-  // 它说不清保存到哪（已发布随笔上可能就是更新线上版本），所以去掉了
-  const CNBLOGS_SAVE_TEXTS = ["存为草稿", "保存草稿"];
-  const CNBLOGS_SAVE_ALLOW = /^(存为草稿|保存草稿)$/;
 
   // 本次任务里实际点过的保存类按钮（每次收到任务时清空）
   let clickLog = [];
@@ -291,6 +364,8 @@
    */
   function safeClick(el, { allow = SAVE_ALLOW, deny = DANGER, note = "", delay = 0 } = {}) {
     if (!el) return { ok: false, label: "", error: "没找到要点的按钮" };
+    // R8：任务已取消 / 超时：任何按钮都不点
+    if (aborted) return { ok: false, label: "", error: abortError().message };
     const label = buttonLabel(el);
     // 按钮文案用“”引用，和正文片段的「」区分开（诊断脱敏只处理正文片段）
     if (!label) return { ok: false, label, error: "按钮没有可见文案，墨川不点看不清的按钮" };
@@ -302,7 +377,7 @@
     }
     clickLog.push(note ? `${label}（${note}）` : label);
     LOG("点击", label, note || "");
-    if (delay > 0) setTimeout(() => el.click(), delay);
+    if (delay > 0) setTimeout(() => !aborted && el.click(), delay);
     else el.click();
     return { ok: true, label };
   }
@@ -473,8 +548,14 @@
     for (const image of images || []) {
       const url = urls[image.id];
       if (!url) continue;
-      const re = new RegExp("!\\[([^\\]]*)\\]\\(inkstream-img:" + image.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\)", "g");
-      out = out.replace(re, (_m, alt) => `![${alt || image.filename || ""}](${url})`);
+      // 图片后面可以跟 title（P1-9 图注）：`![alt](inkstream-img:id "图注")`，换地址时 title 原样留着
+      const re = new RegExp(
+        "!\\[([^\\]]*)\\]\\(inkstream-img:" +
+          image.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+          '(\\s+"(?:[^"\\\\\\n]|\\\\.)*")?\\s*\\)',
+        "g"
+      );
+      out = out.replace(re, (_m, alt, title) => `![${alt || image.filename || ""}](${url}${title || ""})`);
     }
     return out;
   }
@@ -486,75 +567,23 @@
       .join("");
   }
 
-  /** 把整篇文章拼成一段 HTML，图片用 dataURL 内嵌（有些编辑器会自动转存到自家图床） */
-  function buildRichHtml(payload) {
+  /**
+   * 把整篇文章拼成一段 HTML。
+   * urls 给了就用平台图床地址，没给就退回 dataURL 内嵌（有些编辑器会自动转存到自家图床）。
+   */
+  function buildRichHtml(payload, urls = null) {
     const map = new Map((payload.images || []).map((i) => [i.id, i]));
     return (payload.segments || [])
       .map((seg) => {
         if (seg.type === "html") return seg.html;
         const img = map.get(seg.image && seg.image.id) || seg.image;
-        if (!img || !img.dataUrl) return "";
+        if (!img) return "";
+        const src = (urls && urls[img.id]) || img.dataUrl;
+        if (!src) return "";
         const alt = String(seg.alt || img.filename || "").replace(/"/g, "");
-        return `<p><img src="${img.dataUrl}" alt="${alt}"></p>`;
+        return `<p><img src="${src}" alt="${alt}"></p>`;
       })
       .join("");
-  }
-
-  /** 一次性粘贴整篇（含内嵌图片），适用于会把 data: 图片转存到自家图床的编辑器 */
-  async function fillRichOneShot(cfg, payload, report = sendProgress) {
-    const getBody = () => {
-      const el = document.querySelector(cfg.body);
-      return el && isVisible(el) ? el : null;
-    };
-    const bodyEl = await waitFor(getBody, { timeout: 20000 });
-    if (!bodyEl) throw new Error("没找到正文编辑区，页面可能改版了");
-
-    const titleEl = document.querySelector(cfg.title);
-    if (titleEl) {
-      await fillTitle(titleEl, payload.title.slice(0, cfg.maxTitle || 100));
-      report({ stage: "title" });
-      await sleep(300);
-    }
-
-    if (cfg.clearBefore) {
-      bodyEl.focus({ preventScroll: true });
-      document.execCommand("selectAll");
-      document.execCommand("delete");
-      await sleep(400);
-    }
-
-    const html = buildRichHtml(payload);
-    const text = (payload.segments || [])
-      .filter((s) => s.type === "html")
-      .map((s) => s.text || "")
-      .join("\n");
-    report({ stage: "paste" });
-    await pasteInto(bodyEl, { html, text });
-    await sleep(1200);
-
-    if (payload.images.length) {
-      const done = await waitFor(
-        () => {
-          const el = getBody();
-          if (!el) return false;
-          const imgs = [...el.querySelectorAll("img")];
-          const pending = imgs.some((i) => /^data:/i.test(i.getAttribute("src") || ""));
-          const hosted = imgs.filter((i) => /^https?:/i.test(i.getAttribute("src") || "")).length;
-          report({ stage: "image", current: Math.min(hosted, payload.images.length), total: payload.images.length });
-          return !pending && hosted >= payload.images.length;
-        },
-        { timeout: cfg.imageTimeout || 120000, interval: 1000 }
-      );
-      if (!done) throw new Error("图片上传超时，平台可能没有响应");
-      await sleep(1200);
-    }
-
-    const imgs = getBody() ? getBody().querySelectorAll("img").length : 0;
-    return {
-      ok: true,
-      message: `已填入草稿：${payload.segments.filter((s) => s.type === "html").length} 段文字、${payload.images.length} 张图片${cfg.note ? "；" + cfg.note : ""}`,
-      detail: { images: payload.images.length, saved: true }
-    };
   }
 
   /** 富文本编辑器：顺序粘贴 html / 图片 */
@@ -863,6 +892,137 @@
   /* 平台适配器                                                          */
   /* ------------------------------------------------------------------ */
 
+  /** 博客园右上角「编辑器: xxx」里的当前编辑器名 */
+  function cnblogsEditorLabel() {
+    const btn = [...document.querySelectorAll("button")].find((b) =>
+      /^编辑器\s*[:：]/.test((b.innerText || "").trim())
+    );
+    return btn ? (btn.innerText || "").trim().replace(/^编辑器\s*[:：]\s*/, "") : "";
+  }
+
+  /** 博客园图片地址可能是 https、// 开头或站内相对路径，统一成可直接写进草稿的地址 */
+  function cnblogsImageUrl(url) {
+    const s = String(url || "").trim();
+    if (!s) return "";
+    if (/^https?:\/\//i.test(s)) return s;
+    if (s.startsWith("//")) return "https:" + s;
+    try {
+      return new URL(s, location.origin).href;
+    } catch (e) {
+      return s;
+    }
+  }
+
+  /**
+   * 51CTO 的 WuKong 编辑器实例藏在 Vue 组件树里。
+   * 拿到它以后可以直接 setHtml 整篇写入，顺序不会乱，
+   * 内嵌的 data: 图片也会走编辑器自己的上传器传到 s2.51cto.com。
+   */
+  function findCto51Engine() {
+    const app = document.querySelector("#appCeramics");
+    const root =
+      app &&
+      app.__vue_app__ &&
+      app.__vue_app__._container &&
+      app.__vue_app__._container._vnode &&
+      app.__vue_app__._container._vnode.component;
+    if (!root) return null;
+    const seen = new Set();
+    let budget = 800;
+    const check = (comp) => {
+      if (!comp || seen.has(comp) || budget-- <= 0) return null;
+      seen.add(comp);
+      const candidates = [
+        comp.setupState && comp.setupState.engine,
+        comp.props && comp.props.engine,
+        comp.ctx && comp.ctx.engine
+      ];
+      for (const engine of candidates) {
+        if (engine && typeof engine.setHtml === "function" && typeof engine.getHtml === "function") return engine;
+      }
+      const vnode = comp.subTree;
+      const visit = (vn) => {
+        if (!vn) return null;
+        if (vn.component) {
+          const hit = check(vn.component);
+          if (hit) return hit;
+        }
+        if (Array.isArray(vn.children)) {
+          for (const child of vn.children) {
+            const hit = visit(child);
+            if (hit) return hit;
+          }
+        }
+        if (vn.suspense && vn.suspense.activeBranch) return visit(vn.suspense.activeBranch);
+        return null;
+      };
+      return visit(vnode);
+    };
+    return check(root);
+  }
+
+  /**
+   * 51CTO 的 WuKong 在 setHtml 里把 dataURL 转成 File 时没把 ext 传对：
+   * 图片明明是 JPEG，getUploadConfig 却带 ext=image/png，服务端直接回「参数错误」。
+   * 这里只在上传这一小段时间，把 getUploadConfig 的 ext 按文件名改成对应的 MIME。
+   */
+  function patchCto51UploadExt() {
+    const proto = XMLHttpRequest.prototype;
+    const origOpen = proto.open;
+    const origSend = proto.send;
+    const mimeFor = (name) => {
+      const ext = String(name || "").toLowerCase().split(".").pop();
+      if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+      if (ext === "png") return "image/png";
+      if (ext === "gif") return "image/gif";
+      if (ext === "webp") return "image/webp";
+      if (ext === "svg") return "image/svg+xml";
+      return "";
+    };
+    proto.open = function (method, url, ...rest) {
+      try {
+        this.__inkstreamUploadUrl = String(url || "");
+      } catch (e) {
+        /* ignore */
+      }
+      return origOpen.call(this, method, url, ...rest);
+    };
+    proto.send = function (body) {
+      try {
+        const url = this.__inkstreamUploadUrl || "";
+        if (/\/getUploadConfig\b/.test(url) && typeof body === "string") {
+          const params = new URLSearchParams(body);
+          const mime = mimeFor(params.get("name"));
+          if (mime && params.get("ext") !== mime) {
+            params.set("ext", mime);
+            body = params.toString();
+          }
+        } else if (/\.myqcloud\.com(?:\/|$)/i.test(url) && body instanceof FormData) {
+          // WuKong 新建的 File 没带 type，COS 里的 content-type 会被默认成 image/png；
+          // JPEG 的策略要求 image/jpeg，必须把表单字段和文件本身的 type 一起改掉。
+          const file = body.get("file");
+          const mime = mimeFor(file && file.name);
+          if (mime && (body.get("content-type") !== mime || (file && file.type !== mime))) {
+            const next = new FormData();
+            for (const [key, value] of body.entries()) {
+              if (key === "content-type") next.append(key, mime);
+              else if (key === "file" && value instanceof File) next.append(key, new File([value], value.name, { type: mime }));
+              else next.append(key, value);
+            }
+            body = next;
+          }
+        }
+      } catch (e) {
+        /* ignore */
+      }
+      return origSend.call(this, body);
+    };
+    return () => {
+      proto.open = origOpen;
+      proto.send = origSend;
+    };
+  }
+
   const adapters = {
     /* 微信公众号 */
     async wechat(payload, report = sendProgress) {
@@ -1141,20 +1301,88 @@
       };
     },
 
-    /* 博客园：Markdown 编辑器 + 独立图片上传弹窗 */
+    /* 博客园「文章」：Markdown / Editor.md / TinyMCE / TextBox；填好停在编辑页，不点保存 */
     async cnblogs(payload, report = sendProgress) {
       if (/signin|login/i.test(location.href)) {
         return { ok: false, error: "博客园还没登录，请先在这个浏览器登录博客园" };
       }
-      const titleEl = document.querySelector("#post-title, input[placeholder*='标题'], input[name='title']");
+
+      // 博客园是 Angular 应用：标签页刚打开时 #md-editor / #post-title 往往还没渲染出来。
+      // 以前这里同步查一次，没查到就直接落到 20 秒的富文本兜底，最后报「没找到正文编辑区」——
+      // 其实报错时编辑器早就出来了。这里先等编辑器出现，再按类型写入。
+      const found = await waitFor(
+        () => {
+          const md = document.querySelector("#md-editor");
+          if (md) return { kind: "md", el: md };
+          const cm = document.querySelector(".CodeMirror")?.CodeMirror;
+          if (cm) return { kind: "cm", cm };
+          const tiny =
+            window.tinymce && (window.tinymce.get("postBodyEditor") || window.tinymce.activeEditor);
+          if (tiny) return { kind: "tiny", ed: tiny };
+          const frame = document.querySelector(
+            "iframe#postBodyEditor_ifr, .tox-edit-area iframe, .mce-edit-area iframe"
+          );
+          if (frame) {
+            try {
+              if (frame.contentDocument?.body?.isContentEditable) return { kind: "tiny", frame };
+            } catch (e) {
+              /* 跨域 iframe 读不到，继续等别的编辑器 */
+            }
+          }
+          const textBox = document.querySelector("textarea.text-box");
+          if (textBox) return { kind: "textbox", el: textBox };
+          const rich = document.querySelector("[contenteditable='true']");
+          if (rich && isVisible(rich)) return { kind: "rich", el: rich };
+          return null;
+        },
+        { timeout: 20000 }
+      );
+
+      if (!found) {
+        const label = cnblogsEditorLabel();
+        // Markdown / TinyMCE / Editor.md 都在支持列表里；如果标签是它们却还没出现，是页面没渲染完，
+        // 不能误报成「不支持」。只有陌生的编辑器名才给切换建议。
+        const known = /^(Markdown|TinyMCE5?|Editor\.md)$/i.test(label);
+        return {
+          ok: false,
+          error:
+            label && !known
+              ? `没找到正文编辑区：博客园当前用的是「${label}」编辑器，墨川还没支持；请在右上角「编辑器」里切到 Markdown 或 TinyMCE5 后重试`
+              : `没找到正文编辑区${label ? `（当前编辑器：${label}）` : ""}，页面可能改版了`
+        };
+      }
+      if (found.kind === "textbox") {
+        return {
+          ok: false,
+          error:
+            "博客园当前用的是「TextBox」编辑器，墨川不支持直接写入；请在右上角「编辑器」里切到 Markdown 或 TinyMCE5 后重试"
+        };
+      }
+
+      // 博客园不再自动点「存为草稿 / 发布」：填好标题、正文和图片后停在编辑页，由用户确认后自己提交。
+      const finish = (message) => ({
+        ok: true,
+        message,
+        detail: {
+          images: payload.images.length,
+          saved: false,
+          waiting: true,
+          waitingLabel: "已填好，停在编辑页"
+        }
+      });
+
+      // 编辑器已出现，标题框一般也在了；再等几秒，避免只写正文不写标题
+      const titleEl = await waitFor(
+        () => document.querySelector("#post-title, input[placeholder*='标题'], input[name='title']"),
+        { timeout: 5000 }
+      );
       if (titleEl) {
-        setNativeValue(titleEl, payload.title.slice(0, 100));
-        titleEl.blur();
+        await fillTitle(titleEl, payload.title.slice(0, 100));
         report({ stage: "title" });
       }
 
-      const ta = document.querySelector("#md-editor");
-      if (ta) {
+      if (found.kind === "md") {
+        const ta = document.querySelector("#md-editor") || found.el;
         const uploadBtn = () =>
           [...document.querySelectorAll("cnb-md-editor .toolbar li")].find((li) =>
             /上传图片/.test(li.getAttribute("title") || "")
@@ -1168,7 +1396,9 @@
           report({ stage: "image", current: Object.keys(urls).length, total: payload.images.length });
           setNativeValue(ta, "");
           await sleep(200);
-          uploadBtn().click();
+          const btn = uploadBtn();
+          if (!btn) throw new Error("博客园工具栏里没找到「上传图片」，可能改版了");
+          btn.click();
           const input = await waitFor(
             () => {
               const modal = [...document.querySelectorAll(".ant-modal-content")].find(isVisible);
@@ -1178,10 +1408,7 @@
           );
           if (!input) throw new Error("博客园的「插入图片」弹窗没有出现");
           const file = await dataUrlToFile(image.dataUrl, image.filename);
-          const dt = new DataTransfer();
-          dt.items.add(file);
-          input.files = dt.files;
-          input.dispatchEvent(new Event("change", { bubbles: true }));
+          setFiles(input, [file]);
           const url = await waitFor(
             () => {
               const m = (ta.value || "").match(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)/);
@@ -1201,17 +1428,13 @@
         report({ stage: "writing" });
         setNativeValue(ta, markdownWithUrls(payload.markdown, urls, payload.images));
         await sleep(500);
-        report({ stage: "save" });
-        const saveInfo = await clickSaveDraft(CNBLOGS_SAVE_TEXTS, CNBLOGS_SAVE_ALLOW);
-        return {
-          ok: true,
-          message: `已填入博客园草稿：${payload.images.length} 张图片已上传${saveInfo.clicked ? "，已点存为草稿" : ""}`,
-          detail: { images: payload.images.length, saved: !!saveInfo.clicked, warning: saveInfo.warning || null }
-        };
+        return finish(
+          `已填入博客园文章编辑页：${payload.images.length} 张图片已上传；没有点保存，确认后自己点「存为草稿」或「发布」`
+        );
       }
 
-      const cm = document.querySelector(".CodeMirror")?.CodeMirror;
-      if (cm) {
+      if (found.kind === "cm") {
+        const cm = document.querySelector(".CodeMirror")?.CodeMirror || found.cm;
         const urls = await uploadImagesViaMarkdown({
           images: payload.images,
           getValue: () => cm.getValue(),
@@ -1223,43 +1446,200 @@
           }
         });
         cm.setValue(markdownWithUrls(payload.markdown, urls, payload.images));
-        const saveInfo = await clickSaveDraft(CNBLOGS_SAVE_TEXTS, CNBLOGS_SAVE_ALLOW);
-        return {
-          ok: true,
-          message: `已填入博客园草稿：${payload.images.length} 张图片已上传`,
-          detail: { images: payload.images.length, saved: !!saveInfo.clicked, warning: saveInfo.warning || null }
-        };
+        await sleep(300);
+        return finish(
+          `已填入博客园文章编辑页：${payload.images.length} 张图片已上传；没有点保存，确认后自己点「存为草稿」或「发布」`
+        );
       }
 
-      return fillRich(
+      if (found.kind === "tiny") {
+        const ed =
+          found.ed ||
+          (window.tinymce && (window.tinymce.get("postBodyEditor") || window.tinymce.activeEditor)) ||
+          null;
+        const frame = found.frame || null;
+        if (!ed && !frame) {
+          return { ok: false, error: "博客园的富文本编辑器没有加载出来，请刷新后重试" };
+        }
+        const getHtml = () => {
+          if (ed) return ed.getContent();
+          try {
+            return frame.contentDocument.body.innerHTML;
+          } catch (e) {
+            return "";
+          }
+        };
+        // TinyMCE 自己维护内容模型：setContent 之后补一次 save / change，
+        // 否则点「存为草稿」时 Angular 可能还拿着旧内容。
+        const setHtml = (html) => {
+          if (ed) {
+            ed.setContent(html);
+            try {
+              ed.save();
+            } catch (e) {
+              /* ignore */
+            }
+            try {
+              ed.fire("change");
+              ed.fire("input");
+            } catch (e) {
+              /* ignore */
+            }
+            try {
+              ed.getBody().dispatchEvent(new Event("input", { bubbles: true }));
+            } catch (e) {
+              /* ignore */
+            }
+            return;
+          }
+          try {
+            frame.contentDocument.body.innerHTML = html;
+            frame.contentDocument.body.dispatchEvent(new Event("input", { bubbles: true }));
+          } catch (e) {
+            /* ignore */
+          }
+        };
+        const uploadBtn = () =>
+          [...document.querySelectorAll("button, .mce-btn, .tox-tbtn, [role=button]")].find((el) => {
+            const label = el.getAttribute("aria-label") || el.getAttribute("title") || el.innerText || "";
+            return /上传图片/.test(label) && isVisible(el);
+          });
+        if (payload.images.length && !uploadBtn()) {
+          return { ok: false, error: "博客园富文本编辑器里没找到「上传图片」，可能改版了" };
+        }
+
+        const urls = {};
+        for (const image of payload.images) {
+          report({ stage: "image", current: Object.keys(urls).length, total: payload.images.length });
+          setHtml("");
+          await sleep(250);
+          const btn = uploadBtn();
+          if (!btn) throw new Error("博客园富文本编辑器里没找到「上传图片」，可能改版了");
+          btn.click();
+          const input = await waitFor(
+            () => {
+              const modal = [...document.querySelectorAll(".ant-modal-content, .tox-dialog, [role=dialog]")]
+                .find(isVisible);
+              return modal ? modal.querySelector("input[type=file]") : null;
+            },
+            { timeout: 12000 }
+          );
+          if (!input) throw new Error("博客园的「插入图片」弹窗没有出现");
+          const file = await dataUrlToFile(image.dataUrl, image.filename);
+          setFiles(input, [file]);
+          const url = await waitFor(
+            () => {
+              const m = getHtml().match(/<img[^>]+src=["']([^"']+)["']/i);
+              const src = m ? cnblogsImageUrl(m[1]) : "";
+              return /^https?:\/\//i.test(src) ? src : null;
+            },
+            { timeout: 60000, interval: 400 }
+          );
+          if (!url) throw new Error("图片上传超时：" + image.filename);
+          urls[image.id] = url;
+          LOG("图片已上传", image.filename, "->", url.slice(0, 80));
+          report({ stage: "image", current: Object.keys(urls).length, total: payload.images.length });
+          const modal = [...document.querySelectorAll(".ant-modal-content, .tox-dialog")].find(isVisible);
+          if (modal) {
+            const close =
+              modal.querySelector(".ant-modal-close, button[aria-label='Close']") ||
+              [...modal.querySelectorAll("button")].find((b) =>
+                /close|关闭/i.test(b.getAttribute("aria-label") || b.innerText || "")
+              );
+            if (close) close.click();
+          }
+          await sleep(300);
+        }
+
+        report({ stage: "writing" });
+        setHtml(buildRichHtml(payload, urls));
+        await sleep(800);
+        return finish(
+          `已填入博客园文章编辑页（TinyMCE 编辑器）：${payload.images.length} 张图片已上传；没有点保存，确认后自己点「存为草稿」或「发布」`
+        );
+      }
+
+      const res = await fillRich(
         {
           title: "input[placeholder*='标题'], #post-title",
           body: "[contenteditable='true']",
-          saveTexts: CNBLOGS_SAVE_TEXTS,
-          saveAllow: CNBLOGS_SAVE_ALLOW
+          saveTexts: []
         },
         payload,
         report
       );
+      res.message = `已填入博客园文章编辑页：${payload.images.length} 张图片已上传；没有点保存，确认后自己点「存为草稿」或「发布」`;
+      res.detail = {
+        ...(res.detail || {}),
+        saved: false,
+        waiting: true,
+        waitingLabel: "已填好，停在编辑页"
+      };
+      return res;
     },
 
-    /* 51CTO：自研 am-engine，会把 data: 图片自动转存到 s2.51cto.com */
-    async cto51(payload) {
+    /* 51CTO：WuKong 编辑器；用它的实例整篇 setHtml，图片会走编辑器自己的上传器 */
+    async cto51(payload, report = sendProgress) {
       if (/home\.51cto\.com\/index|login/i.test(location.href)) {
         return { ok: false, error: "51CTO 还没登录，请先在这个浏览器登录 51CTO" };
       }
-      const res = await fillRichOneShot(
-        {
-          title: "input[placeholder*='标题'], input[name='title'], input#title",
-          body: "#container[contenteditable='true'], .ProseMirror, [contenteditable='true']",
-          clearBefore: true,
-          imageTimeout: 150000,
-          note: "51CTO 会自动存草稿"
-        },
-        payload
+      const titleEl = await waitFor(
+        () => document.querySelector("input#title, input[placeholder*='标题'], input[name='title']"),
+        { timeout: 20000 }
       );
-      res.detail.saved = true;
-      return res;
+      if (titleEl) {
+        await fillTitle(titleEl, payload.title.slice(0, 100));
+        report({ stage: "title" });
+      }
+
+      // 以前把整篇 HTML（图片 dataURL）一次粘进去，靠编辑器自动转存；
+      // 现在 WuKong 不再处理合成粘贴里的 data: 图片，而且逐段粘会插到正文最前面。
+      // 直接找编辑器实例 setHtml：顺序正确，图片也会由它自己上传。
+      const engine = await waitFor(findCto51Engine, { timeout: 20000 });
+      if (!engine) {
+        return { ok: false, error: "51CTO 编辑器没有加载出来，请刷新页面后重试" };
+      }
+
+      const html = buildRichHtml(payload);
+      const expected = (html.match(/<img\b/gi) || []).length;
+      report({ stage: "writing" });
+      const restoreUploadExt = expected ? patchCto51UploadExt() : null;
+      try {
+        try {
+          engine.setHtml(html);
+        } catch (e) {
+          return { ok: false, error: "51CTO 编辑器写入失败，请刷新页面后重试" };
+        }
+
+        if (expected) {
+          const done = await waitFor(
+            () => {
+              let now = "";
+              try {
+                now = engine.getHtml() || "";
+              } catch (e) {
+                /* ignore */
+              }
+              const pending = /src=["']data:image\//i.test(now);
+              const hosted = (now.match(/<img[^>]+src=["']https?:\/\//gi) || []).length;
+              report({ stage: "image", current: Math.min(hosted, expected), total: expected });
+              return !pending && hosted >= expected;
+            },
+            { timeout: 150000, interval: 1000 }
+          );
+          if (!done) return { ok: false, error: "图片上传超时，平台可能没有响应" };
+        }
+      } finally {
+        if (restoreUploadExt) restoreUploadExt();
+      }
+
+      // 平台会自动存草稿，等它把最后一次改动存上去
+      await sleep(2000);
+      return {
+        ok: true,
+        message: `已填入 51CTO 草稿：${payload.segments.filter((s) => s.type === "html").length} 段文字、${payload.images.length} 张图片；51CTO 会自动存草稿`,
+        detail: { images: payload.images.length, saved: true }
+      };
     },
 
     /* 知乎：Draft.js，段落之间需要空段落隔开 */
@@ -2010,9 +2390,31 @@
   /* ------------------------------------------------------------------ */
 
   window.addEventListener("message", async (ev) => {
-    if (ev.source !== window) return;
+    if (ev.source !== window || ev.origin !== location.origin) return;
     const data = ev.data;
     if (!data || data.source !== SRC_BRIDGE || !data.id) return;
+
+    // S1：只认带着本轮密钥的请求。对不上（还没上膛 / 页面伪造）就回一个不带回执密钥的 unarmed，
+    // bridge 据此让后台重新上膛再发，不会傻等 300 秒；密钥用一次就作废
+    if (!armed || typeof data.key !== "string" || data.key !== armed.req) {
+      postToWindow({ source: SRC_PAGE, id: data.id, unarmed: true }, "*");
+      return;
+    }
+    const replyKey = armed.reply;
+    armed = null;
+    // 上一轮还没结束就不接新的：同一个编辑器里同时粘两份会乱
+    if (currentJobId) {
+      postToWindow(
+        {
+          source: SRC_PAGE,
+          id: data.id,
+          key: replyKey,
+          result: { ok: false, error: "页面里上一轮还没结束，墨川没有重复写入", adapterVersion: ADAPTER_VERSION }
+        },
+        "*"
+      );
+      return;
+    }
 
     // 每个结果都带上点击回执和适配器版本（ADAPTER_VERSION 只在主世界里，扩展页读不到）。
     // clicked：本次实际点过的保存类按钮；没点任何按钮且平台自己存了草稿时 autoSaved=true。
@@ -2024,9 +2426,19 @@
         result.autoSaved = !!(result.ok && !result.clicked.length && result.detail && result.detail.saved);
       }
       result.adapterVersion = ADAPTER_VERSION;
-      window.postMessage({ source: SRC_PAGE, id: data.id, result }, "*");
+      // R8：被叫停的这一轮，结果里注明，没点过保存就不算成功
+      if (aborted) {
+        result.aborted = true;
+        if (result.ok && !result.clicked.length) {
+          result.ok = false;
+          result.error = abortError().message;
+        }
+      }
+      postToWindow({ source: SRC_PAGE, id: data.id, key: replyKey, result }, "*");
     };
     clickLog = [];
+    aborted = false;
+    abortReason = "";
 
     const adapter = adapters[data.platformId];
     if (!adapter) {
@@ -2049,5 +2461,17 @@
     }
   });
 
-  LOG("适配器已就绪：" + location.hostname);
+  // R8：取消 / 超时通知（bridge 从后台转来）。只叫停正在跑的这一轮；ids 为空表示叫停当前这一轮
+  window.addEventListener("message", (ev) => {
+    if (ev.source !== window || ev.origin !== location.origin) return;
+    const data = ev.data;
+    if (!data || data.source !== SRC_ABORT || !currentJobId) return;
+    const ids = Array.isArray(data.ids) ? data.ids : [];
+    if (ids.length && !ids.includes(currentJobId)) return;
+    aborted = true;
+    abortReason = String(data.reason || "任务已取消").slice(0, 60);
+    LOG("收到停止通知", currentPlatform, abortReason);
+  });
+
+  // S6：加载时不再往控制台打「适配器已就绪」，平时刷这些站点不留痕迹；推送时的日志照旧
 })();

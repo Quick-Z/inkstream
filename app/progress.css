@@ -1,11 +1,12 @@
-/* 墨川 inkstream — 进度条
+/* 墨川 — 进度条
  *
- * 弹窗（popup.html）和采集页（collect.html）共用这一份，改这里两边一起变。
+ * 弹窗（popup.html）和素材库（collect.html）共用这一份，改这里两边一起变。
  * 视觉：蓝色渐变 + 毛玻璃。
  *   .ink-bar          凹槽——半透明白、内阴影、backdrop-filter 磨砂
  *   .ink-bar > span   填充——蓝色渐变 + 顶部高光 + 外发光
  *   span.is-live      跑动时的斜向扫光
  *   .is-error 容器    填充换成红色渐变（collect 的失败态）
+ *   .is-stopped 容器  填充换成灰色（用户取消了）
  */
 
 .ink-bar {
@@ -95,6 +96,16 @@
     inset 0 -1px 1px rgba(120, 25, 25, 0.18);
 }
 .is-error .ink-bar > span::before {
+  animation: none;
+  opacity: 0;
+}
+
+/* 已停止（用户点了「取消」）：灰色，规范里灰 = 已停止（docs/UI-SPEC.md §1） */
+.is-stopped .ink-bar > span {
+  background: linear-gradient(100deg, #c9c7c2 0%, #b3b1ab 60%, #a5a39d 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.is-stopped .ink-bar > span::before {
   animation: none;
   opacity: 0;
 }

@@ -1,0 +1,195 @@
+/* 墨川 — 查找与替换（P1-11，app/find.js） */
+
+/* 匹配高亮：CSS Custom Highlight API，不改 DOM */
+::highlight(ink-find) {
+  background-color: rgba(255, 212, 0, 0.36);
+}
+::highlight(ink-find-current) {
+  background-color: rgba(255, 150, 0, 0.62);
+}
+
+.ink-find {
+  position: absolute;
+  right: 18px;
+  top: 58px;
+  z-index: 8;
+  width: 440px;
+  max-width: calc(100% - 28px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  /* UI-7：贴在编辑区上的浮层和菜单同一套外观 */
+  border-radius: var(--r-menu);
+  background: var(--glass-strong);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-menu);
+  font-size: 12px;
+  color: var(--ink);
+}
+.ink-find[hidden] {
+  display: none;
+}
+.ink-find-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.ink-find-replace-row {
+  display: none;
+  gap: 6px;
+}
+.ink-find.is-replace .ink-find-replace-row {
+  display: flex;
+}
+.ink-find-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  margin-right: 4px;
+  border-radius: var(--r-sm);
+  background: var(--tint-2);
+  border: 1px solid transparent;
+  color: var(--faint);
+  cursor: text;
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease), background 0.15s var(--ease);
+}
+.ink-find-replace-row .ink-find-field {
+  margin-right: 0;
+}
+/* UI-6：搜索变体（灰底无边），聚焦光晕和其它输入框同一个值 */
+.ink-find-field:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--paper);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.ink-find-field svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+.ink-find-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.ink-find-input::placeholder {
+  color: var(--faint);
+}
+.ink-find-count {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--meta);
+}
+.ink-find-count.is-empty {
+  color: var(--danger-ink);
+}
+.ink-find-btn,
+.ink-find-opt {
+  flex: 0 0 auto;
+  height: 26px;
+  min-width: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ink-find-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.ink-find-btn:hover:not(:disabled),
+.ink-find-opt:hover {
+  background: var(--tint-2);
+  color: var(--ink);
+}
+.ink-find-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ink-find-opts {
+  display: inline-flex;
+  gap: 1px;
+  margin: 0 2px;
+  padding: 0 2px;
+  border-left: 1px solid var(--hairline);
+  border-right: 1px solid var(--hairline);
+}
+/* 「词」是中文，不小于 11px（UI-2） */
+.ink-find-opt {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  letter-spacing: -0.2px;
+}
+/* 开关的开启态全站一个样子：蓝色浅底 + 蓝字 + 浅蓝描边（墨色实心只给主按钮） */
+.ink-find-opt.is-on,
+.ink-find-btn.is-on {
+  background: var(--info-bg);
+  color: var(--link-ink);
+  border-color: rgba(35, 131, 226, 0.22);
+}
+.ink-find-action {
+  flex: 0 0 auto;
+}
+.ink-find-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ink-find-note {
+  padding: 0 4px 2px;
+  font-size: 11px;
+  color: var(--meta);
+}
+.ink-find-note[hidden] {
+  display: none;
+}
+/* UI-65：「代码里还有 n 处（已跳过）· 包含代码」后面那个文字按钮，点一下打开「包含代码」 */
+.ink-find-note-btn {
+  padding: 0 2px;
+  border: none;
+  border-radius: var(--r-xs);
+  background: none;
+  font: inherit;
+  color: var(--link-ink);
+  cursor: pointer;
+}
+.ink-find-note-btn:hover {
+  text-decoration: underline;
+}
+
+/* 源码模式：textarea 不能高亮，只给当前那一处画个框 */
+.ink-find-mark {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  border-radius: 3px;
+  background: rgba(255, 150, 0, 0.28);
+  box-shadow: 0 0 0 1px rgba(255, 150, 0, 0.7);
+}
+.ink-find-mark[hidden] {
+  display: none;
+}
+
+/* 查找条打开时，右侧大纲往下让开 */
+.editor-card.has-find .ink-outline {
+  transform: translateY(var(--ink-find-h, 0px));
+}

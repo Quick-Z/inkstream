@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — 采集器（页面主世界）
+ * 墨川 — 采集器（页面主世界）
  *
  * 只有一件事：把当前页面读成一份「标题 + 正文 + 图片 + 视频」的结构化数据。
  * 跑在 MAIN world，所以能读到小红书 / 公众号页面自己的全局数据；
@@ -8,67 +8,119 @@
  * 不写任何东西回页面，不点关注、不点赞；只有 Instagram 多图会点「下一张」把图翻完。
  */
 (() => {
-  const VERSION = 6;
-  // 版本一样的重复注入直接跳过；版本旧的话先摘掉旧监听再装上新的，
-  // 这样老标签页不用刷新也能用上新采集器（后台按版本号补注入）。
-  const prev = window.__inkstreamCollectorVersion || 0;
-  if (prev >= VERSION) return;
-  if (prev && typeof window.__inkstreamCollectorTeardown === "function") {
+  const VERSION = 7;
+  // S5 / S6：版本号和 teardown 不再挂在 window 上（页面可写、可零成本识别），也不再替换全局 postMessage。
+  // 改成私有探测事件：已有实例在捕获阶段回 { version, teardown } 并拦下事件。
+  // 版本一样或更新就跳过；旧的先摘掉监听再装新的，老标签页不用刷新也能用上新采集器（后台按版本号补注入）。
+  const PROBE_EVENT = "inkstream:collector-probe";
+  const ARM_EVENT = "inkstream:collector-arm";
+  {
+    const probe = {};
+    try {
+      window.dispatchEvent(new CustomEvent(PROBE_EVENT, { detail: probe }));
+    } catch (e) {
+      /* ignore */
+    }
+    if ((Number(probe.version) || 0) >= VERSION) return;
+    if (typeof probe.teardown === "function") {
+      try {
+        probe.teardown();
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  }
+  // ≤6 的旧实例把版本号和 teardown 挂在 window 上：摘掉它的监听，顺手把全局标记清掉。
+  // 它们换掉的 window.postMessage 包装没法还原（原生函数没留下），所以本版的来源字符串都换了新名字，
+  // 包装只拦旧名字，拦不到新消息；旧实例也收不到新请求。页面刷新后包装自然消失。
+  if (typeof window.__inkstreamCollectorTeardown === "function") {
     try {
       window.__inkstreamCollectorTeardown();
     } catch (e) {
       /* ignore */
     }
   }
-  window.__inkstreamCollectorVersion = VERSION;
+  try {
+    delete window.__inkstreamCollectorTeardown;
+    delete window.__inkstreamCollectorVersion;
+  } catch (e) {
+    /* ignore */
+  }
 
-  const SRC_IN = "inkstream-collect-bridge";
-  const SRC_OUT = "inkstream-collect-page";
+  // S5：和 collect-bridge.js 的 BRIDGE_PROTOCOL 4 配套。请求带后台「上膛」时给的一次性 req 密钥，
+  // 回包带 reply 密钥（见 shared/msg-guard.js）
+  const SRC_IN = "inkstream-collect-req";
+  const SRC_OUT = "inkstream-collect-result";
 
   /* ------------------------------------------------------------------ */
   /* 消息                                                                */
   /* ------------------------------------------------------------------ */
 
   let inFlight = null;
+  // 后台最近一次上膛给的密钥；req 用一次就作废
+  let armed = null;
+  // 先拿住当前的 postMessage：之后页面再改写它也截不到回包
+  const postToWindow = window.postMessage.bind(window);
 
-  // 老版本（≤4）没有 teardown，旧监听摘不掉，会抢着回旧结果（比如 IG 的裁切图）。
-  // 这里统一给回复打上版本号，并把不带本版本号的回复丢掉，保证只有最新的实例说话。
-  const nativePost = window.postMessage.bind(window);
-  window.postMessage = function (message, targetOrigin, transfer) {
-    try {
-      if (message && message.source === SRC_OUT && message.version !== VERSION) return;
-    } catch (e) {
-      /* 不是我们能判断的消息，照常发出去 */
+  function onProbe(ev) {
+    ev.stopImmediatePropagation();
+    const d = ev.detail;
+    if (d && typeof d === "object") {
+      d.version = VERSION;
+      d.teardown = teardown;
     }
-    return nativePost(message, targetOrigin, transfer);
-  };
+  }
+
+  function onArm(ev) {
+    ev.stopImmediatePropagation();
+    const d = ev.detail;
+    if (!d || typeof d !== "object") return;
+    const req = typeof d.req === "string" ? d.req : "";
+    const replyKey = typeof d.reply === "string" ? d.reply : "";
+    d.req = "";
+    d.reply = "";
+    d.version = VERSION;
+    if (req.length < 16 || replyKey.length < 16) return;
+    armed = { req, reply: replyKey };
+    d.ok = true;
+  }
 
   function onPageMessage(ev) {
-    if (ev.source !== window) return;
+    if (ev.source !== window || ev.origin !== location.origin) return;
     const data = ev.data;
     if (!data || data.source !== SRC_IN || !data.id) return;
-
-    if (data.type === "ping") {
-      reply(data.id, { ok: true, version: VERSION, href: location.href });
+    // 密钥对不上（还没上膛 / 页面伪造）：回一个不带密钥的 unarmed，bridge 让后台重新上膛再发
+    if (!armed || typeof data.key !== "string" || data.key !== armed.req) {
+      postToWindow({ source: SRC_OUT, id: data.id, unarmed: true }, "*");
       return;
     }
+    const replyKey = armed.reply;
+    armed = null;
+
     if (data.type === "collect") {
-      // 扩展那边可能因为页面跳转重发同一条请求，这里只跑一次
+      // 扩展那边可能因为页面跳转重发同一条请求，这里只跑一次；每条请求用自己的密钥回
       if (!inFlight) {
         inFlight = collectSafely(data.url).finally(() => {
           inFlight = null;
         });
       }
-      inFlight.then((result) => reply(data.id, result));
+      inFlight.then((result) => reply(data.id, replyKey, result));
     }
   }
 
-  window.addEventListener("message", onPageMessage);
-  window.__inkstreamCollectorTeardown = () => window.removeEventListener("message", onPageMessage);
+  function teardown() {
+    window.removeEventListener("message", onPageMessage);
+    window.removeEventListener(PROBE_EVENT, onProbe, true);
+    window.removeEventListener(ARM_EVENT, onArm, true);
+  }
 
-  function reply(id, result) {
+  window.addEventListener(PROBE_EVENT, onProbe, true);
+  window.addEventListener(ARM_EVENT, onArm, true);
+  window.addEventListener("message", onPageMessage);
+
+  function reply(id, key, result) {
     try {
-      nativePost({ source: SRC_OUT, id, result, version: VERSION }, "*");
+      postToWindow({ source: SRC_OUT, id, key, result, version: VERSION }, "*");
     } catch (e) {
       /* ignore */
     }

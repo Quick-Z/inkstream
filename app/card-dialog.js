@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — 单张卡片（金句卡 / 速查卡 / 代码卡）
+ * 墨川 — 单张卡片（金句卡 / 速查卡 / 代码卡）
  *
  * 入口：长文编辑器选中文字 → 浮条「出卡片」。
  * 取选区所在的整块（段落 / 引用 / 列表 / 代码块，跨块就取这些块），
@@ -10,11 +10,13 @@
  *   - 来自采集的稿子（currentDocSource() 非空）不做卡片化，按钮置灰并说明。
  *   - 导流扫描只提示不拦截；替换 / 删除只改卡片内容，不动原文。
  *   - 只到草稿：「新建图文草稿」只是在本地新建一篇图文，不推送。
+ *   - 外壳是 openModal（UI-17）：比例、底色、字号点了就记住；卡片标题、署名、卡片内容改过还没出图时，
+ *     点遮罩不关，Esc / × 先问「放弃这次修改？」；焦点在输入框里时第一次 Esc 只让它失焦（UI-13）。
  */
 
 import { buildSegments } from "./pipeline.js";
 import { markdownFromEditor } from "./richtext.js";
-import { underlinePlugin } from "../shared/underline.js";
+import { useInkstreamSyntax } from "../shared/md-syntax.js";
 import { themeStyles } from "./themes.js";
 import { safeFileName } from "./export.js";
 import {
@@ -28,6 +30,8 @@ import {
 } from "./raster.js";
 import { createPhotoDoc, openPhotoDoc } from "./photo-docs.js";
 import { scanDrainage, scanSignature, DRAINAGE_LABEL, LINK_PLACEHOLDER } from "../shared/drainage.js";
+import { pageToast } from "./delete-undo.js";
+import { openModal } from "./push-dialog.js";
 
 const RATIOS = {
   "3:4": { w: 360, h: 480, label: "3:4", file: "3x4" },
@@ -39,6 +43,23 @@ const BACKGROUNDS = [
   { id: "cream", color: "#f8f5ee", label: "米" },
   { id: "gray", color: "#f3f3f1", label: "灰" }
 ];
+
+/** 卡片底色：拆成卡片也用这三种（UI-94，和出卡片一致） */
+export const CARD_BACKGROUNDS = BACKGROUNDS;
+
+/**
+ * 分段控件的按钮（app.css 的 .seg；色块是 .seg-swatch）。拆成卡片的「底色」也用它（UI-94）。
+ * @param {Array<{id:string,label:string,color?:string}>} items
+ */
+export function cardSegButtons(items) {
+  return items
+    .map((it) => {
+      const swatch = it.color ? `<span class="seg-swatch" style="background:${it.color}" aria-hidden="true"></span>` : "";
+      const title = it.color ? ` title="${escapeHtml(it.label)}"` : "";
+      return `<button type="button" data-val="${escapeHtml(it.id)}" aria-pressed="false"${title}>${swatch}${escapeHtml(it.label)}</button>`;
+    })
+    .join("");
+}
 
 const ZOOMS = [
   { id: "auto", label: "自动" },
@@ -91,7 +112,7 @@ function getMd() {
   if (typeof window.markdownit !== "function") throw new Error("markdown-it 没有加载");
   if (!getMd.inst) {
     getMd.inst = window.markdownit({ html: false, linkify: true, breaks: false, typographer: false });
-    getMd.inst.use(underlinePlugin);
+    useInkstreamSyntax(getMd.inst);
   }
   return getMd.inst;
 }
@@ -424,7 +445,7 @@ export function openCardDialog(args = {}) {
   if (openDialog) openDialog.close();
 
   const images = args.images || [];
-  const toast = typeof args.toast === "function" ? args.toast : (t) => window.alert(t);
+  const toast = typeof args.toast === "function" ? args.toast : pageToast;
   const blocked = !!args.source;
   const markdown = (args.markdown != null ? String(args.markdown) : cardMarkdownFromSelection(args.selection, images)).trim();
 
@@ -447,22 +468,14 @@ export function openCardDialog(args = {}) {
   let model = null;
   let previewUrl = "";
   let renderTimer = null;
+  let typingTimer = null;
   let renderSeq = 0;
   let busy = false;
 
-  /* ---------- DOM（挂 body：.card 有 backdrop-filter，放里面 fixed 会被困住） ---------- */
-  const mask = document.createElement("div");
-  mask.className = "modal-mask card-mask";
-  mask.innerHTML = `
-    <div class="modal card-modal" role="dialog" aria-modal="true" aria-labelledby="card-dlg-title">
-      <div class="modal-head">
-        <div>
-          <h2 id="card-dlg-title">出卡片</h2>
-          <p>把选中的段落、列表、引用或代码块，按当前主题排成一张图。只改卡片，不改原文。</p>
-        </div>
-        <button type="button" class="icon-btn" data-act="close" aria-label="关闭">×</button>
-      </div>
-      <div class="card-dlg-body">
+  /* ---------- 正文（预览 + 表单）；外壳交给 openModal，挂在 body 下（.card 有 backdrop-filter，放里面 fixed 会被困住） ---------- */
+  const body = document.createElement("div");
+  body.className = "card-dlg-body";
+  body.innerHTML = `
         <div class="card-stage-wrap">
           <div class="card-stage" data-ratio="3:4">
             <img class="card-stage-img hidden" alt="卡片预览" />
@@ -473,26 +486,21 @@ export function openCardDialog(args = {}) {
         </div>
         <div class="card-form">
           <div class="card-field">
-            <span class="card-label">比例</span>
-            <div class="card-seg" data-group="ratio">
-              ${Object.keys(RATIOS)
-                .map((id) => `<button type="button" data-val="${id}">${RATIOS[id].label}</button>`)
-                .join("")}
+            <span class="card-label" id="card-ratio-label">比例</span>
+            <div class="seg" data-group="ratio" role="group" aria-labelledby="card-ratio-label">
+              ${cardSegButtons(Object.keys(RATIOS).map((id) => ({ id, label: RATIOS[id].label })))}
             </div>
           </div>
           <div class="card-field card-field-bg">
-            <span class="card-label">底色</span>
-            <div class="card-seg" data-group="background">
-              ${BACKGROUNDS.map(
-                (b) =>
-                  `<button type="button" data-val="${b.id}" title="${b.label}"><i class="card-swatch" style="background:${b.color}"></i>${b.label}</button>`
-              ).join("")}
+            <span class="card-label" id="card-bg-label">底色</span>
+            <div class="seg" data-group="background" role="group" aria-labelledby="card-bg-label">
+              ${cardSegButtons(BACKGROUNDS)}
             </div>
           </div>
           <div class="card-field">
-            <span class="card-label">文字大小</span>
-            <div class="card-seg card-seg-wrap" data-group="zoom">
-              ${ZOOMS.map((z) => `<button type="button" data-val="${z.id}">${z.label}</button>`).join("")}
+            <span class="card-label" id="card-zoom-label">文字大小</span>
+            <div class="seg is-wrap" data-group="zoom" role="group" aria-labelledby="card-zoom-label">
+              ${cardSegButtons(ZOOMS)}
             </div>
           </div>
           <label class="card-field">
@@ -515,19 +523,9 @@ export function openCardDialog(args = {}) {
             </div>
             <ul class="card-drain-list"></ul>
           </div>
-        </div>
-      </div>
-      <div class="modal-foot">
-        <div class="card-foot-note"></div>
-        <div class="modal-actions">
-          <button type="button" class="btn" data-act="download">下载 PNG</button>
-          <button type="button" class="btn primary" data-act="photo">新建图文草稿</button>
-        </div>
-      </div>
-    </div>`;
-  document.body.appendChild(mask);
+        </div>`;
 
-  const $ = (sel) => mask.querySelector(sel);
+  const $ = (sel) => body.querySelector(sel);
   const stage = $(".card-stage");
   const stageImg = $(".card-stage-img");
   const stageEmpty = $(".card-stage-empty");
@@ -538,26 +536,71 @@ export function openCardDialog(args = {}) {
   const signWarn = $(".card-sign-warn");
   const drainList = $(".card-drain-list");
   const replaceAllBtn = $('[data-act="replace-all"]');
-  const footNote = $(".card-foot-note");
-  const btnDownload = $('[data-act="download"]');
-  const btnPhoto = $('[data-act="photo"]');
+  const footNote = document.createElement("span");
+  footNote.className = "card-foot-note";
+  let btnDownload = null;
+  let btnPhoto = null;
+  let ctl = null;
+  let closed = false;
 
   mdInput.value = cardMd;
 
+  /* ---------- 有没有没出图的改动：标题、署名、卡片内容（比例 / 底色 / 字号点了就存，不算） ---------- */
+  const snap = () => JSON.stringify([titleInput.value, signInput.value, cardMd]);
+  let baseline = JSON.stringify(["", "", markdown]);
+  const isDirty = () => !closed && !blocked && snap() !== baseline;
+
+  openModal({
+    title: "出卡片",
+    text: "把选中的段落、列表、引用或代码块，按当前主题排成一张图。只改卡片，不改原文。",
+    body,
+    footNote,
+    size: "l",
+    className: "card-modal",
+    maskClassName: "card-mask",
+    buttons: [
+      { id: "download", label: "下载 PNG", disabled: blocked, onClick: () => onDownload() },
+      {
+        id: "photo",
+        label: "新建图文（本地）",
+        kind: "primary",
+        title: "在本地新建一篇图文，不会推送",
+        disabled: blocked,
+        onClick: () => onPhoto()
+      }
+    ],
+    dirty: isDirty,
+    discardText: "卡片标题、署名和改过的卡片内容还没出图，关掉就没了（原文不受影响）。",
+    initialFocus: blocked ? undefined : titleInput,
+    onOpen: (c) => {
+      ctl = c;
+      btnDownload = c.box.querySelector('.modal-actions [data-id="download"]');
+      btnPhoto = c.box.querySelector('.modal-actions [data-id="photo"]');
+    },
+    onClose: cleanup
+  });
+  const mask = ctl ? ctl.mask : body.closest(".modal-mask");
+
   function syncSegs() {
-    mask.querySelectorAll(".card-seg").forEach((seg) => {
+    body.querySelectorAll(".seg[data-group]").forEach((seg) => {
       const group = seg.dataset.group;
-      seg.querySelectorAll("button").forEach((b) => b.classList.toggle("active", b.dataset.val === opts[group]));
+      seg.querySelectorAll("button").forEach((b) => {
+        const on = b.dataset.val === opts[group];
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false"); // U11
+      });
     });
     stage.dataset.ratio = opts.ratio;
     const bgField = $(".card-field-bg");
     if (bgField) bgField.classList.toggle("is-disabled", !!model && model.kind === "code");
   }
 
+  /** 进行中由 openModal 标 aria-busy / aria-disabled（不用 disabled，免得焦点掉到 body）；这里只管采集来的稿子一直禁用 */
   function setBusy(on, label) {
     busy = on;
-    btnDownload.disabled = on || blocked;
-    btnPhoto.disabled = on || blocked;
+    [btnDownload, btnPhoto].forEach((b) => {
+      if (b) b.disabled = blocked;
+    });
     if (on && label) footNote.textContent = label;
   }
 
@@ -644,7 +687,7 @@ export function openCardDialog(args = {}) {
         background: cardBackground(model, opts),
         fontFamily: fontFor(model)
       });
-      if (seq !== renderSeq || !mask.isConnected) return;
+      if (seq !== renderSeq || closed) return;
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       previewUrl = URL.createObjectURL(blob);
       stageImg.src = previewUrl;
@@ -690,22 +733,26 @@ export function openCardDialog(args = {}) {
     });
   }
 
+  /** 下载后弹窗留着（返回 false 给 openModal：不关）；下载过的内容算「用掉了」，再关不问 */
   async function onDownload() {
-    if (blocked || busy || !model) return;
+    if (blocked || busy || !model) return false;
     setBusy(true, "正在出图…");
     try {
       const blob = await exportBlob();
       downloadBlob(blob, fileName());
+      baseline = snap();
       footNote.textContent = "已下载，图片只存在你的电脑上。";
     } catch (err) {
       footNote.textContent = "出图失败：" + (err && err.message ? err.message : String(err));
     } finally {
       setBusy(false);
     }
+    return false;
   }
 
+  /** 新建成功就关（返回 true）；失败留着并说明（返回 false） */
   async function onPhoto() {
-    if (blocked || busy || !model) return;
+    if (blocked || busy || !model) return false;
     setBusy(true, "正在出图并新建图文…");
     try {
       const ratio = RATIOS[opts.ratio];
@@ -717,41 +764,36 @@ export function openCardDialog(args = {}) {
         images: [{ dataUrl, filename: `card-01-${ratio.file}.png`, width: ratio.w * 3, height: ratio.h * 3 }]
       });
       openPhotoDoc(id);
-      toast("已新建一篇图文草稿（只在本地），在新标签页里打开了");
-      close();
+      baseline = snap();
+      busy = false;
+      toast("已在本地新建一篇图文，在新标签页里打开了", { tone: "success" });
+      return true;
     } catch (err) {
       footNote.textContent = "新建图文失败：" + (err && err.message ? err.message : String(err));
       setBusy(false);
+      return false;
     }
   }
 
-  function close() {
+  /** openModal 关掉之后（×、Esc、遮罩、新建成功、被新开的卡片弹窗顶掉）收尾 */
+  function cleanup() {
+    if (closed) return;
+    closed = true;
     clearTimeout(renderTimer);
+    clearTimeout(typingTimer);
     renderSeq += 1;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = "";
-    document.removeEventListener("keydown", onKey, true);
-    mask.remove();
     if (openDialog && openDialog.mask === mask) openDialog = null;
   }
 
-  function onKey(e) {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-    }
+  function close() {
+    if (ctl) ctl.close(null);
+    else cleanup();
   }
 
   /* ---------- 事件 ---------- */
-  mask.addEventListener("mousedown", (e) => {
-    if (e.target === mask) close();
-  });
-  $('[data-act="close"]').addEventListener("click", close);
-  btnDownload.addEventListener("click", onDownload);
-  btnPhoto.addEventListener("click", onPhoto);
-
-  mask.querySelectorAll(".card-seg").forEach((seg) => {
+  body.querySelectorAll(".seg[data-group]").forEach((seg) => {
     seg.addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-val]");
       if (!btn || blocked) return;
@@ -761,7 +803,6 @@ export function openCardDialog(args = {}) {
     });
   });
 
-  let typingTimer = null;
   titleInput.addEventListener("input", () => {
     opts.title = titleInput.value;
     clearTimeout(typingTimer);
@@ -800,13 +841,11 @@ export function openCardDialog(args = {}) {
     refresh({ content: true });
   });
 
-  document.addEventListener("keydown", onKey, true);
-
   /* ---------- 初始状态 ---------- */
   renderDrain();
   if (blocked) {
     // 采集来的他人内容：不渲染、不出图，只说明原因
-    mask.querySelectorAll(".card-form button, .card-form input, .card-form textarea").forEach((el) => {
+    body.querySelectorAll(".card-form button, .card-form input, .card-form textarea").forEach((el) => {
       el.disabled = true;
     });
     stageEmpty.textContent = SOURCE_NOTE;
@@ -820,7 +859,6 @@ export function openCardDialog(args = {}) {
     footNote.textContent = "卡片里不会出现任何作者信息；新建图文只存在本地，不会推送。";
     setBusy(false);
     refresh({ content: true });
-    setTimeout(() => titleInput.focus(), 30);
   }
 
   openDialog = { mask, close };

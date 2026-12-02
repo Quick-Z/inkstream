@@ -1,0 +1,101 @@
+/* 墨川 — 块选择态（P1-1）与浮条「转换成」下拉（P1-3）
+ * 选中的块带 data-blocksel（临时属性：序列化器不认，复制块 / 导出时剥掉）。
+ * 主题样式是内联的（引用、代码块自带底色），所以浅蓝底用 background-image 叠在上面并加 !important。 */
+
+#wysiwyg [data-blocksel] {
+  background-image: linear-gradient(rgba(35, 131, 226, 0.14), rgba(35, 131, 226, 0.14)) !important;
+  box-shadow: 0 0 0 3px rgba(35, 131, 226, 0.14);
+  border-radius: 4px;
+  caret-color: transparent;
+}
+/* 列表项：把项目符号那一截也涂上 */
+#wysiwyg li[data-blocksel] {
+  box-shadow: -22px 0 0 0 rgba(35, 131, 226, 0.14), 0 0 0 3px rgba(35, 131, 226, 0.14);
+}
+/* 图片盖住了底色：给图片描一圈 */
+#wysiwyg [data-blocksel] img {
+  outline: 2px solid rgba(35, 131, 226, 0.55);
+  outline-offset: 2px;
+}
+/* 分隔线本身只有一像素高：上下撑开一点底色 */
+#wysiwyg hr[data-blocksel] {
+  box-shadow: 0 0 0 8px rgba(35, 131, 226, 0.14);
+}
+/* 块选中态下文字不该被原生选区再涂一层 */
+#wysiwyg [data-blocksel]::selection,
+#wysiwyg [data-blocksel] ::selection {
+  background: transparent;
+}
+
+/* 块选中态时接住键盘的焦点（不可编辑，输入法不会往正文里写字）：看不见、点不到 */
+.ink-blocksel-sink {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  outline: none;
+  pointer-events: none;
+  -webkit-user-select: text;
+  user-select: text;
+  white-space: pre;
+}
+
+/* 页边框选的蓝框（挂在 body 下，fixed） */
+.ink-blocksel-marquee {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 45;
+  border: 1px solid rgba(35, 131, 226, 0.5);
+  border-radius: 2px;
+  background: rgba(35, 131, 226, 0.08);
+  pointer-events: none;
+  will-change: transform, width, height;
+}
+body.ink-blocksel-dragging,
+body.ink-blocksel-dragging * {
+  cursor: default !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
+/* ---------------- P1-3：浮条最左边的「正文 ▾」 ---------------- */
+
+.bubble-btn.bubble-turn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px 0 8px;
+  white-space: nowrap;
+}
+.bubble-turn-label {
+  max-width: 6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bubble-turn-caret {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  opacity: 0.7;
+}
+.bubble-btn.bubble-turn.is-on {
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.14);
+}
+.bubble-sep {
+  flex: 0 0 1px;
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.slash-menu.block-menu.bubble-turn-menu {
+  z-index: 56;
+  width: 248px;
+  max-height: min(60vh, 420px);
+}

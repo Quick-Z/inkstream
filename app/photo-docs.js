@@ -1,24 +1,51 @@
 /**
- * 墨川 inkstream — 从别的页面新建一篇图文（卡片、系列封面、长文拆卡共用）
+ * 墨川 — 从别的页面新建一篇图文（卡片、系列封面、长文拆卡共用）
  *
  * 存储格式照搬 photo.js 的 createPhoto / collect.js 的 toPhoto：
  *   photo:<id>         { title, body, updatedAt }
  *   photo-images:<id>  [{ id, filename, dataUrl, width, height }]（顺序即发布顺序，第一张是封面）
- *   photo-index        [{ id, title, updatedAt, count, cover }]（read-merge-write，不整份覆盖）
+ *   photo-index        [{ id, title, updatedAt, count, cover }]（photo-index.js：同一事务里只加这一条）
  *
  * 打开用新标签页（window.open，被拦就退回 chrome.tabs.create），当前编辑器页不跳走。
- * v1 只新建、不追加到已打开的图文：photo.js 的同步频道只处理 wiped，
- * 往一篇开着的图文里塞图，那边下次保存会用内存里的旧 images 把新图覆盖掉。
+ * v1 只新建、不追加到已打开的图文：图文页只在「本页没有未保存修改」时才套用别处的保存，
+ * 往一篇正在编辑的图文里塞图，那边下次保存仍会用内存里的 images 覆盖掉新图。
  */
 
-import { loadDoc, saveDoc } from "./store.js";
+import { saveDoc } from "./store.js";
+import { upsertPhotoEntry, notifyPhotoChange } from "./photo-index.js";
 
 const PHOTO_PREFIX = "photo:";
 const IMAGES_PREFIX = "photo-images:";
-const INDEX_KEY = "photo-index";
 
 /** 与 photo.js 的 LIMIT.images 一致（小红书 18 张） */
 export const PHOTO_IMAGE_LIMIT = 18;
+
+/** 各平台一篇最多带几张图：拆成卡片的上限条、图文编辑区的上限条（UI-98）共用这一份 */
+export const PLATFORM_IMAGE_LIMITS = Object.freeze([
+  { id: "xhs", name: "小红书", limit: 18 },
+  { id: "wechat_photo", name: "公众号贴图", limit: 20 },
+  { id: "instagram", name: "Instagram", limit: 10 },
+  { id: "x", name: "X", limit: 4 },
+  { id: "facebook", name: "Facebook", limit: 10 }
+]);
+
+/**
+ * 「各平台张数上限」条的 HTML（样式在 card-split.css 的 .split-platforms / .split-limit）。
+ * 超出某平台上限 = 推过去只带前 n 张，仍能推 → .is-over 琥珀（UI-76）。
+ * @param {number} count 一共几张
+ * @param {{ label?: string, overTitle?: (p:{name:string,limit:number}) => string }} [opts]
+ */
+export function platformLimitsHtml(count, { label = "各平台张数上限", overTitle = null } = {}) {
+  const n = Math.max(0, Number(count) || 0);
+  const chips = PLATFORM_IMAGE_LIMITS.map((p) => {
+    const over = n > p.limit;
+    const tip = over && typeof overTitle === "function" ? ` title="${overTitle(p)}"` : "";
+    return `<span class="split-limit${over ? " is-over" : ""}"${tip}>${p.name} ≤ ${p.limit} · ${
+      over ? `超出 ${n - p.limit} 张` : "够用"
+    }</span>`;
+  });
+  return `<span class="split-limits-label">${label}</span>${chips.join("")}`;
+}
 
 function newPhotoId() {
   return "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -80,7 +107,7 @@ export async function makePhotoImage(source, meta = {}) {
   };
 }
 
-/** 侧栏 / 主页用的小封面，和 photo.js 的 makeCover 一致 */
+/** 侧栏 / 首页用的小封面，和 photo.js 的 makeCover 一致 */
 async function makeCover(images) {
   const first = images[0];
   if (!first || !first.dataUrl) return null;
@@ -99,15 +126,10 @@ async function makeCover(images) {
   }
 }
 
-function notifyCreated(id, photos) {
-  try {
-    const channel = new BroadcastChannel("inkstream:sync");
-    // 注意：不能带 articles 字段，长文编辑器收到 created + articles 会把它当成长文列表
-    channel.postMessage({ type: "created", kind: "photo", id, photos });
-    setTimeout(() => channel.close(), 1000);
-  } catch (e) {
-    /* 没有 BroadcastChannel 就靠各页面 focus 时自己刷新 */
-  }
+function notifyCreated(id) {
+  // 注意：不能带 articles 字段，长文编辑器收到 created + articles 会把它当成长文列表；
+  // 也不再带整份列表，图文页收到后自己从库里重读
+  notifyPhotoChange("created", id);
 }
 
 /**
@@ -143,14 +165,9 @@ export async function createPhotoDoc({ title = "", body = "", images = [] } = {}
   if (list.length) await saveDoc(list, IMAGES_PREFIX + id);
 
   const cover = await makeCover(list);
-  // read-merge-write：别的窗口可能刚改过索引
-  const index = (await loadDoc(INDEX_KEY).catch(() => null)) || [];
-  const next = [
-    { id, title: photoTitle(title), updatedAt: now, count: list.length, cover },
-    ...index.filter((p) => p && p.id !== id)
-  ];
-  await saveDoc(next, INDEX_KEY);
-  notifyCreated(id, next);
+  // 同一个事务里读最新索引、只加这一条（photo-index.js），别的窗口刚改过也不会被覆盖
+  await upsertPhotoEntry({ id, title: photoTitle(title), updatedAt: now, count: list.length, cover }, { front: true });
+  notifyCreated(id);
   return id;
 }
 

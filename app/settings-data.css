@@ -1,0 +1,67 @@
+/*
+ * 墨川 — 设置页「备份与恢复」「清理」补充样式（R7 / S4 / U10）
+ *
+ * 节点都由 settings-backup.js / settings-cleanup.js 动态建出来；沿用 app.css 的变量，不改已有规则。
+ */
+
+/* 清理弹窗：还会顺带清掉 / 保留什么 */
+.cleanup-residue {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  line-height: 1.75;
+  color: var(--sub);
+}
+.cleanup-residue[hidden] {
+  display: none;
+}
+
+/* 清理弹窗：上次备份 + 「先导出备份」 */
+.cleanup-backup {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.6);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+/* 备份过期：提示条琥珀色（UI-1：薄底 / 描边 / 字各用各的变量） */
+.cleanup-backup[data-stale="1"] {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.cleanup-backup .btn {
+  flex: 0 0 auto;
+}
+
+/* 全部清理：先勾「我已备份」 */
+.cleanup-ack {
+  margin-top: 12px;
+}
+.cleanup-ack[hidden] {
+  display: none;
+}
+
+/* 备份：视频太大的提示 */
+.backup-video-hint {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--sub);
+}
+/* 偏大但还能带上 = 琥珀；超出上限、带不上 = 红（UI-76 的语义色规则） */
+.backup-video-hint[data-level="warn"] {
+  color: var(--warn-ink);
+}
+.backup-video-hint[data-level="over"] {
+  color: var(--danger-ink);
+}
+.backup-video-hint.hidden {
+  display: none;
+}

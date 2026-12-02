@@ -1,6 +1,6 @@
 # 墨川 inkstream — 商店上架素材
 
-版本 1.0.1 · 打包文件 `store/build/inkstream-1.0.1.zip`（696 KB，101 个条目）
+版本 0.9.2 · 打包文件 `store/build/inkstream-0.9.2.zip`（1.1 MB，169 个条目）
 
 ---
 
@@ -9,7 +9,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | 墨川 inkstream |
-| 版本 | 1.0.1 |
+| 版本 | 0.9.2 |
 | 分类（Chrome） | 生产力工具 / Productivity |
 | 分类（Edge） | Productivity |
 | 语言 | 中文（简体） |
@@ -55,7 +55,7 @@
 
 ■ 分发
 
-· 一篇稿子推到 13 个平台的草稿箱：公众号、掘金、思否、CSDN、博客园、51CTO、知乎、头条号、什么值得买、小红书（图文）、小红书（长文）、X、Facebook。
+· 一篇稿子推到 13 个平台的草稿箱或编辑页：公众号、掘金、思否、CSDN、博客园、51CTO、知乎、头条号、什么值得买、小红书（图文）、小红书（长文）、X、Facebook。
 · 图片走平台自己的上传器，落在平台图床，发布之后不会出现外链裂图。
 · 设置页会读一遍浏览器的登录态，告诉你哪些平台现在能推、哪些还没登录。
 
@@ -126,7 +126,7 @@
 | `juejin.cn`、`*.juejin.cn` | 掘金写草稿 |
 | `segmentfault.com`、`*.segmentfault.com` | 思否写草稿 |
 | `editor.csdn.net`、`blog.csdn.net`、`*.csdn.net` | CSDN 写草稿 |
-| `i.cnblogs.com`、`*.cnblogs.com` | 博客园写草稿 |
+| `i.cnblogs.com`、`*.cnblogs.com` | 博客园写文章（填好停在编辑页） |
 | `blog.51cto.com`、`*.51cto.com` | 51CTO 写草稿 |
 | `zhuanlan.zhihu.com`、`*.zhihu.com` | 知乎写草稿 |
 | `mp.toutiao.com`、`*.toutiao.com` | 头条号写草稿 |

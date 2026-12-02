@@ -1,4 +1,6 @@
-/** 墨川 inkstream — 采集数据的本地存储（页面与 service worker 共用） */
+/** 墨川 — 采集数据的本地存储（页面与 service worker 共用） */
+
+import { idbError } from "./idb-error.js";
 
 const DB_NAME = "inkstream";
 const DB_VERSION = 1;
@@ -28,6 +30,7 @@ export async function getDoc(key) {
     const req = tx.objectStore(STORE).get(key);
     req.onsuccess = () => resolve(req.result == null ? null : req.result);
     req.onerror = () => reject(req.error);
+    tx.onabort = () => reject(idbError(tx.error, "读取本地库被中止"));
   });
 }
 
@@ -37,7 +40,9 @@ export async function putDoc(key, value) {
     const tx = db.transaction(STORE, "readwrite");
     tx.objectStore(STORE).put(value, key);
     tx.oncomplete = () => resolve(true);
-    tx.onerror = () => reject(tx.error);
+    tx.onerror = () => reject(idbError(tx.error));
+    // 磁盘满时配额错误以 abort 出现：不挂 onabort 采集会一直停在 running（R11）
+    tx.onabort = () => reject(idbError(tx.error, "写入被中止"));
   });
 }
 
@@ -47,7 +52,45 @@ export async function delDoc(key) {
     const tx = db.transaction(STORE, "readwrite");
     tx.objectStore(STORE).delete(key);
     tx.oncomplete = () => resolve(true);
-    tx.onerror = () => reject(tx.error);
+    tx.onerror = () => reject(idbError(tx.error, "删除失败"));
+    tx.onabort = () => reject(idbError(tx.error, "删除被中止"));
+  });
+}
+
+/**
+ * 同一个 readwrite 事务里读出 key、交给 mutate 改、再写回（和 app/store.js 的 updateDoc 同一口径）。
+ * collect-index 后台（采集入库）和素材库页面（删除 / 撤销）都会写，读和写之间不能让别人插进来。
+ * mutate 必须同步；返回 undefined 表示不写。返回写回去的新值（没写时是原值）。
+ */
+export async function updateDoc(key, mutate) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    const store = tx.objectStore(STORE);
+    let result = null;
+    const req = store.get(key);
+    req.onsuccess = () => {
+      const current = req.result === undefined ? null : req.result;
+      try {
+        const next = mutate(current);
+        if (next === undefined) {
+          result = current;
+        } else {
+          store.put(next, key);
+          result = next;
+        }
+      } catch (e) {
+        try {
+          tx.abort();
+        } catch (err) {
+          /* 已经结束的事务 */
+        }
+        reject(e);
+      }
+    };
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => reject(idbError(tx.error));
+    tx.onabort = () => reject(idbError(tx.error, "写入被中止"));
   });
 }
 
@@ -69,7 +112,11 @@ export async function deleteCollection(id) {
   await delDoc(recordKey(id)).catch(() => {});
   await delDoc(imagesKey(id)).catch(() => {});
   await delDoc(videosKey(id)).catch(() => {});
-  const index = (await readCollectIndex()).filter((it) => it.id !== id);
-  await putDoc(INDEX_KEY, index);
-  return index;
+  // 只删这一条：后台此刻可能正在把新采集写进索引，别拿读到的旧列表整份覆盖
+  const next = await updateDoc(INDEX_KEY, (current) => {
+    const list = Array.isArray(current) ? current : [];
+    if (!list.some((it) => it && it.id === id)) return undefined;
+    return list.filter((it) => it && it.id !== id);
+  });
+  return Array.isArray(next) ? next : [];
 }

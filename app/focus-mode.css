@@ -1,0 +1,104 @@
+/* 墨川 — 专注模式（P2-4，app/focus-mode.js）
+ * 只靠 body.ink-focus 盖住其它界面；workspace 上的 no-sidebar / sidebar-open 不动，退出后自然复原。 */
+
+.ink-focus-bar {
+  display: none;
+}
+body.ink-focus .ink-focus-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.ink-focus-opt {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  /* 是能点的开关，不是装饰字：--sub 而不是 --faint（UI-2） */
+  color: var(--sub);
+  cursor: pointer;
+}
+.ink-focus-opt svg {
+  width: 14px;
+  height: 14px;
+}
+/* UI-87：悬停底用 --tint-2，深色外壳里也看得出来 */
+.ink-focus-opt:hover {
+  background: var(--tint-2);
+  color: var(--ink);
+}
+/* 开关的开启态：和查找条的 Aa / 词 同一个蓝色浅底 */
+.ink-focus-opt.is-on {
+  color: var(--link-ink);
+  background: var(--info-bg);
+  border-color: rgba(35, 131, 226, 0.22);
+}
+.ink-focus-exit {
+  margin-left: 4px;
+}
+
+/* 顶栏只留保存状态和字数 */
+body.ink-focus .topbar > :not(.doc-meta):not(.ink-focus-bar) {
+  display: none !important;
+}
+body.ink-focus .doc-meta {
+  padding-left: 8px;
+}
+body.ink-focus #stat-images,
+body.ink-focus .doc-meta .meta-dot:has(+ #stat-images) {
+  display: none;
+}
+
+/* 只剩编辑卡，居中 */
+body.ink-focus .workspace {
+  grid-template-columns: minmax(0px, 1fr) !important;
+  grid-template-rows: minmax(0px, 1fr) !important;
+}
+body.ink-focus .workspace .sidebar,
+body.ink-focus .workspace .preview-card {
+  display: none !important;
+}
+body.ink-focus .workspace .editor-card {
+  grid-area: 1 / 1 / auto / auto !important;
+  width: 100%;
+  max-width: 1080px;
+  justify-self: center;
+}
+body.ink-focus #toolbar-controls,
+body.ink-focus .ink-outline,
+body.ink-focus .ink-keys-fab {
+  display: none !important;
+}
+
+/* 打字机滚动：底部留白，最后一行也能停到 40% 的高度 */
+body.ink-focus.ink-typewriter .wysiwyg,
+body.ink-focus.ink-typewriter .md-input {
+  padding-bottom: 60vh !important;
+}
+
+/* 非当前段落变淡：哪一块是当前块由 focus-mode.js 写进一段动态 <style> */
+body.ink-focus.ink-dim .wysiwyg > * {
+  transition: opacity 0.2s var(--ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  body.ink-focus.ink-dim .wysiwyg > * {
+    transition: none;
+  }
+}
+
+/* 顶栏字数：有选区时临时显示「已选 n / 总数 字」（word-stats.js） */
+#stat-words.is-selection {
+  color: var(--ink);
+}
+
+/* 窄屏下顶栏原本会藏起字数，专注模式里把它放回来（这时顶栏只剩它和专注开关） */
+body.ink-focus .topbar .doc-meta {
+  display: flex !important;
+}

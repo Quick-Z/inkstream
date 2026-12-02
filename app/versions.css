@@ -1,0 +1,469 @@
+/*
+ * 墨川 — 历史版本（P1-14）、最近删除（P2-5）、删除后可撤销（U16）
+ * 由 delete-undo.js 的 ensureDeleteCss() 自动挂上；editor.html / index.html 也直接引了一份，避免首屏闪一下。
+ * 只用 app.css 里已有的变量和 .modal / .btn 骨架，这里只补自己的部分。
+ */
+
+/* ------------------------------------------------------------------ */
+/* 带「撤销」的提示：和 .toast 同位置、同底色                            */
+/* ------------------------------------------------------------------ */
+
+.undo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 58px;
+  transform: translateX(-50%);
+  z-index: 81;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(560px, 86vw);
+  padding: 8px 8px 8px 18px;
+  border-radius: var(--r-pill);
+  /* UI-87：和 #toast 同一组颜色。深色外壳只要设 --toast-bg / --toast-line（或把 .undo-toast
+     并进 dark.css 里 .toast 的覆盖）就行；没设时回落到浅色值。描边画成内阴影，不改尺寸 */
+  background: var(--toast-bg, rgba(55, 53, 47, 0.95));
+  color: var(--toast-fg, #fff);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow: hidden;
+  box-shadow: rgba(15, 15, 15, 0.5) 0px 16px 36px -20px, inset 0 0 0 1px var(--toast-line, transparent);
+  animation: undo-toast-in 0.2s var(--ease);
+}
+@keyframes undo-toast-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+.undo-toast-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.undo-toast-btn {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.1);
+  /* 深底上的链接蓝：和 app.css 的 .toast-action 同一个值 */
+  color: #8ec5ff;
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.undo-toast-btn:hover,
+.undo-toast-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.36);
+}
+/* UI-83：不再只换底色，焦点框全站一个画法（toast 内边距 8px，放得下 2px 偏移 + 2px 框） */
+.undo-toast-btn:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+/* 倒计时：底边一条细线从满到空；鼠标停在上面时暂停 */
+.undo-toast-bar {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.28);
+  transform-origin: left center;
+  animation: undo-toast-count var(--undo-ms, 5000ms) linear forwards;
+}
+.undo-toast.is-paused .undo-toast-bar {
+  animation-play-state: paused;
+}
+@keyframes undo-toast-count {
+  0% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .undo-toast,
+  .undo-toast-bar {
+    animation: none;
+  }
+}
+
+/* 删除确认（openPushDialog 的窄版） */
+.modal.confirm-dialog {
+  width: min(440px, 100%);
+}
+
+/* ------------------------------------------------------------------ */
+/* 文稿列表：「历史版本」按钮、「最近删除」入口                           */
+/* ------------------------------------------------------------------ */
+
+/* 和 .article-del 同一个幽灵按钮，悬停是中性色而不是红色 */
+.article-del.article-hist:hover {
+  background: var(--tint-3);
+  color: var(--ink);
+}
+.trash-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: none;
+  color: var(--sub);
+  font-family: var(--sans);
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: var(--r-sm);
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+.trash-entry[hidden] {
+  display: none;
+}
+.trash-entry:hover,
+.trash-entry:focus-visible {
+  background: var(--tint-2);
+  color: var(--ink);
+}
+/* UI-83：原来只换 5% 底色（1.09:1），键盘用户几乎看不见 */
+.trash-entry:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.trash-entry-icon svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+.trash-entry-count {
+  color: var(--meta);
+  font-variant-numeric: tabular-nums;
+}
+/* 编辑器侧栏底部（长文和图文共用） */
+.sidebar .trash-entry,
+.photo-sidebar .trash-entry {
+  flex: 0 0 auto;
+  margin: 0 8px 10px;
+  padding: 8px 10px;
+  align-self: stretch;
+}
+/* 主页「最近」标题行 */
+.recent-head .trash-entry {
+  align-self: center;
+  margin: -6px -6px -6px auto;
+  padding: 4px 8px;
+  font-size: 11px;
+  gap: 5px;
+}
+.recent-head .trash-entry-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ------------------------------------------------------------------ */
+/* 「最近删除」弹窗                                                     */
+/* ------------------------------------------------------------------ */
+
+.trash-modal {
+  width: min(600px, 100%);
+}
+.trash-body {
+  padding: 0 14px 10px;
+}
+.trash-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.trash-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 10px;
+  border-radius: 11px;
+}
+.trash-item:hover {
+  background: var(--tint-1);
+}
+.trash-item-thumb {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: rgba(55, 53, 47, 0.05);
+  color: var(--faint);
+}
+.trash-item-thumb svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+.trash-item-text {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.trash-item-title {
+  font-size: 12.8px;
+  font-weight: 550;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trash-item-meta {
+  font-size: var(--fs-xs);
+  color: var(--meta);
+}
+.trash-item .btn.tiny.trash-purge:hover {
+  color: var(--danger-ink);
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+}
+.trash-empty {
+  padding: 26px 10px 30px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+.trash-empty-btn[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* 「历史版本」弹窗：左列时间、右侧只读预览                               */
+/* ------------------------------------------------------------------ */
+
+/* 它是 .doc-meta 的第一项，而 .doc-meta 设了 overflow: hidden：左边和上下不能用负外边距往外探，
+   否则悬停底色和焦点框都会被裁掉（UI-83 复核）。右边留 -4px，和后面「·」的间距照旧 */
+.save-state-link {
+  cursor: pointer;
+  border-radius: var(--r-sm);
+  padding: 2px 4px;
+  margin: 0 -4px 0 0;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+.save-state-link:hover,
+.save-state-link:focus-visible {
+  background: var(--tint-2);
+  color: var(--ink);
+}
+/* UI-83：保存状态能点开历史版本，Tab 到这里要看得见；框往里收 2px（正好落在内边距里），不会被裁 */
+.save-state-link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* 宽度走 .modal.size-xl（1040，UI-17）；这里只定高度 */
+.ver-modal {
+  height: min(760px, 88vh);
+}
+.ver-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  border-top: 1px solid var(--hairline);
+}
+.ver-list {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  border-right: 1px solid var(--hairline);
+  background: rgba(55, 53, 47, 0.018);
+}
+.ver-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: none;
+  font-family: var(--sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.ver-item + .ver-item {
+  margin-top: 2px;
+}
+.ver-item:hover {
+  background: var(--tint-1);
+}
+.ver-item.active {
+  background: rgba(35, 131, 226, 0.07);
+  border-color: rgba(35, 131, 226, 0.2);
+}
+/* 列表在滚动容器里，焦点框往里收，免得被 overflow 裁掉 */
+.ver-item:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+.ver-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ver-item-time {
+  font-size: 12.8px;
+  font-weight: 550;
+  color: var(--ink-soft);
+}
+/* 星标是图标不是字：用 --warn（圆点 / 图标色），深色下 dark.css 自己会换 */
+.ver-item-star {
+  color: var(--warn);
+  display: inline-flex;
+}
+.ver-item-star svg {
+  width: 12px;
+  height: 12px;
+}
+.ver-item-meta {
+  font-size: var(--fs-xs);
+  color: var(--meta);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ver-item-meta.is-named {
+  color: var(--sub);
+}
+.ver-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ver-pane-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--hairline);
+}
+.ver-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font-family: var(--sans);
+  font-size: 13px;
+  color: var(--ink);
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+.ver-name:hover:not(:disabled) {
+  background: var(--tint-1);
+}
+/* UI-6：聚焦时和其它输入框同一个描边 + 光晕 */
+.ver-name:focus {
+  outline: none;
+  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.ver-name:disabled {
+  color: var(--sub);
+}
+.ver-star {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  /* 能点的开关，不是装饰：--sub（UI-2） */
+  color: var(--sub);
+  cursor: pointer;
+}
+.ver-star svg {
+  width: 16px;
+  height: 16px;
+}
+.ver-star:hover:not(:disabled) {
+  background: var(--tint-2);
+  color: var(--ink);
+}
+.ver-star.is-on {
+  color: var(--warn);
+}
+.ver-star:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.ver-pane-meta {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: var(--meta);
+  white-space: nowrap;
+}
+.ver-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 0 30px;
+}
+.ver-preview-title {
+  margin: 0 auto 6px;
+  padding: 0 max(30px, calc((100% - 760px) / 2));
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.ver-preview-title[hidden] {
+  display: none;
+}
+/* 预览沿用编辑区 .wysiwyg 的排版，只去掉编辑态的尺寸与滚动 */
+.wysiwyg.ver-preview-body {
+  flex: none;
+  overflow: visible;
+  min-height: 0;
+  padding: 0 max(30px, calc((100% - 760px) / 2));
+  caret-color: transparent;
+  user-select: text;
+}
+.ver-blank {
+  color: var(--faint);
+}
+.ver-note {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .ver-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 180px minmax(0, 1fr);
+  }
+  .ver-list {
+    border-right: none;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .modal-foot .modal-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}

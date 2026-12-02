@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — Word（.docx）导入
+ * 墨川 — Word（.docx）导入
  *
  * 编辑器只认自己那一套 Markdown 语法，Word 进来也一样：这里把 .docx 拆开读出「结构」——
  * 标题、段落、列表、待办、引用、代码、表格、图片、链接、粗体 / 斜体 / 删除线、脚注——
@@ -18,10 +18,16 @@ import { openZip as openZipShared } from "../shared/unzip.js";
 
 // zip 读取挪到了 shared/unzip.js（备份恢复也要用），这里只保留 .docx 自己的出错文案
 function openZip(buffer) {
-  return openZipShared(buffer, {
-    invalid: "不是有效的 .docx 文件",
-    unsupported: "文档用了不支持的压缩方式"
-  });
+  // S10：docx 里的东西都要进内存，解压限额比备份收得更紧（单条 100MB、文本 50MB、累计 600MB）
+  return openZipShared(
+    buffer,
+    {
+      invalid: "不是有效的 .docx 文件",
+      unsupported: "文档用了不支持的压缩方式",
+      tooLarge: "这个 .docx 解压后太大（可能损坏或被改过），没有导入"
+    },
+    { entry: 100 * 1024 * 1024, text: 50 * 1024 * 1024, total: 600 * 1024 * 1024 }
+  );
 }
 
 /* ------------------------------------------------------------------ */

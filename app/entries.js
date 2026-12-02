@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — 三个入口的唯一定义
+ * 墨川 — 三个入口的唯一定义
  *
  * 首页卡片、工具栏弹窗都从这里取图标和名称：
  * 同一个去处，图形、叫法、字号必须是同一套，别在页面里另抄一份。
@@ -25,6 +25,7 @@ export const ENTRY_ICONS = {
 /**
  * href  —— 首页直接跳这个地址
  * fresh —— 弹窗里点它是「新开一篇」，要带 ?new=1
+ * freshLabel —— 弹窗里的名字（UI-35）：同名的「长文 / 图文」一处新建、一处打开上次，弹窗这边写成动作
  * note  —— 卡片第一行：这个入口干什么
  * plats —— 卡片最下一行：去哪些平台。写平台 id（图形见 shared/brand-icons.js，
  *          名字见 shared/accounts.js），由 platformIcon() 画成官方图标，
@@ -57,7 +58,8 @@ export const ENTRIES = [
       "xhs"
     ],
     href: "editor.html",
-    fresh: true
+    fresh: true,
+    freshLabel: "写长文"
   },
   {
     key: "photo",
@@ -65,7 +67,8 @@ export const ENTRIES = [
     note: "图配文",
     plats: ["xhs", "wechat", "instagram", "x", "facebook"],
     href: "photo.html",
-    fresh: true
+    fresh: true,
+    freshLabel: "发图文"
   }
 ];
 

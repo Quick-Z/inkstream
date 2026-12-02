@@ -1,4 +1,4 @@
-/** 墨川 inkstream — 可采集的平台定义（界面与采集器共用一份） */
+/** 墨川 — 可采集的平台定义（界面与采集器共用一份） */
 
 export const PLATFORMS = {
   wechat: {

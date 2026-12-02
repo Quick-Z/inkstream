@@ -1,29 +1,60 @@
 /**
- * 墨川 inkstream — 图文编辑器
+ * 墨川 — 图文编辑器
  *
  * 数据模型：一篇图文 = 标题 + 正文 + 有序图片数组。
  * 图片顺序就是发布顺序，第一张是封面（小红书的封面、公众号贴图的首图）。
  *
  * 存储和长文编辑器一致：一篇一条 photo:<id>，图片单独存 photo-images:<id>，
- * 列表存 photo-index（顺带存一张很小的封面缩略图，供主页和侧栏显示）。
+ * 列表存 photo-index（顺带存一张很小的封面缩略图，供首页和侧栏显示）。
  */
 
-import { jobFraction, createFractionTracker } from "../shared/job.js";
+import { isJobFresh } from "../shared/job.js";
 import { startPushJob } from "../shared/push-client.js";
 import { createPushOptions, buildPushVariants } from "./push-options.js";
 import { loadDoc, saveDoc, deleteDoc } from "./store.js";
 import { wipedSince } from "../shared/wipe.js";
+import { saveErrorText, isQuotaError } from "../shared/idb-error.js";
 import { exportPhotoZip } from "./export.js";
 import { platformIcon } from "../shared/brand-icons.js";
-import { renderPushResult } from "./push-result.js";
+import { createPushPanel } from "./push-panel.js";
 import { renderSourceBar, normalizeSource } from "./source-bar.js";
 import { ENTRY_ICONS, TRASH_ICON } from "./entries.js";
+import { ICON } from "./icons.js";
+// photo-index 只改自己这一条（R2）：多个图文标签页、卡片 / 拆卡新开的页面不再互相覆盖
+import {
+  readPhotoIndex,
+  upsertPhotoEntry,
+  removePhotoEntry,
+  recoverPhotoIndex,
+  isPhotoListMessage,
+  PAGE_ID
+} from "./photo-index.js";
+import { decoratePhotoClip, photoTextVariants } from "./photo-clip.js";
+// U16：删除不再弹原生 confirm，直接删 + 5 秒内可撤销；回收站和长文共用一套
+// UI-19：提示统一走 pageToast（报错用 { tone: "error" }，停留更久、带 ×）
+import { showUndoToast, toast } from "./delete-undo.js";
+import { modalOpen, overlayOpen } from "./push-dialog.js";
+import { paintSaveState } from "./save-state.js";
+import { initLeaveGuards } from "./leave-guard.js";
+import { initSidebarDrawer } from "./sidebar-drawer.js";
+import { openAppPage } from "./nav.js";
+import { platformKey, isModKey, isMac } from "./keys.js";
+import { platformLimitsHtml } from "./photo-docs.js";
+import { untitledLabel } from "../shared/text.js";
+import {
+  movePhotoToTrash,
+  restorePhotoFromTrash,
+  mountTrashEntry,
+  refreshTrashEntries,
+  purgeExpiredPhotoTrash,
+  trashedPhotoIds
+} from "./trash.js";
 
 const PHOTO_PREFIX = "photo:";
 const IMAGES_PREFIX = "photo-images:";
-const INDEX_KEY = "photo-index";
 const SELECTION_KEY = "inkstream:photo-selection";
 const SIDEBAR_KEY = "inkstream:photo-sidebar";
+let sidebarDrawer = null;
 const LAST_KEY = "inkstream:last-photo";
 
 let syncChannel = null;
@@ -46,8 +77,8 @@ const PLATFORMS = [
   { id: "wechat_photo", name: "公众号贴图", desc: "图片消息，填好图片和描述后保存草稿" },
   { id: "xhs", name: "小红书", desc: "图文笔记，填好后自动存进草稿箱" },
   { id: "instagram", name: "Instagram", desc: "填好图片和配文，停在分享前（网页版没有草稿箱）" },
-  { id: "x", name: "X", desc: "文字 + 最多 4 张图，存进 Unsent posts 草稿" },
-  { id: "facebook", name: "Facebook", desc: "填好文字和图片，能存草稿就存，否则停在发布前" }
+  { id: "x", name: "X", desc: "标题和正文 + 最多 4 张图，存进 Unsent posts 草稿" },
+  { id: "facebook", name: "Facebook", desc: "填好正文和图片，能存草稿就存，否则停在发布前" }
 ];
 
 const PLATFORM_TINT = {
@@ -72,6 +103,12 @@ const state = {
   // 图文上除 title/body/updatedAt 以外的字段（source / sample / own …），保存时原样合并回去
   meta: {}
 };
+
+// 空编辑器里只有用户真的输入过，才允许自动建稿；删除 / 清空 / 切换后作废，
+// 免得保存队列把刚删掉的最后一篇又补成一张空白稿。
+let draftIntent = false;
+// 清空 / 删除 / 切换时加一，进行中的自动建稿发现代次变了就放弃
+let clearEpoch = 0;
 
 /* ---------------- 文稿元数据 ---------------- */
 
@@ -111,6 +148,7 @@ async function init() {
     "title-note",
     "image-grid",
     "image-count",
+    "image-limits",
     "image-hint",
     "btn-add-image",
     "btn-cover",
@@ -153,9 +191,7 @@ async function init() {
   if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((msg) => {
       if (msg && msg.type === "inkstream:job" && isJobFresh(msg.job)) {
-        state.job = msg.job;
-        state.jobSeenAt = Date.now();
-        renderJob(msg.job);
+        pushPanel().render(msg.job);
       }
     });
   }
@@ -163,14 +199,51 @@ async function init() {
   restoreSelection();
   renderPlatformList();
   bindEvents();
+  // UI-23 / UI-29：≤1080px 列表变抽屉（和长文共用 app/sidebar-drawer.js）
+  sidebarDrawer = initSidebarDrawer({
+    workspace: els.workspace,
+    sidebar: document.getElementById("sidebar"),
+    toggle: els.btnToggleSidebar
+  });
+  initSidebarSearch();
+  pushPanel();
   initWipeSync();
+  mountTrashEntry(document.getElementById("sidebar"), {
+    kind: "photo",
+    onRestored: async (entry, photos) => {
+      if (entry && entry.id) remoteDeleted.delete(entry.id);
+      state.photos = Array.isArray(photos) ? photos : await readPhotoIndex();
+      renderSidebar();
+      if (entry && entry.id) await switchPhoto(entry.id).catch(() => {});
+    }
+  });
 
   if (localStorage.getItem(SIDEBAR_KEY) === "0") {
     els.workspace.classList.add("no-sidebar");
   }
 
+  // 超过 30 天的先彻底删掉，再跑 recoverPhotoIndex（回收站里的图文不能被「找回」）
+  await purgeExpiredPhotoTrash().catch(() => 0);
   await bootstrap();
-  restoreJob();
+  noticeTrimmed();
+  pushPanel().restore().catch(() => {});
+}
+
+/**
+ * C3 / UI-96：素材库转图文超过 18 张时会带 ?trimmed=<没放进来的张数> 跳过来。
+ * 提示放在这里（素材库那边一跳转 toast 就被吞了），只提示一次：读完就从地址栏去掉，刷新不再弹。
+ */
+function noticeTrimmed() {
+  const url = new URL(location.href);
+  if (!url.searchParams.has("trimmed")) return;
+  const n = parseInt(url.searchParams.get("trimmed") || "", 10);
+  url.searchParams.delete("trimmed");
+  history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+  if (!(n > 0)) return;
+  toast(
+    `素材里有 ${LIMIT.images + n} 张图，图文最多 ${LIMIT.images} 张，已放入前 ${LIMIT.images} 张；其余 ${n} 张还在素材库里`,
+    { ms: 8000, closable: true }
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -182,13 +255,25 @@ function newPhotoId() {
 }
 
 function photoTitle(p) {
-  return (p && p.title && p.title.trim()) || "未命名图文";
+  return (p && p.title && p.title.trim()) || untitledLabel("photo");
 }
 
 async function bootstrap() {
-  state.photos = (await loadDoc(INDEX_KEY).catch(() => null)) || [];
+  // 兜底：库里有、索引里丢了的图文补回来（只扫键名，缺的才读）
+  const recovered = await recoverPhotoIndex().catch(() => null);
+  state.photos = recovered ? recovered.list : await readPhotoIndex();
+  if (recovered && recovered.recovered) toast(`找回 ${recovered.recovered} 篇从列表里丢失的图文`);
+  const wantsNew = new URLSearchParams(location.search).get("new") === "1";
+  // ?new=1 只消费一次：留在地址栏里的话，之后每次刷新都会再新建一篇空白图文
+  if (wantsNew) {
+    const url = new URL(location.href);
+    url.searchParams.delete("new");
+    history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }
   if (!state.photos.length) {
-    await createPhoto({}, { silent: true });
+    // 默认不建空白稿：第一次输入时才落库，避免删完最后一篇又立刻冒出一条空稿
+    if (wantsNew) beginNewDraft();
+    else showEmptyPhoto();
     return;
   }
   const wanted = new URLSearchParams(location.search).get("doc");
@@ -198,8 +283,9 @@ async function bootstrap() {
     state.photos.find((p) => p.id === last) ||
     state.photos[0];
 
-  // 弹窗的「发图文」带 ?new=1：手头这组已经是空的就直接用
-  if (new URLSearchParams(location.search).get("new") === "1") {
+  // 弹窗的「发图文」带 ?new=1：手头这组已经是空的就直接用；
+  // 否则也只在编辑器里开一张新稿，第一次输入才落库，不先塞一条空白图文进列表
+  if (wantsNew) {
     const doc = await loadDoc(PHOTO_PREFIX + target.id).catch(() => null);
     const images = (await loadDoc(IMAGES_PREFIX + target.id).catch(() => null)) || [];
     const blank =
@@ -207,8 +293,7 @@ async function bootstrap() {
       !String((doc && doc.body) || "").trim() &&
       !images.length;
     if (!blank) {
-      await createPhoto({}, { silent: true });
-      renderSidebar();
+      beginNewDraft();
       return;
     }
   }
@@ -219,6 +304,8 @@ async function bootstrap() {
 async function openPhoto(id, { flush = true } = {}) {
   if (!id || id === state.currentId) return;
   if (flush) await flushSave();
+  draftIntent = false;
+  clearEpoch += 1;
   const doc = await loadDoc(PHOTO_PREFIX + id).catch(() => null);
   const images = (await loadDoc(IMAGES_PREFIX + id).catch(() => null)) || [];
 
@@ -229,6 +316,8 @@ async function openPhoto(id, { flush = true } = {}) {
   state.meta = docMeta(doc);
   renderDocSource();
   imagesDirty = false;
+  markPhotoClean();
+  rememberCover(id);
 
   els.titleInput.value = state.title;
   els.bodyInput.value = state.body;
@@ -236,12 +325,15 @@ async function openPhoto(id, { flush = true } = {}) {
   renderPreview();
   updateCounts();
   renderSidebar();
-  setSaveState(doc ? "已打开" : "新图文");
+  setSaveState(doc ? "opened" : "idle", doc ? "" : "新图文");
   localStorage.setItem(LAST_KEY, id);
-  els.workspace.classList.remove("sidebar-open");
+  if (sidebarDrawer) sidebarDrawer.close();
+  else els.workspace.classList.remove("sidebar-open");
 }
 
 async function createPhoto(data = {}, { silent = false } = {}) {
+  draftIntent = false;
+  clearEpoch += 1;
   const id = newPhotoId();
   const now = Date.now();
   await saveDoc(
@@ -251,14 +343,11 @@ async function createPhoto(data = {}, { silent = false } = {}) {
   if (data.images && data.images.length) {
     await saveDoc(data.images, IMAGES_PREFIX + id);
   }
-  state.photos.unshift({
-    id,
-    title: photoTitle(data),
-    updatedAt: now,
-    count: (data.images || []).length,
-    cover: null
-  });
-  await saveDoc(state.photos, INDEX_KEY);
+  state.photos = await upsertPhotoEntry(
+    { id, title: photoTitle(data), updatedAt: now, count: (data.images || []).length, cover: null },
+    { front: true }
+  );
+  syncSend("created", id);
   await openPhoto(id, { flush: false });
   if (!silent) renderSidebar();
   return id;
@@ -278,25 +367,69 @@ async function switchPhoto(id) {
   }
 }
 
+/**
+ * 删除 = 移到图文的「最近删除」（和长文同一套）：正文、图片原样留着，
+ * 30 天内可以在侧栏底部的「最近删除」里恢复；底部提示的「撤销」也走同一个回收站。
+ */
 async function deletePhoto(id) {
   const item = state.photos.find((p) => p.id === id);
   if (!item) return;
-  if (!confirm(`删除《${photoTitle(item)}》？删除后无法恢复。`)) return;
-  await deleteDoc(PHOTO_PREFIX + id).catch(() => {});
-  await deleteDoc(IMAGES_PREFIX + id).catch(() => {});
-  state.photos = state.photos.filter((p) => p.id !== id);
-  await saveDoc(state.photos, INDEX_KEY);
+  const wasCurrent = state.currentId === id;
+  // UI-37：删掉当前这篇后打开相邻的下一篇（没有就上一篇）
+  const at = state.photos.findIndex((p) => p.id === id);
+  const neighbor = state.photos[at + 1] || state.photos[at - 1] || null;
+  if (wasCurrent) {
+    await flushSave();
+    // 删的是当前这篇：作废还在排队 / 进行中的自动建稿，别在删完后补出一张空白图文
+    draftIntent = false;
+    clearEpoch += 1;
+  }
+  remoteDeleted.add(id); // 正在保存的那一轮别再把它写回索引
+  const res = await movePhotoToTrash(id, item).catch(() => null);
+  if (!res || !res.entry) {
+    remoteDeleted.delete(id);
+    toast("删除失败，请再试一次", { tone: "error" });
+    return;
+  }
+  state.photos = res.photos;
+  syncSend("deleted", id);
   if (state.currentId === id) {
-    const next = state.photos[0];
+    const next = state.photos.find((p) => p.id === (neighbor && neighbor.id)) || state.photos[0];
     state.currentId = null;
     if (next) await openPhoto(next.id, { flush: false });
-    else await createPhoto({}, { silent: true });
+    else showEmptyPhoto();
+  } else if (!state.photos.length) {
+    showEmptyPhoto();
   }
   renderSidebar();
-  toast("已删除");
+  refreshTrashEntries().catch(() => {});
+  showUndoToast(`已把《${photoTitle(item)}》移到最近删除`, {
+    onUndo: async () => {
+      const back = await restorePhotoFromTrash(id, { place: "original" }).catch(() => null);
+      if (!back || !back.entry) {
+        toast("这篇已经不在最近删除里了");
+        refreshTrashEntries().catch(() => {});
+        return;
+      }
+      state.photos = back.photos;
+      remoteDeleted.delete(id);
+      syncSend("created", id);
+      renderSidebar();
+      refreshTrashEntries().catch(() => {});
+      if (wasCurrent) await switchPhoto(id);
+      toast(`已恢复《${photoTitle(item)}》`);
+    }
+  });
 }
 
 async function newPhoto() {
+  // 空白状态（没有图文）点「新建」才真正建一篇；有草稿先落盘，别丢刚输入的内容
+  if (!state.currentId) {
+    if (hasPhotoDraft()) await flushSave();
+    await createPhoto({});
+    els.titleInput.focus();
+    return;
+  }
   const empty = !state.title.trim() && !state.body.trim() && !state.images.length;
   if (empty) {
     els.titleInput.focus();
@@ -318,58 +451,150 @@ function formatTime(ts) {
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
 }
 
+// 侧栏按 id 复用节点（R12）：保存一次只改那一行的文字 / 封面，不再整表重建、重新解码所有封面
+const sidebarRows = new Map();
+// UI-28：侧栏按标题搜（和长文同一个做法：输入 120ms 后过滤，Esc 清空，↓ 进列表）
+let photoQuery = "";
+
+function initSidebarSearch() {
+  const input = document.getElementById("photo-search");
+  const box = document.getElementById("photo-search-box");
+  if (!input) return;
+  els.photoSearch = input;
+  els.photoSearchBox = box;
+  let timer = null;
+  const apply = (value) => {
+    clearTimeout(timer);
+    photoQuery = value;
+    renderSidebar();
+  };
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => apply(input.value), 120);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape" && input.value) {
+      e.preventDefault();
+      input.value = "";
+      apply("");
+    } else if (e.key === "ArrowDown") {
+      if (photoQuery !== input.value) apply(input.value);
+      const first = els.photoList && els.photoList.querySelector(".article-item:not([hidden])");
+      if (first) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  });
+}
+
 function renderSidebar() {
   if (!els.photoList) return;
-  els.photoList.innerHTML = "";
+  const query = photoQuery.trim().toLowerCase();
+  if (els.photoSearchBox) els.photoSearchBox.hidden = !state.photos.length && !query;
   if (!state.photos.length) {
+    sidebarRows.clear();
+    els.photoList.innerHTML = "";
     const li = document.createElement("li");
     li.className = "article-empty";
     li.textContent = "还没有图文";
     els.photoList.appendChild(li);
     return;
   }
-  for (const p of state.photos) {
-    const li = document.createElement("li");
-    li.className = "article-item" + (p.id === state.currentId ? " active" : "");
-    li.title = photoTitle(p);
+  els.photoList.querySelectorAll(":scope > .article-empty").forEach((n) => n.remove());
 
-    // 和长文、素材库同一个坑位：46px 方图，没封面就放「图文」图形
-    const thumb = document.createElement("span");
-    thumb.className = "article-item-thumb";
-    thumb.setAttribute("aria-hidden", "true");
-    if (p.cover) {
+  const seen = new Set();
+  let prev = null;
+  let visible = 0;
+  for (const p of state.photos) {
+    if (!p || !p.id || seen.has(p.id)) continue;
+    seen.add(p.id);
+    let row = sidebarRows.get(p.id);
+    if (!row || !row.li.isConnected) {
+      row = { li: buildSidebarItem(p.id), sig: "", cover: undefined };
+      sidebarRows.set(p.id, row);
+    }
+    fillSidebarItem(row, p);
+    row.li.classList.toggle("active", p.id === state.currentId);
+    const show = !query || photoTitle(p).toLowerCase().includes(query);
+    row.li.hidden = !show;
+    if (show) visible += 1;
+    const want = prev ? prev.nextSibling : els.photoList.firstChild;
+    if (want !== row.li) els.photoList.insertBefore(row.li, want);
+    if (show) prev = row.li;
+  }
+  for (const [id, row] of sidebarRows) {
+    if (seen.has(id)) continue;
+    row.li.remove();
+    sidebarRows.delete(id);
+  }
+  if (query && !visible) {
+    const li = document.createElement("li");
+    li.className = "article-empty";
+    li.textContent = `没有标题含「${photoQuery.trim()}」的图文`;
+    els.photoList.appendChild(li);
+  }
+}
+
+function buildSidebarItem(id) {
+  const li = document.createElement("li");
+  li.className = "article-item";
+  li.dataset.id = id;
+
+  // 和长文、素材库同一个坑位：46px 方图，没封面就放「图文」图形
+  const thumb = document.createElement("span");
+  thumb.className = "article-item-thumb";
+  thumb.setAttribute("aria-hidden", "true");
+
+  const box = document.createElement("span");
+  box.className = "article-item-text";
+  const t = document.createElement("span");
+  t.className = "article-item-title";
+  const m = document.createElement("span");
+  m.className = "article-item-meta";
+  box.append(t, m);
+
+  const del = document.createElement("button");
+  del.className = "article-del";
+  del.type = "button";
+  del.innerHTML = TRASH_ICON;
+  del.title = "删除这篇";
+  del.setAttribute("aria-label", "删除这篇");
+  del.addEventListener("click", (e) => {
+    e.stopPropagation();
+    deletePhoto(id);
+  });
+
+  li.append(thumb, box, del);
+  li.addEventListener("click", () => switchPhoto(id));
+  return li;
+}
+
+function fillSidebarItem(row, p) {
+  const title = photoTitle(p);
+  const meta = [`${p.count || 0} 张图`, formatTime(p.updatedAt)].filter(Boolean).join(" · ");
+  const sig = title + "\u0001" + meta;
+  if (row.sig !== sig) {
+    row.sig = sig;
+    row.li.title = title;
+    row.li.querySelector(".article-item-title").textContent = title;
+    row.li.querySelector(".article-item-meta").textContent = meta;
+  }
+  const cover = p.cover || null;
+  if (row.cover !== cover) {
+    row.cover = cover;
+    const thumb = row.li.querySelector(".article-item-thumb");
+    thumb.textContent = "";
+    if (cover) {
       const img = document.createElement("img");
-      img.src = p.cover;
+      img.src = cover;
       img.alt = "";
+      img.decoding = "async";
       thumb.appendChild(img);
     } else {
       thumb.innerHTML = ENTRY_ICONS.photo;
     }
-
-    const box = document.createElement("span");
-    box.className = "article-item-text";
-    const t = document.createElement("span");
-    t.className = "article-item-title";
-    t.textContent = photoTitle(p);
-    const m = document.createElement("span");
-    m.className = "article-item-meta";
-    m.textContent = [`${p.count || 0} 张图`, formatTime(p.updatedAt)].filter(Boolean).join(" · ");
-    box.append(t, m);
-
-    const del = document.createElement("button");
-    del.className = "article-del";
-    del.type = "button";
-    del.innerHTML = TRASH_ICON;
-    del.title = "删除这篇";
-    del.setAttribute("aria-label", "删除这篇");
-    del.addEventListener("click", (e) => {
-      e.stopPropagation();
-      deletePhoto(p.id);
-    });
-
-    li.append(thumb, box, del);
-    li.addEventListener("click", () => switchPhoto(p.id));
-    els.photoList.appendChild(li);
   }
 }
 
@@ -463,7 +688,7 @@ async function addFiles(fileList) {
     }
   }
   if (!prepared.length) {
-    toast("这些图片读不出来");
+    toast("这些图片读不出来", { tone: "error" });
     return;
   }
   state.images.push(...prepared);
@@ -506,26 +731,56 @@ function moveImage(from, to) {
   autosave(true);
 }
 
-function removeImage(id) {
-  const idx = state.images.findIndex((img) => img.id === id);
-  if (idx < 0) return;
-  state.images.splice(idx, 1);
+/** U16：撤销删图——放回原来的位置（期间又加了图就和新图合在一起，不超过上限） */
+function putImagesBack(docId, removed, at) {
+  if (state.currentId !== docId) {
+    toast("已经换到别的图文了，没法撤销");
+    return;
+  }
+  const have = new Set(state.images.map((img) => img.id));
+  const back = removed.filter((img) => img && !have.has(img.id));
+  if (!back.length) return;
+  const next = state.images.slice();
+  next.splice(Math.min(Math.max(0, at), next.length), 0, ...back);
+  const dropped = next.length - LIMIT.images;
+  state.images = dropped > 0 ? next.slice(0, LIMIT.images) : next;
   imagesDirty = true;
   renderGrid();
   renderPreview();
   updateCounts();
   autosave(true);
+  toast(dropped > 0 ? `已放回，超出 ${LIMIT.images} 张的 ${dropped} 张没放进来` : "已撤销删除");
+}
+
+function removeImage(id) {
+  const idx = state.images.findIndex((img) => img.id === id);
+  if (idx < 0) return;
+  const [removed] = state.images.splice(idx, 1);
+  const docId = state.currentId;
+  imagesDirty = true;
+  renderGrid();
+  renderPreview();
+  updateCounts();
+  autosave(true);
+  showUndoToast(idx === 0 ? "已删除封面图" : `已删除第 ${idx + 1} 张图`, {
+    onUndo: () => putImagesBack(docId, [removed], idx)
+  });
 }
 
 function clearImages() {
   if (!state.images.length) return;
-  if (!confirm(`清空这 ${state.images.length} 张图片？`)) return;
+  // U16：不再弹原生 confirm，清空后 5 秒内可撤销
+  const removed = state.images;
+  const docId = state.currentId;
   state.images = [];
   imagesDirty = true;
   renderGrid();
   renderPreview();
   updateCounts();
   autosave(true);
+  showUndoToast(`已清空 ${removed.length} 张图片`, {
+    onUndo: () => putImagesBack(docId, removed, 0)
+  });
 }
 
 function renderGrid() {
@@ -554,15 +809,32 @@ function renderGrid() {
       cover.className = "tile-cover";
       cover.textContent = "封面";
       tile.appendChild(cover);
+    } else {
+      // UI-98：悬停（或键盘移到这张图上）时在「封面」签的位置给一个「设为封面」，一下挪到第一张
+      const setCover = document.createElement("button");
+      setCover.type = "button";
+      setCover.className = "tile-set-cover";
+      setCover.textContent = "设为封面";
+      setCover.title = "挪到第一张，作为封面";
+      setCover.setAttribute("aria-label", `把第 ${idx + 1} 张设为封面`);
+      setCover.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setAsCover(idx);
+      });
+      tile.appendChild(setCover);
     }
 
     const actions = document.createElement("div");
     actions.className = "tile-actions";
     actions.append(
-      tileButton("←", "前移", () => moveImage(idx, idx - 1), idx === 0),
-      tileButton("→", "后移", () => moveImage(idx, idx + 1), idx === state.images.length - 1),
-      tileButton("×", "移除", () => removeImage(img.id), false, true)
+      tileButton("←", "前移", () => { moveImage(idx, idx - 1); focusTileButton(idx - 1, 0); }, idx === 0),
+      tileButton("→", "后移", () => { moveImage(idx, idx + 1); focusTileButton(idx + 1, 1); }, idx === state.images.length - 1),
+      tileButton(ICON.close, "删除", () => { removeImage(img.id); focusTileButton(idx, 2); }, false, true)
     );
+    // U11：读屏能听出是第几张；按钮名带上序号
+    tile.setAttribute("role", "group");
+    tile.setAttribute("aria-label", `第 ${idx + 1} 张图${idx === 0 ? "（封面）" : ""}`);
+    actions.querySelectorAll(".tile-btn").forEach((b) => b.setAttribute("aria-label", `${b.title}第 ${idx + 1} 张`));
     tile.appendChild(actions);
 
     grid.appendChild(tile);
@@ -580,13 +852,53 @@ function renderGrid() {
   els.btnClearImages.classList.toggle("hidden", !state.images.length);
   els.imageCount.textContent = `${state.images.length} / ${LIMIT.images}`;
   els.imageCount.classList.toggle("over", state.images.length >= LIMIT.images);
+  renderImageLimits();
+}
+
+/**
+ * UI-98：计数旁边列出各平台的张数上限（和拆成卡片同一条，photo-docs.js），
+ * X 最多 4 张、Instagram 10 张，不用等打开推送面板才知道会被截掉。没有图时不显示。
+ */
+function renderImageLimits() {
+  const box = els.imageLimits;
+  if (!box) return;
+  const n = state.images.length;
+  box.hidden = n === 0;
+  if (!n) return;
+  const html = platformLimitsHtml(n, { overTitle: (p) => `推到${p.name}时只带前 ${p.limit} 张` });
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
+
+/** UI-98：把第 idx 张挪到第一张当封面，焦点跟到新的第一张上 */
+function setAsCover(idx) {
+  if (idx <= 0 || idx >= state.images.length) return;
+  moveImage(idx, 0);
+  const first = els.imageGrid.querySelector(".image-tile");
+  const btn = first && first.querySelector(".tile-btn:not(:disabled)");
+  if (btn) btn.focus();
+  toast("已设为封面");
+}
+
+/** U11：排序 / 删除后整格重画，焦点落回同一张图的按钮（按钮不可用时换一个），没有图了就落到「添加图片」 */
+function focusTileButton(index, which) {
+  const tiles = els.imageGrid.querySelectorAll(".image-tile");
+  const tile = tiles[Math.min(index, tiles.length - 1)];
+  if (!tile) {
+    const add = els.imageGrid.querySelector(".image-add");
+    if (add) add.focus();
+    return;
+  }
+  const btns = [...tile.querySelectorAll(".tile-btn")];
+  const target = btns[which] && !btns[which].disabled ? btns[which] : btns.find((b) => !b.disabled);
+  if (target) target.focus();
 }
 
 function tileButton(text, title, onClick, disabled, danger) {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "tile-btn" + (danger ? " danger" : "");
-  btn.textContent = text;
+  if (String(text).startsWith("<svg")) btn.innerHTML = text;
+  else btn.textContent = text;
   btn.title = title;
   btn.disabled = !!disabled;
   btn.addEventListener("click", (e) => {
@@ -676,7 +988,8 @@ function renderPreview() {
   els.noteTitle.textContent = state.title.trim();
   const body = state.body.trim();
   els.noteText.innerHTML = body
-    ? escapeHtml(body).replace(/#([^\s#]+)/g, '<span class="tag">#$1</span>')
+    ? // UI-10：类名用 note-tag，别和全站的 .tag 小签撞名
+      escapeHtml(body).replace(/#([^\s#]+)/g, '<span class="note-tag">#$1</span>')
     : "";
   els.noteText.classList.toggle("hidden", !body);
 
@@ -687,33 +1000,52 @@ function renderPreview() {
 }
 
 function updateCounts() {
+  // UI-76：标题超 20 / 64、正文超 1000 都是「推的时候截掉、仍能推」→ 一律琥珀（.over）；
+  // 超过最宽的公众号贴图 64 字再加粗（.danger 在 photo.css 里也是琥珀，只是更醒目）
   const titleLen = [...state.title].length;
   els.titleCount.textContent = `${titleLen} / ${LIMIT.xhsTitle}`;
-  els.titleCount.classList.toggle("over", titleLen > LIMIT.xhsTitle && titleLen <= LIMIT.title);
+  els.titleCount.classList.toggle("over", titleLen > LIMIT.xhsTitle);
   els.titleCount.classList.toggle("danger", titleLen > LIMIT.title);
   updateTitleNote(titleLen);
 
   const bodyLen = [...state.body].length;
   els.bodyCount.textContent = `${bodyLen} / ${LIMIT.body}`;
-  els.bodyCount.classList.toggle("danger", bodyLen > LIMIT.body);
+  els.bodyCount.classList.toggle("over", bodyLen > LIMIT.body);
+  els.bodyCount.title = bodyLen > LIMIT.body ? `超出 ${bodyLen - LIMIT.body} 字，推送时只带前 ${LIMIT.body} 字` : "";
 
   els.statImages.textContent = `${state.images.length} 张图`;
   els.statChars.textContent = `${bodyLen} 字`;
+  // UI-31：还没有图文（空白页、刚清空）时只留保存状态，计数藏起来（.doc-meta.is-empty，规则在 app.css）
+  const meta = els.saveState && els.saveState.closest(".doc-meta");
+  if (meta) meta.classList.toggle("is-empty", !state.currentId && !hasPhotoDraft());
+  updateDocTitle();
 }
 
-/* 标题提示：超出小红书上限时给出说明 */
+/* 标题提示：超出小红书 / 公众号贴图上限时说明会被截断——仍能推，所以是琥珀色（UI-76） */
 function updateTitleNote(len) {
   if (!els.titleNote) return;
   if (len > LIMIT.title) {
     els.titleNote.textContent = `标题超出公众号贴图 ${LIMIT.title} 字上限，推送时会截断。`;
-    els.titleNote.style.color = "var(--danger)";
   } else if (len > LIMIT.xhsTitle) {
     els.titleNote.textContent = `超过小红书 ${LIMIT.xhsTitle} 字上限，推到小红书时会截断到 ${LIMIT.xhsTitle} 字。`;
-    els.titleNote.style.color = "var(--warn)";
   } else {
     els.titleNote.textContent = `小红书最多 ${LIMIT.xhsTitle} 字，公众号贴图可到 ${LIMIT.title} 字；Instagram / X / Facebook 没有标题字段，标题会并进正文第一行。`;
-    els.titleNote.style.color = "";
   }
+  els.titleNote.classList.toggle("is-over", len > LIMIT.xhsTitle);
+}
+
+/**
+ * UI-30：浏览器标签页标题「《标题》· 图文 · 墨川」（没起标题写《未命名图文》；还没有图文时只写「图文 · 墨川」）。
+ * 推送面板结束时会在前面加「✓ 推送完成 · 」这类前缀（push-panel.js flagFinished）：只换后半截，前缀原样留着。
+ */
+let docTitleBase = "";
+function updateDocTitle() {
+  const has = !!state.currentId || hasPhotoDraft();
+  const base = has ? `《${photoTitle({ title: state.title })}》· 图文 · 墨川` : "图文 · 墨川";
+  const cur = document.title;
+  const prefix = docTitleBase && cur.length > docTitleBase.length && cur.endsWith(docTitleBase) ? cur.slice(0, cur.length - docTitleBase.length) : "";
+  docTitleBase = base;
+  if (cur !== prefix + base) document.title = prefix + base;
 }
 
 /* ------------------------------------------------------------------ */
@@ -745,7 +1077,9 @@ function bindEvents() {
           toast
         })
       )
-      .catch((err) => toast("封面面板没能打开：" + (err && err.message ? err.message : String(err))));
+      .catch((err) =>
+        toast("封面面板没能打开：" + (err && err.message ? err.message : String(err)), { tone: "error" })
+      );
   });
   els.imageInput.addEventListener("change", (e) => {
     addFiles(e.target.files);
@@ -755,40 +1089,43 @@ function bindEvents() {
 
   els.btnNewPhoto.addEventListener("click", newPhoto);
   els.btnToggleSidebar.addEventListener("click", toggleSidebar);
+  // UI-26 / UI-42：齿轮复用已经开着的设置页，并直接打开「排版主题」
   els.btnSettings.addEventListener("click", () => {
-    window.open(chrome.runtime.getURL("app/settings.html"), "_blank");
+    openAppPage("settings.html", { hash: "themes" }).catch(() => {});
   });
 
   els.btnDownload.addEventListener("click", downloadPhoto);
-  els.btnPush.addEventListener("click", openPushModal);
-  els.btnCloseModal.addEventListener("click", closePushModal);
-  els.btnCancelPush.addEventListener("click", closePushModal);
-  els.btnStartPush.addEventListener("click", runPush);
-  els.btnToggleAll.addEventListener("click", toggleAll);
-  els.pushModal.addEventListener("click", (e) => {
-    if (e.target === els.pushModal) closePushModal();
-  });
-  els.jobFab.addEventListener("click", () => {
-    els.pushModal.classList.remove("hidden");
-    if (state.job) {
-      renderPlatformList();
-      renderJob(state.job);
-    }
-    updateFab(state.job);
-  });
+  els.btnPush.addEventListener("click", () => pushPanel().open());
+  // 推送面板的打开 / 关闭 / 全选 / 停止 / 悬浮按钮都收在 app/push-panel.js（P1-10）
+  els.btnCloseModal.addEventListener("click", () => pushPanel().close());
+  els.btnCancelPush.addEventListener("click", () => pushPanel().close());
+  // 开始 / 重试失败的 / 再推一次：由推送面板按任务状态分派（app/push-panel.js，U7）
+  els.btnStartPush.addEventListener("click", () => pushPanel().primary());
+  els.btnToggleAll.addEventListener("click", () => pushPanel().toggleAll());
 
   document.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      doSave(true);
+      // UI-21：做封面这类弹窗开着时不响应（推送面板自己开着不算，照常保存）
+      if (!modalOpen(els.pushModal)) doSave(true);
     }
     if (mod && e.key === "Enter") {
       e.preventDefault();
-      if (!els.pushModal.classList.contains("hidden")) runPush();
-      else openPushModal();
+      // UI-21：别的弹窗开着时 ⌘Enter 不在下层开推送面板、不抢焦点
+      if (modalOpen(els.pushModal)) return;
+      // 任务刚结束时 ⌘Enter 不重推（U7）
+      if (!els.pushModal.classList.contains("hidden")) pushPanel().primary({ keyboard: true });
+      else pushPanel().open();
     }
-    if (e.key === "Escape" && !els.pushModal.classList.contains("hidden")) closePushModal();
+    // UI-21：上面还叠着确认框 / 预览时，Esc 先关那一层
+    if (e.key === "Escape" && !els.pushModal.classList.contains("hidden") && !overlayOpen()) pushPanel().close();
+    // UI-32：⌘\ 开关图文列表（和长文一样）；有弹窗开着时不响应
+    if (isModKey(e) && !e.altKey && !e.shiftKey && (e.code === "Backslash" || e.key === "\\")) {
+      if (e.isComposing || modalOpen()) return;
+      e.preventDefault();
+      toggleSidebar();
+    }
   });
 
   window.addEventListener("dragover", (e) => e.preventDefault());
@@ -803,16 +1140,26 @@ function bindEvents() {
     e.preventDefault();
     addFiles(files);
   });
-  window.addEventListener("beforeunload", () => {
-    clearTimeout(saveTimer);
-    doSave(false);
+  // UI-34：离开保护和长文同一套——关页 / 刷新 / 切走时立刻开存，还有没落盘的改动时让浏览器问一句，
+  // 点左上角「墨川」回首页前先等保存写完（app/leave-guard.js）
+  initLeaveGuards({
+    isDirty: () => isPhotoDirty() || saving || saveQueued,
+    flush: flushSave
   });
+
+  // UI-32：按钮提示里写出快捷键（Mac 写 ⌘，Windows 写 Ctrl+）
+  const listKey = platformKey("⌘\\");
+  els.btnToggleSidebar.title = `显示 / 隐藏图文列表（${listKey}）`;
+  els.btnToggleSidebar.setAttribute("aria-keyshortcuts", isMac ? "Meta+Backslash" : "Control+Backslash");
+  els.btnPush.title = `推送到草稿（${platformKey("⌘Enter")}）`;
+  els.btnPush.setAttribute("aria-keyshortcuts", isMac ? "Meta+Enter" : "Control+Enter");
 
   bindGridDrag();
 }
 
 function toggleSidebar() {
-  if (window.innerWidth <= 1080) {
+  if (sidebarDrawer && sidebarDrawer.toggle()) return;
+  if (!sidebarDrawer && window.innerWidth <= 1080) {
     els.workspace.classList.toggle("sidebar-open");
     return;
   }
@@ -834,66 +1181,309 @@ function hasPhotoDraft() {
   return !!(state.title.trim() || state.body.trim() || state.images.length);
 }
 
-/** 清空后第一次输入才建图文，避免清理完又立刻冒出一条空稿 */
+/**
+ * 清空后第一次输入才建图文，避免清理完又立刻冒出一条空稿。
+ * 只有用户真的输入过（draftIntent）才建；建到一半页面被清空 / 删除 / 切走（clearEpoch 变了）
+ * 就撤掉这篇刚建的稿，绝不让它变成列表里的空白项。
+ */
 async function ensureCurrentPhoto(startedAt) {
   if (state.currentId) return state.currentId;
+  if (!draftIntent || !hasPhotoDraft()) return null;
   if (wipedSince(startedAt, "photos")) return null;
 
+  const epoch = clearEpoch;
   const id = newPhotoId();
   const now = Date.now();
-  await saveDoc({ ...state.meta, title: state.title, body: state.body, updatedAt: now }, PHOTO_PREFIX + id);
-  if (state.images.length) await saveDoc(state.images, IMAGES_PREFIX + id);
-  if (wipedSince(startedAt, "photos")) {
+
+  async function dropDraft() {
     await deleteDoc(PHOTO_PREFIX + id).catch(() => {});
     await deleteDoc(IMAGES_PREFIX + id).catch(() => {});
+    if (state.currentId === id) state.currentId = null;
+    if (Array.isArray(state.photos)) state.photos = state.photos.filter((p) => p.id !== id);
+    renderSidebar();
+  }
+
+  await saveDoc({ ...state.meta, title: state.title, body: state.body, updatedAt: now }, PHOTO_PREFIX + id);
+  if (state.images.length) await saveDoc(state.images, IMAGES_PREFIX + id);
+  if (wipedSince(startedAt, "photos") || (epoch !== clearEpoch && !hasPhotoDraft())) {
+    await dropDraft();
     return null;
   }
 
   state.currentId = id;
   imagesDirty = false;
-  state.photos.unshift({
-    id,
-    title: photoTitle({ title: state.title }),
-    updatedAt: now,
-    count: state.images.length,
-    cover: null
-  });
-  await saveDoc(state.photos, INDEX_KEY);
+  const list = await upsertPhotoEntry(
+    { id, title: photoTitle({ title: state.title }), updatedAt: now, count: state.images.length, cover: null },
+    { front: true }
+  );
+  if (epoch !== clearEpoch && !hasPhotoDraft()) {
+    await removePhotoEntry(id).catch(() => {});
+    await dropDraft();
+    return null;
+  }
+  state.photos = list;
+  syncSend("created", id);
   localStorage.setItem(LAST_KEY, id);
   return id;
 }
 
-function resetAfterWipe() {
+/** 清空编辑器里的这篇（不动列表和落库）：删除最后一篇、清空数据、开新稿都用它 */
+function clearEditor() {
   clearTimeout(saveTimer);
+  draftIntent = false;
+  clearEpoch += 1;
   state.currentId = null;
   state.title = "";
   state.body = "";
   state.images = [];
-  state.photos = [];
   state.meta = {};
   renderDocSource();
   imagesDirty = false;
+  markPhotoClean();
+  coverMemo = { id: null, firstId: null, cover: null };
   els.titleInput.value = "";
   els.bodyInput.value = "";
   renderGrid();
   renderPreview();
   updateCounts();
-  renderSidebar();
-  setSaveState("已清空");
   localStorage.removeItem(LAST_KEY);
 }
 
+/** 没有图文时的空白编辑器：不落库，等用户点「新建」或有内容时再建 */
+function showEmptyPhoto(statusText = "还没有图文") {
+  clearEditor();
+  state.photos = [];
+  renderSidebar();
+  setSaveState("idle", statusText);
+}
+
+/** 有图文、但用户从弹窗点了「发图文」：列表留着，编辑器先空着，第一次输入才建新稿 */
+function beginNewDraft(statusText = "新图文") {
+  clearEditor();
+  renderSidebar();
+  setSaveState("idle", statusText);
+}
+
 function initWipeSync() {
+  // 回到这个窗口时重读一次索引：别的窗口新建 / 删除 / 恢复过，侧栏跟上（R2）
+  window.addEventListener("focus", () => schedulePhotoListRefresh());
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) schedulePhotoListRefresh();
+  });
   if (!syncChannel) return;
   syncChannel.addEventListener("message", (e) => {
     const msg = e.data;
-    if (!msg || msg.type !== "wiped") return;
-    if (msg.scope === "photos" || msg.scope === "all") resetAfterWipe();
+    if (!msg || typeof msg !== "object") return;
+    if (msg.type === "wiped") {
+      if (msg.scope === "photos" || msg.scope === "all") showEmptyPhoto("已清空");
+      return;
+    }
+    if (msg.from && msg.from === PAGE_ID) return;
+    if (!isPhotoListMessage(msg)) return;
+    onRemotePhotoChange(msg);
   });
 }
 
+/* ---------------- 跨窗口：别的页面改了图文 ---------------- */
+
+// 本页编辑计数：autosave 加一，存完记下存到哪一次；不相等就是有没存的修改
+let photoEditSeq = 0;
+let photoSavedSeq = 0;
+// 别的窗口删掉的图文：正在保存的那一轮别再把它写回索引
+const remoteDeleted = new Set();
+let remoteWarnAt = 0;
+
+function markPhotoClean() {
+  photoSavedSeq = photoEditSeq;
+}
+
+function isPhotoDirty() {
+  return photoEditSeq !== photoSavedSeq || imagesDirty;
+}
+
+function syncSend(type, id, extra = {}) {
+  if (!syncChannel) return;
+  try {
+    // 不带 articles、也不带整份列表：长文页会把 articles 当成长文列表，接收方自己重读索引
+    syncChannel.postMessage({ ...extra, type, kind: "photo", id: id || null, from: PAGE_ID });
+  } catch (e) {
+    /* 页面正在关闭时可能抛错，忽略 */
+  }
+}
+
+let listRefreshTimer = null;
+let listRefreshAdopt = false;
+function schedulePhotoListRefresh({ adopt = false } = {}) {
+  if (adopt) listRefreshAdopt = true;
+  clearTimeout(listRefreshTimer);
+  listRefreshTimer = setTimeout(() => {
+    const wantAdopt = listRefreshAdopt;
+    listRefreshAdopt = false;
+    refreshPhotoList({ adopt: wantAdopt }).catch(() => {});
+  }, 160);
+}
+
+async function onRemotePhotoChange(msg) {
+  // U16：别的窗口撤销了删除，这篇又回来了
+  if (msg.type === "created" && msg.id) remoteDeleted.delete(msg.id);
+  if (msg.type === "deleted" && msg.id) {
+    remoteDeleted.add(msg.id);
+    if (msg.id === state.currentId) await leaveRemovedPhoto("这篇图文已在别的窗口删除");
+  } else if (msg.type === "saved" && msg.id && msg.id === state.currentId) {
+    if (isPhotoDirty() || saving || switching) {
+      const now = Date.now();
+      if (isPhotoDirty() && now - remoteWarnAt > 8000) {
+        remoteWarnAt = now;
+        toast("另一个窗口刚保存了这篇图文，你这边还有未保存的修改");
+      }
+    } else {
+      await adoptRemotePhoto(msg.id, { images: msg.images !== false });
+    }
+  }
+  // 备份恢复可能整篇替换了当前这篇：没改动就重读
+  schedulePhotoListRefresh({ adopt: msg.type === "restored" });
+}
+
+/** 重读索引并增量刷新侧栏；当前这篇不在索引里时区分「被删了」和「被旧页面覆盖掉了」 */
+async function refreshPhotoList({ adopt = false } = {}) {
+  const list = await readPhotoIndex();
+  if (!state.currentId) {
+    state.photos = list;
+    renderSidebar();
+    return;
+  }
+  const id = state.currentId;
+  if (!list.some((p) => p.id === id)) {
+    const doc = await loadDoc(PHOTO_PREFIX + id).catch(() => null);
+    if (state.currentId !== id) return;
+    // 另一篇标签页可能刚把它移进「最近删除」：库里还有正文，但列表里没有它，
+    // 不能当成「索引丢了」补回来（旧代码在这个时间差里会把它复活）
+    const trashed = doc ? (await trashedPhotoIds().catch(() => new Set())).has(id) : false;
+    if (state.currentId !== id) return;
+    if (!doc || trashed || remoteDeleted.has(id)) {
+      remoteDeleted.add(id);
+      state.photos = list;
+      await leaveRemovedPhoto(hasPhotoDraft() ? "这篇图文已在别的窗口删除" : "");
+      return;
+    }
+    // 文稿还在库里、索引里却没有：多半是旧版本页面整份写回过，把自己补回去
+    state.photos = await upsertPhotoEntry(currentIndexEntry(Date.now(), coverMemo.id === id ? coverMemo.cover : null));
+    renderSidebar();
+    return;
+  }
+  state.photos = list;
+  renderSidebar();
+  if (adopt && !isPhotoDirty() && !saving && !switching) await adoptRemotePhoto(id, { images: true });
+}
+
+/** 当前这篇在别处没了：不保存、直接换到下一篇 */
+async function leaveRemovedPhoto(message) {
+  clearTimeout(saveTimer);
+  imagesDirty = false;
+  markPhotoClean();
+  state.currentId = null;
+  state.photos = state.photos.filter((p) => !remoteDeleted.has(p.id));
+  const next = state.photos[0];
+  if (next) await openPhoto(next.id, { flush: false });
+  else showEmptyPhoto();
+  renderSidebar();
+  if (message) toast(message);
+}
+
+/** 同一篇在别的窗口保存过、本页没有改动：把库里的版本读进来 */
+async function adoptRemotePhoto(id, { images = true } = {}) {
+  const doc = await loadDoc(PHOTO_PREFIX + id).catch(() => null);
+  if (!doc || state.currentId !== id || isPhotoDirty() || saving) return;
+  let list = state.images;
+  if (images) {
+    list = (await loadDoc(IMAGES_PREFIX + id).catch(() => null)) || [];
+    if (state.currentId !== id || isPhotoDirty() || saving) return;
+  }
+  const title = doc.title || "";
+  const body = doc.body || "";
+  const sameImages = list === state.images;
+  if (title === state.title && body === state.body && sameImages) return;
+  state.title = title;
+  state.body = body;
+  state.meta = docMeta(doc);
+  if (!sameImages) {
+    state.images = list;
+    imagesDirty = false;
+    renderGrid();
+  }
+  markPhotoClean();
+  // 首图可能换了，侧栏里那张小封面以对方存的为准；本页下次保存时再按首图重算
+  if (!sameImages) coverMemo = { id: null, firstId: null, cover: undefined };
+  if (els.titleInput.value !== title) els.titleInput.value = title;
+  if (els.bodyInput.value !== body) els.bodyInput.value = body;
+  renderDocSource();
+  renderPreview();
+  updateCounts();
+  setSaveState("saved", "已同步其他窗口");
+}
+
+/* ---------------- 列表里的小封面：只在首图变了时重算（R12） ---------------- */
+
+let coverMemo = { id: null, firstId: null, cover: null };
+
+/** 打开一篇时记下索引里现成的封面，首图没变就一直复用 */
+function rememberCover(id) {
+  const entry = state.photos.find((p) => p.id === id);
+  const first = state.images[0];
+  coverMemo = {
+    id,
+    firstId: first ? first.id : null,
+    // 有图却没有现成封面（新建 / 采集转来的）：留 undefined，下次保存时补算
+    cover: entry && (entry.cover || !first) ? entry.cover || null : undefined
+  };
+}
+
+async function currentCover(id) {
+  const first = state.images[0];
+  const firstId = first ? first.id : null;
+  if (coverMemo.id === id && coverMemo.firstId === firstId && coverMemo.cover !== undefined) return coverMemo.cover;
+  const cover = first ? await makeCover(state.images) : null;
+  coverMemo = { id, firstId, cover };
+  return cover;
+}
+
+function currentIndexEntry(now, cover) {
+  const entry = {
+    id: state.currentId,
+    title: photoTitle({ title: state.title }),
+    updatedAt: now,
+    count: state.images.length
+  };
+  if (cover !== undefined) entry.cover = cover;
+  return entry;
+}
+
+// 只改了正文时索引里只有 updatedAt 在变：30 秒内不重复整条写回（R12），标题 / 张数 / 封面变了立刻写
+const INDEX_TOUCH_MS = 30000;
+let indexWrittenAt = { id: null, at: 0 };
+
+async function writeIndexEntry(id, now, cover) {
+  // 别的窗口刚把它移到最近删除：这一轮别把它写回索引（正文和图片留在库里，回收站里还能恢复）
+  if (remoteDeleted.has(id)) return;
+  if (state.currentId !== id) return;
+  const entry = { id, title: photoTitle({ title: state.title }), updatedAt: now, count: state.images.length, cover };
+  const old = state.photos.find((p) => p.id === id);
+  const same =
+    old &&
+    old.title === entry.title &&
+    (old.count || 0) === entry.count &&
+    (old.cover || null) === (cover || null) &&
+    indexWrittenAt.id === id &&
+    now - indexWrittenAt.at < INDEX_TOUCH_MS;
+  if (same) return;
+  state.photos = await upsertPhotoEntry(entry);
+  indexWrittenAt = { id, at: now };
+}
+
 function autosave(now = false) {
-  setSaveState("未保存");
+  if (!state.currentId && hasPhotoDraft()) draftIntent = true;
+  photoEditSeq += 1;
+  setSaveState("dirty");
   clearTimeout(saveTimer);
   if (now) doSave(false);
   else saveTimer = setTimeout(() => doSave(false), 1200);
@@ -919,41 +1509,48 @@ async function makeCover(images) {
 
 async function doSave(manual) {
   if (!state.currentId && !hasPhotoDraft()) return;
+  // 没改动就不写：关页 / 切换时别拿本页内存里的旧稿盖掉别的窗口刚存的版本（R2）
+  if (!manual && !isPhotoDirty()) return;
   if (saving) {
     saveQueued = true;
     return;
   }
   saving = true;
+  const saveSeq = photoEditSeq;
   const startedAt = Date.now();
-  setSaveState("保存中…");
+  setSaveState("saving");
   try {
     if (!state.currentId) await ensureCurrentPhoto(startedAt);
     if (!state.currentId) return;
     if (wipedSince(startedAt, "photos")) return;
 
     const id = state.currentId;
+    const imagesChanged = imagesDirty;
     const now = Date.now();
     // 先铺 state.meta：source / sample / own 等字段原样保留
     await saveDoc({ ...state.meta, title: state.title, body: state.body, updatedAt: now }, PHOTO_PREFIX + id);
     if (imagesDirty) {
+      // R4：写图期间又加 / 删 / 排了图，标记不能清，排队的那一轮还要再写一次
+      const snapshot = state.images.slice();
       await saveDoc(state.images, IMAGES_PREFIX + id);
-      imagesDirty = false;
+      if (state.images.length === snapshot.length && state.images.every((img, i) => img === snapshot[i])) {
+        imagesDirty = false;
+      }
     }
-    const cover = await makeCover(state.images);
-    const entry = state.photos.find((p) => p.id === id);
-    if (entry) {
-      entry.title = photoTitle({ title: state.title });
-      entry.updatedAt = now;
-      entry.count = state.images.length;
-      entry.cover = cover;
-    }
-    await saveDoc(state.photos, INDEX_KEY);
+    // 封面只在首图变了时重算；索引只改自己这一条（R2 / R12）
+    const cover = await currentCover(id);
+    await writeIndexEntry(id, now, cover);
+    syncSend("saved", id, { images: imagesChanged, updatedAt: now });
     renderSidebar();
-    const t = new Date();
-    setSaveState(`已保存 ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`);
-    if (manual) toast("已保存");
+    photoSavedSeq = Math.max(photoSavedSeq, saveSeq);
+    setSaveState("saved", "", { at: Date.now() });
+    if (manual) toast("已保存", { tone: "success" });
   } catch (e) {
-    setSaveState("保存失败");
+    // R11：磁盘满等写入失败要说清楚，docDirty 保持 true，下次还会再存。
+    // 配额类下面另弹一句带出路的提示；其他失败由 paintSaveState 弹一次报错 toast（UI-25）
+    const quota = isQuotaError(e);
+    setSaveState("error", saveErrorText(e), { detail: e && e.message ? String(e.message) : "", toastOnError: !quota });
+    if (quota) toast("磁盘空间不足，这次没保存上。先到设置里清理一些素材再试", { tone: "error" });
   } finally {
     saving = false;
     if (saveQueued) {
@@ -973,8 +1570,15 @@ async function flushSave() {
   }
 }
 
-function setSaveState(text) {
-  els.saveState.textContent = text;
+/**
+ * 顶栏保存状态（UI-25）：和长文共用 paintSaveState，一次写好文字、data-state、title。
+ * 窄屏下只剩一个小圆点（app.css「保存状态」，长文、图文共用）：颜色看 data-state，文字在 title 里。
+ * @param {"opened"|"dirty"|"saving"|"saved"|"error"|"idle"} kind
+ * @param {string} [text] 覆盖默认文字（「新图文」「已同步其他窗口」「磁盘空间不足，保存失败」）
+ * @param {object} [opts] 见 paintSaveState
+ */
+function setSaveState(kind, text, opts) {
+  paintSaveState(els.saveState, kind, text, opts);
 }
 
 /* ------------------------------------------------------------------ */
@@ -993,7 +1597,7 @@ async function downloadPhoto() {
     const res = await exportPhotoZip({ title: state.title, body: state.body, images: state.images });
     toast(`已下载 ${res.folder}.zip · 图文 + ${res.images} 张图`);
   } catch (e) {
-    toast("打包失败：" + (e && e.message ? e.message : e));
+    toast("打包失败：" + (e && e.message ? e.message : e), { tone: "error" });
   } finally {
     els.btnDownload.disabled = false;
   }
@@ -1024,12 +1628,14 @@ function renderPlatformList() {
   els.platformList.innerHTML = "";
   PLATFORMS.forEach((p) => {
     const li = document.createElement("li");
-    li.className = "platform-item" + (state.selection[p.id] ? " checked" : "");
+    li.className = "platform-item" + (state.selection[p.id] ? " checked" : "") + (state.running ? " is-disabled" : "");
     li.dataset.id = p.id;
 
     const cb = document.createElement("input");
     cb.type = "checkbox";
     cb.checked = !!state.selection[p.id];
+    // UI-74：推送中锁住列表
+    cb.disabled = !!state.running;
 
     const tint = PLATFORM_TINT[p.id] || {};
     // 同长文页：优先官方图标，找不到图形才退回首字
@@ -1077,9 +1683,13 @@ function renderPlatformList() {
 
 function updateSummary() {
   const count = PLATFORMS.filter((p) => state.selection[p.id]).length;
-  els.pushSummary.textContent = count ? `已选 ${count} 个平台` : "至少选一个平台";
-  els.btnStartPush.disabled = count === 0 || state.running;
+  // P1-5：结束后改勾选只更新主按钮，不覆盖结束文案
+  if (!(state.job && isJobFresh(state.job) && !state.running)) {
+    els.pushSummary.textContent = count ? `已选 ${count} 个平台` : "至少选一个平台";
+  }
   pushOptionsUi().sync();
+  if (pushPanelCtl) pushPanelCtl.refreshSelection();
+  else els.btnStartPush.disabled = count === 0 || state.running;
 }
 
 /* 推送面板里的分平台选项：标题上限/短标题、公众号贴图的导流自查（app/push-options.js） */
@@ -1094,43 +1704,58 @@ function pushOptionsUi() {
       names: Object.fromEntries(PLATFORMS.map((p) => [p.id, p.name])),
       scan: {
         wechat_photo: () => ({ text: `${state.title}\n${state.body}` })
-      }
+      },
+      // U9：每个平台会截掉多少张图、多少字（app/photo-clip.js），X 可以填短文案
+      decorate: (extra, id) =>
+        decoratePhotoClip(extra, id, {
+          getTitle: () => state.title.trim() || "未命名图文",
+          getBody: () => state.body,
+          getImageCount: () => state.images.length,
+          getDocId: () => state.currentId,
+          names: Object.fromEntries(PLATFORMS.map((p) => [p.id, p.name]))
+        })
     });
   }
   return pushOptions;
 }
 
-function toggleAll() {
-  const allOn = PLATFORMS.every((p) => state.selection[p.id]);
-  PLATFORMS.forEach((p) => (state.selection[p.id] = !allOn));
-  persistSelection();
-  renderPlatformList();
+/* 推送任务控制：停止 / 只重试失败的 / 登录检查 / 只显示本篇的任务 / 推送记录 / 键盘与读屏（app/push-panel.js） */
+let pushPanelCtl = null;
+function pushPanel() {
+  if (!pushPanelCtl) {
+    pushPanelCtl = createPushPanel({
+      page: "photo",
+      els,
+      state,
+      platforms: PLATFORMS,
+      getDoc: () => ({ id: state.currentId, title: state.title.trim() || "未命名图文" }),
+      getRawTitle: () => state.title,
+      getSelected: () => PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id),
+      setSelected: (id, on) => {
+        state.selection[id] = on;
+      },
+      persistSelection: () => persistSelection(),
+      renderPlatformList: () => renderPlatformList(),
+      validateOpen: () => {
+        if (!state.images.length) return "图文至少要有一张图片";
+        if (!state.body.trim() && !state.title.trim()) return "写点标题或正文再推";
+        return "";
+      },
+      isFresh: isJobFresh,
+      runPush: (opts) => runPush(opts),
+      // 切换文稿后按新文稿重画任务（返回 false 表示没有可显示的任务）
+      rerender: () => {
+        if (!state.job || !isJobFresh(state.job)) return false;
+        pushPanelCtl.render(state.job);
+        return true;
+      },
+      toast
+    });
+  }
+  return pushPanelCtl;
 }
 
-function openPushModal() {
-  if (!state.images.length) {
-    toast("图文至少要有一张图片");
-    return;
-  }
-  if (!state.body.trim() && !state.title.trim()) {
-    toast("写点标题或正文再推");
-    return;
-  }
-  renderPlatformList();
-  els.pushModal.classList.remove("hidden");
-  if (state.job && isJobFresh(state.job)) {
-    els.pushProgress.classList.remove("hidden");
-    renderJob(state.job);
-  }
-  updateFab(state.job);
-}
-
-function closePushModal() {
-  els.pushModal.classList.add("hidden");
-  if (state.job && isJobFresh(state.job)) updateFab(state.job);
-}
-
-function buildPayload() {
+function buildPayload(ids = null) {
   const images = state.images.map((img) => ({
     id: img.id,
     filename: img.filename,
@@ -1143,210 +1768,91 @@ function buildPayload() {
     images
   };
   // 分平台短标题（只有主标题在该平台超长、且填了短标题时才有）；后台推每个平台前合并
+  // 只重试部分平台时（U7）按这次真正要推的平台出变体
+  const selected = Array.isArray(ids) ? ids : PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id);
   const variants = buildPushVariants({
-    selected: PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id),
+    selected,
     title: payload.title,
     docId: state.currentId
   });
-  if (variants) payload.variants = variants;
+  // X 的短文案（全文超 280 字且填了才有，photo-clip.js）
+  const merged = photoTextVariants(variants, {
+    selected,
+    docId: state.currentId,
+    title: payload.title,
+    body: state.body
+  });
+  if (merged) payload.variants = merged;
   return payload;
 }
 
-function setStatus(id, cls, text, detail) {
-  const li = els.platformList.querySelector(`.platform-item[data-id="${id}"]`);
-  if (!li) return;
-  const el = li.querySelector('[data-role="status"]');
-  el.className = "platform-status " + (cls || "");
-  el.textContent = "";
-  if (cls === "running") {
-    const spinner = document.createElement("span");
-    spinner.className = "spinner";
-    el.appendChild(spinner);
-  }
-  el.appendChild(document.createTextNode(text));
-  el.title = detail || text;
-}
-
-async function runPush() {
+let pushPreparing = false;
+async function runPush(opts = {}) {
   if (state.running) {
     const stale = !state.jobSeenAt || Date.now() - state.jobSeenAt > 20000;
     if (!stale) return;
     state.running = false;
   }
-  const chosen = PLATFORMS.filter((p) => state.selection[p.id]);
+  let chosen = Array.isArray(opts.only)
+    ? PLATFORMS.filter((p) => opts.only.includes(p.id))
+    : PLATFORMS.filter((p) => state.selection[p.id]);
   if (!chosen.length) {
-    toast("先选一个平台");
+    toast("先选一个平台", { tone: "error" });
     return;
   }
   if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) {
-    toast("请在浏览器插件环境里使用推送功能");
+    toast("请在浏览器插件环境里使用推送功能", { tone: "error" });
     return;
   }
-  const payload = buildPayload();
+  // U4：先看登录态，没登录的平台问一句（跳过 / 仍然推 / 先去登录）
+  if (pushPreparing) return;
+  pushPreparing = true;
+  let allowed = null;
+  try {
+    allowed = await pushPanel().beforeStart(chosen.map((p) => p.id));
+  } finally {
+    pushPreparing = false;
+  }
+  if (!allowed || !allowed.length) return;
+  chosen = chosen.filter((p) => allowed.includes(p.id));
+
+  const payload = buildPayload(chosen.map((p) => p.id));
   els.btnStartPush.disabled = true;
   els.btnStartPush.textContent = "启动中…";
+  // 等后台回执期间 ⌘Enter 再按也不重复起任务
+  pushPreparing = true;
   try {
-    const res = await startPushJob(chosen.map((p) => p.id), payload);
+    // U5：任务记下推的是哪篇；U7：retryOf 让其余平台的回执带进新任务
+    const res = await startPushJob(chosen.map((p) => p.id), payload, {
+      doc: pushPanel().docMeta(),
+      retryOf: opts.retryOf || null
+    });
     if (!res || !res.ok) {
-      els.btnStartPush.disabled = false;
-      els.btnStartPush.textContent = "开始推送";
-      toast((res && res.error) || "任务启动失败");
+      resetPushButton();
+      toast((res && res.error) || "任务启动失败", { tone: "error" });
       return;
     }
     state.job = res.job;
     state.jobSeenAt = Date.now();
-    startJobView(res.job);
+    pushPanel().render(res.job);
+    pushPanel().onStarted(res);
   } catch (e) {
-    els.btnStartPush.disabled = false;
-    els.btnStartPush.textContent = "开始推送";
-    toast(String(e.message || e));
+    resetPushButton();
+    toast(String(e.message || e), { tone: "error" });
+  } finally {
+    pushPreparing = false;
   }
 }
 
-/* ---------------- 任务进度 ---------------- */
-
-let jobTicker = null;
-
-function isJobFresh(job) {
-  if (!job) return false;
-  if (job.status === "running") return true;
-  return job.finishedAt && Date.now() - job.finishedAt < 10 * 60 * 1000;
+/** 没推起来：按钮回到推之前的样子（上一次的结果还在就照它重画） */
+function resetPushButton() {
+  els.btnStartPush.disabled = false;
+  els.btnStartPush.textContent = "开始推送";
+  if (state.job && isJobFresh(state.job) && state.job.status !== "running") pushPanel().render(state.job);
+  else pushPanel().reset();
 }
 
-function jobDoneCount(job) {
-  return job.platforms.filter((p) => p.status === "done" || p.status === "error").length;
-}
-
-// 进度条只许往前走：切回窗口时旧消息可能后到，直接渲染会让 bar 往回缩
-const trackJobFraction = createFractionTracker();
-
-function setBarWidth(frac) {
-  const pct = Math.max(0, Math.min(100, frac * 100));
-  els.pushBarFill.style.width = `${pct.toFixed(1)}%`;
-  els.pushProgressLabel.textContent = `${Math.round(pct)}%`;
-}
-
-function startJobView(job) {
-  job.platforms.forEach((p) => setStatus(p.id, "idle", "排队中"));
-  els.pushProgress.classList.remove("hidden");
-  setBarWidth(0);
-  renderJob(job);
-}
-
-function renderJob(job) {
-  if (!job) return;
-  state.job = job;
-  state.running = job.status === "running";
-  const total = job.platforms.length || 1;
-  const done = jobDoneCount(job);
-  const frac = trackJobFraction(job);
-
-  els.pushProgress.classList.remove("hidden");
-  setBarWidth(frac);
-
-  const jobIds = new Set(job.platforms.map((p) => p.id));
-  for (const platform of PLATFORMS) {
-    if (!jobIds.has(platform.id)) setStatus(platform.id, "idle", "");
-  }
-
-  for (const p of job.platforms) {
-    if (p.status === "running") {
-      const secs = Math.max(0, Math.round((Date.now() - (p.startedAt || Date.now())) / 1000));
-      setStatus(p.id, "running", `${p.label || "处理中"} · ${secs}s`);
-    } else if (p.status === "done") {
-      setStatus(p.id, "done", "已填入草稿", p.message || "");
-    } else if (p.status === "error") {
-      setStatus(p.id, "error", p.message || "写入失败");
-    } else if (p.status === "queued") {
-      setStatus(p.id, "idle", "排队中");
-    }
-  }
-
-  updateFab(job);
-
-  // 结果页：平台行的点击回执 + 完成清单 / 失败诊断（app/push-result.js）
-  renderPushResult(job, {
-    list: els.platformList,
-    box: document.getElementById("push-result"),
-    platformIds: PLATFORMS.map((p) => p.id),
-    page: "photo"
-  });
-
-  if (job.status === "running") {
-    els.btnStartPush.textContent = `推送中 ${done}/${total}`;
-    els.btnStartPush.disabled = true;
-    els.pushSummary.textContent = `正在推送第 ${Math.min(done + 1, total)} / ${total} 个平台（${Math.round(frac * 100)}%）`;
-    if (!jobTicker) {
-      jobTicker = setInterval(() => {
-        if (state.job && state.job.status === "running") renderJob(state.job);
-        else {
-          clearInterval(jobTicker);
-          jobTicker = null;
-        }
-      }, 1000);
-    }
-  } else {
-    const okCount = job.platforms.filter((p) => p.status === "done").length;
-    const failCount = job.platforms.filter((p) => p.status === "error").length;
-    els.btnStartPush.textContent = "再次推送";
-    els.btnStartPush.disabled = false;
-    els.pushSummary.textContent =
-      job.status === "stopped"
-        ? "已停止；已推送的内容仍留在各平台草稿里"
-        : `完成 ${okCount} 个${failCount ? `，失败 ${failCount} 个` : ""}；页面已停在草稿状态`;
-    if (jobTicker) {
-      clearInterval(jobTicker);
-      jobTicker = null;
-    }
-  }
-}
-
-function updateFab(job) {
-  if (!els.jobFab) return;
-  const modalOpen = !els.pushModal.classList.contains("hidden");
-  if (!job || !isJobFresh(job) || modalOpen) {
-    els.jobFab.classList.add("hidden");
-    return;
-  }
-  const total = job.platforms.length || 1;
-  const okCount = job.platforms.filter((p) => p.status === "done").length;
-  const failCount = job.platforms.filter((p) => p.status === "error").length;
-  const runningP = job.platforms.find((p) => p.status === "running");
-  const running = job.status === "running";
-
-  els.jobFab.classList.remove("hidden");
-  els.jobFab.classList.toggle("done", !running && failCount === 0);
-  els.jobFab.classList.toggle("error", !running && failCount > 0);
-
-  if (running) {
-    const pct = Math.round(jobFraction(job) * 100);
-    const label = runningP && runningP.label ? ` · ${runningP.label}` : "";
-    els.jobFabText.textContent = `推送中 ${pct}%${label}`;
-  } else {
-    els.jobFabText.textContent = `推送结束 · 成功 ${okCount}/${total}${failCount ? `，失败 ${failCount}` : ""}`;
-  }
-}
-
-async function restoreJob() {
-  if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
-  const res = await chrome.runtime.sendMessage({ type: "inkstream:get-job" }).catch(() => null);
-  if (!res || !res.ok || !isJobFresh(res.job)) return;
-  state.job = res.job;
-  renderPlatformList();
-  renderJob(res.job);
-}
-
-/* ------------------------------------------------------------------ */
-/* 提示                                                                */
-/* ------------------------------------------------------------------ */
-
-let toastTimer = null;
-function toast(text) {
-  els.toast.textContent = text;
-  els.toast.classList.remove("hidden");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => els.toast.classList.add("hidden"), 3200);
-}
+/* 提示：toast 来自 delete-undo.js 的 pageToast（UI-19，和撤销条排在同一个队列里，不再各自计时互相收掉） */
 
 /* 调试钩子 */
 window.__inkstreamPhoto = {

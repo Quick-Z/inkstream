@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — 富文本编辑层
+ * 墨川 — 富文本编辑层
  *
  * Markdown 始终是唯一的数据格式，这个模块只做两件事：
  *   1. Markdown → 可编辑的块结构（标题真的变大、加粗真的变粗）
@@ -11,7 +11,7 @@
 
 const IMG_SCHEME = "inkstream-img:";
 
-import { underlinePlugin } from "../shared/underline.js";
+import { useInkstreamSyntax, calloutLabel, calloutType } from "../shared/md-syntax.js";
 
 const md = window.markdownit({
   html: false,
@@ -19,7 +19,8 @@ const md = window.markdownit({
   breaks: false,
   typographer: false
 });
-md.use(underlinePlugin);
+// 墨川私有语法（下划线等）统一在 shared/md-syntax.js 注册
+useInkstreamSyntax(md);
 
 /* ------------------------------------------------------------------ */
 /* 图片索引                                                            */
@@ -98,14 +99,33 @@ export function editorHtmlFromMarkdown(markdown, images) {
     if (cls) pre.setAttribute("data-lang", cls.slice("language-".length));
   });
 
-  // 待办：markdown-it 不认 GFM 任务列表，这里把 "- [ ] xxx" 还原成勾选框
-  box.querySelectorAll("li").forEach((li) => {
-    const m = (li.textContent || "").match(/^\[([ xX])\]\s+([\s\S]*)$/);
-    if (!m) return;
-    li.setAttribute("data-checked", m[1].toLowerCase() === "x" ? "true" : "false");
-    const walker = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
-    const first = walker.nextNode();
-    if (first) first.nodeValue = first.nodeValue.replace(/^\[[ xX]\]\s+/, "");
+  // P1-7：列对齐记到 data-align 上（编辑区套主题样式时 style 会被整个换掉）；
+  // 单元格里只能是一行：旧稿里的 <br>（含字面的 "<br>"）规整成空格，免得往返出差异
+  box.querySelectorAll("th, td").forEach((cell) => {
+    const align = String(cell.style.textAlign || cell.getAttribute("align") || "").toLowerCase();
+    if (/^(left|center|right)$/.test(align)) cell.setAttribute("data-align", align);
+    cell.querySelectorAll("br").forEach((br) => br.replaceWith(" "));
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    const texts = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n);
+    texts.forEach((t) => {
+      if (t.parentElement && t.parentElement.closest("code")) return;
+      if (/<br\s*\/?>/i.test(t.nodeValue)) t.nodeValue = t.nodeValue.replace(/\s*<br\s*\/?>\s*/gi, " ");
+    });
+  });
+
+  // 待办（P1-8）：任务列表插件（shared/md-syntax.js）已经在 token 层给 li 标好 data-checked，
+  // 转义写的字面 `\[ \]` 不会被误认（E20）
+
+  // 提示框（P1-4）：图标和标题由 CSS ::before 显示（attr(data-callout-label)），不是 DOM 文字，不会被序列化
+  box.querySelectorAll("blockquote[data-callout]").forEach((q) => {
+    q.setAttribute("data-callout-label", calloutLabel(q.getAttribute("data-callout"), q.getAttribute("data-callout-title")));
+  });
+
+  // 图注（P1-9）：存在 img[title] 上，所在段落镜像一份 data-caption，CSS ::after 显示成居中灰字
+  box.querySelectorAll("p").forEach((p) => {
+    const caps = [...p.querySelectorAll("img[title]")].map((img) => (img.getAttribute("title") || "").trim()).filter(Boolean);
+    if (caps.length) p.setAttribute("data-caption", caps.join(" / "));
   });
 
   // 空段落给个占位，否则在 contenteditable 里点不到
@@ -175,12 +195,24 @@ function finishLines(text, joiner = "\\\n", escapeStarts = false) {
 
 /* ---------------- 转义：编辑区里是什么字，存下来就还是什么字 ---------------- */
 
-/** 正文文字里的 Markdown 符号转义（* ` [ ] \\ ~~ 以及不在词中间的 _） */
+/**
+ * 字面的 `==`（P1-5 高亮的标记）：可能被当成高亮开头或结尾的才转义成 `\=\=`。
+ * 两边都是空白的（`a == b`）怎么都凑不成高亮（要求紧贴非空白），原样留着，旧稿往返不变。
+ */
+function escapeEqRun(run, i, str) {
+  const before = str[i - 1] || " ";
+  const after = str[i + run.length] || " ";
+  if (/\s/.test(before) && /\s/.test(after)) return run;
+  return run.replace(/==/g, "\\=\\=");
+}
+
+/** 正文文字里的 Markdown 符号转义（* ` [ ] \\ ~~ ++ == 以及不在词中间的 _） */
 function escapeText(s) {
   return s
     .replace(/[\\`*[\]]/g, "\\$&")
     .replace(/~~/g, "\\~\\~")
     .replace(/\+\+/g, "\\+\\+")
+    .replace(/={2,}/g, escapeEqRun)
     .replace(/&(?=#?[a-z0-9]+;)/gi, "\\&")
     .replace(/_/g, (m, i, str) =>
       /[\p{L}\p{N}]/u.test(str[i - 1] || "") && /[\p{L}\p{N}]/u.test(str[i + 1] || "") ? "_" : "\\_"
@@ -252,6 +284,27 @@ function serializeBlock(node, index, mode) {
 
   if (tag === "BLOCKQUOTE") {
     const inner = serializeBlocks(node, index, mode);
+    // 提示框（P1-4）：首行 `> [!TIP]`（可带自定义标题），后面每行都以 `>` 起头；空的提示框也留着标记行
+    const callout = calloutType(node.getAttribute("data-callout"));
+    if (callout) {
+      const title = (node.getAttribute("data-callout-title") || "").replace(/\s+/g, " ").trim();
+      const head = `> [!${callout.toUpperCase()}]${title ? " " + title : ""}`;
+      if (!inner.trim()) return head;
+      const first = [...node.children].find(
+        (c) => c.tagName !== "BR" && (c.textContent.replace(/[\s\u200b]/g, "") || c.querySelector("img, hr, table, pre"))
+      );
+      // 首块不是段落（列表、代码块、标题…）时空一行 `>`，免得被当成标记行的续行
+      const sep = first && first.tagName === "P" ? "" : "\n>";
+      return (
+        head +
+        sep +
+        "\n" +
+        inner
+          .split("\n")
+          .map((line) => (line ? `> ${line}` : ">"))
+          .join("\n")
+      );
+    }
     if (!inner.trim()) return null;
     return inner
       .split("\n")
@@ -276,40 +329,133 @@ function serializeBlock(node, index, mode) {
   return finishLines(inline(node, index, mode), "\\\n", true) || null;
 }
 
+/* 列表项里可以直接出现的块：松散列表的段落（li > p）、列表里的代码块 / 引用 / 表格 / 标题 / 分隔线 */
+const LI_PARA = new Set(["P", "DIV", "FIGURE"]);
+const LI_BLOCK = new Set(["PRE", "BLOCKQUOTE", "TABLE", "HR", "H1", "H2", "H3", "H4", "H5", "H6"]);
+
+/** 节点在列表项里算哪一段：list（子列表）/ para（段落）/ block（代码块等）/ null（行内） */
+function liPartKind(node) {
+  if (node.nodeType !== Node.ELEMENT_NODE) return null;
+  const tag = node.tagName;
+  if (tag === "UL" || tag === "OL") return "list";
+  if (LI_PARA.has(tag)) return "para";
+  if (LI_BLOCK.has(tag)) return "block";
+  return null;
+}
+
+/** 列表项的子节点按 DOM 顺序拆成几段：连续的行内节点并成一段 run，块各自一段 */
+function liParts(nodes, stray) {
+  const parts = [];
+  let run = [];
+  const flushRun = () => {
+    if (run.length) parts.push({ kind: "run", nodes: run });
+    run = [];
+  };
+  for (const node of nodes) {
+    const kind = liPartKind(node);
+    if (kind) {
+      flushRun();
+      parts.push(kind === "para" ? { kind, el: node, nodes: [...node.childNodes] } : { kind, el: node });
+    } else if (stray) {
+      // UL/OL 下面直接挂着的行内节点（旧版插图留下的 <img>、文字）：单独成段，别黏到上一项的文字里
+      flushRun();
+      parts.push({ kind: "para", nodes: [node] });
+    } else {
+      run.push(node);
+    }
+  }
+  flushRun();
+  return parts;
+}
+
+/** 子列表能不能紧跟在段落下一行（有序列表只有从 1 开始才能打断段落） */
+function listCanInterrupt(list) {
+  if (list.tagName !== "OL") return true;
+  return (parseInt(list.getAttribute("start"), 10) || 1) === 1;
+}
+
+/** 列表项里两段之间空几行：松散列表一律空一行；紧凑列表尽量紧挨，只在会被并进上一段的地方空一行 */
+function liPartSep(prev, cur, loose) {
+  const prevTag = prev.el ? prev.el.tagName : "";
+  const textual = (p) => p.kind === "run" || p.kind === "para";
+  // 引用、表格后面紧跟一行会被当成它们的续行
+  if (prevTag === "BLOCKQUOTE" || prevTag === "TABLE") return "\n\n";
+  if (cur.kind === "list") return textual(prev) && !listCanInterrupt(cur.el) ? "\n\n" : "\n";
+  if (loose) return "\n\n";
+  // 子列表后面的文字不空行会并进子列表最后一项
+  if (prev.kind === "list") return textual(cur) || cur.el.tagName === "TABLE" ? "\n\n" : "\n";
+  return "\n";
+}
+
+const indentLines = (text, pad) => text.split("\n").map((line) => (line ? pad + line : line)).join("\n");
+
 /** pad：这一层列表前面的缩进。子列表要缩到父项内容的起点（"- " 是 2 格，"10. " 是 4 格），
- *  否则有序列表下面的子项会被当成新列表 */
+ *  否则有序列表下面的子项会被当成新列表。
+ *  列表项里的段落、代码块、引用、表格逐块输出，续行缩进到 childPad（CommonMark 松散列表），不再拍成一行 */
 function serializeList(list, index, mode, pad) {
   const ordered = list.tagName === "OL";
-  const lines = [];
   // 有序列表保留起始序号（<ol start="3">）
   let seq = ordered ? Math.max(0, (parseInt(list.getAttribute("start"), 10) || 1) - 1) : 0;
 
-  for (const li of [...list.children]) {
-    if (li.tagName !== "LI") continue;
-    seq += 1;
-
-    const nested = [...li.children].filter((c) => c.tagName === "UL" || c.tagName === "OL");
-    let contentNode = li;
-    if (nested.length) {
-      contentNode = li.cloneNode(true);
-      [...contentNode.children]
-        .filter((c) => c.tagName === "UL" || c.tagName === "OL")
-        .forEach((c) => c.remove());
+  // UL/OL 下面混进来的非 LI 节点（旧版在列表里插图 / 粘贴留下的 <p>、Chrome 缩进出来的 <ul>）
+  // 并到前一项后面输出，不能直接丢掉
+  const items = [];
+  for (const node of [...list.childNodes]) {
+    if (node.nodeType === Node.ELEMENT_NODE && node.tagName === "LI") {
+      items.push({ li: node, parts: liParts([...node.childNodes], false) });
+      continue;
     }
+    const stray =
+      node.nodeType === Node.ELEMENT_NODE ? node.tagName !== "BR" : node.nodeType === Node.TEXT_NODE && node.nodeValue.trim();
+    if (!stray) continue;
+    if (!items.length) items.push({ li: null, parts: [] });
+    items[items.length - 1].parts.push(...liParts([node], true));
+  }
 
-    const checked = li.getAttribute("data-checked");
+  // 松散列表（markdown-it 渲染成 li > p）：项与项、块与块之间都空一行，往返后仍是松散列表
+  const loose = items.some((it) => it.parts.some((p) => p.kind === "para"));
+  const out = [];
+
+  for (const { li, parts } of items) {
+    seq += 1;
+    const checked = li ? li.getAttribute("data-checked") : null;
     let marker = ordered ? `${seq}. ` : "- ";
     if (checked != null) marker = `- [${checked === "true" ? "x" : " "}] `;
 
     const width = ordered && checked == null ? `${seq}. `.length : 2;
     const childPad = pad + " ".repeat(width);
-    const body = finishLines(inline(contentNode, index, mode), "\\\n" + childPad, true);
-    lines.push(pad + marker + body);
 
-    for (const child of nested) lines.push(serializeList(child, index, mode, childPad));
+    let text = "";
+    let prev = null;
+    for (const part of parts) {
+      let body;
+      if (part.kind === "list") {
+        body = serializeList(part.el, index, mode, childPad);
+      } else if (part.kind === "block") {
+        // 列表项里的分隔线用 ***：--- 紧跟在文字下面会被当成二级标题
+        body = part.el.tagName === "HR" ? "***" : serializeBlock(part.el, index, mode) || "";
+        body = body.replace(/^\n+|\n+$/g, "");
+      } else {
+        // 第一段和旧版完全一样（硬换行续行缩进到 childPad），保证旧稿往返不变
+        body = finishLines(inline({ childNodes: part.nodes }, index, mode), prev ? "\\\n" : "\\\n" + childPad, true);
+      }
+      if (!body.trim()) continue;
+
+      if (!prev) {
+        if (part.kind === "list") text = "\n" + body;
+        else if (part.kind === "block") text = body.replace(/\n(?=.)/g, "\n" + childPad);
+        else text = body;
+      } else {
+        const sep = liPartSep(prev, part, loose);
+        text += sep + (part.kind === "list" ? body : indentLines(body, childPad));
+      }
+      prev = part;
+    }
+
+    out.push(pad + marker + text);
   }
 
-  return lines.join("\n");
+  return out.join(loose ? "\n\n" : "\n");
 }
 
 function serializeTable(table, index, mode) {
@@ -331,7 +477,15 @@ function serializeTable(table, index, mode) {
     return copy;
   };
   const head = padRow(rows[0]);
-  const sep = head.map(() => "---");
+  // P1-7：列对齐按首行单元格的 data-align（或 HTML 的 align）输出 :--- / :---: / ---:
+  const firstRow = table.querySelector("tr");
+  const headCells = firstRow ? [...firstRow.children].filter((c) => c.tagName === "TH" || c.tagName === "TD") : [];
+  const SEP_BY_ALIGN = { left: ":---", center: ":---:", right: "---:" };
+  const sep = head.map((_, i) => {
+    const cell = headCells[i];
+    const align = cell ? String(cell.getAttribute("data-align") || cell.getAttribute("align") || "").toLowerCase() : "";
+    return SEP_BY_ALIGN[align] || "---";
+  });
   return [head, sep, ...rows.slice(1).map(padRow)]
     .map((r) => `| ${r.join(" | ")} |`)
     .join("\n");
@@ -356,11 +510,18 @@ function inline(node, index, mode) {
       continue;
     }
     if (tag === "U" || (tag === "SPAN" && /text-decoration[^;]*underline/i.test(child.getAttribute("style") || ""))) {
-      out += `++${inline(child, index, mode)}++`;
+      // 空的下划线（拆掉格式、删光字留下的空壳）不输出标记，否则存成字面的 `++++`
+      const body = inline(child, index, mode);
+      out += body.split(BR_MARK).join("").trim() ? `++${body}++` : body;
       continue;
     }
     if (tag === "EM" || tag === "I") {
       out += wrapMark(child, "*", index, mode);
+      continue;
+    }
+    if (tag === "MARK") {
+      // 高亮（P1-5）：只把首尾空白挪到外面（`==` 要求两侧紧贴非空白），标点留在高亮里
+      out += wrapTight(child, "==", index, mode);
       continue;
     }
     if (tag === "DEL" || tag === "S" || tag === "STRIKE") {
@@ -373,12 +534,15 @@ function inline(node, index, mode) {
       } else {
         // 代码里本身有反引号：外面用两个，并且两头留空格
         const code = child.textContent.replace(/\u200b/g, "");
+        // 空的行内代码（⌘E 刚插进去还没打字）不输出，否则存成一对字面反引号
+        if (!code) continue;
         out += code.includes("`") ? "`` " + code + " ``" : "`" + code + "`";
       }
       continue;
     }
     if (tag === "A") {
-      out += `[${inline(child, index, mode)}](${child.getAttribute("href") || ""})`;
+      // 链接自带的 title（[文字](url "说明")）原样留着；「双击编辑链接」是编辑区给的悬停提示，不进正文
+      out += `[${inline(child, index, mode)}](${child.getAttribute("href") || ""}${linkTitle(child)})`;
       continue;
     }
     if (tag === "IMG") {
@@ -390,18 +554,42 @@ function inline(node, index, mode) {
   return out;
 }
 
+/** 高亮这类只要求「内侧紧贴非空白」的成对标记：首尾空白挪到外面，内容为空就只留文字 */
+function wrapTight(el, mark, index, mode) {
+  const body = inline(el, index, mode);
+  const m = /^([\s\u00a0\u200b\uE000]*)([\s\S]*?)([\s\u00a0\u200b\uE000]*)$/.exec(body);
+  const core = m[2];
+  if (!core.replace(/\uE000/g, "").trim()) return body;
+  return m[1] + mark + core + mark + m[3];
+}
+
+/** 图注（P1-9）：CommonMark 标准的 title，反斜杠和双引号转义，换行压成空格 */
+function imageTitle(img) {
+  const t = (img.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+  return t ? ` "${t.replace(/[\\"]/g, "\\$&")}"` : "";
+}
+
+const EDITOR_LINK_HINT = "双击编辑链接";
+
+function linkTitle(a) {
+  const t = (a.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+  if (!t || t === EDITOR_LINK_HINT) return "";
+  return ` "${t.replace(/[\\"]/g, "\\$&")}"`;
+}
+
 function imageMarkdown(img, index, mode) {
   const id = img.getAttribute("data-img-id");
   const raw = img.getAttribute("src") || "";
   const alt = (img.getAttribute("alt") || "").replace(/[[\]]/g, "");
+  const title = imageTitle(img);
 
   if (mode === "path") {
     const hit = id ? index.byId.get(id) : null;
     const path = hit ? String(hit.path || hit.filename || "") : "";
-    return `![${alt}](${path ? path.replace(/ /g, "%20") : raw})`;
+    return `![${alt}](${path ? path.replace(/ /g, "%20") : raw}${title})`;
   }
-  if (id) return `![${alt}](${IMG_SCHEME}${id})`;
-  return `![${alt}](${raw})`;
+  if (id) return `![${alt}](${IMG_SCHEME}${id}${title})`;
+  return `![${alt}](${raw}${title})`;
 }
 
 export { BLOCK_TAGS };

@@ -1,4 +1,4 @@
-/** 墨川 inkstream — 推送任务的共享逻辑（后台与界面共用） */
+/** 墨川 — 推送任务的共享逻辑（后台与界面共用） */
 
 export const STAGE_LABEL = {
   open: "打开页面",
@@ -95,10 +95,212 @@ export function createFractionTracker() {
 /*   clicked        string[]  适配器实际点过的按钮文案（只记「保存类」，  */
 /*                            例如「保存为草稿」「确定（保存提示）」）     */
 /*   autoSaved      boolean   没点任何按钮，靠平台自己自动存草稿          */
-/*   waiting        boolean   停在发布前一步（Instagram 等无草稿箱平台）  */
+/*   waiting        boolean   停在最终提交前（Instagram / Facebook / 博客园编辑页） */
 /*   adapterVersion number    页面适配器版本（MAIN world 才读得到，靠结果带回） */
 /*   warning        string    保存时平台弹出的提示（可能为空）            */
 /* ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ */
+/* 任务与平台的状态字段（background.js startJob / runJob / cancelJob）   */
+/*                                                                     */
+/* job.doc        { id, kind: "article"|"photo"|"", title }  推的是哪篇   */
+/* job.retryOf    只重试部分平台时，指向上一个任务的 id（否则 null）     */
+/* job.status     running / done / stopped / error                       */
+/* p.status       queued / running / done / error                        */
+/*   - 任务 stopped 时还是 queued 的平台 = 没开始（label「未开始」）       */
+/* p.carried      true：重试时从上一个任务原样带过来的结果，本次没推      */
+/* p.aborted      true：被停止 / 超时叫停，页面停在保存前                 */
+/* p.interrupted  true：后台被回收时正推到一半，可能已部分写入，没有重推  */
+/* p.tabId        这个平台用的标签页；p.attempt 第几次推（同一任务内）    */
+/* ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ */
+/* 推送结局：面板底栏、悬浮按钮、工具栏角标、标签页标题、读屏播报共用（UI-70） */
+/*                                                                     */
+/* 以前四处各算各的：用户点了停止，悬浮按钮把「已取消」也算成失败亮红点，      */
+/* 角标和标题却是 ✓；Instagram / Facebook 还等着用户去分享，悬浮按钮和角标   */
+/* 是绿色「成功」，用户可能就把那个标签页关了。                             */
+/* ------------------------------------------------------------------ */
+
+/** 用户点「停止」时正在推的平台：后台标成 error + label「已停止」（旧记录里的「已取消」也认） */
+export function isUserStopped(p) {
+  return !!p && p.status === "error" && (p.label === "已取消" || p.label === "已停止");
+}
+
+/** 填好了但停在最终提交前、等用户自己去点保存/分享的平台（Instagram / Facebook 没有草稿箱，博客园停在编辑页） */
+export function isWaitingShare(p) {
+  return !!p && p.status === "done" && (!!p.waiting || p.label === "已填好待分享");
+}
+
+/**
+ * 一个平台的结局归类：
+ *   running 正在推 · pending 排队 / 没开始 · done 已填入草稿 · waiting 填好待确认 ·
+ *   stopped 用户停止时正推到一半 · error 失败（含后台回收导致的「已中断」、看门狗叫停）
+ * @returns {"running"|"pending"|"done"|"waiting"|"stopped"|"error"}
+ */
+export function platformOutcome(p) {
+  if (!p) return "pending";
+  if (p.status === "running") return "running";
+  if (p.status === "queued") return "pending";
+  if (p.status === "done") return isWaitingShare(p) ? "waiting" : "done";
+  if (isUserStopped(p)) return "stopped";
+  if (p.status === "error") return "error";
+  return "pending";
+}
+
+/** 平台名列表：最多列 3 个，「知乎、掘金 等 5 个」 */
+function nameList(ids, max = 3) {
+  const names = ids.map((id) => platformName(id));
+  if (names.length <= max) return names.join("、");
+  return `${names.slice(0, max).join("、")} 等 ${names.length} 个`;
+}
+
+/** waiting 的平台要用户去做什么：博客园是保存/发布，Instagram/Facebook 是分享 */
+function waitingAction(ids) {
+  const hasCnb = ids.includes("cnblogs");
+  const hasShare = ids.some((id) => id === "instagram" || id === "facebook");
+  if (hasCnb && hasShare) return "保存 / 发布 / 分享";
+  if (hasCnb) return "保存或发布";
+  return "分享";
+}
+
+/** 角标配色：文字色每次都要一起设，别留着「有新版」红点的红字（UI-71） */
+const BADGE = {
+  ok: { text: "✓", color: "#0f7b6c", textColor: "#ffffff" },
+  waiting: { text: "!", color: "#cb912f", textColor: "#1f1e1b" },
+  partial: { text: "!", color: "#eb5757", textColor: "#ffffff" },
+  error: { text: "!", color: "#eb5757", textColor: "#ffffff" },
+  stopped: { text: "–", color: "#b3b1ab", textColor: "#1f1e1b" }
+};
+
+/**
+ * 一次推送的结局摘要。纯函数，后台（service worker）和页面都能用。
+ *
+ * tone（颜色语义见 docs/UI-SPEC.md §5.5：蓝进行中、黄要你处理、红失败、绿完成、灰已停止）：
+ *   running  还在推
+ *   error    有失败、一个都没成（红）
+ *   partial  有失败、也有成功的（红）
+ *   waiting  没有失败，但有平台填好了等你去确认（黄；别关那个标签页）
+ *   stopped  用户点了停止，其余没出错（灰）
+ *   ok       全部填入草稿（绿）
+ * 优先级：失败 > 待确认 > 已停止 > 成功。计数为 0 的项一律不写。
+ *
+ * @param {object} job  background.js 的任务对象（status / platforms[]）
+ * @param {{ ids?: string[] }} [opts]  只统计这些平台（推送面板只看本页的平台）
+ * @returns {{
+ *   tone: "running"|"ok"|"waiting"|"stopped"|"error"|"partial",
+ *   short: string,     // 悬浮按钮、标签页标题前缀：「✓ 3」「! 1」「1 个待你去分享」「已停止 · 成功 1」「推送中 1 / 3」
+ *   long: string,      // 面板底栏、读屏播报：一两句完整的话
+ *   counts: { done:number, waiting:number, error:number, stopped:number, pending:number, running:number, total:number },
+ *   stopped: boolean,  // 这次是不是用户停止的（tone 可能因为有失败而是 error / partial）
+ *   ids: { done:string[], waiting:string[], error:string[], stopped:string[], pending:string[], running:string[] },
+ *   badge: { text:string, color:string, textColor:string } | null   // 工具栏角标建议（进行中为 null；已停止是灰色 –）
+ * }}
+ */
+export function summarizeJob(job, opts = {}) {
+  const only = opts && Array.isArray(opts.ids) ? opts.ids : null;
+  const all = (job && Array.isArray(job.platforms) ? job.platforms : []).filter((p) => p && (!only || only.includes(p.id)));
+  const ids = { done: [], waiting: [], error: [], stopped: [], pending: [], running: [] };
+  all.forEach((p) => ids[platformOutcome(p)].push(p.id));
+  const counts = {
+    done: ids.done.length,
+    waiting: ids.waiting.length,
+    error: ids.error.length,
+    stopped: ids.stopped.length,
+    pending: ids.pending.length,
+    running: ids.running.length,
+    total: all.length
+  };
+  const status = job && job.status;
+  const userStopped = status === "stopped";
+
+  if (!job) {
+    return { tone: "ok", short: "", long: "", counts, stopped: false, ids, badge: null };
+  }
+
+  if (status === "running") {
+    const finished = counts.done + counts.waiting + counts.error + counts.stopped;
+    const at = Math.min(finished + 1, counts.total || 1);
+    return {
+      tone: "running",
+      short: counts.total ? `推送中 ${finished} / ${counts.total}` : "推送中…",
+      long: counts.total ? `正在推送第 ${at} / ${counts.total} 个平台` : "正在推送…",
+      counts,
+      stopped: false,
+      ids,
+      badge: null
+    };
+  }
+
+  // 后台没拿到要推的内容：一个平台都没开始就结束了
+  if (status === "error" && counts.done + counts.waiting + counts.error + counts.stopped === 0) {
+    return {
+      tone: "error",
+      short: "! 推送没开始",
+      long: "推送没能开始：没拿到要推送的内容，请再推一次",
+      counts,
+      stopped: false,
+      ids,
+      badge: BADGE.error
+    };
+  }
+
+  let tone;
+  if (counts.error) tone = counts.done + counts.waiting ? "partial" : "error";
+  else if (counts.waiting) tone = "waiting";
+  else if (userStopped) tone = "stopped";
+  else tone = "ok";
+
+  // short：失败、待确认放前面
+  const waitAction = waitingAction(ids.waiting);
+  const bits = [];
+  if (userStopped) {
+    bits.push("已停止");
+    if (counts.done) bits.push(`成功 ${counts.done}`);
+    if (counts.error) bits.push(`失败 ${counts.error}`);
+    if (counts.waiting) bits.push(`${counts.waiting} 个待你去${waitAction}`);
+  } else {
+    if (counts.error) bits.push(`! ${counts.error}`);
+    if (counts.waiting) bits.push(`${counts.waiting} 个待你去${waitAction}`);
+    if (counts.done) bits.push(`✓ ${counts.done}`);
+  }
+  const short = bits.join(" · ");
+
+  // long：一句计数 + 要你做的事
+  const parts = [];
+  if (counts.done) parts.push(`成功 ${counts.done} 个`);
+  if (counts.waiting) parts.push(`${counts.waiting} 个待你去${waitAction}`);
+  if (counts.error) parts.push(`失败 ${counts.error} 个（${nameList(ids.error)}）`);
+  if (counts.stopped) parts.push(`中途停下 ${counts.stopped} 个`);
+  if (counts.pending) parts.push(`未开始 ${counts.pending} 个`);
+  let long;
+  if (tone === "ok") {
+    long = counts.done ? `推送完成：${counts.done} 个平台都已填入草稿` : "推送结束";
+  } else {
+    long = `${userStopped ? "已停止" : "推送结束"}：${parts.join("，") || "没有推任何平台"}`;
+  }
+  const tails = [];
+  if (counts.waiting) tails.push(`${nameList(ids.waiting)} 停在最终提交前，别关那个标签页，确认后在平台上手动点${waitAction}`);
+  if (counts.stopped) tails.push("中途停下的平台没有点保存，有的会自动存草稿，请到草稿箱确认");
+  if (userStopped && counts.done) tails.push("已推好的草稿会保留");
+  if (tails.length) long += `。${tails.join("；")}`;
+
+  return { tone, short, long, counts, stopped: userStopped, ids, badge: BADGE[tone] || null };
+}
+
+/** 任务是不是在推这篇文稿（docId 为空的旧任务一律算「不知道是哪篇」，返回 false） */
+export function jobIsForDoc(job, docId) {
+  return !!(job && job.doc && job.doc.id && docId != null && String(job.doc.id) === String(docId));
+}
+
+/** 面板里还值不值得显示（P1-12）：运行中，或结束 30 分钟内；更早的去「推送记录」里看 */
+export const JOB_FRESH_MS = 30 * 60 * 1000;
+
+export function isJobFresh(job, now = Date.now()) {
+  if (!job) return false;
+  if (job.status === "running") return true;
+  return !!job.finishedAt && now - job.finishedAt < JOB_FRESH_MS;
+}
 
 /** 所有推送平台的显示名（长文 + 图文），结果页、诊断信息共用 */
 export const PUSH_PLATFORM_NAMES = {
@@ -150,7 +352,11 @@ export function receiptText(p) {
     if (p.autoSaved) return `只点了${list}，草稿由平台自动保存`;
     return `只点了${list}`;
   }
-  if (p.waiting) return "未点击任何保存或发布按钮，停在发布前一步";
+  if (p.waiting) {
+    return p.id === "cnblogs"
+      ? "未点击任何保存或发布按钮，停在编辑页"
+      : "未点击任何保存或发布按钮，停在发布前一步";
+  }
   if (p.autoSaved) return "未点击任何按钮（平台自动存草稿）";
   return "未点击任何按钮";
 }

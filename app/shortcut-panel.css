@@ -1,0 +1,149 @@
+/* 墨川 — 快捷键面板（P1-15，app/shortcut-panel.js）。
+ * kbd / code 小零件复用设置页的 .syntax-kbd / .syntax-code（在 app.css 里）。
+ * UI-20：外壳就是 app.css 的 .modal-mask > .modal.size-l > .modal-head（遮罩、圆角、宋体 19px 标题、SVG 关闭键、
+ * 深色值都从那里来）；这里只补面板自己的东西：层级、两列内容、底部说明、右下角的「?」。 */
+
+/* 层级比普通 .modal-mask（40）高一层，和以前一样；[hidden] 和 .hidden 都能收起 */
+.modal-mask.ink-keys-mask {
+  z-index: 45;
+}
+.ink-keys-mask[hidden] {
+  display: none;
+}
+/* 面板本身只在打开时被程序聚焦（让读屏先念标题），不画焦点框；里面的按钮照常有焦点框 */
+.modal.ink-keys-panel {
+  max-height: min(720px, calc(100vh - 48px));
+  outline: none;
+}
+.ink-keys-head .ink-keys-sub {
+  font-size: var(--fs-sm);
+  color: var(--meta);
+}
+.ink-keys-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 26px 16px;
+  columns: 2 340px;
+  column-gap: 28px;
+}
+.ink-keys-group {
+  break-inside: avoid;
+  padding: 10px 0 6px;
+}
+/* 分组小标题 = .eyebrow */
+.ink-keys-group h3 {
+  margin: 0 0 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 1.6px;
+  color: var(--meta);
+  text-transform: uppercase;
+}
+/* 按键列所有分组共用一个宽度，说明列的起点在整张面板里对齐；组合键太长就在列内折行 */
+.ink-keys-row {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  padding: 6px 0;
+}
+.ink-keys-row + .ink-keys-row {
+  border-top: 1px solid var(--hairline);
+}
+.ink-keys-keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.ink-keys-keys .syntax-kbd {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.ink-keys-keys .syntax-code {
+  padding: 1px 5px;
+  font-size: 11px;
+}
+.ink-keys-keys .syntax-text,
+.ink-keys-keys .syntax-plus {
+  font-size: 11px;
+}
+.ink-keys-text {
+  min-width: 0;
+  font-size: 12.3px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+.ink-keys-what .syntax-code {
+  padding: 1px 4px;
+  font-size: 11px;
+}
+.ink-keys-when {
+  display: block;
+  font-size: 11px;
+  color: var(--meta);
+}
+.ink-keys-foot {
+  flex: 0 0 auto;
+  padding: 12px 26px 16px;
+  border-top: 1px solid var(--hairline);
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--meta);
+}
+.ink-keys-foot a {
+  color: var(--link-ink);
+  text-decoration: none;
+}
+.ink-keys-foot a:hover {
+  text-decoration: underline;
+}
+
+/* 编辑区右下角的「?」 */
+.ink-keys-fab {
+  position: absolute;
+  right: 18px;
+  bottom: 14px;
+  z-index: 5;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--hairline-strong);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow-btn);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sub);
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.16s var(--ease), color 0.16s var(--ease);
+}
+.ink-keys-fab:hover {
+  opacity: 1;
+  color: var(--ink);
+}
+/* UI-89：看上去 26px，可点区域扩到 28px */
+.ink-keys-fab::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ink-keys-panel {
+    animation: none;
+  }
+  .ink-keys-fab {
+    transition: none;
+  }
+}

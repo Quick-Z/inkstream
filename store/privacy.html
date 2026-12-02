@@ -75,9 +75,9 @@
   <ul>
     <li><code>tabs</code> / <code>scripting</code>：打开目标平台页面并注入适配器脚本，用于把内容写进草稿箱。</li>
     <li><code>storage</code> / <code>unlimitedStorage</code>：在本地保存文稿和采集到的图片、视频。</li>
-    <li><code>cookies</code>：读取平台登录 Cookie，判断登录状态（个别平台从中取账号名用于显示）；不保存 Cookie 值，不上传。</li>
+    <li><code>cookies</code>：按名字读取各平台清单里的几个登录态 Cookie，判断登录状态（个别平台从中取账号名用于显示）；不读取其它 Cookie，不保存 Cookie 值，不上传。</li>
     <li><code>alarms</code>：轮询推送 / 采集任务进度。</li>
-    <li><code>declarativeNetRequestWithHostAccess</code>：采集时为 5 个 CDN 的图片、视频请求补 Referer，否则会被防盗链拦截。</li>
+    <li><code>declarativeNetRequestWithHostAccess</code>：采集时为 5 个 CDN 的图片、视频请求补 Referer，否则会被防盗链拦截。规则只在采集下载期间临时启用、只作用于墨川后台自己发出的下载请求，采集结束即撤销，不影响你平时浏览这些网站。</li>
     <li>主机权限：仅限扩展支持的内容平台及其图片 CDN。</li>
   </ul>
 

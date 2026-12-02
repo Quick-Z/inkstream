@@ -1,0 +1,294 @@
+/**
+ * 墨川 — 图文推送前，每个平台会截掉什么（U9）
+ *
+ * 推送面板里每个勾选的平台，在「标题 n/上限」下面再给一行：
+ *   图片 18→4 张 · 文字 512→280 字      （超出的标黄）
+ * 口径和真正推送时完全一致：
+ *   - photo.js 的 buildPayload 先把正文统一截到 1000 字（小红书 / 公众号贴图的上限）；
+ *   - 适配器里 X 截 4 张图、280 字，Instagram / Facebook 截 10 张图，Instagram 配文 2200 字
+ *     （content/adapter.js 的 x / instagram / facebook；X、IG、FB 没有标题栏，标题并进正文第一行）。
+ * 平台改了上限时，这里和 adapter.js 对应的 slice 一起改。
+ *
+ * X 可以单独填一段「短文案」：只有全文超过 280 字、并且填了短文案时才生效，
+ * 推送时作为 X 的整段文字（标题不再并进去）。按文稿存：
+ *   localStorage "inkstream:text-overrides:<docId>" = { x: "短文案" }
+ */
+
+const TEXT_OVERRIDE_PREFIX = "inkstream:text-overrides:";
+
+/** photo.js buildPayload 对正文的统一截断 */
+export const PHOTO_BODY_LIMIT = 1000;
+
+/** 各图文平台的截断上限（images = 张数；text = 标题+正文合起来的字数；body = 正文字数） */
+export const PHOTO_CLIP_LIMITS = {
+  wechat_photo: { images: 20, body: 1000 },
+  xhs: { images: 18, body: 1000 },
+  instagram: { images: 10, text: 2200 },
+  x: { images: 4, text: 280 },
+  facebook: { images: 10 }
+};
+
+/** 能填「短文案」的平台 */
+export const SHORT_TEXT_PLATFORMS = ["x"];
+
+/* ------------------------------------------------------------------ */
+/* 计数                                                                */
+/* ------------------------------------------------------------------ */
+
+function chars(text) {
+  return [...String(text || "")].length;
+}
+
+/** 推送时 X / IG / FB 收到的整段文字：标题 + 空行 + 正文（正文已截到 1000，UTF-16 口径同 buildPayload） */
+export function composedText(title, body) {
+  const t = String(title || "").trim();
+  const b = String(body || "").trim().slice(0, PHOTO_BODY_LIMIT);
+  return [t, b].filter(Boolean).join("\n\n");
+}
+
+/**
+ * X 自己的计数：中日韩文字、emoji 等算 2 个，拉丁字母和常用标点算 1 个（twitter-text 的权重表简化版）。
+ * 适配器按 280 个字符截，中文多的帖子截完在 X 上仍会超，要在发帖框里再删。
+ */
+export function xWeightedLength(text) {
+  let n = 0;
+  for (const ch of String(text || "")) {
+    const c = ch.codePointAt(0);
+    const light =
+      c <= 0x10ff ||
+      (c >= 0x2000 && c <= 0x200d) ||
+      (c >= 0x2010 && c <= 0x201f) ||
+      (c >= 0x2032 && c <= 0x2037);
+    n += light ? 1 : 2;
+  }
+  return n;
+}
+
+/* ------------------------------------------------------------------ */
+/* 短文案（按文稿存）                                                  */
+/* ------------------------------------------------------------------ */
+
+const memoryOverrides = {};
+
+export function loadTextOverrides(docId) {
+  if (!docId) return { ...memoryOverrides };
+  try {
+    const raw = JSON.parse(localStorage.getItem(TEXT_OVERRIDE_PREFIX + docId) || "{}");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+export function saveTextOverride(docId, platformId, value) {
+  const text = String(value || "");
+  if (!docId) {
+    if (text.trim()) memoryOverrides[platformId] = text;
+    else delete memoryOverrides[platformId];
+    return;
+  }
+  const all = loadTextOverrides(docId);
+  if (text.trim()) all[platformId] = text;
+  else delete all[platformId];
+  try {
+    if (Object.keys(all).length) localStorage.setItem(TEXT_OVERRIDE_PREFIX + docId, JSON.stringify(all));
+    else localStorage.removeItem(TEXT_OVERRIDE_PREFIX + docId);
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+/** 这个平台的全文会不会被截（决定短文案生不生效、输入框露不露出来） */
+function textOver(platformId, title, body) {
+  const lim = PHOTO_CLIP_LIMITS[platformId];
+  if (!lim || !lim.text) return false;
+  const full = composedText(title, body);
+  if (full.length > lim.text) return true;
+  return platformId === "x" && xWeightedLength(full) > lim.text;
+}
+
+/**
+ * 把短文案并进 payload.variants（只有全文超限、并且填了短文案的平台才有）
+ * @param {object|null} variants  buildPushVariants 的结果
+ * @param {{selected: string[], docId: string|null, title: string, body: string}} opts
+ * @returns {object|null}
+ */
+export function photoTextVariants(variants, { selected, docId, title, body }) {
+  const out = { ...(variants || {}) };
+  const overrides = loadTextOverrides(docId);
+  for (const id of SHORT_TEXT_PLATFORMS) {
+    if (!(selected || []).includes(id)) continue;
+    const short = String(overrides[id] || "").trim();
+    if (!short || !textOver(id, title, body)) continue;
+    // 标题置空：适配器的 composeText 会把空标题跳过，整段只发短文案
+    out[id] = { ...(out[id] || {}), title: "", body: short };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* 截断预览                                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * @param {string} platformId
+ * @param {{title: string, body: string, imageCount: number, shortText?: string}} doc
+ * @returns {{parts: Array<{text: string, over: boolean, tip?: string}>, textOver: boolean}|null}
+ */
+export function photoClipPlan(platformId, { title, body, imageCount, shortText = "" }) {
+  const lim = PHOTO_CLIP_LIMITS[platformId];
+  if (!lim) return null;
+  const parts = [];
+  const count = Number(imageCount) || 0;
+
+  if (lim.images) {
+    const over = count > lim.images;
+    parts.push({
+      text: over ? `图片 ${count} → ${lim.images} 张` : `图片 ${count} / ${lim.images} 张`,
+      over,
+      tip: over ? `一次最多 ${lim.images} 张，第 ${lim.images + 1} 张起不会带过去` : ""
+    });
+  }
+
+  const bodyLen = chars(String(body || "").trim());
+  const bodyCut = bodyLen > PHOTO_BODY_LIMIT;
+  const isTextOver = textOver(platformId, title, body);
+
+  if (lim.text) {
+    const short = String(shortText || "").trim();
+    const useShort = !!short && isTextOver;
+    const full = useShort ? short : composedText(title, body);
+    const len = full.length;
+    const over = len > lim.text;
+    const label = useShort ? "短文案" : "文字";
+    parts.push({
+      text: over ? `${label} ${len} → ${lim.text} 字` : `${label} ${len} / ${lim.text} 字`,
+      over,
+      tip: useShort
+        ? "推送时只发这段短文案，标题和正文不再并进去"
+        : `没有标题栏：标题并进正文第一行，合起来按 ${lim.text} 字截断` +
+          (bodyCut ? `；正文先统一截到 ${PHOTO_BODY_LIMIT} 字` : "")
+    });
+    if (platformId === "x") {
+      const kept = full.slice(0, lim.text);
+      const weighted = xWeightedLength(kept);
+      if (weighted > lim.text) {
+        parts.push({
+          text: `X 计数 ${weighted} / ${lim.text}`,
+          over: true,
+          tip: "X 把中文、emoji 算 2 个字符，截完仍超出，存进草稿后要在发帖框里再删一些"
+        });
+      }
+    }
+  } else if (lim.body) {
+    parts.push({
+      text: bodyCut ? `正文 ${bodyLen} → ${lim.body} 字` : `正文 ${bodyLen} / ${lim.body} 字`,
+      over: bodyCut,
+      tip: bodyCut ? `超出的 ${bodyLen - lim.body} 字不会带过去` : ""
+    });
+  } else {
+    // Facebook：平台不截，但正文仍先统一截到 1000 字
+    parts.push({
+      text: bodyCut ? `正文 ${bodyLen} → ${PHOTO_BODY_LIMIT} 字` : `文字 ${composedText(title, body).length} 字`,
+      over: bodyCut,
+      tip: bodyCut ? `墨川推送图文时正文统一截到 ${PHOTO_BODY_LIMIT} 字` : "没有标题栏：标题并进正文第一行"
+    });
+  }
+
+  return { parts, textOver: isTextOver };
+}
+
+/* ------------------------------------------------------------------ */
+/* 推送面板里的那一行（push-options.js 的 ctx.decorate 调用）            */
+/* ------------------------------------------------------------------ */
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+/**
+ * @param {HTMLElement} extra   push-options 给每个勾选平台建的 .po-extra
+ * @param {string} platformId
+ * @param {{getTitle: ()=>string, getBody: ()=>string, getImageCount: ()=>number,
+ *          getDocId: ()=>string|null, names?: Object<string,string>}} ctx
+ */
+export function decoratePhotoClip(extra, platformId, ctx) {
+  if (!extra || !ctx) return;
+  const docId = ctx.getDocId ? ctx.getDocId() : null;
+  const title = ctx.getTitle ? ctx.getTitle() : "";
+  const body = ctx.getBody ? ctx.getBody() : "";
+  const canShort = SHORT_TEXT_PLATFORMS.includes(platformId);
+  const shortText = canShort ? loadTextOverrides(docId)[platformId] || "" : "";
+  const plan = photoClipPlan(platformId, {
+    title,
+    body,
+    imageCount: ctx.getImageCount ? ctx.getImageCount() : 0,
+    shortText
+  });
+
+  // P1-3：正常状态并进标题那一行，只留一行灰字；超限的部分单独标黄
+  let line = extra.querySelector(".po-title-line");
+  let note = extra.querySelector(".po-clip-note");
+  if (!line || !plan) {
+    if (note) note.remove();
+    return;
+  }
+  plan.parts.forEach((part, i) => {
+    line.appendChild(el("span", "pc-clip-dot", "·"));
+    const span = el("span", "pc-clip-part" + (part.over ? " is-over" : ""), part.text);
+    if (part.tip) span.title = part.tip;
+    line.appendChild(span);
+  });
+  const tips = plan.parts.filter((p) => p.over && p.tip);
+  if (tips.length) {
+    if (!note) {
+      note = el("div", "pc-clip-note");
+      if (line.nextSibling) extra.insertBefore(note, line.nextSibling);
+      else extra.appendChild(note);
+    }
+    note.textContent = tips.map((p) => p.tip).join("；");
+  } else if (note) {
+    note.remove();
+    note = null;
+  }
+
+  if (canShort) renderShortText(extra, note || line, platformId, plan, ctx, shortText);
+}
+
+function renderShortText(extra, line, platformId, plan, ctx, shortText) {
+  let wrap = extra.querySelector(".pc-short");
+  const show = plan.textOver;
+  if (!show) {
+    if (wrap) wrap.classList.add("hidden");
+    return;
+  }
+  const lim = PHOTO_CLIP_LIMITS[platformId];
+  const name = (ctx.names && ctx.names[platformId]) || "这个平台";
+  if (!wrap) {
+    wrap = el("div", "pc-short");
+    const input = el("textarea", "pc-short-input");
+    input.rows = 3;
+    input.spellcheck = false;
+    input.value = shortText;
+    input.placeholder = `${name}短文案（${lim.text} 字以内；不填就把标题 + 正文截成前 ${lim.text} 字）`;
+    const count = el("span", "pc-short-count");
+    input.addEventListener("input", () => {
+      saveTextOverride(ctx.getDocId ? ctx.getDocId() : null, platformId, input.value);
+      decoratePhotoClip(extra, platformId, ctx);
+    });
+    wrap.append(input, count);
+    if (line.nextSibling) extra.insertBefore(wrap, line.nextSibling);
+    else extra.appendChild(wrap);
+  }
+  wrap.classList.remove("hidden");
+  const input = wrap.querySelector("textarea");
+  const value = input.value.trim();
+  const weighted = platformId === "x" ? xWeightedLength(value) : value.length;
+  const counter = wrap.querySelector(".pc-short-count");
+  counter.textContent = `${weighted} / ${lim.text}`;
+  counter.title = platformId === "x" ? "按 X 的算法计数：中文、emoji 算 2 个" : "";
+  counter.classList.toggle("is-over", weighted > lim.text);
+}

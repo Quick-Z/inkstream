@@ -1,4 +1,4 @@
-/* 墨川 inkstream — 工具栏弹窗 */
+/* 墨川 — 工具栏弹窗 */
 
 :root {
   --ink: #37352f;
@@ -13,6 +13,45 @@
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --mono: "SFMono-Regular", "JetBrains Mono", Consolas, Menlo, monospace;
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  /* 和 app.css 同一套规范（docs/UI-SPEC.md）：弹窗不引 app.css，这里抄一份，改值时两边一起改 */
+  --paper: #ffffff;
+  --ok: #0f7b6c;
+  --warn: #cb912f;
+  --hairline: var(--line);
+  --hairline-strong: var(--line-strong);
+  --meta: #6b6a66;
+  --warn-ink: #8a5d0f;
+  --danger-ink: #b03b3b;
+  --ok-ink: #0f7b6c;
+  --link-ink: #2265a8;
+  --warn-bg: rgba(203, 145, 47, 0.1);
+  --danger-bg: rgba(235, 87, 87, 0.08);
+  --ok-bg: rgba(15, 123, 108, 0.08);
+  --info-bg: rgba(35, 131, 226, 0.08);
+  --warn-line: rgba(203, 145, 47, 0.32);
+  --danger-line: rgba(235, 87, 87, 0.3);
+  --surface: #ffffff;
+  --tint-1: rgba(55, 53, 47, 0.035);
+  --tint-2: rgba(55, 53, 47, 0.055);
+  --tint-3: rgba(55, 53, 47, 0.08);
+  --primary-bg: rgb(55, 53, 47);
+  --primary-bg-hover: rgb(47, 45, 41);
+  --primary-line: rgba(0, 0, 0, 0.5);
+  --primary-fg: #ffffff;
+  --focus-ring: 2px solid var(--accent);
+  --focus-offset: 2px;
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-menu: 10px;
+  --r-pill: 999px;
+  --shadow-btn: 0 1px 2px rgba(15, 15, 15, 0.06);
+  --shadow-menu: 0 12px 32px -12px rgba(15, 15, 15, 0.24), 0 2px 6px rgba(15, 15, 15, 0.06);
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 14px;
 }
 
 * { box-sizing: border-box; }
@@ -28,6 +67,16 @@ html, body {
 
 body {
   padding: 14px 14px 16px;
+}
+
+/* UI-83：和 app.css 同一种焦点框；文本输入框不在这里（用 .paste-box 的光晕） */
+:where(button, a[href], [tabindex]:not([tabindex="-1"]), summary, select):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+/* UI-5：复选框、单选统一强调色 */
+:where(input[type="checkbox"], input[type="radio"], input[type="range"]) {
+  accent-color: var(--accent);
 }
 
 .pop-head {
@@ -50,20 +99,13 @@ body {
   cursor: pointer;
   transition: background 0.16s var(--ease);
 }
-.pop-brand:hover { background: rgba(55, 53, 47, 0.06); }
-.pop-brand:active { background: rgba(55, 53, 47, 0.1); }
-.pop-brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pop-brand:hover { background: var(--tint-2); }
+.pop-brand:active { background: var(--tint-3); }
 .pop-mark {
   font-family: var(--serif);
   font-size: 17px;
   font-weight: 700;
   letter-spacing: 3px;
-}
-.pop-latin {
-  font-size: 8px;
-  letter-spacing: 2.2px;
-  color: var(--faint);
-  text-transform: uppercase;
 }
 .pop-icon {
   width: 28px;
@@ -78,7 +120,7 @@ body {
   justify-content: center;
 }
 .pop-icon svg { width: 16px; height: 16px; }
-.pop-icon:hover { background: rgba(55, 53, 47, 0.05); color: var(--ink); }
+.pop-icon:hover { background: var(--tint-2); color: var(--ink); }
 
 /* 当前页面：一个平台图标 + 标题，别的都不放 */
 /* 高度跟下面输入行/工具条同一个量级，别做成一张突兀的大白卡 */
@@ -86,7 +128,7 @@ body {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 8px 11px;
@@ -114,29 +156,32 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* 主按钮 */
+/* 主按钮：和 app.css 的 .btn.primary 同一套（UI-4：墨底 / 600 / r6 / --shadow-btn；深色下变量自动反转） */
 .pop-primary {
   width: 100%;
   height: 34px;
   margin-top: 8px;
-  border: 1px solid #2b2925;
-  border-radius: 9px;
-  background: #37352f;
-  color: #fff;
+  border: 1px solid var(--primary-line);
+  border-radius: var(--r-sm);
+  background: var(--primary-bg);
+  color: var(--primary-fg);
   font-family: var(--sans);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.3px;
+  box-shadow: var(--shadow-btn), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   cursor: pointer;
-  transition: background 0.16s var(--ease), opacity 0.16s var(--ease), transform 0.1s var(--ease);
+  transition: background 0.16s var(--ease), transform 0.1s var(--ease);
 }
-.pop-primary:hover { background: #2b2925; }
+.pop-primary:hover { background: var(--primary-bg-hover); }
 .pop-primary:active { transform: scale(0.996); }
+/* 统一禁用态：浅灰底 + 淡字 + 无投影，不靠 opacity */
 .pop-primary:disabled {
-  background: rgba(55, 53, 47, 0.1);
+  background: var(--tint-2);
   border-color: transparent;
   color: var(--faint);
-  cursor: default;
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
 }
 
 /* 进度 —— 条的样式在 progress.css（与采集页共用），这里只管留白 */
@@ -147,7 +192,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--sub);
 }
 .progress-meta span {
@@ -159,95 +204,164 @@ body {
 .pop-link {
   border: 0;
   background: transparent;
-  color: var(--faint);
+  color: var(--meta);
   font-family: var(--sans);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   cursor: pointer;
   padding: 0;
 }
 .pop-link:hover { color: var(--ink); }
 
+/* UI-2：按钮为什么置灰、采集出了什么问题——要读的字用 --meta、不小于 11px；语义色文字用 *-ink（UI-1） */
 .hint {
   margin: 8px 2px 0;
-  font-size: 10.8px;
+  font-size: 11.5px;
   line-height: 1.6;
-  color: var(--faint);
+  color: var(--meta);
   min-height: 0;
 }
-.hint.is-warn { color: #a8701c; }
-.hint.is-error { color: var(--danger); }
+.hint.is-warn { color: var(--warn-ink); }
+.hint.is-error { color: var(--danger-ink); }
+.hint.is-ok { color: var(--ok-ink); }
+
+/* UI-71：顶上一行「上次推送《标题》：成功 2 · 失败 1 · 查看」。圆点按结局着色（蓝进行中 / 绿完成 / 黄待处理 / 红失败 / 灰已停止） */
+.push-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--meta);
+}
+.push-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.push-line[data-tone="running"] .push-dot { background: var(--accent); }
+.push-line[data-tone="ok"] .push-dot { background: var(--ok); }
+.push-line[data-tone="waiting"] .push-dot { background: var(--warn); }
+.push-line[data-tone="error"] .push-dot,
+.push-line[data-tone="partial"] .push-dot { background: var(--danger); }
+.push-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.push-text > span { flex: 0 0 auto; }
+/* 只有标题会被截断 */
+.push-text > .push-title {
+  flex: 0 1 auto;
+  min-width: 2em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.push-view {
+  flex: 0 0 auto;
+  color: var(--link-ink);
+  font-size: 11.5px;
+}
+.push-view:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 
 /* 从链接采集：和上面「采当前页面」用一条线隔开，两条路各管各的 */
 .paste {
   margin-top: 15px;
   padding-top: 13px;
-  border-top: 1px solid rgba(55, 53, 47, 0.12);
+  border-top: 1px solid var(--line-strong);
 }
-.paste-row {
+/* 和素材库的采集行同一套：一个白底圆角框，左边链接图标、中间无边框输入、右边深色按钮 */
+.paste-box {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 9px;
+  min-height: 42px;
+  padding: 5px 5px 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.035);
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+.paste-box:hover { border-color: var(--line-strong); }
+/* 聚焦光晕和 app.css 的 .input 同一档（UI-6） */
+.paste-box:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.paste-ico {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+  transition: color 0.15s var(--ease);
+}
+.paste-box:focus-within .paste-ico { color: var(--accent); }
+.paste-ico svg {
+  width: 17px;
+  height: 17px;
+  display: block;
 }
 .paste-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 30px;
-  padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
+  height: 32px;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
   color: var(--ink);
   font-family: var(--sans);
-  font-size: 11.5px;
-  outline: none;
-  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+  font-size: 12px;
 }
 .paste-input::placeholder { color: var(--faint); }
-.paste-input:hover { border-color: var(--line-strong); }
-.paste-input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(35, 131, 226, 0.1);
-}
+/* 输入行里的主按钮：外观同 .pop-primary，只是矮一点（UI-4） */
 .paste-go {
   flex: 0 0 auto;
-  min-width: 52px;
-  height: 30px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  /* 和左边输入框同底同边，禁用与否都不改填充：改填充会让它看起来比输入框矮一截 */
-  background: #fff;
-  color: var(--sub);
+  min-width: 56px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--primary-line);
+  border-radius: var(--r-sm);
+  background: var(--primary-bg);
+  color: var(--primary-fg);
   font-family: var(--sans);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 600;
+  box-shadow: var(--shadow-btn), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   cursor: pointer;
-  transition: border-color 0.15s var(--ease), color 0.15s var(--ease), background 0.15s var(--ease);
+  transition: background 0.15s var(--ease);
 }
-.paste-go:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  color: var(--ink);
-}
-/* 有内容时只提字色，边框保持不动，避免敲字时整行跳一下 */
-.paste-go:not(:disabled) { color: var(--ink); }
-.paste-go.is-ready {
-  background: #37352f;
-  border-color: #2b2925;
-  color: #fff;
-}
-.paste-go.is-ready:hover { background: #2b2925; color: #fff; }
+.paste-go:hover:not(:disabled) { background: var(--primary-bg-hover); }
 .paste-go:disabled {
-  background: #fff;
+  background: var(--tint-2);
+  border-color: transparent;
   color: var(--faint);
-  cursor: default;
+  box-shadow: none;
+  cursor: not-allowed;
 }
+/* UI-44：粘链接采集的进度条贴在粘贴框下面 */
+.paste-progress { margin-top: 10px; }
+/* UI-91：和 .hint 同一档字号（11.5px），要读的说明不再更小 */
 .paste-note {
   margin: 6px 2px 0;
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.5;
-  color: var(--faint);
+  color: var(--meta);
 }
-.paste-note.is-error { color: var(--danger); }
-.paste-note.is-ok { color: #0f7a45; }
+.paste-note.is-error { color: var(--danger-ink); }
+.paste-note.is-ok { color: var(--ok-ink); }
 
 /* 次级入口：一条分格工具条，和上面的输入行同一套描边，不做三个描边药丸 */
 .actions {
@@ -255,7 +369,7 @@ body {
   margin-top: 12px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: #fff;
+  background: var(--surface);
   overflow: hidden;
 }
 .pop-entry {
@@ -295,34 +409,27 @@ body {
 .pop-entry:active {
   background: rgba(55, 53, 47, 0.07);
 }
+/* 工具条 overflow:hidden，焦点框往里收，别被裁掉 */
 .pop-entry:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--focus-ring);
   outline-offset: -2px;
 }
 
-/* 版本页脚：v1.1.0 · 检查更新 · 备份 · 关于 */
-.ver-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 2px 7px;
-  margin-top: 12px;
-  font-size: 10.5px;
-  color: var(--faint);
-}
-.ver-foot-version { font-variant-numeric: tabular-nums; letter-spacing: 0.3px; }
-.ver-foot-dot { opacity: 0.6; }
-.ver-foot-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--faint);
-  font: inherit;
-  cursor: pointer;
-  transition: color 0.15s var(--ease);
-}
-.ver-foot-link:hover { color: var(--ink); }
-.ver-foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
-
 .hidden { display: none !important; }
+
+/* 有新版时设置齿轮右上角的小红点（.has-update-dot 由 shared/update-check.js 挂上） */
+.has-update-dot {
+  position: relative;
+}
+.has-update-dot::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c8452c;
+  box-shadow: 0 0 0 2px var(--canvas);
+  pointer-events: none;
+}

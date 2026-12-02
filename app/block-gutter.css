@@ -1,0 +1,209 @@
+/* 墨川 — 块手柄 ⋮⋮ / +（P0-6）、拖拽落点线与 ghost（P0-8 / P1-10）、块菜单（P0-7）
+ * 手柄和落点线画在 .editor-card 里的 #block-gutter（不在 contenteditable 里）；ghost 和块菜单挂在 body 下。 */
+
+.editor-card {
+  position: relative;
+}
+
+/* 窄窗口里左边也放得下手柄：左内边距最小 56px（原来 30px） */
+#wysiwyg.wysiwyg {
+  padding-left: max(56px, calc((100% - 820px) / 2));
+}
+
+.block-gutter {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.bg-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.12s var(--ease), visibility 0s linear 0.12s;
+  will-change: transform;
+}
+.bg-handle.is-on {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.12s var(--ease);
+}
+.bg-handle.is-dragging {
+  visibility: hidden;
+}
+
+.bg-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: rgba(55, 53, 47, 0.35);
+  cursor: pointer;
+  transition: background 0.1s, color 0.1s;
+}
+.bg-btn:hover {
+  background: rgba(55, 53, 47, 0.08);
+  color: rgba(55, 53, 47, 0.62);
+}
+.bg-btn svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+.bg-grip {
+  width: 18px;
+  cursor: grab;
+  touch-action: none;
+}
+.bg-grip svg {
+  width: 10px;
+  height: 16px;
+}
+
+/* 落点线：2px 蓝线，只画在块与块之间 */
+.bg-drop-line {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px rgba(35, 131, 226, 0.12);
+  display: none;
+  pointer-events: none;
+}
+.bg-drop-line.is-on {
+  display: block;
+}
+
+/* 被拖的原块变淡（data-tmp- 前缀：序列化器不认，复制块时清掉） */
+#wysiwyg [data-tmp-drag-src] {
+  opacity: 0.35;
+}
+
+/* 跟着鼠标的半透明影子 */
+.bg-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 70;
+  max-height: 320px;
+  overflow: hidden;
+  opacity: 0.4;
+  pointer-events: none;
+  will-change: transform;
+}
+.bg-ghost > * {
+  margin-bottom: 0 !important;
+}
+.bg-ghost-img {
+  display: block;
+  border-radius: 6px;
+  background: rgba(55, 53, 47, 0.16);
+}
+
+body.bg-dragging,
+body.bg-dragging * {
+  cursor: grabbing !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+body.bg-dragging.bg-drag-copy,
+body.bg-dragging.bg-drag-copy * {
+  cursor: copy !important;
+}
+
+/* ---------------- 块菜单（沿用 .slash-menu 的样子） ---------------- */
+
+.slash-menu.block-menu {
+  z-index: 55;
+  width: 300px;
+}
+.block-menu-search {
+  flex: 0 0 auto;
+  padding: 8px 8px 2px;
+}
+/* UI-6：菜单里的搜索框照 .input-search（灰底无边），聚焦光晕和其它输入框同一个值 */
+.block-menu-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--tint-1);
+  font-family: var(--sans);
+  font-size: var(--fs-base);
+  color: var(--ink);
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease), background 0.15s var(--ease);
+}
+.block-menu-input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+  background: rgb(255, 255, 255);
+}
+.block-menu-input::placeholder {
+  color: var(--faint);
+}
+/* UI-67：当前项 = 最右侧 14px 强调色勾（排在快捷键提示后面，没勾的行也留位，提示列对齐） */
+.block-menu-check {
+  order: 1;
+  flex: 0 0 14px;
+  width: 14px;
+  font-size: 14px;
+  line-height: 1;
+  text-align: center;
+  color: var(--accent);
+  visibility: hidden;
+}
+.block-menu-item.is-current .block-menu-check {
+  visibility: visible;
+}
+/* 勾是 14px 线性 SVG（block-menu.js 的 CHECK_SVG），不再是文字 ✓ */
+.block-menu-check svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.block-menu-item.is-disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.block-menu-item.is-disabled:hover {
+  background: none;
+}
+/* 危险项：平时墨色，悬停或键盘选中时才用 --danger-ink（UI-67） */
+.block-menu-item.is-danger:hover,
+.block-menu-item.is-danger.active {
+  color: var(--danger-ink);
+}
+.block-menu-item.is-danger:hover .slash-icon,
+.block-menu-item.is-danger.active .slash-icon {
+  color: var(--danger-ink);
+}
+.block-menu-empty {
+  padding: 14px 12px;
+  font-size: 13px;
+  color: var(--meta);
+}
+.block-menu-foot {
+  flex: 0 0 auto;
+  padding: 7px 12px 8px;
+  border-top: 1px solid var(--hairline);
+  font-size: 12px;
+  color: var(--meta);
+}

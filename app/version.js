@@ -1,13 +1,16 @@
 /**
- * 墨川 inkstream — 版本号 / CHANGELOG / 页脚的小工具
+ * 墨川 — 版本号 / CHANGELOG / 页脚的小工具
  *
- * 全部离线：版本号来自 manifest，发布日期来自打进扩展包的 CHANGELOG.md，
- * 「检查更新」只是新标签页打开 GitHub Releases，不发任何请求。
+ * 版本号和发布日期都是离线的：版本号来自 manifest，发布日期来自打进扩展包的 CHANGELOG.md。
+ * 联网只有检查更新这一件事：打开页面时顺手查一次、后台每 12 小时一次，读的是 GitHub Releases
+ * 的公开版本号（细节见 shared/update-check.js）。
  *
  * CHANGELOG 版本标题的格式固定为：
- *   ## 1.1.0 · 2026-12-01 <!-- notify -->
- * 行尾的 notify 标记表示「更新到这一版后自动打开说明页」（background.js 的 onInstalled 也按这个认）。
+ *   ## 0.9.0 · 2026-12-01
  */
+
+import { checkForUpdate, RELEASES_URL } from "../shared/update-check.js";
+import { openAppPage } from "./nav.js";
 
 export const REPO_URL = "https://github.com/Quick-Z/inkstream";
 export const LINKS = {
@@ -21,8 +24,6 @@ export const LINKS = {
 
 /** localStorage：值为 "1" 表示隐藏所有作者信息 */
 export const HIDE_AUTHOR_KEY = "inkstream:hide-author";
-/** chrome.storage.local：值为 false 表示更新后不自动打开说明页 */
-export const OPEN_NOTES_KEY = "inkstream:open-notes-on-update";
 
 export function isAuthorHidden() {
   try {
@@ -41,23 +42,6 @@ export function setAuthorHidden(hidden) {
   }
 }
 
-export async function getOpenNotesOnUpdate() {
-  try {
-    const got = await chrome.storage.local.get(OPEN_NOTES_KEY);
-    return got[OPEN_NOTES_KEY] !== false;
-  } catch (e) {
-    return true;
-  }
-}
-
-export async function setOpenNotesOnUpdate(on) {
-  try {
-    await chrome.storage.local.set({ [OPEN_NOTES_KEY]: !!on });
-  } catch (e) {
-    /* ignore */
-  }
-}
-
 /** 当前扩展版本号（manifest.json 的 version），拿不到时返回 "" */
 export function appVersion() {
   try {
@@ -72,11 +56,10 @@ export function appVersion() {
 /* ------------------------------------------------------------------ */
 
 const HEAD_RE = /^##\s+v?(\d+(?:\.\d+){1,3}(?:[-+][\w.]+)?)\s*(?:·\s*(\d{4}-\d{2}-\d{2}))?(.*)$/;
-const NOTIFY_RE = /<!--\s*notify\s*-->/i;
 
 /**
  * 把 CHANGELOG.md 拆成版本段落
- * @returns {Array<{version: string, date: string, notify: boolean, body: string}>}
+ * @returns {Array<{version: string, date: string, body: string}>}
  */
 export function parseChangelog(text) {
   const out = [];
@@ -86,7 +69,7 @@ export function parseChangelog(text) {
     .forEach((line) => {
       const m = line.match(HEAD_RE);
       if (m) {
-        cur = { version: m[1], date: m[2] || "", notify: NOTIFY_RE.test(m[3] || ""), lines: [] };
+        cur = { version: m[1], date: m[2] || "", lines: [] };
         out.push(cur);
         return;
       }
@@ -136,11 +119,18 @@ export async function daysSinceRelease(version = appVersion()) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 页脚：v1.1.0 · 检查更新 · 备份 · 关于                               */
+/* 页脚：v0.9.0 · 检查更新 · 备份 · 关于                               */
 /* ------------------------------------------------------------------ */
 
 /**
  * 在 el 里渲染一行页脚小字。不含任何推广内容，也不受「隐藏作者信息」控制。
+ *
+ * 「检查更新」是真的去查：点一下强制问一次 GitHub，有新版本就直接打开 Releases；
+ * 已经是最新就地把文字改成「已是最新」，3 秒后复原。页面打开时还会静默查一次（6 小时内复用缓存），
+ * 查到新版就把这一项变成强调色的「有新版本 v0.9.2」。
+ *
+ * 「备份」「关于」是墨川自己的设置页：复用已开的设置标签（UI-26，nav.js）；GitHub 这类外链照旧新开。
+ *
  * @param {HTMLElement} el
  * @param {{ popup?: boolean }} [opts] popup=true 时用 chrome.tabs.create 打开并关掉弹窗
  */
@@ -148,48 +138,113 @@ export function renderVersionFooter(el, opts = {}) {
   if (!el) return;
   const popup = !!opts.popup;
   const version = appVersion();
-  const settingsUrl = (pane) =>
-    chrome.runtime.getURL("app/settings.html") + (popup ? "?from=popup" : "") + `#${pane}`;
 
+  /** 外链（GitHub Releases）：新标签页，不带 opener */
   const open = (url) => {
     if (popup) {
       chrome.tabs.create({ url });
       window.close();
     } else {
-      window.open(url, "_blank");
+      window.open(url, "_blank", "noopener");
     }
   };
 
-  const items = [
-    { text: version ? `v${version}` : "墨川", title: "当前版本", plain: true },
-    { text: "检查更新", title: "在新标签页打开 GitHub Releases，看有没有新版本（不会发送任何请求）", url: () => LINKS.releases },
-    { text: "备份", title: "把文稿、图文、素材和设置打包成一个 zip", url: () => settingsUrl("backup") },
-    { text: "关于", title: "如何更新、反馈、隐私说明", url: () => settingsUrl("about") }
-  ];
+  /** 设置页的某一面：有开着的设置页就切过去，没有才新开 */
+  const openSettings = async (pane) => {
+    await openAppPage("settings.html", {
+      hash: pane,
+      ...(popup ? { query: "from=popup", opener: false } : {})
+    }).catch(() => {});
+    if (popup) window.close();
+  };
 
   el.textContent = "";
-  items.forEach((item, i) => {
-    if (i) {
-      const dot = document.createElement("span");
-      dot.className = "ver-foot-dot";
-      dot.setAttribute("aria-hidden", "true");
-      dot.textContent = "·";
-      el.appendChild(dot);
-    }
-    if (item.plain) {
-      const span = document.createElement("span");
-      span.className = "ver-foot-version";
-      span.textContent = item.text;
-      span.title = item.title;
-      el.appendChild(span);
-      return;
-    }
+
+  const addDot = () => {
+    const dot = document.createElement("span");
+    dot.className = "ver-foot-dot";
+    dot.setAttribute("aria-hidden", "true");
+    dot.textContent = "·";
+    el.appendChild(dot);
+  };
+
+  const addLink = (text, title, onClick) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "ver-foot-link";
-    btn.textContent = item.text;
-    btn.title = item.title;
-    btn.addEventListener("click", () => open(item.url()));
+    btn.textContent = text;
+    btn.title = title;
+    btn.addEventListener("click", onClick);
     el.appendChild(btn);
+    return btn;
+  };
+
+  const spanVersion = document.createElement("span");
+  spanVersion.className = "ver-foot-version";
+  spanVersion.textContent = version ? `v${version}` : "墨川";
+  spanVersion.title = "当前版本";
+  el.appendChild(spanVersion);
+
+  addDot();
+
+  /* ---------------- 检查更新 ---------------- */
+
+  let state = null; // 最近一次检查结果（cachedUpdate / checkForUpdate 的形状）
+  let flashTimer = null;
+
+  const paintUpdate = () => {
+    const hasNew = !!(state && state.hasUpdate);
+    btnUpdate.classList.toggle("is-new", hasNew);
+    btnUpdate.textContent = hasNew ? `有新版本 v${state.latest.version}` : "检查更新";
+    btnUpdate.title = hasNew
+      ? `GitHub 上已经发布 v${state.latest.version}，点开 Releases 下载 zip`
+      : "问一次 GitHub 的公开接口，看有没有新版本（只读版本号，不发送任何本地数据）";
+  };
+
+  const btnUpdate = addLink("检查更新", "", async () => {
+    // 已经知道有新版本：直接去下载页，不再问一遍
+    if (state && state.hasUpdate) {
+      open((state.latest && state.latest.url) || RELEASES_URL);
+      return;
+    }
+    if (btnUpdate.dataset.busy) return;
+    btnUpdate.dataset.busy = "1";
+    btnUpdate.disabled = true;
+    btnUpdate.textContent = "检查中…";
+    const result = await checkForUpdate({ force: true });
+    delete btnUpdate.dataset.busy;
+    btnUpdate.disabled = false;
+    state = result;
+    if (result.hasUpdate) {
+      paintUpdate();
+      open((result.latest && result.latest.url) || RELEASES_URL);
+      return;
+    }
+    if (result.ok) {
+      btnUpdate.textContent = "已是最新";
+      btnUpdate.title = "已经是当前最新的版本";
+    } else {
+      // P2-10 / UI-57：原因放进 title，正文和设置页同一个说法
+      btnUpdate.textContent = "检查失败，稍后再试";
+      btnUpdate.title = result.error ? `原因：${result.error}` : "这次没能连上 GitHub";
+    }
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(paintUpdate, 3600);
   });
+
+  addDot();
+  // UI-48：「文稿」是长文和图文的统称，这里分开写清楚
+  addLink("备份", "把长文、图文、素材库和设置打包成一个 zip", () => openSettings("backup"));
+  addDot();
+  addLink("关于", "如何更新、反馈、隐私说明", () => openSettings("about"));
+
+  paintUpdate();
+
+  // 静默检查：有缓存就用缓存，过期才发请求；慢一点也无所谓，不挡首屏
+  checkForUpdate()
+    .then((result) => {
+      state = result;
+      paintUpdate();
+    })
+    .catch(() => {});
 }

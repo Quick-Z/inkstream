@@ -3,50 +3,66 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>墨川 inkstream</title>
+    <title>长文 · 墨川</title>
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="cards.css" />
     <link rel="stylesheet" href="card-split.css" />
     <link rel="stylesheet" href="push-result.css" />
     <link rel="stylesheet" href="push-options.css" />
+    <link rel="stylesheet" href="progress.css" />
+    <link rel="stylesheet" href="find.css" />
+    <link rel="stylesheet" href="outline.css" />
+    <link rel="stylesheet" href="shortcut-panel.css" />
+    <link rel="stylesheet" href="focus-mode.css" />
+    <link rel="stylesheet" href="versions.css" />
+    <link rel="stylesheet" href="code-table.css" />
+    <link rel="stylesheet" href="block-gutter.css" />
+    <link rel="stylesheet" href="block-select.css" />
+    <link rel="stylesheet" href="editor-syntax.css" />
+    <link rel="stylesheet" href="slash-fold.css" />
+    <link rel="stylesheet" href="a11y.css" />
+    <link rel="stylesheet" href="dark.css" />
   </head>
   <body>
     <header class="topbar">
-      <a class="brand brand-link" href="index.html" title="回到主页">
-        <span class="brand-mark">墨川</span>
-        <span class="brand-mode">长文</span>
-      </a>
-      <button id="btn-toggle-sidebar" class="icon-btn" title="显示 / 隐藏文稿列表" aria-label="文稿列表">
+      <div class="brand">
+        <a class="brand-link" href="index.html" title="回到首页"><span class="brand-mark">墨川</span></a>
+        <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">长文</button>
+      </div>
+      <button id="btn-toggle-sidebar" class="icon-btn" title="显示 / 隐藏长文列表（⌘\）" aria-label="长文列表" aria-controls="sidebar" aria-expanded="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/></svg>
       </button>
 
-      <div class="doc-meta">
-        <span id="save-state">未保存</span>
+      <!-- UI-31：保存状态 · 字数 · 阅读时长 · 图数；没有文稿时只留状态（.is-empty），≤1080px 只剩带圆点的状态（app.css） -->
+      <div class="doc-meta is-empty">
+        <span id="save-state" data-state="idle"></span>
         <span class="meta-dot">·</span>
         <span id="stat-words">0 字</span>
+        <span class="meta-dot">·</span>
+        <span id="stat-read">约 0 分钟</span>
         <span class="meta-dot">·</span>
         <span id="stat-images">0 张图</span>
       </div>
 
       <div class="top-actions">
         <div class="upload-wrap">
-          <button id="btn-upload" class="btn" title="上传文章" aria-haspopup="menu" aria-expanded="false">
+          <button id="btn-upload" class="btn" title="导入 Word / Markdown 文稿（只在本地，不会上传）" aria-haspopup="menu" aria-expanded="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2l1.8 2h8A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"/><path d="M12 16v-4.6"/><path d="m9.9 13.2 2.1-2.1 2.1 2.1"/></svg>
-            <span>上传文章</span>
+            <span>导入文稿</span>
             <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9.5 6 6 6-6"/></svg>
           </button>
-          <div id="upload-menu" class="upload-menu hidden" role="menu" aria-label="上传文章">
+          <div id="upload-menu" class="upload-menu hidden" role="menu" aria-label="导入文稿">
             <button class="upload-item" data-upload="file" role="menuitem">
               <span class="upload-ico">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h7l5 5v13H6z"/><path d="M13 3v5h5"/></svg>
               </span>
-              <span class="upload-text"><strong>选择文章</strong><em>Word（.docx）/ .md / .txt</em></span>
+              <span class="upload-text"><strong>选择文件</strong><em>Word（.docx）/ .md / .txt</em></span>
             </button>
             <button class="upload-item" data-upload="folder" role="menuitem">
               <span class="upload-ico">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2l1.8 2h8A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"/></svg>
               </span>
-              <span class="upload-text"><strong>选择文件夹</strong><em>文章连同图片一起导入</em></span>
+              <span class="upload-text"><strong>选择文件夹</strong><em>文稿连同图片一起导入</em></span>
             </button>
           </div>
         </div>
@@ -54,11 +70,15 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="m7.8 10.2 4.2 4.2 4.2-4.2"/><path d="M5 18.5h14"/></svg>
           <span>下载</span>
         </button>
+        <button id="btn-cover" class="btn" title="做一张 3:4 封面和公众号头图">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M7.5 9.5h9"/><path d="M7.5 13h6"/><path d="M7.5 16.5h4"/></svg>
+          <span>做封面</span>
+        </button>
         <button id="btn-split-cards" class="btn" title="把这篇长文拆成一组小红书卡片">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.2"/><path d="M13.5 17h7"/><path d="M17 13.5v7"/></svg>
           <span>拆成卡片</span>
         </button>
-        <button id="btn-push" class="btn primary" title="推送到各平台草稿">
+        <button id="btn-push" class="btn primary" title="推送到各平台草稿箱（⌘Enter）">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5.5 11.5 6.5-6.5 6.5 6.5"/></svg>
           <span>推送到草稿</span>
         </button>
@@ -71,10 +91,15 @@
     <main id="workspace" class="workspace">
       <aside id="sidebar" class="card sidebar">
         <div class="sidebar-head">
-          <span class="sidebar-title">文稿</span>
-          <button id="btn-new-article" class="btn tiny">新建</button>
+          <span class="sidebar-title">长文</span>
+          <button id="btn-new-article" class="btn tiny" title="新建一篇长文">新建</button>
         </div>
-        <ul id="article-list" class="article-list"></ul>
+        <!-- UI-28：按标题找旧稿，和素材库的搜索框同一个样子；Esc 清空 -->
+        <label class="input-search sidebar-search" id="article-search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+          <input id="article-search" type="search" placeholder="搜标题" autocomplete="off" spellcheck="false" aria-label="按标题搜索长文" aria-controls="article-list" />
+        </label>
+        <ul id="article-list" class="article-list" aria-label="长文列表"></ul>
       </aside>
 
       <section class="card editor-card">
@@ -83,12 +108,13 @@
             id="title-input"
             class="doc-title"
             type="text"
-            placeholder="无标题文章"
+            placeholder="给这篇长文起个标题"
+            aria-label="长文标题"
             spellcheck="false"
           />
           <div id="toolbar-controls" class="toolbar-controls">
             <div id="theme-switch" class="theme-select">
-              <button id="theme-trigger" class="theme-trigger" aria-haspopup="menu" aria-expanded="false" title="公众号排版主题">
+              <button id="theme-trigger" class="theme-trigger" aria-haspopup="menu" aria-expanded="false" title="排版主题">
                 <span id="theme-trigger-dot" class="theme-dot"></span>
                 <span id="theme-trigger-name" class="theme-trigger-name">墨川</span>
                 <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9.5 6 6 6-6"/></svg>
@@ -97,6 +123,39 @@
             <div id="mode-switch" class="mode-switch" role="group" aria-label="编辑模式">
               <button data-mode="rich" class="active" title="所见即所得（⌘/ 切换）">编辑</button>
               <button data-mode="source" title="Markdown 源码（⌘/ 切换）">源码</button>
+            </div>
+            <!-- UI-66：「⋯ 更多」——斜杠菜单里的这些命令（查找、专注、历史版本…）在这里也能点到，右边写着快捷键 -->
+            <div class="more-wrap">
+              <button id="btn-more" class="icon-btn toolbar-more" type="button" title="更多" aria-label="更多" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">
+                <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>
+              </button>
+              <div id="more-menu" class="menu more-menu hidden" role="menu" aria-label="更多">
+                <button class="menu-item" type="button" role="menuitem" data-cmd="find" data-key="⌘F">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+                  <span class="menu-text">查找</span><span class="menu-kbd"></span>
+                </button>
+                <button class="menu-item" type="button" role="menuitem" data-cmd="replace" data-key="⌘⌥F" data-key-win="Ctrl+H">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5h14l-3.5-3.5"/><path d="M20 15.5H6l3.5 3.5"/></svg>
+                  <span class="menu-text">查找与替换</span><span class="menu-kbd"></span>
+                </button>
+                <button class="menu-item" type="button" role="menuitem" data-cmd="focus" data-key="⌘⇧\">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V6a2 2 0 0 1 2-2h3"/><path d="M15 4h3a2 2 0 0 1 2 2v3"/><path d="M20 15v3a2 2 0 0 1-2 2h-3"/><path d="M9 20H6a2 2 0 0 1-2-2v-3"/></svg>
+                  <span class="menu-text">专注模式</span><span class="menu-kbd"></span>
+                </button>
+                <button class="menu-item" type="button" role="menuitem" data-cmd="fold-all" data-key="⌘⌥T">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 9.5 5-5 5 5"/><path d="m7 14.5 5 5 5-5"/></svg>
+                  <span class="menu-text">全部折叠 / 展开</span><span class="menu-kbd"></span>
+                </button>
+                <button class="menu-item" type="button" role="menuitem" data-cmd="versions">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 12a7.4 7.4 0 1 0 2.2-5.25"/><path d="M4.4 4.6v3.6H8"/><path d="M12 8.2V12l2.7 1.7"/></svg>
+                  <span class="menu-text">历史版本</span><span class="menu-kbd"></span>
+                </button>
+                <div class="menu-sep" role="separator"></div>
+                <button class="menu-item" type="button" role="menuitem" data-cmd="shortcuts" data-key="⌘⌥/">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7.5 14h9"/></svg>
+                  <span class="menu-text">快捷键</span><span class="menu-kbd"></span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -110,17 +169,19 @@
           role="textbox"
           aria-multiline="true"
         ></div>
+        <!-- P0-6 / P0-8：块手柄 ⋮⋮ / + 和拖拽落点线（block-gutter.js），在编辑区外面，不会被序列化 -->
+        <div id="block-gutter" class="block-gutter" aria-hidden="true"></div>
         <textarea
           id="md-input"
           class="md-input hidden"
           spellcheck="false"
-          placeholder="# 从这里开始写&#10;&#10;也可以把 Word（.docx）或 Markdown 文件（连带图片所在文件夹）直接拖进来。&#10;写完点右上角「推送到草稿」，文章会落进各平台的草稿箱，不会发布。"
+          placeholder="# 从这里开始写&#10;&#10;也可以把 Word（.docx）或 Markdown 文件（连带图片所在文件夹）直接拖进来。&#10;写完点右上角「推送到草稿」，内容会落进各平台的草稿箱，不会发布。"
         ></textarea>
       </section>
 
       <section class="card preview-card">
         <div class="preview-head">
-          <div class="preview-title">预览<span class="preview-sub">公众号排版</span></div>
+          <div class="preview-title">预览<span class="preview-sub">排版效果</span></div>
           <span class="preview-note" id="preview-note"></span>
         </div>
         <div class="preview-scroll">
@@ -135,26 +196,26 @@
 
     <div id="slash-menu" class="slash-menu hidden" role="listbox"></div>
     <div id="bubble-bar" class="bubble-bar hidden"></div>
-    <div id="theme-menu" class="theme-menu hidden" role="menu" aria-label="公众号排版主题">
+    <div id="theme-menu" class="theme-menu hidden" role="menu" aria-label="排版主题">
       <div id="theme-menu-list" class="theme-menu-list"></div>
       <div class="theme-menu-sep"></div>
       <button id="theme-config-link" class="theme-menu-config" role="menuitem">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        <span>主题配置</span>
+        <span>管理排版主题…</span>
       </button>
     </div>
 
     <div id="push-modal" class="modal-mask hidden">
-      <div class="modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="push-modal-title">
         <div class="modal-head">
           <div>
-            <h2>推送到草稿</h2>
+            <h2 id="push-modal-title">推送到草稿</h2>
             <p>墨川会打开每个平台的编辑器，把标题、正文和图片填进去，然后停在草稿页面。</p>
           </div>
-          <button id="btn-close-modal" class="icon-btn" aria-label="关闭">×</button>
+          <button id="btn-close-modal" class="icon-btn" aria-label="关闭"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
         </div>
         <div id="push-progress" class="push-progress hidden">
-          <div class="push-bar"><div id="push-bar-fill" class="push-bar-fill"></div></div>
+          <div class="ink-bar"><span id="push-bar-fill"></span></div>
           <span id="push-progress-label" class="push-progress-label">0 / 9</span>
         </div>
         <div class="modal-body">
@@ -175,12 +236,16 @@
       </div>
     </div>
 
-    <button id="job-fab" class="job-fab hidden" title="查看推送进度">
-      <span class="job-fab-dot"></span>
-      <span id="job-fab-text">推送中</span>
-    </button>
+    <div id="job-fab" class="job-fab hidden" role="group" aria-label="推送进度">
+      <button id="job-fab-open" class="job-fab-open" type="button" title="查看推送进度">
+        <span class="job-fab-dot"></span>
+        <span id="job-fab-text">推送中</span>
+      </button>
+      <button id="job-fab-stop" class="job-fab-stop-inline hidden" type="button" title="停止这次推送（已推好的草稿会保留）">停止</button>
+      <button id="job-fab-close" class="job-fab-close hidden" type="button" aria-label="收起推送进度" title="收起"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
 
-    <div id="toast" class="toast hidden"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
     <input id="file-input" type="file" accept=".docx,.doc,.wps,.md,.markdown,.txt,image/*" multiple hidden />
     <input id="folder-input" type="file" webkitdirectory multiple hidden />
@@ -188,5 +253,7 @@
 
     <script src="vendor/markdown-it.min.js"></script>
     <script type="module" src="app.js"></script>
+    <script type="module" src="page-switch.js"></script>
+    <script type="module" src="a11y.js"></script>
   </body>
 </html>

@@ -1,8 +1,14 @@
-/** 墨川 inkstream — 设置页「平台账号」 */
+/** 墨川 — 设置页「平台账号」
+ *
+ * 账号检测只由用户点「检测账号 / 重新检测」触发：打开页面、切回窗口、Cookie 变化都不自动跑，
+ * 避免设置页一打开就读取各平台 Cookie、请求平台页面。
+ */
 
-import { ACCOUNT_PLATFORMS } from "../shared/accounts.js";
+import { ACCOUNT_PLATFORMS, ACCOUNT_USE_HINTS, PUSH_USES } from "../shared/accounts.js";
+import { formatWhen } from "../shared/text.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { hasIdentity, resolveAccountNameOnce } from "../shared/account-identities.js";
+import { probeAccount } from "../shared/account-probe.js";
 
 const listEl = document.getElementById("account-list");
 const summaryEl = document.getElementById("accounts-summary-text");
@@ -16,8 +22,6 @@ const state = {
   lastCheckedAt: 0,
   error: ""
 };
-
-const CHECK_TTL = 20000;
 
 /* ------------------------------------------------------------------ */
 /* 账号名缓存                                                          */
@@ -47,6 +51,8 @@ function writeNameCache(cache) {
 
 function cacheFresh(entry) {
   if (!entry || !entry.at) return false;
+  // S2：未来的时间戳（时钟回拨或被人改过）不能让缓存「永远新鲜」
+  if (entry.at > Date.now() + 60000) return false;
   return Date.now() - entry.at < (entry.name ? NAMES_TTL : NAMES_MISS_TTL);
 }
 
@@ -55,12 +61,15 @@ function hydrateIdentities() {
   const cache = readNameCache();
   ACCOUNT_PLATFORMS.forEach((p) => {
     const entry = cache[p.id];
-    if (entry && entry.name) state.identities.set(p.id, entry.name);
+    // 先显示旧名字免得闪；但时间戳在未来的条目不认（S2）
+    if (entry && entry.name && typeof entry.name === "string" && !(entry.at > Date.now() + 60000)) {
+      state.identities.set(p.id, entry.name.slice(0, 60));
+    }
   });
 }
 
 /** 已登录且有解析器的平台，逐个问「登的是哪个号」 */
-async function loadIdentities({ force = false } = {}) {
+async function loadIdentities({ force = false, run = runSeq } = {}) {
   const cache = readNameCache();
   const targets = ACCOUNT_PLATFORMS.filter(
     (p) => (state.results.get(p.id) || {}).status === "in" && hasIdentity(p.id) && (force || !cacheFresh(cache[p.id]))
@@ -70,45 +79,33 @@ async function loadIdentities({ force = false } = {}) {
   await Promise.all(
     targets.map(async (p) => {
       const name = await resolveAccountNameOnce(p.id);
+      if (run !== runSeq) return;
       cache[p.id] = { name, at: Date.now() };
       if (name) state.identities.set(p.id, name);
       else state.identities.delete(p.id);
       render();
     })
   );
-  writeNameCache(cache);
+  if (run === runSeq) writeNameCache(cache);
 }
 
 /* ------------------------------------------------------------------ */
-/* 读 Cookie                                                           */
+/* 读 Cookie：探测逻辑在 shared/account-probe.js，推送弹窗也用同一份（U4） */
 /* ------------------------------------------------------------------ */
 
-function getCookies(url) {
-  return new Promise((resolve) => {
-    if (typeof chrome === "undefined" || !chrome.cookies || !chrome.cookies.getAll) {
-      resolve(null);
-      return;
-    }
-    try {
-      chrome.cookies.getAll({ url }, (cookies) => {
-        const err = chrome.runtime.lastError;
-        resolve(err ? null : cookies || []);
-      });
-    } catch (e) {
-      resolve(null);
-    }
-  });
-}
+const probe = probeAccount;
 
-async function probe(platform) {
-  const cookies = await getCookies(platform.probeUrl);
-  if (!cookies) return { status: "unknown", matched: "" };
-  const hit = cookies.find((c) => platform.cookies.includes(c.name) && c.value);
-  return { status: hit ? "in" : "out", matched: hit ? hit.name : "" };
-}
+// Cookie 回调可能一帧内就全回来了：让「检测中」至少停留一会儿，别让页面看起来像直接跳答案
+const MIN_CHECK_MS = 700;
+// 平台登录时 Cookie 可能先于「登录成功」写入：已登录的结果隔一会儿再确认一次
+const CONFIRM_MS = 700;
+let runSeq = 0;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function checkAll({ force = false } = {}) {
   if (state.checking) return;
+  const run = ++runSeq;
   state.checking = true;
   state.error = "";
   refreshBtn.disabled = true;
@@ -116,8 +113,25 @@ async function checkAll({ force = false } = {}) {
   ACCOUNT_PLATFORMS.forEach((p) => state.results.set(p.id, { status: "checking", matched: "" }));
   render();
 
+  const startedAt = Date.now();
   try {
     const results = await Promise.all(ACCOUNT_PLATFORMS.map((p) => probe(p)));
+    const wait = MIN_CHECK_MS - (Date.now() - startedAt);
+    if (wait > 0) await sleep(wait);
+    if (run !== runSeq) return;
+
+    // 只复核「检测到登录」的平台：退出登录不会留下登录 Cookie，但登录中的平台可能提前写入
+    const inIndexes = results.map((r, i) => (r.status === "in" ? i : -1)).filter((i) => i >= 0);
+    if (inIndexes.length) {
+      await sleep(CONFIRM_MS);
+      if (run !== runSeq) return;
+      const again = await Promise.all(inIndexes.map((i) => probe(ACCOUNT_PLATFORMS[i])));
+      again.forEach((r, j) => {
+        if (r.status !== "in") results[inIndexes[j]] = r;
+      });
+    }
+    if (run !== runSeq) return;
+
     ACCOUNT_PLATFORMS.forEach((p, i) => {
       state.results.set(p.id, results[i]);
       if (results[i].status !== "in") state.identities.delete(p.id);
@@ -127,16 +141,18 @@ async function checkAll({ force = false } = {}) {
       state.error = "这个环境读不到浏览器 Cookie，点击平台名字可以直接打开确认。";
     }
   } catch (e) {
-    state.error = `检测失败：${(e && e.message) || e}`;
+    if (run === runSeq) state.error = `检测失败：${(e && e.message) || e}`;
   } finally {
-    state.checking = false;
-    refreshBtn.disabled = false;
-    refreshBtn.textContent = "重新检测";
-    render();
+    if (run === runSeq) {
+      state.checking = false;
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = "重新检测";
+      render();
+    }
   }
 
   // 登录态确认后再去认人，慢一点也没关系，读到一张刷新一张
-  loadIdentities({ force });
+  if (run === runSeq) loadIdentities({ force, run });
 }
 
 /* ------------------------------------------------------------------ */
@@ -145,18 +161,21 @@ async function checkAll({ force = false } = {}) {
 
 function statusText(status) {
   if (status === "in") return "已登录";
-  if (status === "out") return "未登录";
+  if (status === "out") return "没检测到登录";
   if (status === "checking") return "检测中";
+  if (status === "unknown") return "无法确认";
   return "未检测";
 }
 
 function noteFor(platform, status) {
   if (status === "in") {
-    return platform.uses.includes("发布") ? "登录态正常，可以推送草稿" : "登录态正常，可以采集";
+    // UI-49：用途标签不再写「发布」（墨川只推到草稿 / 停在发布前）
+    return platform.uses.some((u) => PUSH_USES.includes(u)) ? "登录态正常，可以推送" : "登录态正常，可以采集";
   }
-  if (status === "out") return "未登录，点开去登录";
+  if (status === "out") return "没检测到登录，点开去登录";
   if (status === "checking") return "正在读取登录态…";
-  return "无法确认，点开看看";
+  if (status === "unknown") return "无法确认，点开看看";
+  return "还没检测，点右上角「检测账号」";
 }
 
 function render() {
@@ -165,7 +184,7 @@ function render() {
 
   ACCOUNT_PLATFORMS.forEach((p) => {
     const result = state.results.get(p.id) || { status: "idle" };
-    const status = result.status === "idle" ? "unknown" : result.status;
+    const status = result.status || "idle";
 
     const li = document.createElement("li");
     li.className = `account-card is-${status}`;
@@ -213,6 +232,7 @@ function render() {
       const badge = document.createElement("span");
       badge.className = "account-tag";
       badge.textContent = use;
+      if (ACCOUNT_USE_HINTS[use]) badge.title = ACCOUNT_USE_HINTS[use];
       tags.appendChild(badge);
     });
 
@@ -286,7 +306,7 @@ function renderSummary() {
     summaryEl.textContent = "还没检测";
   } else {
     const bits = [`${inCount} / ${total} 个平台已登录`];
-    if (outCount) bits.push(`${outCount} 个未登录`);
+    if (outCount) bits.push(`${outCount} 个没检测到登录`);
     if (unknown) bits.push(`${unknown} 个无法确认`);
     summaryEl.textContent = bits.join(" · ");
   }
@@ -295,15 +315,10 @@ function renderSummary() {
     if (!state.lastCheckedAt) {
       timeEl.textContent = "";
     } else {
-      const d = new Date(state.lastCheckedAt);
-      timeEl.textContent = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} 检测`;
+      // UI-51：时间统一写法（今天 13:35）
+      timeEl.textContent = `${formatWhen(state.lastCheckedAt)} 检测`;
     }
   }
-}
-
-function paneVisible() {
-  const pane = document.getElementById("accounts");
-  return !!pane && !pane.classList.contains("hidden");
 }
 
 /* ------------------------------------------------------------------ */
@@ -319,7 +334,7 @@ const PRIVACY_NOTE =
   "已登录的平台，还会带着你的登录态请求平台自己的页面或接口，读取账号昵称用于在这里显示" +
   "（个别平台会在后台临时打开一个标签页，读到昵称就关掉）。" +
   "昵称只存在本机，Cookie 不保存、不上传，也不碰账号密码。" +
-  "浏览器清过 Cookie 或平台登录过期时，这里会显示未登录，重新登录即可。";
+  "浏览器清过 Cookie 或平台登录过期时，这里会显示没检测到登录，重新登录即可。";
 
 // 旧版页面上的说法（「只判断有无、不读内容」），与实际行为不符
 const STALE_NOTE = /只读取该平台是否存在登录\s*Cookie|只判断有无|不读内容/;
@@ -344,29 +359,9 @@ export function mountAccounts() {
   renderPrivacyNote();
   hydrateIdentities();
   render();
-  // 手动点「重新检测」时连账号名一起重问
-  refreshBtn.addEventListener("click", () => checkAll({ force: true }));
-
-  // 从平台标签页登录完切回来，状态跟着变
-  window.addEventListener("focus", () => {
-    if (!paneVisible()) return;
-    if (Date.now() - state.lastCheckedAt < 8000) return;
-    checkAll();
-  });
-
-  if (typeof chrome !== "undefined" && chrome.cookies && chrome.cookies.onChanged) {
-    let timer = null;
-    chrome.cookies.onChanged.addListener(() => {
-      if (!paneVisible()) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (Date.now() - state.lastCheckedAt > 3000) checkAll();
-      }, 900);
-    });
+  // 只有用户点按钮时才检测：打开页面、切回窗口、Cookie 变化都不自动触发
+  if (refreshBtn) {
+    refreshBtn.textContent = "检测账号";
+    refreshBtn.addEventListener("click", () => checkAll({ force: true }));
   }
-}
-
-export function onAccountsShown() {
-  if (!paneVisible()) return;
-  if (!state.lastCheckedAt || Date.now() - state.lastCheckedAt > CHECK_TTL) checkAll();
 }

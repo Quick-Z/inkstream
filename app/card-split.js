@@ -1,14 +1,19 @@
 /**
- * 墨川 inkstream — 长文拆卡 v0（#9）
+ * 墨川 — 长文拆卡 v0（#9）
  *
  * 长文 → 第一页封面 + 按内容分页的 360×480 卡片。
  *   - 遇到二级标题或 `---` 强制分页
  *   - 用 measureHtmlHeight 按块排版，放不下就移到下一页
  *   - 代码块 / 列表按行或按项续页
- *   - 单段比一页还长时询问用户：继续（可能截断）或取消
- *   - 预览逐页做导流扫描，可以一键把本页网址替换成「（链接见原文）」
+ *   - 单段比一页还长时：先排完、把超长的块都记下来，再用墨川自己的弹窗问一次「截断继续 / 取消拆卡」（UI-15）
+ *   - 能调三样（UI-94，表单和出卡片同一套）：封面标题（默认取文稿标题，没有就取第一个一级标题）、署名、底色
+ *   - 预览逐页做导流扫描：只在有命中的卡片下面提示，可以一键把本页网址替换成「（链接见原文）」；
+ *     全部没问题时页脚汇总一句（UI-82）
  *   - 导出的纯文字页是 PNG，带图片的页是质量 0.9 的 JPEG
  *   - 采集来的稿子不允许拆卡
+ *   - 外壳是 openModal（UI-17）；改过封面标题、署名或替换过网址还没导出时，点遮罩不关，Esc / × 先问一句（UI-13）
+ *
+ * openCardSplit(args) 现在返回 Promise（要先问「超长截断」）：→ { mask, close } | null
  */
 
 import { buildSegments } from "./pipeline.js";
@@ -21,22 +26,62 @@ import {
   CARD_FONT_STACK,
   CARD_SERIF_STACK
 } from "./raster.js";
-import { createPhotoDoc, openPhotoDoc, PHOTO_IMAGE_LIMIT } from "./photo-docs.js";
-import { scanDrainage, LINK_PLACEHOLDER } from "../shared/drainage.js";
+import { createPhotoDoc, openPhotoDoc, PHOTO_IMAGE_LIMIT, platformLimitsHtml } from "./photo-docs.js";
+import { scanDrainage, scanSignature, LINK_PLACEHOLDER } from "../shared/drainage.js";
 import { makeZip } from "../shared/zip.js";
 import { safeFileName } from "./export.js";
+import { pageToast } from "./delete-undo.js";
+import { openModal } from "./push-dialog.js";
+import { CARD_BACKGROUNDS, cardSegButtons } from "./card-dialog.js";
+import { untitledLabel } from "../shared/text.js";
 
 const PAGE = { w: 360, h: 480, padX: 28, padTop: 30, padBottom: 36, footer: 18 };
 const CONTENT_W = PAGE.w - PAGE.padX * 2;
 const CONTENT_H = PAGE.h - PAGE.padTop - PAGE.padBottom - PAGE.footer;
 
-const PLATFORM_LIMITS = [
-  { id: "xhs", name: "小红书", limit: 18 },
-  { id: "wechat_photo", name: "公众号贴图", limit: 20 },
-  { id: "instagram", name: "Instagram", limit: 10 },
-  { id: "x", name: "X", limit: 4 },
-  { id: "facebook", name: "Facebook", limit: 10 }
-];
+/** 底色记在本机（和出卡片的比例、底色一样点了就存）；署名默认空、不记 */
+const PREFS_KEY = "inkstream:split-prefs";
+
+/** 长文页传进来的兜底标题（旧代码会把它当真标题印在封面上，UI-46） */
+const UNTITLED_NAMES = new Set(["未命名文章", "未命名文稿", untitledLabel("article")]);
+
+/** 超长块的叫法：问「截断继续」时说清是哪种内容 */
+const BLOCK_NAME = {
+  p: "段落",
+  blockquote: "引用",
+  pre: "代码块",
+  ul: "列表",
+  ol: "列表",
+  table: "表格",
+  img: "图片",
+  h1: "标题",
+  h2: "标题",
+  h3: "标题",
+  h4: "标题",
+  h5: "标题",
+  h6: "标题"
+};
+
+function readPrefs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function writePrefs(prefs) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch (e) {
+    /* 写不进去就下次用默认 */
+  }
+}
+
+function bgColor(id) {
+  return (CARD_BACKGROUNDS.find((b) => b.id === id) || CARD_BACKGROUNDS[0]).color;
+}
 
 function escapeHtml(text) {
   return String(text == null ? "" : text)
@@ -381,41 +426,53 @@ function pageChrome(theme) {
   return pal;
 }
 
-function coverHtml(title, total, theme) {
+/**
+ * 封面页。look = { title, signature, background }。
+ * 左上角以前固定印英文「CARD NOTES」（UI-94）：现在印署名，没填就什么都不印；标题空着就不画标题。
+ */
+function coverHtml(look, total, theme) {
   const pal = pageChrome(theme);
-  const text = String(title || "").trim() || "未命名文章";
+  const text = String(look.title || "").trim();
+  const sign = String(look.signature || "").trim();
   const size = text.length > 22 ? 25 : text.length > 14 ? 29 : text.length > 8 ? 34 : 39;
   const serif = /serif/i.test(String(theme.body || ""));
-  return `<div style="box-sizing:border-box;width:${PAGE.w}px;height:${PAGE.h}px;padding:38px 34px 30px;background:#ffffff;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;font-family:${
+  return `<div style="box-sizing:border-box;width:${PAGE.w}px;height:${PAGE.h}px;padding:38px 34px 30px;background:${bgColor(
+    look.background
+  )};position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;font-family:${
     serif ? CARD_SERIF_STACK : CARD_FONT_STACK
   };">
-    <div style="font-size:10px;letter-spacing:3px;color:${pal.accent};font-weight:600;">CARD NOTES</div>
+    <div style="min-height:14px;font-size:10px;letter-spacing:3px;color:${pal.accent};font-weight:600;">${escapeHtml(sign)}</div>
     <div>
       <div style="width:36px;height:3px;border-radius:2px;background:${pal.accent};margin-bottom:22px;"></div>
-      <div style="font-size:${size}px;font-weight:800;line-height:1.28;letter-spacing:.2px;color:${
-        theme.textColor || "#37352f"
-      };">${escapeHtml(text)}</div>
+      ${
+        text
+          ? `<div style="font-size:${size}px;font-weight:800;line-height:1.28;letter-spacing:.2px;color:${
+              theme.textColor || "#37352f"
+            };">${escapeHtml(text)}</div>`
+          : ""
+      }
       <div style="margin-top:20px;font-size:12px;line-height:1.7;color:#9b9a97;">${total} 张卡片</div>
     </div>
     <div style="display:flex;align-items:center;justify-content:space-between;font-size:9px;letter-spacing:1.8px;color:${pal.muted};">
-      <span>01</span><span>01 / ${pad(total)}</span>
+      <span></span><span>01 / ${pad(total)}</span>
     </div>
   </div>`;
 }
 
-function contentPageHtml(page, index, total, theme) {
+/** 正文页：页脚左边是署名（没填就空着），右边是页码 */
+function contentPageHtml(page, index, total, theme, look) {
   const pal = pageChrome(theme);
   const serif = /serif/i.test(String(theme.body || ""));
   return `<div style="box-sizing:border-box;width:${PAGE.w}px;height:${PAGE.h}px;padding:${PAGE.padTop}px ${
     PAGE.padX
-  }px ${PAGE.padBottom}px;background:#ffffff;position:relative;overflow:hidden;font-family:${
+  }px ${PAGE.padBottom}px;background:${bgColor(look.background)};position:relative;overflow:hidden;font-family:${
     serif ? CARD_SERIF_STACK : CARD_FONT_STACK
   };">
     <div style="${theme.body}">${page.blocks.map((b) => b.html).join("\n")}</div>
-    <div style="position:absolute;left:${PAGE.padX}px;right:${PAGE.padX}px;bottom:14px;display:flex;align-items:center;justify-content:space-between;font-size:9px;letter-spacing:1.6px;color:${
+    <div style="position:absolute;left:${PAGE.padX}px;right:${PAGE.padX}px;bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:9px;letter-spacing:1.6px;color:${
       pal.muted
     };">
-      <span></span><span>${pad(index + 1)} / ${pad(total)}</span>
+      <span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">${escapeHtml(String(look.signature || "").trim())}</span><span style="flex:none;">${pad(index + 1)} / ${pad(total)}</span>
     </div>
   </div>`;
 }
@@ -464,21 +521,47 @@ function replacePageUrls(page) {
 
 let openDialog = null;
 
+/** 正文里第一个一级标题的文字（封面标题的第二候选） */
+function firstHeading(blocks) {
+  const h1 = blocks.find((b) => b.tag === "h1");
+  return h1 ? textOfHtml(h1.html) : "";
+}
+
+/**
+ * UI-15：超长块（截断显示）统一问一次，用墨川自己的弹窗，不再弹浏览器原生 confirm。
+ * @returns {Promise<boolean>} true = 截断继续
+ */
+async function confirmTooLong(list) {
+  const kinds = [...new Set(list.map((b) => BLOCK_NAME[b.tag] || "内容"))].join("、");
+  const choice = await openModal({
+    size: "s",
+    title: list.length > 1 ? `有 ${list.length} 处内容比一张卡片还长` : "有一处内容比一张卡片还长",
+    text: `${list.length > 1 ? `这 ${list.length} 处${kinds}` : `这一处${kinds}`}放不进一张卡片，继续的话超出的部分会被截掉。也可以先回到正文把它拆短一些再拆卡。`,
+    buttons: [
+      { id: "cancel", label: "取消拆卡" },
+      { id: "go", label: "截断继续", kind: "primary" }
+    ]
+  });
+  return choice === "go";
+}
+
 /**
  * @param {object} args
- * @param {string} args.title
+ * @param {string} args.title       文稿标题（空着或是「未命名…」兜底名时，封面标题改取第一个一级标题）
  * @param {string} args.markdown
  * @param {Array} args.images
  * @param {string} args.themeId
  * @param {object|null} [args.source] currentDocSource()；非空调出提示并禁用
- * @param {(text:string)=>void} [args.toast]
+ * @param {(text:string, opts?:object)=>void} [args.toast]
+ * @returns {Promise<{mask:HTMLElement, close:()=>void}|null>}  取消（或没内容）时为 null
  */
-export function openCardSplit(args = {}) {
+export async function openCardSplit(args = {}) {
   if (openDialog) openDialog.close();
 
-  const toast = typeof args.toast === "function" ? args.toast : (t) => window.alert(t);
+  const toast = typeof args.toast === "function" ? args.toast : pageToast;
   const source = args.source || null;
-  const title = String(args.title || "").trim() || "未命名文章";
+  const rawTitle = String(args.title || "").trim();
+  const docTitle = UNTITLED_NAMES.has(rawTitle) ? "" : rawTitle;
   const markdown = String(args.markdown || "");
   const themeId = args.themeId || "ink";
   const theme = themeStyles(themeId);
@@ -488,78 +571,133 @@ export function openCardSplit(args = {}) {
     return null;
   }
 
-  let askedTooLong = false;
-  const askTooLong = (block) => {
-    if (source) return false;
-    if (askedTooLong) return true;
-    askedTooLong = true;
-    return window.confirm(
-      "有一段内容（" +
-        (block.tag === "p" ? "段落" : block.tag === "blockquote" ? "引用" : "内容") +
-        "）比一页还长。继续会截断显示，确定继续吗？"
-    );
-  };
-
+  // 先整篇排一遍，把放不进一页的块都记下来（paginate 是同步的，没法在中途等用户回答）
+  const tooLong = [];
   const blocks = blocksFromMarkdown(markdown, args.images || [], themeId, theme);
-  const contentPages = paginate(blocks, theme, askTooLong);
+  const contentPages = paginate(blocks, theme, (block) => {
+    tooLong.push(block);
+    return true;
+  });
   if (!contentPages) {
     toast("已取消拆卡");
     return null;
   }
-  const pages = [
-    { kind: "cover", text: title, hasImage: false },
-    ...contentPages
-  ];
+  if (tooLong.length && !source) {
+    const go = await confirmTooLong(tooLong);
+    if (!go) {
+      toast("已取消拆卡");
+      return null;
+    }
+  }
+
+  const pages = [{ kind: "cover", text: "", hasImage: false }, ...contentPages];
   const total = pages.length;
-
-  const mask = document.createElement("div");
-  mask.className = "modal-mask split-mask";
-  mask.innerHTML = `
-    <div class="modal split-modal" role="dialog" aria-modal="true" aria-labelledby="split-title">
-      <div class="modal-head">
-        <div>
-          <h2 id="split-title">拆成卡片</h2>
-          <p id="split-summary"></p>
-        </div>
-        <button type="button" class="icon-btn" data-act="close" aria-label="关闭">×</button>
-      </div>
-      <div class="split-body">
-        <div id="split-platforms" class="split-platforms"></div>
-        <div id="split-pages" class="split-pages"></div>
-        <p class="split-hint">
-          纯文字页导出 PNG，带图片的页导出质量 0.9 的 JPEG。卡片里不会出现作者信息或墨川标识；
-          导流提示只标出来，不会自动拦截。
-        </p>
-      </div>
-      <div class="modal-foot split-foot">
-        <div id="split-foot-note" class="split-foot-note"></div>
-        <div class="modal-actions">
-          <button type="button" class="btn" data-act="download">打包下载</button>
-          <button type="button" class="btn primary" data-act="photo">生成图文草稿</button>
-        </div>
-      </div>
-    </div>`;
-  document.body.appendChild(mask);
-
-  const $ = (sel) => mask.querySelector(sel);
-  const pagesBox = $("#split-pages");
-  const platformsBox = $("#split-platforms");
-  const footNote = $("#split-foot-note");
-  const btnDownload = $('[data-act="download"]');
-  const btnPhoto = $('[data-act="photo"]');
-  const previewUrls = [];
-  let busy = false;
-  let cancelled = false;
-
-  $("#split-summary").textContent = `${title} · 共 ${total} 页（第 1 页是封面）`;
-
-  const limits = PLATFORM_LIMITS.map((p) => {
-    const over = total > p.limit;
-    return `<span class="split-limit${over ? " is-over" : ""}">${p.name} ≤ ${p.limit} · ${
-      over ? `超出 ${total - p.limit} 张` : "够用"
-    }</span>`;
+  pages.forEach((page) => {
+    page.version = 0;
+    page.renderedKey = "";
   });
-  platformsBox.innerHTML = `<span class="split-limits-label">各平台张数上限</span>${limits.join("")}`;
+
+  // UI-46：封面标题默认 = 文稿标题 → 第一个一级标题；都没有就空着（不印「未命名文章」），并把光标放进输入框
+  const defaultTitle = docTitle || firstHeading(blocks);
+  const prefs = readPrefs();
+  const look = {
+    title: defaultTitle,
+    signature: "",
+    background: CARD_BACKGROUNDS.some((b) => b.id === prefs.background) ? prefs.background : "white"
+  };
+
+  /* ---------- 正文：可调项（和出卡片同一套表单）+ 平台上限 + 每页预览 ---------- */
+  const body = document.createElement("div");
+  body.className = "split-body";
+  body.innerHTML = `
+    <div class="split-options">
+      <label class="card-field">
+        <span class="card-label">封面标题 <em>默认取文稿标题或第一个一级标题</em></span>
+        <input class="card-input" data-field="cover-title" type="text" maxlength="40" placeholder="例如：Git 救命命令 8 条" />
+      </label>
+      <label class="card-field">
+        <span class="card-label">署名 <em>默认空，留空就不画</em></span>
+        <input class="card-input" data-field="signature" type="text" maxlength="30" placeholder="不填" />
+      </label>
+      <div class="card-field">
+        <span class="card-label" id="split-bg-label">底色</span>
+        <div class="seg" data-group="background" role="group" aria-labelledby="split-bg-label">
+          ${cardSegButtons(CARD_BACKGROUNDS)}
+        </div>
+      </div>
+      <span class="card-sign-warn split-sign-warn hidden"></span>
+    </div>
+    <div class="split-platforms">${platformLimitsHtml(total)}</div>
+    <div class="split-pages"></div>
+    <p class="split-hint">
+      纯文字页导出 PNG，带图片的页导出质量 0.9 的 JPEG。卡片里不会出现作者信息或墨川标识；
+      导流提示只标出来，不会自动拦截。
+    </p>`;
+
+  const $ = (sel) => body.querySelector(sel);
+  const pagesBox = $(".split-pages");
+  const titleInput = $('[data-field="cover-title"]');
+  const signInput = $('[data-field="signature"]');
+  const signWarn = $(".split-sign-warn");
+  const bgSeg = $('.seg[data-group="background"]');
+  const footNote = document.createElement("span");
+  footNote.className = "split-foot-note";
+  titleInput.value = look.title;
+
+  const previewUrls = [];
+  let btnDownload = null;
+  let btnPhoto = null;
+  let summaryEl = null;
+  let ctl = null;
+  let busy = false;
+  let ready = false;
+  let cancelled = false;
+  let replaced = 0;
+  let thumbGen = 0;
+  let lookTimer = null;
+
+  /* ---------- 有没有没导出的改动：封面标题、署名、替换过的网址（底色点了就存，不算） ---------- */
+  const snap = () => JSON.stringify([titleInput.value, signInput.value, replaced]);
+  let baseline = snap();
+  const isDirty = () => !cancelled && !source && snap() !== baseline;
+
+  openModal({
+    title: "拆成卡片",
+    text: summaryText(),
+    body,
+    footNote,
+    size: "xl",
+    className: "split-modal",
+    maskClassName: "split-mask",
+    buttons: [
+      { id: "download", label: "打包下载", disabled: true, onClick: () => onDownload() },
+      {
+        id: "photo",
+        label: "新建图文（本地）",
+        kind: "primary",
+        title: "在本地新建一篇图文，不会推送",
+        disabled: true,
+        onClick: () => onPhoto()
+      }
+    ],
+    dirty: isDirty,
+    discardText: "改过的封面标题、署名或替换过的网址还没导出，关掉就没了（原文不受影响）。",
+    // 封面标题空着：光标直接放进去；否则落在主按钮上（预览排好前它是灰的，就落在 × 上）
+    initialFocus: source ? undefined : defaultTitle ? undefined : titleInput,
+    onOpen: (c) => {
+      ctl = c;
+      btnDownload = c.box.querySelector('.modal-actions [data-id="download"]');
+      btnPhoto = c.box.querySelector('.modal-actions [data-id="photo"]');
+      summaryEl = c.box.querySelector(".modal-head p");
+    },
+    onClose: cleanup
+  });
+  const mask = ctl ? ctl.mask : body.closest(".modal-mask");
+
+  function summaryText() {
+    const name = String(look.title || "").trim() || docTitle;
+    return `${name ? `《${name}》· ` : ""}共 ${total} 页（第 1 页是封面）`;
+  }
 
   /* ---------- 页面卡片 ---------- */
   pages.forEach((page, i) => {
@@ -580,17 +718,20 @@ export function openCardSplit(args = {}) {
     page.card = card;
   });
 
+  /** UI-82：只在有命中的卡片下面写提示；没命中的什么都不写，汇总放页脚 */
   function updateDrain(page, i) {
+    const box = page.card.querySelector(".split-page-drain");
     if (page.kind === "cover") {
-      page.card.querySelector(".split-page-drain").innerHTML = "";
+      page.drainHits = 0;
+      box.innerHTML = "";
       return;
     }
     const hits = scanDrainage(page.text || "");
+    page.drainHits = hits.length;
     const urls = hits.filter((h) => URL_KINDS.has(h.kind));
     const others = hits.filter((h) => !URL_KINDS.has(h.kind));
-    const box = page.card.querySelector(".split-page-drain");
     if (!hits.length) {
-      box.innerHTML = `<span class="split-drain-ok">没发现导流字样</span>`;
+      box.innerHTML = "";
       return;
     }
     const words = [...new Set(hits.map((h) => h.match))].slice(0, 5).map((w) => `「${w}」`).join("");
@@ -606,61 +747,92 @@ export function openCardSplit(args = {}) {
       ${others.length ? `<span class="split-drain-other">另外还有 ${others.length} 处平台名 / 引导词</span>` : ""}`;
   }
 
-  async function renderThumb(page, i) {
-    if (cancelled) return;
+  /** 页脚的一句汇总（UI-82） */
+  function drainSummary() {
+    const hit = pages.filter((p) => p.kind !== "cover" && p.drainHits > 0).length;
+    return hit
+      ? `导流自查：${hit} 页有提示，见对应卡片下方；只提示，不拦截。`
+      : "导流自查：没发现网址、微信号、二维码这类导流字样。";
+  }
+
+  function readyNote() {
+    return `${drainSummary()}下载或新建图文时会按 3 倍尺寸重新出图。`;
+  }
+
+  /** 这一页现在该长什么样：和上次画的一样就不重画 */
+  function pageKey(page) {
+    return page.kind === "cover"
+      ? JSON.stringify(["c", look.title, look.signature, look.background])
+      : JSON.stringify(["p", look.signature, look.background, page.version]);
+  }
+
+  async function renderThumb(page, i, gen) {
     const img = page.card.querySelector(".split-page-img");
     const loading = page.card.querySelector(".split-page-loading");
+    const key = pageKey(page);
     try {
       const blob = await pageBlob(page, i, total, theme, 1);
-      if (cancelled || !img.isConnected) return;
+      if (cancelled || gen !== thumbGen || !img.isConnected) return;
       const url = URL.createObjectURL(blob);
       previewUrls.push(url);
       img.src = url;
       img.hidden = false;
       loading.hidden = true;
+      page.renderedKey = key;
     } catch (err) {
+      if (gen !== thumbGen) return;
+      loading.hidden = false;
       loading.textContent = "预览没出来：" + (err && err.message ? err.message : String(err));
     }
   }
 
+  /** 按顺序把需要重画的页画一遍；中途又改了选项就从头来（旧的一轮作废） */
   async function renderAllThumbs() {
-    for (let i = 0; i < pages.length; i += 1) {
-      if (cancelled) return;
-      footNote.textContent = `正在生成预览 ${i + 1} / ${pages.length}…`;
-      await renderThumb(pages[i], i);
-      updateDrain(pages[i], i);
+    const gen = ++thumbGen;
+    const todo = pages.map((page, i) => i).filter((i) => pages[i].renderedKey !== pageKey(pages[i]));
+    for (let k = 0; k < todo.length; k += 1) {
+      if (cancelled || gen !== thumbGen) return;
+      const i = todo[k];
+      if (!ready) footNote.textContent = `正在生成预览 ${k + 1} / ${todo.length}…`;
+      await renderThumb(pages[i], i, gen);
+      if (pages[i].drainHits == null) updateDrain(pages[i], i);
     }
-    if (cancelled) return;
-    footNote.textContent = "预览好了。下载或生成图文时才会按 3 倍尺寸重新出图。";
-    setBusy(false);
+    if (cancelled || gen !== thumbGen) return;
+    if (!ready) {
+      ready = true;
+      setReady();
+    }
+    if (!busy) footNote.textContent = source ? footNote.textContent : readyNote();
   }
 
-  function setBusy(on) {
-    busy = on;
-    btnDownload.disabled = on || !!source;
-    btnPhoto.disabled = on || !!source;
+  /** 预览第一次排好之前，导出按钮是灰的；采集来的稿子一直灰着。进行中由 openModal 标 aria-busy，不在这里 disable（免得焦点掉到 body） */
+  function setReady() {
+    [btnDownload, btnPhoto].forEach((b) => {
+      if (b) b.disabled = !ready || !!source;
+    });
   }
 
   async function pageBlob(page, index, count, th, scale) {
+    const fontFamily = /serif/i.test(String(th.body || "")) ? CARD_SERIF_STACK : CARD_FONT_STACK;
     if (page.kind === "cover") {
-      return renderHtmlToImage(coverHtml(title, count, th), {
+      return renderHtmlToImage(coverHtml(look, count, th), {
         width: PAGE.w,
         height: PAGE.h,
         scale,
         format: "png",
-        background: "#ffffff",
-        fontFamily: /serif/i.test(String(th.body || "")) ? CARD_SERIF_STACK : CARD_FONT_STACK
+        background: bgColor(look.background),
+        fontFamily
       });
     }
     const format = page.hasImage ? "jpeg" : "png";
-    return renderHtmlToImage(contentPageHtml(page, index, count, th), {
+    return renderHtmlToImage(contentPageHtml(page, index, count, th, look), {
       width: PAGE.w,
       height: PAGE.h,
       scale,
       format,
       quality: 0.9,
-      background: "#ffffff",
-      fontFamily: /serif/i.test(String(th.body || "")) ? CARD_SERIF_STACK : CARD_FONT_STACK
+      background: bgColor(look.background),
+      fontFamily
     });
   }
 
@@ -675,12 +847,17 @@ export function openCardSplit(args = {}) {
     return out;
   }
 
+  function fileBase() {
+    return safeFileName(look.title || docTitle, "卡片");
+  }
+
+  /** 打包下载：弹窗留着（返回 false）；导出过的改动算「用掉了」，再关不问 */
   async function onDownload() {
-    if (busy || source) return;
-    setBusy(true);
+    if (busy || source || !ready) return false;
+    busy = true;
     try {
       const files = await exportPages();
-      const base = safeFileName(title, "卡片");
+      const base = fileBase();
       const entries = files.map((f, i) => ({
         name: `${base}/${pad(i + 1)}.${f.ext}`,
         blob: f.blob
@@ -688,12 +865,14 @@ export function openCardSplit(args = {}) {
       footNote.textContent = "正在打包…";
       const zip = await makeZip(entries);
       downloadBlob(zip, `${base}-卡片.zip`);
+      baseline = snap();
       footNote.textContent = `已下载 ${files.length} 张卡片（${base}-卡片.zip）。`;
     } catch (err) {
       footNote.textContent = "打包失败：" + (err && err.message ? err.message : String(err));
     } finally {
-      setBusy(false);
+      busy = false;
     }
+    return false;
   }
 
   function h2Headings() {
@@ -707,15 +886,23 @@ export function openCardSplit(args = {}) {
     return out;
   }
 
+  /** 新建图文：成功就关（返回 true）；超过 18 张先问一句（UI-15），失败留着并说明 */
   async function onPhoto() {
-    if (busy || source) return;
+    if (busy || source || !ready) return false;
     if (total > PHOTO_IMAGE_LIMIT) {
-      const ok = window.confirm(
-        `一共 ${total} 张，图文页最多放 ${PHOTO_IMAGE_LIMIT} 张。继续只会导入前 ${PHOTO_IMAGE_LIMIT} 张，剩下的请用「打包下载」。`
-      );
-      if (!ok) return;
+      const pick = await openModal({
+        size: "s",
+        title: `一共 ${total} 张，图文最多放 ${PHOTO_IMAGE_LIMIT} 张`,
+        text: `新建图文只会带上前 ${PHOTO_IMAGE_LIMIT} 张；想要全部 ${total} 张，可以改用打包下载。`,
+        buttons: [
+          { id: "download", label: "改用打包下载" },
+          { id: "import", label: `只导入前 ${PHOTO_IMAGE_LIMIT} 张`, kind: "primary" }
+        ]
+      });
+      if (pick === "download") return onDownload();
+      if (pick !== "import") return false;
     }
-    setBusy(true);
+    busy = true;
     try {
       const files = await exportPages();
       const images = [];
@@ -731,40 +918,81 @@ export function openCardSplit(args = {}) {
         });
       }
       const headings = h2Headings();
-      const body = headings.length ? headings.map((h) => `- ${h}`).join("\n") : "";
-      const id = await createPhotoDoc({ title, body, images });
+      const photoBody = headings.length ? headings.map((h) => `- ${h}`).join("\n") : "";
+      const id = await createPhotoDoc({ title: look.title || docTitle, body: photoBody, images });
       openPhotoDoc(id);
-      toast(`已新建图文草稿（${keep} 张图，只在本地），在新标签页里打开了`);
-      close();
+      baseline = snap();
+      toast(`已在本地新建一篇图文（${keep} 张图），在新标签页里打开了`, { tone: "success" });
+      return true;
     } catch (err) {
-      footNote.textContent = "生成图文失败：" + (err && err.message ? err.message : String(err));
+      footNote.textContent = "新建图文失败：" + (err && err.message ? err.message : String(err));
+      return false;
     } finally {
-      setBusy(false);
+      busy = false;
     }
   }
 
-  function close() {
+  /** openModal 关掉之后（×、Esc、遮罩、新建成功、被新开的拆卡弹窗顶掉）收尾 */
+  function cleanup() {
+    if (cancelled) return;
     cancelled = true;
+    clearTimeout(lookTimer);
     previewUrls.forEach((url) => URL.revokeObjectURL(url));
-    document.removeEventListener("keydown", onKey, true);
-    mask.remove();
     if (openDialog && openDialog.mask === mask) openDialog = null;
   }
 
-  function onKey(e) {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-    }
+  function close() {
+    if (ctl) ctl.close(null);
+    else cleanup();
   }
 
-  mask.addEventListener("mousedown", (e) => {
-    if (e.target === mask) close();
+  /* ---------- 可调项：改了就重画受影响的页（封面标题只重画封面） ---------- */
+  function syncSeg() {
+    bgSeg.querySelectorAll("button[data-val]").forEach((b) => {
+      const on = b.dataset.val === look.background;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
+  function renderSignWarn() {
+    const hits = scanSignature(look.signature);
+    if (!hits.length) {
+      signWarn.classList.add("hidden");
+      signWarn.textContent = "";
+      return;
+    }
+    const words = [...new Set(hits.map((h) => h.match))].slice(0, 4).map((w) => `「${w}」`).join("");
+    signWarn.textContent = `署名里有 ${words}，小红书可能判为导流；建议只留名字。`;
+    signWarn.classList.remove("hidden");
+  }
+
+  function scheduleLook(ms = 260) {
+    clearTimeout(lookTimer);
+    lookTimer = setTimeout(() => {
+      if (summaryEl) summaryEl.textContent = summaryText();
+      renderAllThumbs();
+    }, ms);
+  }
+
+  titleInput.addEventListener("input", () => {
+    look.title = titleInput.value.trim();
+    scheduleLook();
   });
-  $('[data-act="close"]').addEventListener("click", close);
-  btnDownload.addEventListener("click", onDownload);
-  btnPhoto.addEventListener("click", onPhoto);
+  signInput.addEventListener("input", () => {
+    look.signature = signInput.value.trim();
+    renderSignWarn();
+    scheduleLook(400);
+  });
+  bgSeg.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-val]");
+    if (!btn || source || btn.dataset.val === look.background) return;
+    look.background = btn.dataset.val;
+    writePrefs({ ...readPrefs(), background: look.background });
+    syncSeg();
+    scheduleLook(0);
+  });
+
   pagesBox.addEventListener("click", async (e) => {
     const btn = e.target.closest("button[data-replace]");
     if (!btn) return;
@@ -772,33 +1000,34 @@ export function openCardSplit(args = {}) {
     const page = pages[i];
     if (!page) return;
     replacePageUrls(page);
+    page.version += 1;
+    replaced += 1;
     updateDrain(page, i);
-    // 替换后重新生成这一页的缩略图
-    const img = page.card.querySelector(".split-page-img");
-    if (img) {
-      img.hidden = true;
-      const loading = page.card.querySelector(".split-page-loading");
-      if (loading) {
-        loading.hidden = false;
-        loading.textContent = "重新排版…";
-      }
+    // 替换后重新生成这一页的缩略图（其它页没变，renderAllThumbs 会跳过）
+    const loading = page.card.querySelector(".split-page-loading");
+    if (loading) {
+      loading.hidden = false;
+      loading.textContent = "重新排版…";
     }
-    await renderThumb(page, i);
-    footNote.textContent = "已替换本页网址（只改卡片，不改原文）。";
+    await renderAllThumbs();
+    footNote.textContent = `已替换本页网址（只改卡片，不改原文）。${drainSummary()}`;
   });
 
-  document.addEventListener("keydown", onKey, true);
-
+  /* ---------- 初始状态 ---------- */
+  syncSeg();
   if (source) {
     pagesBox.classList.add("is-blocked");
+    body.querySelectorAll(".split-options input, .split-options button").forEach((el) => {
+      el.disabled = true;
+    });
     footNote.textContent = "这篇来自采集，拆卡只用于你自己写的内容。";
     footNote.classList.add("is-blocked");
-    setBusy(false);
+    setReady();
     // 仍然生成预览，方便看清楚为什么不能用；但下载和图文按钮保持禁用
     renderAllThumbs();
   } else {
-    setBusy(true);
     footNote.textContent = "正在生成预览…";
+    setReady();
     renderAllThumbs();
   }
 

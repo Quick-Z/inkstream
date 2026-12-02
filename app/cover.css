@@ -1,22 +1,32 @@
-/* 墨川 inkstream — 系列封面弹窗 */
+/* 墨川 — 系列封面弹窗
+ * 外壳是 openModal（push-dialog.js）：.modal.size-l（940）> .modal-head / .modal-body / .modal-foot（UI-17）。
+ * 图文页在 photo.html 里引这份；长文页没引时 cover.js 会自己插到 dark.css 前面（C5）。 */
 
 .cover-modal {
-  width: min(980px, calc(100vw - 40px));
   max-height: calc(100vh - 48px);
+}
+
+/* openModal 的正文容器负责滚动和留白（.push-dialog-body 在 push-result.css，这里写全，不依赖它） */
+.cover-modal > .modal-body {
+  padding: 4px 26px 10px;
+  overflow: auto;
 }
 
 .cover-body {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(320px, 0.92fr);
   gap: 24px;
-  padding: 22px 26px 10px;
-  overflow: auto;
 }
 
 .cover-previews {
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+/* 从长文打开（UI-93）：要的是公众号头图，头图预览排在前面 */
+.cover-modal.is-article .cover-preview-card.is-head {
+  order: -1;
 }
 
 .cover-preview-card {
@@ -36,16 +46,16 @@
 
 .cover-preview-label span {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 400;
-  color: var(--faint);
+  color: var(--meta);
 }
 
 .cover-cover-wrap,
 .cover-head-wrap {
   position: relative;
   border: 1px solid var(--hairline);
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background:
     linear-gradient(45deg, rgba(55, 53, 47, 0.035) 25%, transparent 25%, transparent 75%, rgba(55, 53, 47, 0.035) 75%),
     linear-gradient(45deg, rgba(55, 53, 47, 0.035) 25%, transparent 25%, transparent 75%, rgba(55, 53, 47, 0.035) 75%);
@@ -89,7 +99,7 @@
   text-align: center;
   font-size: 12px;
   line-height: 1.7;
-  color: var(--faint);
+  color: var(--meta);
 }
 
 .cover-empty[hidden],
@@ -116,11 +126,11 @@
   bottom: 6px;
   transform: translateX(-50%);
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: rgba(255, 255, 255, 0.82);
-  font-size: 9px;
-  line-height: 1.6;
-  color: #b03b3b;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--danger-ink);
   white-space: nowrap;
 }
 
@@ -144,34 +154,40 @@
 
 .cover-label em {
   font-style: normal;
-  color: var(--faint);
+  color: var(--meta);
 }
 
+/* UI-6：和出卡片的 .card-input 同一套：34 高、hairline-strong 描边、r6、0 10px、同一个聚焦光晕 */
 .cover-input,
 .cover-select {
   width: 100%;
   height: 34px;
   padding: 0 10px;
   border: 1px solid var(--hairline-strong);
-  border-radius: 7px;
-  background: #fff;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
   font-family: var(--sans);
-  font-size: 12.5px;
+  font-size: var(--fs-base);
   color: var(--ink);
+  transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+
+.cover-input::placeholder {
+  color: var(--faint);
 }
 
 .cover-input:focus,
 .cover-select:focus {
   outline: none;
-  border-color: rgba(35, 131, 226, 0.55);
-  box-shadow: 0 0 0 3px rgba(35, 131, 226, 0.1);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .cover-field-issue {
   display: grid;
   grid-template-columns: 52px 82px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
 }
 
 .cover-field-issue .cover-label {
@@ -182,50 +198,39 @@
   margin: 0;
 }
 
+.cover-issue-hint {
+  grid-column: 2 / -1;
+}
+
+.cover-input:disabled {
+  color: var(--faint);
+  background: var(--tint-1);
+  cursor: not-allowed;
+}
+
+/* 「不显示期号」（UI-92） */
+.cover-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--sub);
+  cursor: pointer;
+  user-select: none;
+}
+
+.cover-check input {
+  margin: 0;
+}
+
 .cover-two {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
 }
 
-.cover-seg {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.cover-seg button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: 7px;
-  background: #fff;
-  font-family: var(--sans);
-  font-size: 11.5px;
-  color: var(--sub);
-  cursor: pointer;
-}
-
-.cover-seg button:hover {
-  background: rgba(55, 53, 47, 0.03);
-}
-
-.cover-seg button.active {
-  border-color: rgba(35, 131, 226, 0.5);
-  background: rgba(35, 131, 226, 0.07);
-  color: var(--accent);
-}
-
-.cover-seg button i {
-  display: block;
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  border: 1px solid var(--hairline-strong);
-}
+/* UI-3：版式 / 配色 / 底色直接用 app.css 的 .seg（灰轨 + 选中白块，深色选中态在 dark.css），
+   色块是 .seg-swatch 10px 圆点，和出卡片同一套；这里不再另写一份 */
 
 .cover-color-row {
   display: flex;
@@ -238,8 +243,8 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 10.5px;
-  color: var(--faint);
+  font-size: var(--fs-xs);
+  color: var(--meta);
 }
 
 .cover-color:first-child {
@@ -255,61 +260,71 @@
   height: 28px;
   padding: 2px;
   border: 1px solid var(--hairline-strong);
-  border-radius: 6px;
-  background: #fff;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
   cursor: pointer;
 }
 
 .cover-hint {
   margin: 0;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   line-height: 1.65;
-  color: var(--faint);
+  color: var(--meta);
 }
 
+/* 标题空着：说明预览里的虚线框不会进导出图（UI-92） */
+.cover-placeholder-note {
+  margin-top: 8px;
+}
+
+/* 导流命中只提示、不拦截 → 琥珀提示条（UI-1 / UI-76） */
 .cover-warn {
   margin: 8px 0 0;
   padding: 7px 9px;
-  border-radius: 7px;
-  background: rgba(203, 145, 47, 0.08);
-  font-size: 10.8px;
+  border-radius: var(--r-sm);
+  background: var(--warn-bg);
+  font-size: var(--fs-xs);
   line-height: 1.7;
-  color: #8a6414;
+  color: var(--warn-ink);
 }
 
 .cover-warn[hidden] {
   display: none;
 }
 
+/* 和出卡片的 .card-sign-warn 一样：署名里的导流字样只提示 → 琥珀 */
 .cover-sign-warn {
   margin: 0;
   padding: 7px 9px;
-  border-radius: 7px;
-  background: rgba(235, 87, 87, 0.06);
-  font-size: 10.8px;
+  border-radius: var(--r-sm);
+  background: var(--warn-bg);
+  font-size: var(--fs-xs);
   line-height: 1.7;
-  color: #b03b3b;
+  color: var(--warn-ink);
 }
 
 .cover-sign-warn[hidden] {
   display: none;
 }
 
-.cover-foot {
-  align-items: center;
+/* 页脚左边的说明：可以缩、换行，不把按钮挤下去 */
+.cover-modal .modal-foot-note {
+  flex: 1 1 260px;
+  min-width: 0;
 }
 
 .cover-foot-note {
-  flex: 1;
   font-size: 11px;
   line-height: 1.6;
-  color: var(--faint);
+  color: var(--meta);
 }
 
 @media (max-width: 760px) {
   .cover-body {
     grid-template-columns: minmax(0, 1fr);
-    padding: 18px 18px 8px;
+  }
+  .cover-modal > .modal-body {
+    padding: 4px 18px 8px;
   }
   .cover-cover-wrap {
     width: min(240px, 100%);
@@ -317,10 +332,10 @@
   .cover-two {
     grid-template-columns: minmax(0, 1fr);
   }
-  .cover-foot {
+  .cover-modal .modal-foot {
     flex-wrap: wrap;
   }
-  .cover-foot-note {
+  .cover-modal .modal-foot-note {
     flex-basis: 100%;
   }
 }

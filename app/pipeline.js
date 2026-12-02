@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — Markdown 流水线
+ * 墨川 — Markdown 流水线
  *
  * 把一篇 Markdown 拆成「可以顺序粘贴的内容段」：
  *   [{ type: 'html', html }, { type: 'image', image }, ...]
@@ -10,7 +10,7 @@
  */
 
 import { themeStyles, applyStyles, styleFor } from "./themes.js";
-import { underlinePlugin } from "../shared/underline.js";
+import { useInkstreamSyntax, portableMarkdown as portableWith, syntaxUsage, calloutLabel } from "../shared/md-syntax.js";
 
 const md = window.markdownit({
   html: false,
@@ -18,7 +18,8 @@ const md = window.markdownit({
   breaks: false,
   typographer: false
 });
-md.use(underlinePlugin);
+// 墨川私有语法（下划线等）统一在 shared/md-syntax.js 注册，别再单独 use 某个插件
+useInkstreamSyntax(md);
 
 const IMG_SCHEME = "inkstream-img:";
 
@@ -280,6 +281,99 @@ function inspectLinks(markdown, options = {}) {
   return { links, text: parts.join("\n") };
 }
 
+/* ------------------------------------------------------------------ */
+/* 墨川私有语法 → 平台能显示的 HTML（编辑区不走这里，只有预览、卡片、推送）   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 在套好主题样式的 HTML 上做最后一步：
+ *   - 提示框（P1-4）：开头插一段加粗的「💡 提示」（真实文字，平台清掉样式也看得出来）；
+ *     degrade.callout === "quote" 时底色换回普通引用样式（知乎）
+ *   - 高亮（P1-5）：<mark> 换成带底色的 <span>（公众号）；degrade.mark === "strong" 时降成加粗
+ *   - 待办（P1-8）：列表项前面写真实字符 ☐ / ☑
+ *   - 图注（P1-9）：段落里带 title 的图片（没拆成单独图片段的那些），段落后面跟一段居中灰字
+ * @param {string} html
+ * @param {object} theme   themeStyles() 的结果
+ * @param {{mark?: "span"|"strong"|"text", callout?: "box"|"quote"}} degrade
+ */
+function decorateOutput(html, theme, degrade = {}) {
+  if (!html || !/data-callout|<mark|data-checked|<img[^>]*\stitle=/.test(html)) return html;
+  const box = document.createElement("div");
+  box.innerHTML = html;
+  const t = theme || {};
+
+  box.querySelectorAll("blockquote[data-callout]").forEach((q) => {
+    const label = calloutLabel(q.getAttribute("data-callout"), q.getAttribute("data-callout-title"));
+    [...q.children].forEach((c) => {
+      if (c.tagName === "P" && !c.textContent.trim() && !c.querySelector("img")) c.remove();
+    });
+    const head = document.createElement("p");
+    head.setAttribute("style", t.calloutLabel || t.p || "");
+    const strong = document.createElement("strong");
+    strong.setAttribute("style", t.strong || "");
+    strong.textContent = label;
+    head.appendChild(strong);
+    q.insertBefore(head, q.firstChild);
+    if (degrade.callout === "quote") q.setAttribute("style", t.blockquote || "");
+    const last = q.lastElementChild;
+    if (last && last !== head && (last.tagName === "P" || last.tagName === "UL" || last.tagName === "OL")) {
+      last.setAttribute("style", (last.getAttribute("style") || "") + "margin-bottom:0;");
+    }
+    q.removeAttribute("data-callout");
+    q.removeAttribute("data-callout-title");
+  });
+
+  box.querySelectorAll("mark").forEach((m) => {
+    const mode = degrade.mark || "span";
+    if (mode === "text") {
+      m.replaceWith(...m.childNodes);
+      return;
+    }
+    const el = document.createElement(mode === "strong" ? "strong" : "span");
+    el.setAttribute("style", mode === "strong" ? t.strong || "" : m.getAttribute("style") || t.mark || "");
+    while (m.firstChild) el.appendChild(m.firstChild);
+    m.replaceWith(el);
+  });
+
+  box.querySelectorAll("li[data-checked]").forEach((li) => {
+    const done = li.getAttribute("data-checked") === "true";
+    // 松散列表是 li > p：字符写进第一段，别单独占一行
+    const first = li.firstElementChild;
+    const leadText = first ? [...li.childNodes].slice(0, [...li.childNodes].indexOf(first)).map((n) => n.textContent).join("") : "x";
+    const host = first && first.tagName === "P" && !leadText.trim() ? first : li;
+    host.insertBefore(document.createTextNode(done ? "☑ " : "☐ "), host.firstChild);
+    li.removeAttribute("data-checked");
+  });
+
+  // 图注按图片所在的段落归组（紧凑列表里图片直接挂在 li 下）；表格里的图不加
+  const groups = new Map();
+  box.querySelectorAll("img[title]").forEach((img) => {
+    const cap = (img.getAttribute("title") || "").trim();
+    const host = img.closest("p, li, td, th");
+    if (!cap || !host || host.tagName === "TD" || host.tagName === "TH") return;
+    if (!groups.has(host)) groups.set(host, []);
+    groups.get(host).push(cap);
+  });
+  groups.forEach((caps, host) => {
+    const cap = document.createElement("p");
+    cap.setAttribute("style", t.caption || "text-align:center;font-size:13px;color:#888888;");
+    cap.textContent = caps.join(" / ");
+    if (host.tagName === "P") host.after(cap);
+    else {
+      const sub = [...host.children].find((c) => c.tagName === "UL" || c.tagName === "OL");
+      host.insertBefore(cap, sub || null);
+    }
+  });
+
+  return box.innerHTML;
+}
+
+/**
+ * 图片引用 `![alt](src "图注")`：第 3 组是带前导空白的 title 原文（P1-9 图注），改写地址时原样接回去。
+ * title 里允许 `\"` 转义和右括号。
+ */
+const IMAGE_REF_RE = /!\[([^\]]*)\]\(\s*([^)\s]+)(\s+"(?:[^"\\\n]|\\.)*")?\s*\)/g;
+
 /**
  * 只扫图片：把正文里的本地图片引用换成 inkstream-img:占位符，
  * 并按出现顺序返回用到的图片（导出 zip 时按这个顺序编号 01、02…）
@@ -288,12 +382,12 @@ function inspectLinks(markdown, options = {}) {
 function scanImages(markdown, images) {
   const index = buildImageIndex(images || []);
   const used = new Map();
-  const imageRe = /!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+"[^"]*")?\s*\)/g;
-  const resolved = String(markdown || "").replace(imageRe, (whole, alt, src) => {
+  const imageRe = IMAGE_REF_RE;
+  const resolved = String(markdown || "").replace(imageRe, (whole, alt, src, title) => {
     const hit = resolveImage(src, index);
     if (!hit) return whole;
     used.set(hit.id, hit);
-    return `![${alt}](${IMG_SCHEME}${hit.id})`;
+    return `![${alt}](${IMG_SCHEME}${hit.id}${title || ""})`;
   });
   return { markdown: resolved, usedImages: [...used.values()] };
 }
@@ -322,13 +416,28 @@ function buildSegments(markdown, images, themeId = "ink", options = {}) {
   const resolved = scanned.markdown;
   const used = new Map(scanned.usedImages.map((img) => [img.id, img]));
 
+  // P1-4 / P1-5 / P1-8 / P1-9：提示框标签、高亮、待办 ☐/☑、图注在这里变成平台能显示的 HTML；
+  // options.degrade 按平台降级（头条号等把高亮降成加粗、知乎把提示框降成普通引用），见 push-options.js
+  const degrade = (options && options.degrade) || {};
+  const outTheme = themeStyles(themeId);
   const pushHtml = (html) => {
     if (!html || !html.trim()) return;
-    const styled = inlineLocalImages(applyStyles(html, themeId), index);
+    const decorated = decorateOutput(applyStyles(html, themeId), outTheme, degrade);
+    const styled = inlineLocalImages(decorated, index);
     segments.push({
       type: "html",
       html: styled,
-      text: html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
+      text: decorated.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
+    });
+  };
+  // 拆成单独图片段的图：图注紧跟一段（居中灰字），各平台本来就是逐段粘贴
+  const pushCaption = (text) => {
+    const cap = String(text || "").replace(/\s+/g, " ").trim();
+    if (!cap) return;
+    segments.push({
+      type: "html",
+      html: `<p style="${outTheme.caption || "text-align:center;font-size:13px;color:#888888;"}">${md.utils.escapeHtml(cap)}</p>`,
+      text: cap
     });
   };
 
@@ -385,6 +494,7 @@ function buildSegments(markdown, images, themeId = "ink", options = {}) {
       flushInline();
       segments.push({ type: "image", image: hit, alt });
       used.set(hit.id, hit);
+      pushCaption(child.attrGet("title"));
     }
     flushInline();
   }
@@ -398,10 +508,11 @@ function buildSegments(markdown, images, themeId = "ink", options = {}) {
 /** 图片引用格式：internal = inkstream-img:<id>，path = 原来的相对路径 */
 function rewriteImageRefs(markdown, images, mode = "internal") {
   const index = buildImageIndex(images || []);
-  const re = /!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+"[^"]*")?\s*\)/g;
+  const re = IMAGE_REF_RE;
   let changed = 0;
-  const out = String(markdown || "").replace(re, (whole, alt, src) => {
+  const out = String(markdown || "").replace(re, (whole, alt, src, title) => {
     const raw = String(src);
+    const tail = title || "";
     if (mode === "path") {
       if (!raw.startsWith(IMG_SCHEME)) return whole;
       const hit = index.byId.get(raw.slice(IMG_SCHEME.length));
@@ -409,15 +520,28 @@ function rewriteImageRefs(markdown, images, mode = "internal") {
       const path = String(hit.path || hit.filename || "").replace(/ /g, "%20");
       if (!path) return whole;
       changed += 1;
-      return `![${alt}](${path})`;
+      return `![${alt}](${path}${tail})`;
     }
     if (raw.startsWith(IMG_SCHEME)) return whole;
     const hit = resolveImage(raw, index);
     if (!hit) return whole;
     changed += 1;
-    return `![${alt}](${IMG_SCHEME}${hit.id})`;
+    return `![${alt}](${IMG_SCHEME}${hit.id}${tail})`;
   });
   return { markdown: out, changed, matched: changed };
+}
+
+/**
+ * 推到 Markdown 平台（掘金、思否、CSDN、博客园）前的降级：墨川私有语法 → 标准 CommonMark/GFM。
+ * 只用于 payload.markdown；下载 .md、导出 zip 保留原语法。规则见 shared/md-syntax.js。
+ */
+function portableMarkdown(markdown) {
+  return portableWith(markdown, md);
+}
+
+/** 稿子里用到的、推到 Markdown 平台时会被降级的墨川语法：[{id, label, note}] */
+function portableSyntaxUsage(markdown) {
+  return syntaxUsage(markdown, md, { portableOnly: true });
 }
 
 /** 预览用：把图片段替换成 dataUrl 的 <img> */
@@ -440,6 +564,8 @@ export {
   rewriteImageRefs,
   scanImages,
   inspectLinks,
+  portableMarkdown,
+  portableSyntaxUsage,
   LINK_MODES,
   IMG_SCHEME
 };

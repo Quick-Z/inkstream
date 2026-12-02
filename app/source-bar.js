@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — 编辑器顶部的来源条（长文 / 图文共用）
+ * 墨川 — 编辑器顶部的来源条（长文 / 图文共用）
  *
  * 从素材库转过来的稿子带着 doc.source = { platform, url, author }：
  * 在编辑器顶部写清「来自 平台 · 作者 · 原文链接（新标签页打开）」。
@@ -7,8 +7,10 @@
  */
 
 import { platformById } from "../shared/platforms.js";
+import { openAppPage } from "./nav.js";
 
-function safeHttpUrl(url) {
+/** 只放行 http(s)：素材库「打开原帖」等链接也用这一份（S12） */
+export function safeHttpUrl(url) {
   try {
     const u = new URL(String(url || ""));
     return u.protocol === "https:" || u.protocol === "http:" ? u.href : "";
@@ -20,11 +22,12 @@ function safeHttpUrl(url) {
 /** 取出合法的 source 对象；没有或内容全空时返回 null */
 export function normalizeSource(source) {
   if (!source || typeof source !== "object") return null;
+  const id = String(source.id || "").trim();
   const platform = String(source.platform || "").trim();
   const url = String(source.url || "").trim();
   const author = String(source.author || "").trim();
-  if (!platform && !url && !author) return null;
-  return { platform, url, author };
+  if (!id && !platform && !url && !author) return null;
+  return { id, platform, url, author };
 }
 
 /**
@@ -63,6 +66,18 @@ export function renderSourceBar(el, source) {
     a.textContent = "原文链接";
     a.title = `${href}（新标签页打开）`;
     parts.push(a);
+  }
+  // P2-6：回到素材库里这条记录
+  if (src.id) {
+    const back = document.createElement("a");
+    back.className = "source-bar-link";
+    back.href = `collect.html?id=${encodeURIComponent(src.id)}`;
+    back.textContent = "在素材库查看";
+    back.addEventListener("click", (e) => {
+      e.preventDefault();
+      openAppPage("collect.html", { query: { id: src.id } }).catch(() => {});
+    });
+    parts.push(back);
   }
   parts.forEach((node, i) => {
     if (i) {

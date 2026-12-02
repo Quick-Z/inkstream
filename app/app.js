@@ -1,13 +1,20 @@
 import { buildSegments, previewHtml, rewriteImageRefs, styleFor, applyStyles } from "./pipeline.js";
 import { editorHtmlFromMarkdown, markdownFromEditor } from "./richtext.js";
 import { searchSlash, rememberSlash } from "./slash.js";
+// P2-1 斜杠菜单预览卡 / P2-3 静态目录 / P2-2 编辑态折叠标题
+import { initSlashPreview, previewSlashRow } from "./slash-preview.js";
+import { runTocRich, runTocSource } from "./toc.js";
+import { initFold, resetFolds, toggleAllFolds, isFoldHidden, unfoldAt } from "./fold.js";
 import { docxToDom } from "./docx.js";
-import { jobFraction, createFractionTracker } from "../shared/job.js";
+import { createClipboard, clipboardWantsImages } from "./paste.js";
+import { isJobFresh } from "../shared/job.js";
 import { startPushJob } from "../shared/push-client.js";
 import { createPushOptions, buildPushVariants } from "./push-options.js";
 import * as pipelineApi from "./pipeline.js";
+import { shrinkImagesForPush, checkPayloadSize } from "./push-images.js";
 import { loadDoc, saveDoc, deleteDoc } from "./store.js";
 import { wipedSince } from "../shared/wipe.js";
+import { saveErrorText, isQuotaError } from "../shared/idb-error.js";
 import {
   themeStyles,
   themeOptions,
@@ -18,9 +25,76 @@ import {
 } from "./themes.js";
 import { exportArticleZip } from "./export.js";
 import { platformIcon } from "../shared/brand-icons.js";
-import { renderPushResult } from "./push-result.js";
+import { createPushPanel } from "./push-panel.js";
 import { renderSourceBar, normalizeSource } from "./source-bar.js";
 import { ENTRY_ICONS, TRASH_ICON } from "./entries.js";
+import { initWordStats, updateDocStats } from "./word-stats.js";
+import { initOutline } from "./outline.js";
+import { initFind, openFind } from "./find.js";
+import { initShortcutPanel, openShortcutPanel } from "./shortcut-panel.js";
+import { initFocusMode, toggleFocusMode, isFocusMode, exitFocusMode } from "./focus-mode.js";
+// P1-14 历史版本 / P2-5 最近删除 / U16 删除后可撤销
+import { initVersions, openVersions, versionsOnOpen, versionsAfterSave, versionsBeforeLeave, HISTORY_ICON } from "./versions.js";
+import { moveArticleToTrash, restoreArticleFromTrash, purgeExpiredTrash, mountTrashEntry } from "./trash.js";
+// UI-19：全站同一个 toast（出错时 { tone: "error" }，会多停一会儿并带 ×）
+import { showUndoToast, toast } from "./delete-undo.js";
+// 长文外壳：离开保护（UI-34）、保存状态（UI-25）、窄屏列表抽屉（UI-23）、跨页跳转（UI-26）、按钮进行中（UI-41）、
+// 时间和兜底名（UI-51 / UI-46）。keys.js 的 platformKey / platformKeysIn 在下面和菜单键盘一起引入，这里只补 keyFor
+import { initLeaveGuards } from "./leave-guard.js";
+import { paintSaveState } from "./save-state.js";
+import { initSidebarDrawer } from "./sidebar-drawer.js";
+import { openAppPage } from "./nav.js";
+import { runBusy } from "./busy.js";
+import { keyFor } from "./keys.js";
+import { formatWhen, untitledLabel, titleOr } from "../shared/text.js";
+import {
+  initBlockOps,
+  captureCaret,
+  restoreCaret,
+  blockKeyAction,
+  runBlockCommand,
+  mergeAdjacentLists
+} from "./block-ops.js";
+import { toggleInlineTag, inlineStates } from "./inline-ops.js";
+// UI-39 主题 / 导入菜单的键盘；UI-52 快捷键按平台写（长文外壳也用这两个：要用就从这里取，别再 import 一次）
+import { attachMenuKeys } from "./menu-keys.js";
+import { platformKey, platformKeysIn } from "./keys.js";
+import { modalOpen, overlayOpen } from "./push-dialog.js";
+// P1-4 提示框 / P1-5 高亮 / P1-8 待办点击勾选 / P1-9 图片工具条与图注
+import {
+  initEditorSyntax,
+  makeCallout,
+  setCallout,
+  clearCallout,
+  calloutMarkerType,
+  closeCalloutPicker,
+  hideImageTools,
+  clearImageSelection,
+  sourceListContinuation,
+  highlightActive,
+  HIGHLIGHT_ICON
+} from "./editor-syntax.js";
+// P0-6 / P0-7 / P0-8 / P1-10：块手柄 ⋮⋮ 和 +、块菜单、拖拽移动块、文件拖入的落点
+import {
+  initBlockGutter,
+  handleMarginMouseDown,
+  takeFileDropTarget,
+  insertAtDropTarget,
+  isInternalTextDrop
+} from "./block-gutter.js";
+import { initBlockMenu, closeBlockMenu } from "./block-menu.js";
+// P1-1 块选择态 / P1-3 浮条「转换成」下拉
+import {
+  initBlockSelect,
+  blockSelectEsc,
+  blockSelectMouseDown,
+  resetBlockSelection,
+  openBlockSelectionMenu,
+  mountBubbleTurn
+} from "./block-select.js";
+// P1-6 代码块增强 / P1-7 表格增强
+import { initCodeTools, codeEnter, codeTab, codeSelectAll, hideCodeTools } from "./code-tools.js";
+import { initTableTools, tableEnter, tableTab, tableRowMoveKey, hideHandles as hideTableHandles } from "./table-tools.js";
 
 const IMAGE_MODE_KEY = "inkstream:image-ref-mode";
 
@@ -29,11 +103,11 @@ function imageRefMode() {
 }
 
 const PLATFORMS = [
-  { id: "wechat", name: "微信公众号", desc: "自动新建图文，填入后保存为草稿" },
+  { id: "wechat", name: "微信公众号", desc: "自动新建一篇公众号文章，填入后保存到草稿箱" },
   { id: "juejin", name: "稀土掘金", desc: "Markdown 编辑器，自动存草稿" },
   { id: "segmentfault", name: "思否", desc: "Markdown 编辑器，自动存草稿" },
   { id: "csdn", name: "CSDN", desc: "Markdown 编辑器，点一次保存草稿" },
-  { id: "cnblogs", name: "博客园", desc: "Markdown 编辑器，点一次保存草稿" },
+  { id: "cnblogs", name: "博客园", desc: "文章编辑器，填好停在编辑页，自己点保存或发布" },
   { id: "cto51", name: "51CTO", desc: "富文本编辑器，自动存草稿" },
   { id: "zhihu", name: "知乎", desc: "富文本编辑器，自动存草稿" },
   { id: "toutiao", name: "头条号", desc: "富文本编辑器，自动存草稿" },
@@ -94,6 +168,7 @@ async function init() {
     "btn-upload",
     "upload-menu",
     "btn-download",
+    "btn-cover",
     "btn-split-cards",
     "btn-push",
     "theme-switch",
@@ -137,11 +212,7 @@ async function init() {
   if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((msg) => {
       if (msg && msg.type === "inkstream:job") {
-        if (isJobFresh(msg.job)) {
-          state.job = msg.job;
-          state.jobSeenAt = Date.now();
-          renderJob(msg.job);
-        }
+        if (isJobFresh(msg.job)) pushPanel().render(msg.job);
       }
     });
   }
@@ -150,18 +221,27 @@ async function init() {
   renderThemeSwitch();
   renderPlatformList();
   bindEvents();
+  pushPanel();
+  initViewModules();
   initCrossWindowSync();
+  // UI-34：离开保护和图文共用一份（app/leave-guard.js）
+  initLeaveGuards({ isDirty: hasUnsavedEdits, saveNow: saveBeforeLeave, flush: flushIfDirty });
+  initVersionsAndTrash();
 
   if (localStorage.getItem("inkstream:sidebar") === "0") {
     els.workspace.classList.add("no-sidebar");
   }
+  // 外壳：窄屏抽屉、侧栏搜索、「⋯ 更多」菜单、按钮提示里的快捷键
+  initShell();
 
   applyMode();
   updateModeSwitch();
 
-  await bootstrapArticles();
+  const fresh = await bootstrapArticles();
   initEditorEnhancements();
-  restoreJob();
+  pushPanel().restore().catch(() => {});
+  // UI-35：从工具栏弹窗「写长文」（?new=1）进来，光标直接放进标题框
+  if (fresh) els.titleInput.focus();
 }
 
 /* ------------------------------------------------------------------ */
@@ -217,7 +297,11 @@ function placeViewControls() {
 function updateModeSwitch() {
   if (!els.modeSwitch) return;
   els.modeSwitch.querySelectorAll("button").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.mode === state.mode);
+    const on = btn.dataset.mode === state.mode;
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false"); // U11
+    // UI-52：HTML 里写的是 Mac 记法（⌘/ 切换），Windows 上换成 Ctrl+/；重复调用不会再改
+    if (btn.title) btn.title = platformKeysIn(btn.title);
   });
 }
 
@@ -227,6 +311,7 @@ function renderEditorSurface() {
 }
 
 function renderRich() {
+  resetBlockSelection(); // P1-1：整篇重绘，块选择作废（撤销后由 block-ops 按快照重新选中）
   const raw = editorHtmlFromMarkdown(state.markdown, state.images);
   els.wysiwyg.innerHTML = applyStyles(raw, state.theme) || "<p><br></p>";
   els.wysiwyg.setAttribute("style", themeStyles(state.theme).body);
@@ -234,6 +319,7 @@ function renderRich() {
   els.wysiwyg.querySelectorAll("a[href]").forEach((a) => {
     if (!a.getAttribute("title")) a.setAttribute("title", "双击编辑链接");
   });
+  resetFolds(); // P2-2：整篇重绘后折叠状态丢掉（只在编辑区折叠，不进存储）
   updateEmptyState();
 }
 
@@ -251,6 +337,7 @@ function syncFromRich() {
   if (!isRich()) return;
   clearTimeout(syncTimer);
   state.markdown = serializeRich();
+  historyDirty = true;
   scheduleRender();
   autosave();
   scheduleHistoryCommit();
@@ -258,17 +345,21 @@ function syncFromRich() {
 }
 
 /* 占位提示跟着块走（Notion 的做法）：
- *   空标题 → 「标题 1…4」、空列表项 → 「项目」、空待办 → 「待办事项」、空引用 → 「空白引用」，不管光标在不在都显示；
- *   空的普通段落只在光标所在的那一行显示「按 / 插入区块」，整篇只剩一个空段落时也显示。 */
-const PLACEHOLDER_TEXT = "按 / 插入区块";
+ *   空标题 → 「标题 1…4」、空列表项 → 「列表项」、空待办 → 「待办事项」、空引用 → 「引用」，不管光标在不在都显示；
+ *   空的普通段落只在光标所在的那一行显示「输入 / 插入块」，整篇只剩一个空段落时也显示。 */
+const PLACEHOLDER_TEXT = "输入 / 插入块";
 
 function placeholderFor(el, focused) {
   const tag = el.tagName;
   if (/^H[1-6]$/.test(tag)) return `标题 ${tag[1]}`;
-  if (tag === "LI") return el.hasAttribute("data-checked") ? "待办事项" : "项目";
+  if (tag === "LI") return el.hasAttribute("data-checked") ? "待办事项" : "列表项";
   if (tag !== "P") return null;
   const parent = el.parentElement;
-  if (parent && parent.tagName === "BLOCKQUOTE") return parent.children.length === 1 ? "空白引用" : focused ? PLACEHOLDER_TEXT : null;
+  if (parent && parent.tagName === "BLOCKQUOTE") {
+    // 空的提示框（P1-4）提示「提示内容」，空引用提示「引用」
+    if (parent.children.length === 1) return parent.hasAttribute("data-callout") ? "提示内容" : "引用";
+    return focused ? PLACEHOLDER_TEXT : null;
+  }
   if (parent !== els.wysiwyg) return null;
   return focused ? PLACEHOLDER_TEXT : null;
 }
@@ -330,10 +421,13 @@ function caretToRatio(ratio) {
   }
 }
 
-function setMode(mode, { focus = true } = {}) {
+/** announce：用快捷键切的才提示一句（点「编辑 / 源码」按钮时人已经看着它了） */
+function setMode(mode, { focus = true, announce = false } = {}) {
   if (mode !== "rich" && mode !== "source") return;
   if (mode === state.mode) return;
 
+  // UI-62：切模式不再清空撤销栈。先把还没提交的输入记成一步（按旧模式取 Markdown），切完再接着记
+  if (els.mdInput && historyStates.length) commitHistory();
   if (isRich()) state.markdown = serializeRich();
   else state.markdown = els.mdInput.value;
 
@@ -344,28 +438,188 @@ function setMode(mode, { focus = true } = {}) {
   hideBubble();
   closeSlash();
   closeThemeMenu();
+  // 只属于编辑区的浮层（块菜单、表格手柄、图片工具条、提示框类型选择器）跟着收起，别留在源码框上面
+  closeBlockMenu({ restore: false });
+  hideCodeTools();
+  hideTableHandles();
+  hideImageTools();
+  clearImageSelection();
+  closeCalloutPicker();
   applyMode();
   updateModeSwitch();
   renderEditorSurface();
   render();
-  resetHistory();
+  keepHistoryAcrossMode();
 
   if (focus) caretToRatio(ratio);
   // 源码模式下把预览也带到同一进度
   if (!isRich() && els.previewScroll) {
     requestAnimationFrame(() => setScrollRatio(els.previewScroll, ratio));
   }
+  if (announce) {
+    // UI-62：⌘/ 一键两义，切完说一声怎么切回去
+    toast(`已切到${isRich() ? "编辑" : "源码"} · ${platformKey("⌘/")} 切回`);
+  }
+}
+
+/**
+ * UI-62：切模式后接着用原来的撤销栈。快照存的是 Markdown，applyHistory 按当前模式渲染，跨模式撤销也成立。
+ * 源码 → 编辑时富文本重新序列化可能规整掉一些写法（* → -、空行）：把栈顶换成规整后的文本，
+ * 否则下一次提交会多出一步「什么都没变」的撤销。光标记录按模式区分，对不上时 applyHistory 自己兜底。
+ */
+function keepHistoryAcrossMode() {
+  clearTimeout(historyTimer);
+  const cur = historyStates[historyIndex];
+  if (!cur) return resetHistory();
+  const value = currentDocMarkdown();
+  if (canonMarkdown(cur.value) !== canonMarkdown(value)) {
+    historyStates[historyIndex] = { ...cur, value, mode: state.mode };
+  }
+  historyDirty = false;
+  historyBefore = null;
+  updateHistoryButtons();
 }
 
 /* ---------------- 块的定位与光标 ---------------- */
 
 function blockOf(node) {
-  let el = node && node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+  // 只认编辑区里的块：标题框有焦点时选区在工具条里，不能把工具条当成块（R15）
+  if (!node || !els.wysiwyg || !els.wysiwyg.contains(node)) return null;
+  let el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
   while (el && el !== els.wysiwyg) {
     if (el.nodeType === Node.ELEMENT_NODE && BLOCK_TAGS.has(el.tagName)) return el;
     el = el.parentElement;
   }
   return null;
+}
+
+const ZWSP_RE = new RegExp(String.fromCharCode(0x200b), "g");
+
+/** 松散列表（li > p）里，列表项第一段的 P 当成列表项本身：回车拆项、行首退格降级都按列表项走 */
+function listItemHostOf(block) {
+  if (!block || !/^(P|DIV)$/.test(block.tagName)) return block;
+  const li = block.parentElement;
+  if (!li || li.tagName !== "LI") return block;
+  for (let n = li.firstChild; n && n !== block; n = n.nextSibling) {
+    if (n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.nodeValue.replace(ZWSP_RE, "").trim())) {
+      return block;
+    }
+  }
+  return li;
+}
+
+/* ---------------- 整块插入的落点（R15 / P0-2） ---------------- */
+
+// 最后一次落在编辑区里的光标块：标题框、弹窗有焦点时插图，就插在这附近
+let lastRichBlock = null;
+
+document.addEventListener("selectionchange", () => {
+  if (!els.wysiwyg) return;
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return;
+  const block = richCaretBlock(sel.anchorNode, sel.anchorOffset);
+  if (block) lastRichBlock = block;
+});
+
+/** 光标所在的编辑区块；光标落在编辑区根上（块与块之间）时取旁边那一块；不在编辑区返回 null */
+function richCaretBlock(node, offset = 0) {
+  const root = els.wysiwyg;
+  if (!root || !node) return null;
+  if (node === root) {
+    const kids = root.childNodes;
+    const near = kids[Math.max(0, offset - 1)] || kids[offset] || null;
+    return near && near.nodeType === Node.ELEMENT_NODE ? near : null;
+  }
+  // 光标落在列表、表格这类容器本身上（不在任何块里）：取它在顶层的那一块
+  return blockOf(node) || (root.contains(node) ? topLevelBlock(node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement) : null);
+}
+
+/** 块在编辑区顶层的祖先：列表项 → 整个列表，单元格 → 整张表，引用里的段落 → 整个引用 */
+function topLevelBlock(el) {
+  const root = els.wysiwyg;
+  let cur = el;
+  while (cur && cur.parentElement && cur.parentElement !== root) cur = cur.parentElement;
+  return cur && cur.parentElement === root ? cur : null;
+}
+
+/**
+ * 整块内容（图片、粘贴的 Markdown）的落点：只在 #wysiwyg 里找光标块，再取它的顶层祖先，
+ * 和 pipeline 只拆顶层图片段的规则一致。光标不在编辑区（标题框、弹窗）时用最后一次在编辑区里的光标块。
+ * 返回 { block: 光标块, top: 顶层块 }；都没有返回 null（接到文末）。
+ */
+function insertionAnchor(node, offset = 0) {
+  let block = richCaretBlock(node, offset);
+  if (!block && lastRichBlock && lastRichBlock.isConnected && els.wysiwyg.contains(lastRichBlock)) block = lastRichBlock;
+  const top = block ? topLevelBlock(block) : null;
+  return top ? { block, top } : null;
+}
+
+/**
+ * 把整块节点放到落点旁边（R15）：
+ *   - 光标在顶层的空段落 / 空标题里：replaceBlank 时替换掉它，否则放在它前面（光标留在它里面接着写）
+ *   - 光标在列表项、表格、引用里：放到最外层容器后面；光标所在的空列表项 / 空段落顺手删掉
+ *   - 没有落点：接到文末（文末是空段落时放在它前面）
+ * 返回 { blank: 留给光标的那个空块（没有为 null）, atEnd: 是不是因为没有落点才接到文末 }
+ */
+function placeBlocksAt(nodes, anchor, { replaceBlank = false } = {}) {
+  const root = els.wysiwyg;
+  let ref = null;
+  let blank = null;
+  let atEnd = false;
+  const blankHost = (el) => /^(P|H[1-6]|DIV)$/.test(el.tagName) && isBlankBlock(el);
+
+  if (anchor && anchor.top.isConnected) {
+    const { block, top } = anchor;
+    if (block === top && blankHost(top)) {
+      if (replaceBlank) {
+        ref = top.nextSibling;
+        top.remove();
+      } else {
+        ref = top;
+        blank = top;
+      }
+    } else {
+      ref = top.nextSibling;
+      // 只收拾空列表项、列表项 / 引用里的空段落；表格的空单元格不能动
+      const parentTag = block.parentElement ? block.parentElement.tagName : "";
+      const tidy =
+        block.tagName === "LI" || (/^(P|DIV)$/.test(block.tagName) && (parentTag === "LI" || parentTag === "BLOCKQUOTE"));
+      if (tidy && block !== top && block.isConnected && !block.closest("table") && isBlankBlock(block) && !block.querySelector("ul, ol")) {
+        // 删掉光标所在的空项；容器跟着空了也一起删（列表只剩这一项时整个列表删掉）
+        let el = block;
+        while (el && el !== root) {
+          const parent = el.parentElement;
+          el.remove();
+          if (el === top || !parent || parent === root) break;
+          if (parent.children.length || parent.textContent.replace(ZWSP_RE, "").trim()) break;
+          el = parent;
+        }
+      }
+    }
+  } else {
+    atEnd = true;
+    const last = root.lastElementChild;
+    if (last && last.tagName === "P" && isBlankBlock(last)) {
+      ref = last;
+      blank = last;
+    }
+  }
+  if (ref && ref.parentNode !== root) ref = null;
+  nodes.forEach((n) => root.insertBefore(n, ref));
+  return { blank, atEnd };
+}
+
+/** 图片插入后光标落到图片下面一段；下面不是文字段落就补一个空段落（空段落不进 Markdown） */
+function placeCaretBelow(el) {
+  let next = el.nextElementSibling;
+  if (!next || !/^(P|H[1-6])$/.test(next.tagName) || next.querySelector("img")) {
+    next = document.createElement("p");
+    next.innerHTML = "<br>";
+    applyTagStyle(next);
+    el.after(next);
+  }
+  els.wysiwyg.focus();
+  placeCaretStart(next);
 }
 
 function placeCaretStart(el) {
@@ -389,7 +643,8 @@ function placeCaretEnd(el) {
 function applyTagStyle(el) {
   if (!el || el.nodeType !== Node.ELEMENT_NODE) return;
   const inPre = el.parentElement && el.parentElement.tagName === "PRE";
-  const style = styleFor(el.tagName, state.theme, { inPre });
+  // 传 el：提示框按类型上底色、待办去掉项目符号（themes.js 的 styleFor 认 data-callout / data-checked）
+  const style = styleFor(el.tagName, state.theme, { inPre, el });
   if (style) el.setAttribute("style", style);
   if (el.tagName === "A" && !el.getAttribute("title")) el.setAttribute("title", "双击编辑链接");
 }
@@ -466,19 +721,12 @@ async function mergeIndexEntry(entry) {
   return list;
 }
 
-async function removeIndexEntry(id) {
-  const list = (await readIndex()).filter((a) => a.id !== id);
-  await saveDoc(list, INDEX_KEY);
-  state.articles = list;
-  return list;
-}
-
 function newArticleId() {
   return "a" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
 function articleTitle(a) {
-  return (a && a.title && a.title.trim()) || "未命名文稿";
+  return titleOr(a && a.title, "article");
 }
 
 /** 旧版本只存了 current / current-images，这里迁成第一篇 */
@@ -504,23 +752,34 @@ async function migrateLegacy() {
   await deleteDoc("current-images").catch(() => {});
 }
 
+/** 返回 true：是从工具栏弹窗「写长文」（?new=1）进来的，调用方把光标放进标题框（UI-35） */
 async function bootstrapArticles() {
   await migrateLegacy();
   state.articles = (await loadDoc(INDEX_KEY).catch(() => null)) || [];
+  const params = new URLSearchParams(location.search);
+  const wantsNew = params.get("new") === "1";
+  // UI-35：?new=1 读完就从地址栏去掉（和图文一样），写过内容后刷新、Chrome 重启恢复标签时不会再建一篇空白稿
+  if (wantsNew) {
+    params.delete("new");
+    const qs = params.toString();
+    history.replaceState(history.state, "", location.pathname + (qs ? `?${qs}` : "") + location.hash);
+  }
   if (!state.articles.length) {
-    await createArticle({}, { silent: true });
-    return;
+    // 默认不建空白稿；弹窗的「写长文」也只给一张空白稿，第一次输入才落库（ensureCurrentArticle）
+    showEmptyArticle(wantsNew ? "新长文" : undefined);
+    return wantsNew;
   }
   const last = localStorage.getItem("inkstream:last-article");
-  // 从主页的「最近」进来时带 ?doc=<id>，优先打开这一篇
+  // 从首页的「最近」进来时带 ?doc=<id>，优先打开这一篇
   const wanted = new URLSearchParams(location.search).get("doc");
   const target =
     (wanted && state.articles.find((a) => a.id === wanted)) ||
     state.articles.find((a) => a.id === last) ||
     state.articles[0];
 
-  // 弹窗的「发长文」带 ?new=1：手头这篇已经是空的就直接用，别再堆一篇空白
-  if (new URLSearchParams(location.search).get("new") === "1") {
+  // 弹窗的「写长文」带 ?new=1：手头这篇已经是空的就直接用，别再堆一篇空白；
+  // 否则给一张空白稿（列表照旧），第一次输入才落库——只是点开看一眼不会多出一篇「未命名文稿」（UI-35）
+  if (wantsNew) {
     const doc = await loadDoc(ARTICLE_PREFIX + target.id).catch(() => null);
     const images = (await loadDoc(IMAGES_PREFIX + target.id).catch(() => null)) || [];
     const blank =
@@ -528,18 +787,22 @@ async function bootstrapArticles() {
       !String((doc && doc.markdown) || "").trim() &&
       !images.length;
     if (!blank) {
-      await createArticle({}, { silent: true });
-      renderSidebar();
-      return;
+      showEmptyArticle("新长文", { keepList: true });
+      return true;
     }
   }
 
   await openArticle(target.id, { flush: false });
+  return wantsNew;
 }
 
 async function openArticle(id, { flush = true } = {}) {
   if (!id || id === state.currentId) return;
   if (flush) await flushSave();
+  // P1-14：离开上一篇之前，这次打开后改过就记一个版本（不等它写完）
+  if (state.currentId) {
+    versionsBeforeLeave(state.currentId, { title: state.title, markdown: state.markdown }, "switch");
+  }
   const doc = await loadDoc(ARTICLE_PREFIX + id).catch(() => null);
   const images = (await loadDoc(IMAGES_PREFIX + id).catch(() => null)) || [];
   // 旧文稿里的本地图片路径，统一迁成 inkstream-img:<id>
@@ -560,14 +823,21 @@ async function openArticle(id, { flush = true } = {}) {
   renderEditorSurface();
   renderThemeSwitch();
   render();
-  setSaveState(doc ? "已打开文稿" : "新文稿");
+  // UI-25：打开时和图文一样写「已打开」（绿点）
+  if (doc) setSaveState("opened");
+  else setSaveState("idle", "新长文", { hint: "" });
   localStorage.setItem("inkstream:last-article", id);
   renderSidebar();
   resetHistory();
+  // P1-14：记下「打开时的样子」，第一次改动保存时先把它存成一个版本
+  versionsOnOpen(id, { title: state.title, markdown: state.markdown });
   if (migrated.matched > 0) doSave(false);
 }
 
 async function createArticle(data = {}, { silent = false } = {}) {
+  // R6：新建、导入另开一篇之前，先把手头这篇最后几秒的改动落盘
+  // （删稿、清理后 currentId 已经是 null，不能再存，否则会把刚删的稿子又建回来）
+  if (state.currentId) await flushIfDirty();
   const id = newArticleId();
   const now = Date.now();
   await saveDoc(
@@ -602,25 +872,97 @@ async function switchArticle(id) {
   } finally {
     switching = false;
   }
-  els.workspace.classList.remove("sidebar-open");
+  // 窄屏抽屉选完一篇就收起（UI-23：连遮罩一起，焦点还给打开前的位置）
+  if (sidebarDrawer) sidebarDrawer.close();
+  else els.workspace.classList.remove("sidebar-open");
 }
 
+/**
+ * 删除 = 移到「最近删除」（P2-5 / U16）：不再弹确认，正文、图片、历史版本原样留着，
+ * 底部提示带「撤销」保留 5 秒；30 天内可以在文稿列表底部的「最近删除」里恢复。
+ * 各平台短标题（S4）等到彻底删除时再清（trash.js 的 purgeArticles）。
+ */
 async function deleteArticle(id) {
   const item = state.articles.find((a) => a.id === id);
   if (!item) return;
-  if (!confirm(`删除《${articleTitle(item)}》？删除后无法恢复。`)) return;
-  await deleteDoc(ARTICLE_PREFIX + id).catch(() => {});
-  await deleteDoc(IMAGES_PREFIX + id).catch(() => {});
-  await removeIndexEntry(id);
+  const wasCurrent = state.currentId === id;
+  // UI-37：删掉当前这篇后打开相邻的下一篇（没有就上一篇），别跳回第一篇
+  const at = state.articles.findIndex((a) => a.id === id);
+  const neighbor = state.articles[at + 1] || state.articles[at - 1] || null;
+  if (wasCurrent) {
+    // 最后几秒的改动先落盘，回收站里的才是最新的（没改动就不写，免得刷新 updatedAt）
+    await flushIfDirty();
+    clearTimeout(saveTimer);
+    versionsBeforeLeave(id, { title: state.title, markdown: state.markdown }, "switch");
+  }
+  let res;
+  try {
+    res = await moveArticleToTrash(id, item);
+  } catch (e) {
+    toast(isQuotaError(e) ? "磁盘空间不足，没能删除，先到设置里清理一些素材再试" : "删除失败，请再试一次", { tone: "error" });
+    return;
+  }
+  state.articles = res.articles;
   syncSend({ type: "deleted", id, articles: state.articles });
   if (state.currentId === id) {
-    const next = state.articles[0];
+    const next = state.articles.find((a) => a.id === (neighbor && neighbor.id)) || state.articles[0];
     state.currentId = null;
     if (next) await openArticle(next.id, { flush: false });
-    else await createArticle({}, { silent: true });
+    else showEmptyArticle();
+  } else if (!state.articles.length) {
+    showEmptyArticle();
   }
   renderSidebar();
-  toast("已删除");
+  showUndoToast(`已把《${articleTitle(item)}》移到最近删除`, {
+    onUndo: async () => {
+      const back = await restoreArticleFromTrash(id, { place: "original" });
+      state.articles = back.articles;
+      renderSidebar();
+      if (!back.entry) {
+        toast("这篇已经不在最近删除里了");
+        return;
+      }
+      if (wasCurrent) await switchArticle(id);
+      toast(`已恢复《${articleTitle(back.entry)}》`, { tone: "success" });
+    }
+  });
+}
+
+/** 历史版本 / 最近删除的接线（P1-14 / P2-5） */
+function initVersionsAndTrash() {
+  initVersions({
+    getId: () => state.currentId,
+    getDoc: () => ({
+      id: state.currentId,
+      title: state.title,
+      markdown: els.mdInput ? currentDocMarkdown() : state.markdown
+    }),
+    applyVersion: ({ title, markdown }) => {
+      commitHistory();
+      state.title = title;
+      els.titleInput.value = title;
+      state.markdown = markdown;
+      renderEditorSurface();
+      render();
+      autosave(true);
+      commitHistory();
+    },
+    renderPreview: (markdown) => ({
+      html: applyStyles(editorHtmlFromMarkdown(markdown, state.images), state.theme),
+      style: themeStyles(state.theme).body
+    }),
+    toast,
+    saveStateEl: els.saveState
+  });
+  mountTrashEntry(els.sidebar, {
+    onRestored: async (entry, articles) => {
+      if (Array.isArray(articles)) state.articles = articles;
+      renderSidebar();
+      if (entry && entry.id) await switchArticle(entry.id);
+    }
+  });
+  // 超过 30 天的在打开编辑器时彻底删除
+  purgeExpiredTrash().catch(() => {});
 }
 
 /* ---------------- 多窗口同步 ---------------- */
@@ -648,7 +990,7 @@ async function adoptRemoteDoc(id) {
   renderThemeSwitch();
   render();
   resetHistory();
-  setSaveState("已同步其他窗口");
+  setSaveState("saved", "已同步其他窗口");
 }
 
 function initCrossWindowSync() {
@@ -676,7 +1018,7 @@ function initCrossWindowSync() {
     }
 
     if (msg.type === "wiped") {
-      if (msg.scope === "articles" || msg.scope === "all") resetAfterWipe();
+      if (msg.scope === "articles" || msg.scope === "all") showEmptyArticle("已清空");
       return;
     }
 
@@ -698,13 +1040,20 @@ function initCrossWindowSync() {
       state.currentId = null;
       const next = state.articles[0];
       if (next) openArticle(next.id, { flush: false });
-      else createArticle({}, { silent: true });
+      else showEmptyArticle();
     }
   });
 }
 
+/* ---------------- 外壳：列表抽屉、侧栏搜索、「⋯ 更多」、按钮上的快捷键 ---------------- */
+
+/** 窄屏列表抽屉（UI-23，app/sidebar-drawer.js）；initShell 里建 */
+let sidebarDrawer = null;
+
 function toggleSidebar() {
-  if (window.innerWidth <= 1080) {
+  // ≤1080px：开 / 关抽屉（遮罩、Esc、焦点归还都在 sidebar-drawer.js 里）
+  if (sidebarDrawer && sidebarDrawer.toggle()) return;
+  if (!sidebarDrawer && window.innerWidth <= 1080) {
     els.workspace.classList.toggle("sidebar-open");
     return;
   }
@@ -712,7 +1061,232 @@ function toggleSidebar() {
   localStorage.setItem("inkstream:sidebar", hidden ? "0" : "1");
 }
 
+function initShell() {
+  els.docMeta = document.querySelector(".topbar .doc-meta");
+  sidebarDrawer = initSidebarDrawer({ workspace: els.workspace, sidebar: els.sidebar, toggle: els.btnToggleSidebar });
+  initSidebarSearch();
+  initMoreMenu();
+  // UI-32 / UI-52：静态 HTML 的提示写的是 Mac 记法（⌘\、⌘Enter），Windows 上换成 Ctrl+…（重复调用不会再改）
+  document.querySelectorAll(".topbar [title], #toolbar-controls [title]").forEach((el) => {
+    if (/[⌘⌥⇧]/.test(el.title)) el.title = platformKeysIn(el.title);
+  });
+}
+
+/* UI-28：侧栏按标题搜，和素材库的搜索框同一个做法（输入 120ms 后过滤，Esc 清空，↓ 进列表） */
+let articleQuery = "";
+
+function initSidebarSearch() {
+  const input = document.getElementById("article-search");
+  if (!input) return;
+  els.articleSearch = input;
+  els.articleSearchBox = document.getElementById("article-search-box");
+  let timer = null;
+  const apply = (value) => {
+    clearTimeout(timer);
+    articleQuery = value;
+    renderSidebar();
+  };
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => apply(input.value), 120);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape" && input.value) {
+      // 先清空；再按一次 Esc 才轮到抽屉收起
+      e.preventDefault();
+      input.value = "";
+      apply("");
+    } else if (e.key === "ArrowDown") {
+      const first = els.articleList && els.articleList.querySelector(".article-item");
+      if (first) {
+        e.preventDefault();
+        if (articleQuery !== input.value) apply(input.value);
+        (els.articleList.querySelector(".article-item") || first).focus();
+      }
+    }
+  });
+}
+
+/* ---------------- 编辑器命令（C1 / UI-66）：斜杠菜单、「⋯ 更多」共用 ---------------- */
+
+const EDITOR_COMMANDS = new Set(["find", "replace", "focus", "versions", "fold-all", "shortcuts"]);
+
+/** 认得的命令执行后返回 true（斜杠菜单的 action id：find / replace / focus / versions / fold-all / shortcuts） */
+function runEditorCommand(action) {
+  if (!EDITOR_COMMANDS.has(action)) return false;
+  if (action === "find" || action === "replace") openFind({ replace: action === "replace" });
+  else if (action === "focus") toggleFocusMode();
+  else if (action === "versions") openVersions();
+  else if (action === "fold-all") toggleAllFolds();
+  else if (action === "shortcuts") openShortcutPanel();
+  return true;
+}
+
+let moreMenuKeys = null;
+
+function initMoreMenu() {
+  els.btnMore = document.getElementById("btn-more");
+  els.moreMenu = document.getElementById("more-menu");
+  if (!els.btnMore || !els.moreMenu) return;
+  // 每条右边写快捷键（UI-52：Mac ⌘⌥⇧，Windows Ctrl / Alt / Shift；替换在 Windows 上是 Ctrl+H）
+  els.moreMenu.querySelectorAll(".menu-item[data-cmd]").forEach((item) => {
+    const kbd = item.querySelector(".menu-kbd");
+    const key = item.dataset.key ? keyFor(item.dataset.key, item.dataset.keyWin) : "";
+    if (kbd) kbd.textContent = key;
+    item.addEventListener("click", () => {
+      const cmd = item.dataset.cmd;
+      closeMoreMenu();
+      runEditorCommand(cmd);
+      // 命令没把焦点带走（折叠、专注模式藏起了按钮）：放回按钮，按钮看不见了就回编辑区
+      requestAnimationFrame(() => {
+        const a = document.activeElement;
+        if (a && a !== document.body && a.getClientRects().length) return;
+        if (els.btnMore.getClientRects().length) els.btnMore.focus();
+        else (isRich() ? els.wysiwyg : els.mdInput).focus();
+      });
+    });
+  });
+  els.btnMore.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (els.moreMenu.classList.contains("hidden")) openMoreMenu();
+    else closeMoreMenu();
+  });
+  document.addEventListener("click", (e) => {
+    if (els.moreMenu.classList.contains("hidden")) return;
+    if (e.target.closest && e.target.closest(".more-wrap")) return;
+    closeMoreMenu();
+  });
+  window.addEventListener("resize", closeMoreMenu);
+}
+
+function openMoreMenu() {
+  // 同一时间只开一个下拉
+  closeThemeMenu();
+  closeUploadMenu();
+  els.moreMenu.classList.remove("hidden");
+  els.btnMore.classList.add("menu-open");
+  els.btnMore.setAttribute("aria-expanded", "true");
+  // UI-39：↑↓ / Home / End / Enter / Esc / Tab 和别的下拉一样（app/menu-keys.js）
+  moreMenuKeys = attachMenuKeys(els.moreMenu, { onClose: closeMoreMenu, returnFocus: els.btnMore, focusFirst: "first" });
+}
+
+function closeMoreMenu() {
+  if (!els.moreMenu || els.moreMenu.classList.contains("hidden")) return;
+  els.moreMenu.classList.add("hidden");
+  els.btnMore.classList.remove("menu-open");
+  els.btnMore.setAttribute("aria-expanded", "false");
+  if (moreMenuKeys) {
+    moreMenuKeys();
+    moreMenuKeys = null;
+  }
+}
+
+/* ---------------- 视图模块：字数、大纲、查找、快捷键面板、专注模式 ---------------- */
+
+const IS_MAC_KEYS = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
+
+function initViewModules() {
+  const card = document.querySelector(".editor-card");
+  initWordStats({
+    wordsEl: els.statWords,
+    readEl: document.getElementById("stat-read"),
+    rich: els.wysiwyg,
+    textarea: els.mdInput,
+    isRich
+  });
+  if (card) {
+    initOutline({
+      card,
+      rich: els.wysiwyg,
+      textarea: els.mdInput,
+      isRich,
+      // P2-6：源码模式下在大纲里拖动整节
+      beforeChange: () => commitHistory(),
+      afterSourceChange: () => {
+        state.markdown = els.mdInput.value;
+        scheduleRender();
+        autosave();
+        commitHistory();
+      }
+    });
+    initFind({
+      card,
+      rich: els.wysiwyg,
+      textarea: els.mdInput,
+      title: els.titleInput,
+      isRich,
+      beforeChange: () => commitHistory(),
+      afterRichChange: () => {
+        syncFromRich();
+        commitHistory();
+      },
+      afterSourceChange: () => {
+        state.markdown = els.mdInput.value;
+        scheduleRender();
+        autosave();
+        commitHistory();
+      }
+    });
+    initShortcutPanel({ card });
+  }
+  initFocusMode({ rich: els.wysiwyg, textarea: els.mdInput, isRich, topbar: document.querySelector(".topbar") });
+}
+
+/** ⌘F 只在焦点在编辑卡里（正文、源码、标题、查找条）或页面空着时接管，其它地方留给浏览器 */
+function findAllowed() {
+  if (!els.pushModal.classList.contains("hidden")) return false;
+  const a = document.activeElement;
+  if (!a || a === document.body) return true;
+  return !!(a.closest && a.closest(".editor-card"));
+}
+
+/** 全局快捷键里「视图」这一组；处理了返回 true。带 ⌥ 的组合按 e.code 判断（⌥ 会改写 e.key） */
+function onViewKeydown(e) {
+  if (e.isComposing || e.keyCode === 229) return false;
+  // 只认平台主键，另一个修饰键按着时不接管（Mac 上 ⌃⌘F 是浏览器全屏）
+  const mod = IS_MAC_KEYS ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!mod) return false;
+  // ⌘F 查找；⌘⌥F（Windows：Ctrl+H）查找并替换
+  const key = String(e.key || "").toLowerCase();
+  const isReplace = IS_MAC_KEYS ? e.code === "KeyF" && e.altKey : key === "h" && !e.altKey;
+  const isFind = key === "f" && !e.altKey;
+  if ((isFind || isReplace) && !e.shiftKey && findAllowed()) {
+    e.preventDefault();
+    openFind({ replace: isReplace });
+    return true;
+  }
+  // ⌘⌥/（Windows：Ctrl+Alt+/）快捷键面板
+  if (e.code === "Slash" && e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    openShortcutPanel();
+    return true;
+  }
+  // P2-2：⌘⌥T（Windows：Ctrl+Alt+T）展开 / 收起全部折叠的标题（只在编辑区）
+  if (e.code === "KeyT" && e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    toggleAllFolds();
+    return true;
+  }
+  // ⌘\ 文稿列表；⌘⇧\ 专注模式（专注模式下 ⌘\ 也是退出）
+  if ((e.code === "Backslash" || e.key === "\\" || e.key === "|") && !e.altKey) {
+    e.preventDefault();
+    if (e.shiftKey) toggleFocusMode();
+    else if (isFocusMode()) exitFocusMode();
+    else toggleSidebar();
+    return true;
+  }
+  return false;
+}
+
 async function newArticle() {
+  // 空白状态（没有文稿）点「新建」才真正建一篇；有草稿先落盘，别丢刚输入的内容
+  if (!state.currentId) {
+    if (hasDraft()) await flushSave();
+    await createArticle({});
+    els.titleInput.focus();
+    return;
+  }
   const empty = !state.title.trim() && !state.markdown.trim() && !state.images.length;
   if (empty) {
     els.titleInput.focus();
@@ -722,29 +1296,29 @@ async function newArticle() {
   els.titleInput.focus();
 }
 
-function formatTime(ts) {
-  if (!ts) return "";
-  const d = new Date(ts);
-  const now = new Date();
-  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  if (d.toDateString() === now.toDateString()) return `今天 ${hm}`;
-  const y = new Date(now);
-  y.setDate(now.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return `昨天 ${hm}`;
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
-}
-
 function renderSidebar() {
   if (!els.articleList) return;
   els.articleList.innerHTML = "";
+  const query = articleQuery.trim().toLowerCase();
+  // 一篇都没有时搜索框没用，先藏起来（搜着的时候别藏，不然删到 0 篇就清不掉了）
+  if (els.articleSearchBox) els.articleSearchBox.hidden = !state.articles.length && !query;
   if (!state.articles.length) {
     const li = document.createElement("li");
     li.className = "article-empty";
-    li.textContent = "还没有文稿";
+    li.textContent = "还没有长文";
     els.articleList.appendChild(li);
     return;
   }
-  for (const a of state.articles) {
+  // UI-28：按标题过滤（没起标题的按「未命名文稿」算）
+  const rows = query ? state.articles.filter((a) => articleTitle(a).toLowerCase().includes(query)) : state.articles;
+  if (!rows.length) {
+    const li = document.createElement("li");
+    li.className = "article-empty";
+    li.textContent = `没有标题含「${articleQuery.trim()}」的长文`;
+    els.articleList.appendChild(li);
+    return;
+  }
+  for (const a of rows) {
     const li = document.createElement("li");
     li.className = "article-item" + (a.id === state.currentId ? " active" : "");
     li.title = articleTitle(a);
@@ -763,21 +1337,35 @@ function renderSidebar() {
 
     const m = document.createElement("span");
     m.className = "article-item-meta";
-    m.textContent = formatTime(a.updatedAt);
+    // UI-51：今天 13:35 / 昨天 13:35 / 11 月 29 日 / 2025 年 11 月 29 日（全站同一种写法）
+    m.textContent = formatWhen(a.updatedAt);
     box.append(t, m);
 
     const del = document.createElement("button");
     del.className = "article-del";
     del.type = "button";
     del.innerHTML = TRASH_ICON;
-    del.title = "删除这篇";
+    del.title = "删除这篇（可以在「最近删除」里恢复）";
     del.setAttribute("aria-label", "删除这篇");
     del.addEventListener("click", (e) => {
       e.stopPropagation();
       deleteArticle(a.id);
     });
 
-    li.append(thumb, box, del);
+    // P1-14：历史版本入口（另一个入口是点顶栏的保存状态）
+    const hist = document.createElement("button");
+    hist.className = "article-del article-hist";
+    hist.type = "button";
+    hist.innerHTML = HISTORY_ICON;
+    hist.title = "历史版本";
+    hist.setAttribute("aria-label", "历史版本");
+    hist.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (a.id !== state.currentId) await switchArticle(a.id);
+      if (a.id === state.currentId) openVersions();
+    });
+
+    li.append(thumb, box, hist, del);
     li.addEventListener("click", () => switchArticle(a.id));
     els.articleList.appendChild(li);
   }
@@ -802,25 +1390,33 @@ function render() {
   els.previewTitle.textContent = title;
   els.previewTitle.classList.toggle("show", !!title);
 
-  const chars = state.markdown.replace(/\s/g, "").length;
-  els.statWords.textContent = `${chars.toLocaleString()} 字`;
+  // 字数按正文口径（不算 Markdown 符号、链接地址、图片），见 word-stats.js
+  updateDocStats(state.markdown);
   const used = built.usedImages.length;
   els.statImages.textContent = `${used} 张图`;
   if (used < state.images.length) {
     els.statImages.textContent = `${used} / ${state.images.length} 张图`;
   }
+  // UI-30 / UI-31：标签页标题跟着文稿名；还没有文稿时顶栏不显示 0 字 0 张图
+  paintDocChrome();
   if (!isRich()) setScrollRatio(els.previewScroll, previewRatio);
+  // 内容同步之后的统一信号：大纲、查找、专注模式等模块订阅它
+  document.dispatchEvent(
+    new CustomEvent("inkstream:doc-changed", { detail: { markdown: state.markdown, mode: state.mode, title: state.title } })
+  );
 }
 
 function renderThemeSwitch() {
   const active = themeStyles(state.theme);
   els.themeTriggerName.textContent = active.name || "主题";
   els.themeTriggerDot.style.background = active.accent || "#37352f";
-  els.themeTrigger.title = active.note ? `排版主题 · ${active.name}｜${active.note}` : `排版主题 · ${active.name}`;
+  els.themeTrigger.title = active.note ? `排版主题 · ${active.name} · ${active.note}` : `排版主题 · ${active.name}`;
   if (!els.themeMenu.classList.contains("hidden")) renderThemeMenu();
 }
 
 function renderThemeMenu() {
+  // 菜单开着时被重画（别的标签页改了主题）：焦点原来在列表里，就落回当前主题，别掉到 body
+  const hadFocus = els.themeMenuList.contains(document.activeElement);
   els.themeMenuList.innerHTML = "";
   themeOptions().forEach((t) => {
     const item = document.createElement("button");
@@ -873,7 +1469,13 @@ function renderThemeMenu() {
     });
     els.themeMenuList.appendChild(item);
   });
+  if (hadFocus) {
+    const cur = els.themeMenuList.querySelector(".theme-option.active") || els.themeMenuList.firstElementChild;
+    if (cur) cur.focus({ preventScroll: true });
+  }
 }
+
+let themeMenuKeys = null; // attachMenuKeys 的 detach，菜单开着时才有
 
 function toggleThemeMenu() {
   if (els.themeMenu.classList.contains("hidden")) openThemeMenu();
@@ -892,24 +1494,40 @@ function openThemeMenu() {
   els.themeMenu.style.top = `${Math.max(10, top)}px`;
   els.themeTrigger.classList.add("menu-open");
   els.themeTrigger.setAttribute("aria-expanded", "true");
+  // UI-39：焦点进菜单、落在当前主题上；↑↓ / Home / End / Enter / Esc / Tab，Esc 后焦点回主题按钮
+  if (themeMenuKeys) themeMenuKeys();
+  themeMenuKeys = attachMenuKeys(els.themeMenu, {
+    onClose: closeThemeMenu,
+    returnFocus: els.themeTrigger,
+    focusFirst: "current"
+  });
 }
 
 function closeThemeMenu() {
+  // 焦点在菜单里（选中一项、窗口缩放收起）就还给主题按钮，别掉到 body；点外面关的，焦点已经跟着点击走了
+  const hadFocus = els.themeMenu.contains(document.activeElement);
   els.themeMenu.classList.add("hidden");
   els.themeTrigger.classList.remove("menu-open");
   els.themeTrigger.setAttribute("aria-expanded", "false");
+  if (themeMenuKeys) {
+    themeMenuKeys();
+    themeMenuKeys = null;
+  }
+  if (hadFocus) els.themeTrigger.focus({ preventScroll: true });
 }
 
 function renderPlatformList() {
   els.platformList.innerHTML = "";
   PLATFORMS.forEach((p) => {
     const li = document.createElement("li");
-    li.className = "platform-item" + (state.selection[p.id] ? " checked" : "");
+    li.className = "platform-item" + (state.selection[p.id] ? " checked" : "") + (state.running ? " is-disabled" : "");
     li.dataset.id = p.id;
 
     const cb = document.createElement("input");
     cb.type = "checkbox";
     cb.checked = !!state.selection[p.id];
+    // UI-74：推送中锁住列表，避免结果和勾选对不上
+    cb.disabled = !!state.running;
 
     const tint = PLATFORM_TINT[p.id] || {};
     // 平台用官方图标，不再用「微 / 掘 / 知」这种首字方块；
@@ -967,6 +1585,7 @@ function bindEvents() {
     els.previewTitle.textContent = state.title;
     els.previewTitle.classList.toggle("show", !!state.title.trim());
     autosave();
+    paintDocChrome(); // UI-30：标签页标题跟着改
   });
 
   els.mdInput.addEventListener("input", () => {
@@ -988,8 +1607,9 @@ function bindEvents() {
     });
   }
 
+  // UI-26 / UI-42：齿轮复用已经开着的设置页（不再每点一次多开一个），从编辑器进来落在「排版主题」
   els.btnSettings.addEventListener("click", () => {
-    window.open(chrome.runtime.getURL("app/settings.html"), "_blank");
+    openAppPage("settings.html", { hash: "themes" });
   });
 
   els.themeTrigger.addEventListener("click", (e) => {
@@ -998,7 +1618,8 @@ function bindEvents() {
   });
   els.themeConfigLink.addEventListener("click", () => {
     closeThemeMenu();
-    window.open(chrome.runtime.getURL("app/settings.html#themes"), "_blank");
+    // UI-26 / UI-42：已经开着设置页就切过去并落在「排版主题」，不再每点一次开一个新标签
+    openAppPage("settings.html", { hash: "themes" });
   });
   document.addEventListener("click", (e) => {
     if (els.themeMenu.classList.contains("hidden")) return;
@@ -1031,7 +1652,8 @@ function bindEvents() {
       render();
       resetHistory();
       doSave(false);
-      toast(`图片引用已改为${mode === "path" ? "相对路径" : "inkstream-img"}格式`);
+      // UI-60：中英文之间留空格
+      toast(mode === "path" ? "图片引用已改为相对路径格式" : "图片引用已改为 inkstream-img 格式");
     }
   });
 
@@ -1069,42 +1691,49 @@ function bindEvents() {
   });
 
   els.btnDownload.addEventListener("click", downloadArticle);
+  els.btnCover.addEventListener("click", openArticleCover);
   els.btnSplitCards.addEventListener("click", openSplitCards);
-  els.btnPush.addEventListener("click", openPushModal);
-  els.jobFab.addEventListener("click", () => {
-    els.pushModal.classList.remove("hidden");
-    if (state.job) {
-      renderPlatformList();
-      renderJob(state.job);
-    }
-    updateFab(state.job);
-  });
-  els.btnCloseModal.addEventListener("click", closePushModal);
-  els.btnCancelPush.addEventListener("click", closePushModal);
-  els.btnStartPush.addEventListener("click", runPush);
-  els.btnToggleAll.addEventListener("click", toggleAll);
-  els.pushModal.addEventListener("click", (e) => {
-    // 刚打开的那一下点击（双击的第二次、⌘Enter 带出来的）不算「点遮罩关闭」
-    if (e.target !== els.pushModal) return;
-    if (Date.now() - (pushModalOpenedAt || 0) < 300) return;
-    closePushModal();
-  });
+  els.btnPush.addEventListener("click", () => pushPanel().open());
+  // 推送面板的打开 / 关闭 / 全选 / 停止 / 悬浮按钮都收在 app/push-panel.js（P1-10）
+  els.btnCloseModal.addEventListener("click", () => pushPanel().close());
+  els.btnCancelPush.addEventListener("click", () => pushPanel().close());
+  // 开始 / 重试失败的 / 再推一次：由推送面板按任务状态分派（app/push-panel.js，U7）
+  els.btnStartPush.addEventListener("click", () => pushPanel().primary());
+  els.btnToggleAll.addEventListener("click", () => pushPanel().toggleAll());
 
   document.addEventListener("keydown", (e) => {
+    // UI-21：别的弹窗（做封面、拆卡、历史版本、快捷键面板、确认框…）开着时，页面级快捷键不往下层漏。
+    // 推送面板本身也是 .modal-mask：只有它开着时 ⌘S 照常保存、⌘Enter 交给面板主按钮，其余（⌘F、⌘\、⌘/…）一样让路。
+    // 只在按着 ⌘ / Ctrl 时才去查 DOM，打字不多花功夫
+    if ((e.metaKey || e.ctrlKey) && modalOpen()) {
+      const k = String(e.key || "").toLowerCase();
+      const onlyPushPanel = !modalOpen(els.pushModal);
+      if (!onlyPushPanel || (k !== "s" && k !== "enter")) {
+        if (k === "s") e.preventDefault(); // 也别弹浏览器自己的「存储网页」
+        return;
+      }
+    }
+    // 查找 / 快捷键面板 / 文稿列表 / 专注模式（P1-11、P1-15、P2-4）
+    if (onViewKeydown(e)) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       doSave(true);
     }
     if ((e.metaKey || e.ctrlKey) && e.key === "/") {
       e.preventDefault();
-      setMode(isRich() ? "source" : "rich");
+      // UI-21：弹窗 / 推送面板开着时不在底下切模式
+      if (modalOpen()) return;
+      // P1-1：块选中态下 ⌘/ 打开块菜单；其他时候仍是编辑 / 源码切换（UI-62：切完提示怎么切回）
+      if (!openBlockSelectionMenu()) setMode(isRich() ? "source" : "rich", { announce: true });
     }
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
-      if (!els.pushModal.classList.contains("hidden")) runPush();
-      else openPushModal();
+      // 任务刚结束时 ⌘Enter 不重推（U7）
+      if (!els.pushModal.classList.contains("hidden")) pushPanel().primary({ keyboard: true });
+      else pushPanel().open();
     }
-    if (e.key === "Escape" && !els.pushModal.classList.contains("hidden")) closePushModal();
+    // UI-21：上面还叠着确认框 / 预览 / 快捷键面板时，Esc 先关那一层
+    if (e.key === "Escape" && !els.pushModal.classList.contains("hidden") && !overlayOpen()) pushPanel().close();
     if (e.key === "Escape" && !els.uploadMenu.classList.contains("hidden")) closeUploadMenu();
     if (e.key === "Escape" && !els.themeMenu.classList.contains("hidden")) closeThemeMenu();
   });
@@ -1123,17 +1752,33 @@ function toggleUploadMenu() {
   else closeUploadMenu();
 }
 
+let uploadMenuKeys = null; // attachMenuKeys 的 detach，菜单开着时才有
+
 function openUploadMenu() {
   closeThemeMenu();
   els.uploadMenu.classList.remove("hidden");
   els.btnUpload.classList.add("menu-open");
   els.btnUpload.setAttribute("aria-expanded", "true");
+  // UI-39：和主题菜单同一套键盘：焦点进第一项，↑↓ / Home / End / Enter / Esc / Tab，Esc 后回到「导入文稿」
+  if (uploadMenuKeys) uploadMenuKeys();
+  uploadMenuKeys = attachMenuKeys(els.uploadMenu, {
+    onClose: closeUploadMenu,
+    returnFocus: els.btnUpload,
+    focusFirst: "first"
+  });
 }
 
 function closeUploadMenu() {
+  // 焦点在菜单里（选了一项）就还给「导入文稿」按钮；点外面关的不抢焦点
+  const hadFocus = els.uploadMenu.contains(document.activeElement);
   els.uploadMenu.classList.add("hidden");
   els.btnUpload.classList.remove("menu-open");
   els.btnUpload.setAttribute("aria-expanded", "false");
+  if (uploadMenuKeys) {
+    uploadMenuKeys();
+    uploadMenuKeys = null;
+  }
+  if (hadFocus) els.btnUpload.focus({ preventScroll: true });
 }
 
 function applyTool(action) {
@@ -1171,11 +1816,17 @@ function applyTool(action) {
     case "underline":
       wrap("++", "++", "下划线文字");
       break;
+    case "strike":
+      wrap("~~", "~~", "删除线文字");
+      break;
     case "quote":
       wrap("\n> ", "\n", "引用内容");
       break;
     case "code":
       wrap("`", "`", "code");
+      break;
+    case "highlight":
+      wrap("==", "==", "高亮文字");
       break;
     case "codeblock":
       wrap("\n```\n", "\n```\n", "代码");
@@ -1214,7 +1865,7 @@ window.__inkstream = {
 /* 导入                                                                */
 /* ------------------------------------------------------------------ */
 
-async function handleFiles(fileList) {
+async function handleFiles(fileList, opts = {}) {
   const files = [...(fileList || [])];
   if (!files.length) return;
   const images = files.filter((f) => (f.type || "").startsWith("image/"));
@@ -1230,10 +1881,10 @@ async function handleFiles(fileList) {
     if (files.some((f) => /\.(doc|wps)$/i.test(f.name))) {
       toast("暂不支持老版 Word（.doc / .wps），请在 Word 或 WPS 里「另存为」.docx 后再导入");
     } else if (images.length) {
-      await insertImages(images);
+      await insertImages(images, opts);
       toast(`已加入 ${images.length} 张图片`);
     } else {
-      toast("没有找到可导入的文章（支持 .md / .txt / .docx）");
+      toast("没有找到可导入的文稿（支持 .md / .txt / .docx）");
     }
     return;
   }
@@ -1261,7 +1912,7 @@ async function openImported({ title, markdown, images }) {
     state.title = title;
     state.markdown = markdown;
     state.images = images;
-    imagesDirty = true;
+    markImagesDirty();
     els.titleInput.value = title;
     renderEditorSurface();
     render();
@@ -1284,7 +1935,7 @@ async function importDocx(file, count = 1) {
     parsed = await docxToDom(await file.arrayBuffer());
   } catch (err) {
     console.error("[inkstream] docx 导入失败", err);
-    toast(`没能读取《${file.name}》：${(err && err.message) || "文件可能已损坏"}`);
+    toast(`没能读取《${file.name}》：${(err && err.message) || "文件可能已损坏"}`, { tone: "error" });
     return;
   }
   const { root, media, stats } = parsed;
@@ -1304,7 +1955,7 @@ async function importDocx(file, count = 1) {
   });
 
   const markdown = markdownFromEditor(root, added, imageRefMode());
-  const title = parsed.title || file.name.replace(/\.docx$/i, "").trim() || "未命名文稿";
+  const title = parsed.title || file.name.replace(/\.docx$/i, "").trim() || untitledLabel("article");
   if (!markdown.trim() && !added.length) {
     toast(`《${title}》里没有读到正文`);
     return;
@@ -1359,22 +2010,24 @@ function readAsDataURL(file) {
   });
 }
 
-async function insertImages(fileList) {
+async function insertImages(fileList, { dropAt = null } = {}) {
   const files = [...(fileList || [])].filter((f) => (f.type || "").startsWith("image/"));
   if (!files.length) return;
   // 斜杠菜单选图时留下的空块：图片插在它前面，光标留在块里接着写
   const pending = pendingImageBlock && pendingImageBlock.isConnected ? pendingImageBlock : null;
   pendingImageBlock = null;
+  // 落点在读文件之前就记下（读大图要一会儿）；只认编辑区里的光标，标题框有焦点时退回上次的光标块（R15）
+  const sel0 = window.getSelection();
+  const caretNode = sel0 && sel0.rangeCount ? sel0.anchorNode : null;
+  const caretOffset = sel0 && sel0.rangeCount ? sel0.anchorOffset : 0;
+  const caretInEditor = !!(caretNode && els.wysiwyg && els.wysiwyg.contains(caretNode));
   const added = await collectImages(files);
   state.images.push(...added);
-  imagesDirty = true;
+  markImagesDirty();
 
   if (isRich()) {
-    const sel = window.getSelection();
-    const anchor = sel && sel.rangeCount ? blockOf(sel.anchorNode) : null;
-    const host = pending || (anchor && anchor.isConnected && !anchor.closest("table") ? anchor : null);
-    const frag = document.createDocumentFragment();
-    added.forEach((img) => {
+    commitHistory();
+    const paras = added.map((img) => {
       const para = document.createElement("p");
       const el = document.createElement("img");
       el.setAttribute("src", img.dataUrl);
@@ -1383,18 +2036,33 @@ async function insertImages(fileList) {
       el.setAttribute("style", themeStyles(state.theme).img);
       para.appendChild(el);
       applyTagStyle(para);
-      frag.appendChild(para);
+      return para;
     });
-    if (pending) {
-      pending.before(frag);
+    if (dropAt && insertAtDropTarget(paras, dropAt)) {
+      // P1-10：插在拖放的落点（蓝线的位置），光标放到图片下面一段
+      placeCaretBelow(paras[paras.length - 1]);
+    } else if (pending && pending.isConnected && pending.parentElement === els.wysiwyg) {
+      paras.forEach((p) => pending.before(p));
       // 光标落在 <br> 前面，接着打字就在图片下面这一行，不会多出一个空行
       placeCaretStart(pending);
-    } else if (host) {
-      host.after(frag);
     } else {
-      els.wysiwyg.appendChild(frag);
+      // 列表项、表格、引用里的图一律插到最外层容器后面，否则 <p> 落进 <ul> 保存时会被丢掉
+      const pendingTop = pending && pending.isConnected ? topLevelBlock(pending) : null;
+      let anchor = pendingTop ? { block: pending, top: pendingTop } : insertionAnchor(caretNode, caretOffset);
+      if (anchor && !anchor.top.isConnected) anchor = insertionAnchor(null);
+      const { blank, atEnd } = placeBlocksAt(paras, anchor);
+      if (caretInEditor || pending) {
+        if (blank) {
+          els.wysiwyg.focus();
+          placeCaretStart(blank);
+        } else {
+          placeCaretBelow(paras[paras.length - 1]);
+        }
+      }
+      if (atEnd && !caretInEditor) toast("图片已插到正文末尾");
     }
     syncFromRich();
+    commitHistory();
     render();
     return;
   }
@@ -1428,19 +2096,23 @@ function insertAtCursor(text) {
 
 /* 拖拽：支持文件夹 */
 async function onDrop(e) {
+  // E17：编辑区里拖动选中的文字，交给浏览器原生处理（随后的 input 事件会同步 Markdown）
+  if (isInternalTextDrop(e)) return;
   e.preventDefault();
   pendingImageBlock = null;
+  // P1-10：落点在读文件夹（异步）之前就记下来，记的是块的引用，不是坐标
+  const dropAt = takeFileDropTarget(e);
   const items = [...(e.dataTransfer.items || [])];
   const entries = items.map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
   if (!entries.length) {
-    handleFiles(e.dataTransfer.files);
+    handleFiles(e.dataTransfer.files, { dropAt });
     return;
   }
   const files = [];
   for (const entry of entries) {
     await walkEntry(entry, "", files);
   }
-  handleFiles(files);
+  handleFiles(files, { dropAt });
 }
 
 function walkEntry(entry, prefix, out) {
@@ -1476,6 +2148,8 @@ function walkEntry(entry, prefix, out) {
 
 /* 粘贴图片 */
 async function onPaste(e) {
+  // 编辑区 / 源码框已经处理过（Excel 的表格、Word 的正文等），或者剪贴板里有正文：不插图（E16）
+  if (e.defaultPrevented || !clipboardWantsImages(e.clipboardData)) return;
   const files = [...(e.clipboardData?.files || [])];
   if (!files.length) return;
   e.preventDefault();
@@ -1491,7 +2165,14 @@ let saveTimer = null;
 let saving = false;
 let saveQueued = false;
 let imagesDirty = false;
+// R4：图片每变一次 +1。保存写图要好一会儿，写完时代数变了说明期间又加了图，标记不能清
+let imagesGen = 0;
 let pendingImageBlock = null;
+
+function markImagesDirty() {
+  imagesDirty = true;
+  imagesGen += 1;
+}
 let docDirty = false;
 let editStamp = 0;
 let remoteWarnAt = 0;
@@ -1509,6 +2190,7 @@ async function ensureCurrentArticle(startedAt) {
 
   const id = newArticleId();
   const now = Date.now();
+  const gen = imagesGen;
   await saveDoc(
     {
       ...state.meta,
@@ -1527,21 +2209,25 @@ async function ensureCurrentArticle(startedAt) {
   }
 
   state.currentId = id;
-  imagesDirty = false;
+  if (imagesGen === gen) imagesDirty = false;
   localStorage.setItem("inkstream:last-article", id);
   await mergeIndexEntry({ id, title: articleTitle({ title: state.title }), updatedAt: now });
   syncSend({ type: "created", articles: state.articles });
   return id;
 }
 
-function resetAfterWipe() {
+/**
+ * 没有文稿时的空白编辑器：不落库，等用户点「新建」或有内容时再建（第一次保存走 ensureCurrentArticle）。
+ * keepList：列表照旧、也不忘掉上次打开的那篇——弹窗「写长文」（?new=1）给的空白稿（UI-35），什么都没写就刷新会回到上次那篇。
+ */
+function showEmptyArticle(statusText = "还没有长文", { keepList = false } = {}) {
   clearTimeout(saveTimer);
   clearTimeout(syncTimer);
   state.currentId = null;
   state.title = "";
   state.markdown = "";
   state.images = [];
-  state.articles = [];
+  if (!keepList) state.articles = [];
   state.meta = {};
   renderDocSource();
   imagesDirty = false;
@@ -1551,14 +2237,14 @@ function resetAfterWipe() {
   render();
   renderSidebar();
   resetHistory();
-  setSaveState("已清空");
-  localStorage.removeItem("inkstream:last-article");
+  setSaveState("idle", statusText, { hint: "" }); // 还没有文稿：别提示「点击查看历史版本」
+  if (!keepList) localStorage.removeItem("inkstream:last-article");
 }
 
 function autosave(now = false) {
   docDirty = true;
   editStamp += 1;
-  setSaveState("未保存");
+  setSaveState("dirty");
   clearTimeout(saveTimer);
   if (now) doSave(false);
   else saveTimer = setTimeout(() => doSave(false), 1400);
@@ -1580,7 +2266,7 @@ async function doSave(manual) {
   saving = true;
   const startedAt = Date.now();
   const stamp = editStamp;
-  setSaveState("保存中…");
+  setSaveState("saving");
   try {
     if (!state.currentId) await ensureCurrentArticle(startedAt);
     if (!state.currentId) return;
@@ -1600,8 +2286,9 @@ async function doSave(manual) {
       ARTICLE_PREFIX + id
     );
     if (imagesDirty) {
+      const gen = imagesGen;
       await saveDoc(state.images, IMAGES_PREFIX + id);
-      imagesDirty = false;
+      if (imagesGen === gen) imagesDirty = false;
     }
     await mergeIndexEntry({
       id,
@@ -1610,12 +2297,16 @@ async function doSave(manual) {
     });
     syncSend({ type: "saved", id, articles: state.articles, updatedAt: now });
     if (editStamp === stamp) docDirty = false;
+    // P1-14：有改动时每 10 分钟记一个版本（不等它写完）
+    versionsAfterSave(id, { title: state.title, markdown: state.markdown });
     renderSidebar();
-    const t = new Date();
-    setSaveState(`已保存 ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`);
-    if (manual) toast("已保存");
+    setSaveState("saved", "", { at: Date.now() }); // 已保存 13:35
+    if (manual) toast("已保存", { tone: "success" });
   } catch (e) {
-    setSaveState("保存失败");
+    // R11：磁盘满等写入失败要说清楚，docDirty 保持 true，下次还会再存
+    // UI-25：状态变红（窄屏是红点），title 写清原因；别的写入失败也弹一次 toast（同一句不连弹，存成功后重新计）
+    setSaveState("error", saveErrorText(e), { detail: e && e.message, toastOnError: !isQuotaError(e) });
+    if (isQuotaError(e)) toast("磁盘空间不足，这次没保存上。先到设置里清理一些素材再试", { tone: "error" });
   } finally {
     saving = false;
     if (saveQueued) {
@@ -1636,8 +2327,55 @@ async function flushSave() {
   }
 }
 
-function setSaveState(text) {
-  els.saveState.textContent = text;
+/** 有没存的改动（或正在存）才等它落盘；没改动不写，免得白白刷新 updatedAt（R6：新建、导入、回首页前用） */
+async function flushIfDirty() {
+  if (!docDirty && !imagesDirty && !saving && !saveQueued) return;
+  await flushSave();
+}
+
+/* ---------------- 离开页面前先存（R6） ---------------- */
+
+/** 还有没落盘的改动（清理后没有文稿、也没写东西的不算） */
+function hasUnsavedEdits() {
+  return (docDirty || imagesDirty || saving || saveQueued) && !!(state.currentId || hasDraft());
+}
+
+/** 关页、切到别的标签页时等不了 1.4 秒的防抖，立刻开存 */
+function saveBeforeLeave() {
+  if (!docDirty && !imagesDirty) return;
+  clearTimeout(saveTimer);
+  doSave(false);
+}
+
+/* 离开保护（UI-34）：和图文共用 app/leave-guard.js，行为照旧——pagehide、切到别的标签页时立刻开存；
+   beforeunload 还有没存上的改动就让浏览器问一句；左上角「回到首页」先等保存落盘再跳（最多等 5 秒）。
+   在 init() 里装：initLeaveGuards({ isDirty: hasUnsavedEdits, saveNow: saveBeforeLeave, flush: flushIfDirty }) */
+
+/**
+ * 顶栏保存状态（UI-25）：文字 + data-state（窄屏下的彩色圆点）+ title 一起写，见 app/save-state.js。
+ * kind：opened / dirty / saving / saved / error / idle；text 覆盖默认文字（「新长文」「还没有长文」）。
+ */
+function setSaveState(kind, text, opts) {
+  paintSaveState(els.saveState, kind, text, opts);
+}
+
+/* ---------------- 标签页标题、顶栏计数（UI-30 / UI-31） ---------------- */
+
+let tabTitle = "";
+
+/**
+ * 标签页标题「《标题》· 长文 · 墨川」（没起标题写《未命名文稿》，还没有文稿写「长文 · 墨川」），切换文稿、改标题时更新；
+ * 推送结束时 push-panel.js 加在最前面的「✓ 推送完成 · 」这类前缀原样保留（只换我们上次写的那一段）。
+ * 顺带：还没有文稿时顶栏只留保存状态，字数、阅读时长、图数不显示 0。
+ */
+function paintDocChrome() {
+  const hasDoc = !!(state.currentId || hasDraft());
+  const next = hasDoc ? `《${titleOr(state.title, "article")}》· 长文 · 墨川` : "长文 · 墨川";
+  const cur = document.title;
+  const prefix = tabTitle && cur.endsWith(tabTitle) ? cur.slice(0, cur.length - tabTitle.length) : "";
+  tabTitle = next;
+  if (cur !== prefix + next) document.title = prefix + next;
+  if (els.docMeta) els.docMeta.classList.toggle("is-empty", !hasDoc);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1645,6 +2383,19 @@ function setSaveState(text) {
 /* ------------------------------------------------------------------ */
 
 /** 长文拆卡：把当前长文交给 card-split.js，采集来的稿子直接拦下 */
+/** UI-93 / P2-5：长文也能直接做封面；不提供「插入为第一张」，主按钮是「下载头图」 */
+function openArticleCover() {
+  import("./cover.js")
+    .then((mod) =>
+      mod.openCoverDialog({
+        context: "article",
+        title: state.title.trim(),
+        toast
+      })
+    )
+    .catch((err) => toast("封面面板没能打开：" + (err && err.message ? err.message : String(err)), { tone: "error" }));
+}
+
 function openSplitCards() {
   if (isRich()) {
     clearTimeout(syncTimer);
@@ -1662,7 +2413,7 @@ function openSplitCards() {
   import("./card-split.js")
     .then((mod) =>
       mod.openCardSplit({
-        title: state.title.trim() || "未命名文章",
+        title: titleOr(state.title, "article"), // UI-46：没起标题统一叫「未命名文稿」
         markdown: state.markdown,
         images: state.images,
         themeId: state.theme,
@@ -1670,7 +2421,7 @@ function openSplitCards() {
         toast
       })
     )
-    .catch((err) => toast("拆卡面板没能打开：" + (err && err.message ? err.message : String(err))));
+    .catch((err) => toast("拆卡面板没能打开：" + (err && err.message ? err.message : String(err)), { tone: "error" }));
 }
 
 async function downloadArticle() {
@@ -1682,69 +2433,38 @@ async function downloadArticle() {
     toast("还没有内容可以下载");
     return;
   }
-  if (els.btnDownload.disabled) return;
-  els.btnDownload.disabled = true;
-  toast("正在打包…");
-  try {
-    const res = await exportArticleZip({
-      title: state.title,
-      markdown: state.markdown,
-      images: state.images,
-      theme: state.theme
-    });
-    toast(`已下载 ${res.folder}.zip · 文章 + ${res.images} 张图`);
-  } catch (e) {
-    toast("打包失败：" + (e && e.message ? e.message : e));
-  } finally {
-    els.btnDownload.disabled = false;
-  }
+  // UI-41：按钮自己显示「正在打包…」（禁用 + aria-busy，连点只算一次），toast 只报结果；出错由 runBusy 报「打包失败：…」
+  await runBusy(
+    els.btnDownload,
+    "正在打包…",
+    async () => {
+      const res = await exportArticleZip({
+        title: state.title,
+        markdown: state.markdown,
+        images: state.images,
+        theme: state.theme
+      });
+      toast(`已下载 ${res.folder}.zip · 文稿 + ${res.images} 张图`, { tone: "success" });
+    },
+    { toast, errorPrefix: "打包失败" }
+  );
 }
 
 /* ------------------------------------------------------------------ */
 /* 推送                                                                */
 /* ------------------------------------------------------------------ */
 
-let pushModalOpenedAt = 0;
-
-function openPushModal() {
-  if (!state.markdown.trim()) {
-    toast("先写点内容，或者导入一篇 Markdown");
-    return;
-  }
-  if (!state.title.trim()) {
-    state.title = guessTitle("未命名文章", state.markdown);
-    els.titleInput.value = state.title;
-  }
-  render();
-  renderPlatformList();
-  pushModalOpenedAt = Date.now();
-  els.pushModal.classList.remove("hidden");
-  if (state.job && isJobFresh(state.job)) {
-    els.pushProgress.classList.remove("hidden");
-    renderJob(state.job);
-  }
-  updateFab(state.job);
-  // 跟后台对一次账：上一次任务要是早就断了，界面别一直锁着「推送中」
-  restoreJob().catch(() => {});
-}
-
-function closePushModal() {
-  els.pushModal.classList.add("hidden");
-  if (state.job && isJobFresh(state.job)) updateFab(state.job);
-}
-
-function toggleAll() {
-  const allOn = PLATFORMS.every((p) => state.selection[p.id]);
-  PLATFORMS.forEach((p) => (state.selection[p.id] = !allOn));
-  persistSelection();
-  renderPlatformList();
-}
-
 function updateSummary() {
   const count = PLATFORMS.filter((p) => state.selection[p.id]).length;
-  els.pushSummary.textContent = count ? `已选 ${count} 个平台` : "至少选一个平台";
-  els.btnStartPush.disabled = count === 0 || state.running;
+  // P1-5：结束后改勾选只更新主按钮，不覆盖结束文案（「完成 2 个…」）
+  if (!(state.job && isJobFresh(state.job) && !state.running)) {
+    els.pushSummary.textContent = count ? `已选 ${count} 个平台` : "至少选一个平台";
+  }
   pushOptionsUi().sync();
+  if (pushPanelCtl) pushPanelCtl.refreshSelection();
+  else {
+    els.btnStartPush.disabled = count === 0 || state.running;
+  }
 }
 
 /* 推送面板里的分平台选项：标题上限/短标题、公众号外链模式与导流自查（app/push-options.js） */
@@ -1754,7 +2474,7 @@ function pushOptionsUi() {
     pushOptions = createPushOptions({
       listEl: els.platformList,
       isSelected: (id) => !!state.selection[id],
-      getTitle: () => state.title.trim() || "未命名文章",
+      getTitle: () => titleOr(state.title, "article"), // UI-46
       getDocId: () => state.currentId,
       names: Object.fromEntries(PLATFORMS.map((p) => [p.id, p.name])),
       pipeline: pipelineApi,
@@ -1766,6 +2486,38 @@ function pushOptionsUi() {
     });
   }
   return pushOptions;
+}
+
+/* 推送任务控制：停止 / 只重试失败的 / 登录检查 / 只显示本篇的任务 / 推送记录 / 键盘与读屏（app/push-panel.js） */
+let pushPanelCtl = null;
+function pushPanel() {
+  if (!pushPanelCtl) {
+    pushPanelCtl = createPushPanel({
+      page: "editor",
+      els,
+      state,
+      platforms: PLATFORMS,
+      getDoc: () => ({ id: state.currentId, title: titleOr(state.title, "article") }), // UI-46
+      getRawTitle: () => state.title,
+      getSelected: () => PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id),
+      setSelected: (id, on) => {
+        state.selection[id] = on;
+      },
+      persistSelection: () => persistSelection(),
+      renderPlatformList: () => renderPlatformList(),
+      validateOpen: () => (state.markdown.trim() ? "" : "先写点内容，或者导入一篇 Markdown"),
+      isFresh: isJobFresh,
+      runPush: (opts) => runPush(opts),
+      // 切换文稿后按新文稿重画任务（返回 false 表示没有可显示的任务）
+      rerender: () => {
+        if (!state.job || !isJobFresh(state.job)) return false;
+        pushPanelCtl.render(state.job);
+        return true;
+      },
+      toast
+    });
+  }
+  return pushPanelCtl;
 }
 
 function restoreSelection() {
@@ -1785,31 +2537,20 @@ function persistSelection() {
   localStorage.setItem("inkstream:selection", JSON.stringify(state.selection));
 }
 
-function setStatus(id, cls, text, detail) {
-  const li = els.platformList.querySelector(`.platform-item[data-id="${id}"]`);
-  if (!li) return;
-  const el = li.querySelector('[data-role="status"]');
-  el.className = "platform-status " + (cls || "");
-  el.textContent = "";
-  if (cls === "running") {
-    const spinner = document.createElement("span");
-    spinner.className = "spinner";
-    el.appendChild(spinner);
-  }
-  el.appendChild(document.createTextNode(text));
-  el.title = detail || text;
-}
-
-function buildPayload() {
+async function buildPayload(ids = null) {
   if (isRich()) state.markdown = serializeRich();
-  const built = buildSegments(state.markdown, state.images, state.theme);
+  const markdown = state.markdown;
+  // R9：推送用的这一份图缩到长边 2000 / 单张 ≤3MB，总量再超就继续压（编辑器里的原图不动），规则见 app/push-images.js
+  const usedIds = pipelineApi.scanImages(markdown, state.images).usedImages.map((img) => img.id);
+  const { images: pushImages } = await shrinkImagesForPush(state.images, usedIds);
+  const built = buildSegments(markdown, pushImages, state.theme);
   const images = built.usedImages.map((img) => ({
     id: img.id,
     filename: img.filename,
     dataUrl: img.dataUrl
   }));
   const payload = {
-    title: state.title.trim() || "未命名文章",
+    title: titleOr(state.title, "article"), // UI-46：兜底名和列表一致（未命名文稿）
     theme: state.theme,
     // 图片只带 id 和文件名，二进制统一放在 images 里，避免消息体翻倍
     segments: built.segments.map((seg) =>
@@ -1818,14 +2559,16 @@ function buildPayload() {
         : seg
     ),
     images,
-    markdown: built.resolvedMarkdown
+    // 只有掘金、思否、CSDN、博客园用 payload.markdown：墨川私有语法（++下划线++ 等）先降成标准写法（P0-3 / R16）
+    markdown: pipelineApi.portableMarkdown(built.resolvedMarkdown)
   };
   // 分平台变体：公众号外链改写（转文末引用/只留文字）、超长平台的短标题；后台推每个平台前合并
   const variants = buildPushVariants({
-    selected: PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id),
+    // 只重试部分平台时（U7）按这次真正要推的平台出变体，别漏了公众号外链改写
+    selected: Array.isArray(ids) ? ids : PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id),
     title: payload.title,
     docId: state.currentId,
-    article: { markdown: state.markdown, images: state.images, theme: state.theme, buildSegments }
+    article: { markdown, images: pushImages, theme: state.theme, buildSegments }
   });
   if (variants) payload.variants = variants;
   return payload;
@@ -1833,208 +2576,113 @@ function buildPayload() {
 
 /* ---------------- 推送任务（后台执行） ---------------- */
 
-let jobTicker = null;
+let pushPreparing = false;
 
-function isJobFresh(job) {
-  if (!job) return false;
-  if (job.status === "running") return true;
-  return job.finishedAt && Date.now() - job.finishedAt < 10 * 60 * 1000;
-}
-
-function jobDoneCount(job) {
-  return job.platforms.filter((p) => p.status === "done" || p.status === "error").length;
-}
-
-// 进度条只许往前走：切回窗口时旧消息可能后到，直接渲染会让 bar 往回缩
-const trackJobFraction = createFractionTracker();
-
-function setBarWidth(frac) {
-  const pct = Math.max(0, Math.min(100, frac * 100));
-  els.pushBarFill.style.width = `${pct.toFixed(1)}%`;
-  els.pushProgressLabel.textContent = `${Math.round(pct)}%`;
-}
-
-function renderJob(job) {
-  if (!job) return;
-  state.job = job;
-  state.running = job.status === "running";
-  const total = job.platforms.length || 1;
-  const done = jobDoneCount(job);
-  const runningP = job.platforms.find((p) => p.status === "running");
-  const frac = trackJobFraction(job);
-
-  els.pushProgress.classList.remove("hidden");
-  setBarWidth(frac);
-
-  const jobIds = new Set(job.platforms.map((p) => p.id));
-  for (const platform of PLATFORMS) {
-    if (!jobIds.has(platform.id)) setStatus(platform.id, "idle", "");
-  }
-
-  for (const p of job.platforms) {
-    if (p.status === "running") {
-      const secs = Math.max(0, Math.round((Date.now() - (p.startedAt || Date.now())) / 1000));
-      setStatus(p.id, "running", `${p.label || "处理中"} · ${secs}s`);
-    } else if (p.status === "done") {
-      setStatus(p.id, "done", "已填入草稿", p.message || "");
-    } else if (p.status === "error") {
-      setStatus(p.id, "error", p.message || "写入失败");
-    } else if (p.status === "queued") {
-      setStatus(p.id, "idle", "排队中");
-    }
-  }
-
-  updateFab(job);
-
-  // 结果页：平台行的点击回执 + 完成清单 / 失败诊断（app/push-result.js）
-  renderPushResult(job, {
-    list: els.platformList,
-    box: document.getElementById("push-result"),
-    platformIds: PLATFORMS.map((p) => p.id),
-    page: "editor"
-  });
-
-  if (els.statusbarNote) {
-    els.statusbarNote.textContent =
-      job.status === "running"
-        ? `推送中 ${done}/${total} · ${Math.round(frac * 100)}%`
-        : `推送结束：完成 ${job.platforms.filter((p) => p.status === "done").length}，失败 ${job.platforms.filter((p) => p.status === "error").length}`;
-  }
-
-  if (job.status === "running") {
-    els.btnStartPush.textContent = `推送中 ${done}/${total}`;
-    els.btnStartPush.disabled = true;
-    els.pushSummary.textContent = `正在推送第 ${Math.min(done + 1, total)} / ${total} 个平台（${Math.round(frac * 100)}%）`;
-    if (!jobTicker) {
-      jobTicker = setInterval(() => {
-        if (state.job && state.job.status === "running") renderJob(state.job);
-        else {
-          clearInterval(jobTicker);
-          jobTicker = null;
-        }
-      }, 1000);
-    }
-  } else {
-    const okCount = job.platforms.filter((p) => p.status === "done").length;
-    const failCount = job.platforms.filter((p) => p.status === "error").length;
-    els.btnStartPush.textContent = "再次推送";
-    els.btnStartPush.disabled = false;
-    els.pushSummary.textContent =
-      job.status === "stopped"
-        ? "已停止；已推送的内容仍留在各平台草稿里"
-        : `完成 ${okCount} 个${failCount ? `，失败 ${failCount} 个` : ""}；页面已留在草稿状态`;
-    if (jobTicker) {
-      clearInterval(jobTicker);
-      jobTicker = null;
-    }
-  }
-}
-
-function updateFab(job) {
-  if (!els.jobFab) return;
-  const modalOpen = !els.pushModal.classList.contains("hidden");
-  if (!job || !isJobFresh(job) || modalOpen) {
-    els.jobFab.classList.add("hidden");
-    return;
-  }
-  const total = job.platforms.length || 1;
-  const okCount = job.platforms.filter((p) => p.status === "done").length;
-  const failCount = job.platforms.filter((p) => p.status === "error").length;
-  const runningP = job.platforms.find((p) => p.status === "running");
-  const running = job.status === "running";
-
-  els.jobFab.classList.remove("hidden");
-  els.jobFab.classList.toggle("done", !running && failCount === 0);
-  els.jobFab.classList.toggle("error", !running && failCount > 0);
-
-  if (running) {
-    const pct = Math.round(jobFraction(job) * 100);
-    const label = runningP && runningP.label ? ` · ${runningP.label}` : "";
-    els.jobFabText.textContent = `推送中 ${pct}%${label}`;
-  } else {
-    els.jobFabText.textContent = `推送结束 · 成功 ${okCount}/${total}${failCount ? `，失败 ${failCount}` : ""}`;
-  }
-}
-
-async function restoreJob() {
-  if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
-  const res = await chrome.runtime.sendMessage({ type: "inkstream:get-job" }).catch(() => null);
-  const alive = res && res.ok && isJobFresh(res.job) && res.job.status === "running";
-  if (!alive && state.running) {
-    // 后台已经没有在跑的任务了，界面别锁在「推送中」
-    state.running = false;
-    els.btnStartPush.disabled = false;
-    els.btnStartPush.textContent = "开始推送";
-  }
-  if (!res || !res.ok || !isJobFresh(res.job)) return;
-  state.job = res.job;
-  state.jobSeenAt = Date.now();
-  renderPlatformList();
-  renderJob(res.job);
-}
-
-async function runPush() {
+/**
+ * @param {{only?: string[], retryOf?: string|null}} [opts]
+ *   only：只推这几个平台（「重试失败的」「登录后重试」）；retryOf：上一个任务 id，其余平台的回执带进新任务（U7）
+ */
+async function runPush(opts = {}) {
   if (state.running) {
     // 上一次的状态早就不再更新了（worker 挂了）：按失效处理，别把按钮锁死
     const stale = !state.jobSeenAt || Date.now() - state.jobSeenAt > 20000;
     if (!stale) return;
     state.running = false;
   }
-  const chosen = PLATFORMS.filter((p) => state.selection[p.id]);
+  let chosen = Array.isArray(opts.only)
+    ? PLATFORMS.filter((p) => opts.only.includes(p.id))
+    : PLATFORMS.filter((p) => state.selection[p.id]);
   if (!chosen.length) {
-    toast("先选一个平台");
+    toast("先选一个平台", { tone: "error" });
     return;
   }
   if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) {
-    toast("请在浏览器插件环境里使用推送功能");
+    toast("请在浏览器插件环境里使用推送功能", { tone: "error" });
     return;
   }
 
-  const payload = buildPayload();
+  // U4：先看登录态，没登录的平台问一句（跳过 / 仍然推 / 先去登录）
+  if (pushPreparing) return;
+  pushPreparing = true;
+  let allowed = null;
+  try {
+    allowed = await pushPanel().beforeStart(chosen.map((p) => p.id));
+  } finally {
+    pushPreparing = false;
+  }
+  if (!allowed || !allowed.length) return;
+  chosen = chosen.filter((p) => allowed.includes(p.id));
+
+  // 整理载荷（压图）要一会儿：期间按钮锁住，重复触发直接忽略
+  if (pushPreparing) return;
+  pushPreparing = true;
+  els.btnStartPush.disabled = true;
+  els.btnStartPush.textContent = "准备中…";
+  let payload;
+  try {
+    payload = await buildPayload(chosen.map((p) => p.id));
+  } catch (e) {
+    resetPushButton();
+    toast("整理推送内容失败：" + String((e && e.message) || e), { tone: "error" });
+    return;
+  } finally {
+    pushPreparing = false;
+  }
+  // R9：Chrome 扩展消息上限 64MB，超了怎么重点都推不出去，先拦下并点名最大的几张图
+  const sizeCheck = checkPayloadSize(payload);
+  if (sizeCheck.level === "block") {
+    resetPushButton();
+    toast(sizeCheck.message, { tone: "error" });
+    return;
+  }
   const unresolved = missingImages(state.markdown, state.images);
   if (unresolved.length) {
     toast(`有 ${unresolved.length} 张图片没匹配到本地文件，会保留原路径`);
   }
+  if (sizeCheck.level === "warn") toast(sizeCheck.message);
 
   els.btnStartPush.disabled = true;
   els.btnStartPush.textContent = "启动中…";
 
+  // 等后台回执期间（SW 刚被唤醒时可能要重发几次）⌘Enter 再按也不重复起任务
+  pushPreparing = true;
   try {
-    const res = await startPushJob(chosen.map((p) => p.id), payload);
+    // U5：任务记下推的是哪篇；U7：retryOf 让其余平台的回执带进新任务
+    const res = await startPushJob(chosen.map((p) => p.id), payload, {
+      doc: pushPanel().docMeta(),
+      retryOf: opts.retryOf || null
+    });
     if (!res || !res.ok) {
-      els.btnStartPush.disabled = false;
-      els.btnStartPush.textContent = "开始推送";
-      toast((res && res.error) || "任务启动失败");
+      resetPushButton();
+      toast((res && res.error) || "任务启动失败", { tone: "error" });
       return;
     }
     state.job = res.job;
     state.jobSeenAt = Date.now();
     startJobView(res.job);
+    pushPanel().onStarted(res);
   } catch (e) {
-    els.btnStartPush.disabled = false;
-    els.btnStartPush.textContent = "开始推送";
-    toast(String(e.message || e));
+    resetPushButton();
+    toast(String(e.message || e), { tone: "error" });
+  } finally {
+    pushPreparing = false;
   }
 }
 
+/** 没推起来：按钮回到推之前的样子（上一次的结果还在就照它重画，「重试失败的 n 个」不会被改成「开始推送」） */
+function resetPushButton() {
+  els.btnStartPush.disabled = false;
+  els.btnStartPush.textContent = "开始推送";
+  if (state.job && isJobFresh(state.job) && state.job.status !== "running") pushPanel().render(state.job);
+  else pushPanel().reset();
+}
+
 function startJobView(job) {
-  job.platforms.forEach((p) => setStatus(p.id, "idle", "排队中"));
-  els.pushProgress.classList.remove("hidden");
-  setBarWidth(0);
-  renderJob(job);
+  if (els.pushProgress) els.pushProgress.classList.remove("hidden");
+  pushPanel().render(job);
 }
 
-/* ------------------------------------------------------------------ */
-/* 提示                                                                */
-/* ------------------------------------------------------------------ */
-
-let toastTimer = null;
-function toast(text) {
-  els.toast.textContent = text;
-  els.toast.classList.remove("hidden");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => els.toast.classList.add("hidden"), 3200);
-}
+/* 提示：toast 来自 delete-undo.js（UI-19，全站一个队列；出错传 { tone: "error" }，仍画在页面上的 #toast 里） */
 
 /* ------------------------------------------------------------------ */
 /* 编辑器增强：撤销历史 / 斜杠菜单 / 选区工具条 / 列表续行              */
@@ -2044,6 +2692,41 @@ const HISTORY_LIMIT = 200;
 let historyStates = [];
 let historyIndex = -1;
 let historyTimer = null;
+/* P0-1：每一步除了 Markdown 还记光标和滚动位置 { value, mode, caret, scrollTop, before }：
+ *   caret  = 提交时的光标（重做回到这里）
+ *   before = 这一步改动开始前的光标（撤销回到这里）
+ * historyDirty：上次提交之后有没有改过；没改过时光标一动（selectionchange / beforeinput）就更新 historyBefore。 */
+let historyBefore = null;
+let historyDirty = false;
+
+/** 当前光标 / 选区和滚动位置；富文本走 block-ops 的路径记录，源码记 selectionStart/End */
+function captureHistoryCaret() {
+  if (!els.wysiwyg || !els.mdInput) return null;
+  if (isRich()) {
+    const snap = captureCaret();
+    return snap ? { ...snap, mode: "rich" } : null;
+  }
+  const ta = els.mdInput;
+  return { mode: "source", selStart: ta.selectionStart, selEnd: ta.selectionEnd, scrollTop: ta.scrollTop };
+}
+
+/** 改动开始前记下光标：只在「上次提交后还没改过」时更新，开始打字之后就定住 */
+function noteHistoryCaret() {
+  if (!historyDirty) historyBefore = captureHistoryCaret();
+}
+
+function initHistoryCaret() {
+  const rich = els.wysiwyg;
+  const ta = els.mdInput;
+  rich.addEventListener("beforeinput", noteHistoryCaret, true);
+  ta.addEventListener("beforeinput", noteHistoryCaret, true);
+  ta.addEventListener("input", () => {
+    historyDirty = true;
+  });
+  document.addEventListener("selectionchange", () => {
+    if (isRich() && !historyDirty && document.activeElement === rich) noteHistoryCaret();
+  });
+}
 
 function currentDocMarkdown() {
   if (isRich()) return serializeRich();
@@ -2058,13 +2741,18 @@ function canonMarkdown(value) {
 function commitHistory() {
   if (!els.mdInput) return;
   const value = currentDocMarkdown();
+  const caret = captureHistoryCaret();
   const cur = historyStates[historyIndex];
-  if (cur && canonMarkdown(cur.value) === canonMarkdown(value)) return;
-  historyStates = historyStates.slice(0, historyIndex + 1);
-  historyStates.push({ value, mode: state.mode });
-  if (historyStates.length > HISTORY_LIMIT) historyStates.shift();
-  historyIndex = historyStates.length - 1;
-  updateHistoryButtons();
+  if (!cur || canonMarkdown(cur.value) !== canonMarkdown(value)) {
+    historyStates = historyStates.slice(0, historyIndex + 1);
+    historyStates.push({ value, mode: state.mode, caret, scrollTop: caret ? caret.scrollTop : 0, before: historyBefore });
+    if (historyStates.length > HISTORY_LIMIT) historyStates.shift();
+    historyIndex = historyStates.length - 1;
+    updateHistoryButtons();
+  }
+  // 改 DOM 前的那次 commitHistory 也走到这里：此刻的光标就是下一步的「改动前」
+  historyDirty = false;
+  historyBefore = caret;
 }
 
 function scheduleHistoryCommit() {
@@ -2074,42 +2762,58 @@ function scheduleHistoryCommit() {
 
 function resetHistory() {
   clearTimeout(historyTimer);
-  historyStates = [{ value: state.markdown, mode: state.mode }];
+  historyStates = [{ value: state.markdown, mode: state.mode, caret: null, scrollTop: 0, before: null }];
   historyIndex = 0;
+  historyDirty = false;
+  historyBefore = null;
   updateHistoryButtons();
 }
 
-function applyHistory(snap) {
+/** 套用一步历史，并把光标 / 视口放回 caret 记的位置（P0-1）；没有记录时光标落在视口顶部那一块，视口不跳 */
+function applyHistory(snap, caret) {
   clearTimeout(historyTimer);
   state.markdown = snap.value;
   if (isRich()) {
     renderRich();
-    els.wysiwyg.focus();
-    placeCaretEnd(els.wysiwyg.lastElementChild || els.wysiwyg);
+    restoreCaret(caret && caret.mode === "rich" ? caret : null);
   } else {
-    els.mdInput.value = snap.value;
-    els.mdInput.focus();
-    els.mdInput.setSelectionRange(snap.value.length, snap.value.length);
+    const ta = els.mdInput;
+    const keep = ta.selectionStart;
+    const len = snap.value.length;
+    ta.value = snap.value;
+    ta.focus({ preventScroll: true });
+    if (caret && caret.mode === "source") {
+      ta.setSelectionRange(Math.min(caret.selStart, len), Math.min(caret.selEnd, len));
+      ta.scrollTop = caret.scrollTop;
+    } else {
+      ta.setSelectionRange(Math.min(keep, len), Math.min(keep, len));
+    }
   }
   scheduleRender();
   autosave();
   updateHistoryButtons();
   hideBubble();
   closeSlash();
+  historyDirty = false;
+  historyBefore = captureHistoryCaret();
 }
 
 function undoEdit() {
   commitHistory();
   if (historyIndex > 0) {
+    // 撤销回到「这一步改动开始前」的光标；没记到就用上一步提交时的光标
+    const from = historyStates[historyIndex];
     historyIndex -= 1;
-    applyHistory(historyStates[historyIndex]);
+    const to = historyStates[historyIndex];
+    applyHistory(to, from.before || to.caret);
   }
 }
 
 function redoEdit() {
   if (historyIndex < historyStates.length - 1) {
     historyIndex += 1;
-    applyHistory(historyStates[historyIndex]);
+    const to = historyStates[historyIndex];
+    applyHistory(to, to.caret);
   }
 }
 
@@ -2183,7 +2887,7 @@ const slash = {
 const SLASH_MISS_LIMIT = 3;
 const SLASH_GAP = 12; // 菜单和斜杠那一行之间的距离（Notion 实测）
 
-let slashToken = null; // 正文里 "/xxx" 底下那块浅色底 +「输入以搜索」
+let slashToken = null; // 正文里 "/xxx" 底下那块浅色底 +「继续输入可筛选」
 
 function openSlash(opts) {
   Object.assign(slash, { open: true, query: "", active: 0, missFrom: -1, composing: false }, opts);
@@ -2219,6 +2923,9 @@ function renderSlashMenu() {
       row.className = "slash-item";
       row.setAttribute("role", "option");
       row.dataset.index = String(index++);
+      // P2-1：预览卡按 key 找条目说明和示例
+      row.dataset.key = item.key;
+      if (item.turn) row.dataset.turn = "1";
       row.innerHTML =
         `<span class="slash-icon">${item.icon}</span>` +
         `<span class="slash-label">${escapeHtml(item.label)}${
@@ -2238,7 +2945,7 @@ function renderSlashMenu() {
   close.className = "slash-item slash-close";
   close.setAttribute("role", "option");
   close.dataset.index = String(index);
-  close.innerHTML = `<span class="slash-label">关闭菜单</span><span class="slash-hint">esc</span>`;
+  close.innerHTML = `<span class="slash-label">关闭菜单</span><span class="slash-hint">Esc</span>`;
   foot.appendChild(close);
   menu.appendChild(foot);
   syncSlashActive(false);
@@ -2275,6 +2982,7 @@ function moveSlash(delta) {
   const n = slash.items.length + 1;
   slash.active = (slash.active + delta + n) % n;
   syncSlashActive(true);
+  previewSlashRow(els.slashMenu.querySelector(`.slash-item[data-index="${slash.active}"]`));
 }
 
 function chooseSlashActive() {
@@ -2345,7 +3053,7 @@ function positionSlash() {
 }
 
 /**
- * 正文里的 "/xxx"：Notion 给它垫一块浅色底，没输入搜索词时后面跟一句灰色的「输入以搜索」。
+ * 正文里的 "/xxx"：Notion 给它垫一块浅色底，没输入搜索词时后面跟一句灰色的「继续输入可筛选」。
  * 这里用编辑区外面的浮层画，不往可编辑区里塞节点（不影响光标、输入法和序列化）。
  */
 function updateSlashToken() {
@@ -2362,7 +3070,7 @@ function updateSlashToken() {
   // 搜索词折到下一行就不画了，免得一块底色横跨两行
   if (Math.abs(last.top - first.top) > first.height / 2) return hide();
 
-  // 先显示出来再量「输入以搜索」的宽度，隐藏状态下量出来是 0
+  // 先显示出来再量「继续输入可筛选」的宽度，隐藏状态下量出来是 0
   slashToken.classList.remove("hidden");
   const hint = slashToken.firstElementChild;
   const showHint = !slash.query && !slash.composing && block.textContent.length === end;
@@ -2416,9 +3124,14 @@ function chooseSlash(item) {
   const start = slash.start;
   const end = Math.max(ta.selectionStart, start + 1);
   closeSlash();
+  // P2-3：「/目录」按文中的标题生成静态目录（toc.js），已有目录时问要不要替换
+  if (item.action === "toc") {
+    runTocSource({ ta, start, end, commitHistory, afterChange: onSourceSlashChange, toast });
+    return;
+  }
   commitHistory();
   // 和 Notion 一样：选中后 "/xxx" 这段指令本身不留下
-  const insert = item.action === "image" ? "" : item.md || "";
+  const insert = item.action === "image" || EDITOR_COMMANDS.has(item.action) ? "" : item.md || "";
   ta.value = ta.value.slice(0, start) + insert + ta.value.slice(end);
   const caret = start + (item.caret != null ? item.caret : insert.length);
   ta.focus();
@@ -2428,34 +3141,53 @@ function chooseSlash(item) {
   autosave();
   commitHistory();
   if (item.action === "image") els.imageInput.click();
+  // 快捷键 / 查找 / 替换 / 专注模式 / 历史版本 / 全部折叠（C1 / UI-66，和「⋯ 更多」同一组命令）
+  runEditorCommand(item.action);
+}
+
+/** 源码框被斜杠菜单（目录）改过之后：同步 Markdown + 记一步历史 */
+function onSourceSlashChange() {
+  state.markdown = els.mdInput.value;
+  scheduleRender();
+  autosave();
+  commitHistory();
 }
 
 /* ---------------- 选区工具条 ---------------- */
 
 let bubbleRange = null;
 
+/* 按钮提示里的快捷键经 platformKey 输出：Mac 写 ⌘⇧，Windows 写 Ctrl+Shift+（UI-52） */
 const BUBBLE_ITEMS = [
-  { action: "bold", html: "<b>B</b>", title: "加粗" },
-  { action: "italic", html: "<i>I</i>", title: "斜体" },
-  { action: "underline", html: "<u>U</u>", title: "下划线" },
-  { action: "strike", html: "<s>S</s>", title: "删除线" },
-  { action: "code", html: "&lt;/&gt;", title: "行内代码" },
+  { action: "bold", html: "<b>B</b>", label: "加粗", key: "⌘B" },
+  { action: "italic", html: "<i>I</i>", label: "斜体", key: "⌘I" },
+  { action: "underline", html: "<u>U</u>", label: "下划线", key: "⌘U" },
+  { action: "strike", html: "<s>S</s>", label: "删除线", key: "⌘⇧S" },
+  { action: "code", html: "&lt;/&gt;", label: "行内代码", key: "⌘E" },
+  { action: "highlight", html: HIGHLIGHT_ICON, label: "高亮", key: "⌘⇧H" },
   {
     action: "link",
     html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.1-1.1"/></svg>',
-    title: "超链接（⌘K）"
+    label: "超链接",
+    key: "⌘K"
   }
 ];
+// UI-63：只改格式的按钮点完浮条留着（亮起状态跟着刷新），可以连着加粗再高亮；超链接 / 出卡片会开新面板，照旧收起
+const BUBBLE_KEEP = new Set(["bold", "italic", "underline", "strike", "code", "highlight"]);
 
 function buildBubble(rich) {
   const bar = els.bubbleBar;
   bar.innerHTML = "";
+  // P1-3：最左边「正文 ▾」块类型下拉（block-select.js）；源码模式不显示
+  if (rich) mountBubbleTurn(bar);
   BUBBLE_ITEMS.forEach((it) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "bubble-btn";
+    btn.dataset.action = it.action;
     btn.innerHTML = it.html;
-    btn.title = it.title;
+    btn.title = `${it.label}（${platformKey(it.key)}）`;
+    btn.setAttribute("aria-label", it.label);
     btn.addEventListener("mousedown", (e) => {
       e.preventDefault();
       // 源码模式：浮层抢焦点时选区会漂移，先恢复成展示时的范围
@@ -2464,7 +3196,10 @@ function buildBubble(rich) {
         els.mdInput.setSelectionRange(bubbleRange.start, bubbleRange.end);
       }
       applyTool(it.action);
-      hideBubble();
+      // UI-63：编辑模式下格式按钮不收浮条，原地刷新（不能重建：按下的按钮被换掉，document 的 mousedown 会当成点在外面）。
+      // 源码模式是包一层标记、没有「再点取消」，连点会叠出 ****，照旧收起
+      if (rich && BUBBLE_KEEP.has(it.action)) refreshBubbleRich();
+      else hideBubble();
     });
     bar.appendChild(btn);
   });
@@ -2515,12 +3250,21 @@ function openCardFromBubble(rich) {
     .catch((err) => toast("卡片面板没能打开：" + (err && err.message ? err.message : String(err))));
 }
 
-function placeBubble(x, top) {
+/**
+ * UI-63：浮条以选区为中心（left = 中点 − 宽 / 2），再夹进视口；原来把中点当成左边缘，整条偏右。
+ * 默认在选区上方，上方放不下才放到选区下面（原来硬夹在 12px，会盖住选中的字）。两种模式同一规则。
+ * @param {{left:number,width:number,top:number,bottom:number}} rect 选区外框（视口坐标）
+ */
+function placeBubble(rect) {
   const bar = els.bubbleBar;
   const width = bar.offsetWidth || 150;
-  const left = Math.min(Math.max(12, x), window.innerWidth - width - 12);
-  bar.style.left = `${left}px`;
-  bar.style.top = `${Math.max(12, top)}px`;
+  const height = bar.offsetHeight || 34;
+  const mid = rect.left + rect.width / 2;
+  const left = Math.min(Math.max(12, mid - width / 2), window.innerWidth - width - 12);
+  let top = rect.top - height - 8;
+  if (top < 12) top = Math.min(rect.bottom + 8, window.innerHeight - height - 12);
+  bar.style.left = `${Math.round(left)}px`;
+  bar.style.top = `${Math.round(Math.max(12, top))}px`;
 }
 
 function updateBubble() {
@@ -2530,20 +3274,58 @@ function updateBubble() {
   const hasSel = ta.selectionStart !== ta.selectionEnd;
   if (!hasSel || document.activeElement !== ta) return hideBubble();
   bubbleRange = { start: ta.selectionStart, end: ta.selectionEnd };
-  const c = caretCoords(ta.selectionStart);
+  // 同一行：以首尾两点的中点为中心；跨行：以源码框为中心（和编辑模式里整行选区的外框一致）
+  const a = caretCoords(ta.selectionStart);
+  const b = caretCoords(ta.selectionEnd);
+  const box = ta.getBoundingClientRect();
+  const oneLine = Math.abs(a.y - b.y) < a.lh / 2;
+  const rect = oneLine
+    ? { left: a.x, width: Math.max(0, b.x - a.x), top: a.y, bottom: a.y + a.lh }
+    : { left: box.left, width: box.width, top: a.y, bottom: b.y + b.lh };
   buildBubble(false);
-  placeBubble(c.x + 8, c.y - els.bubbleBar.offsetHeight - 8);
+  placeBubble(rect);
+}
+
+/** 选区能不能挂浮条：在编辑区里、没折叠、不在代码块里（P0-4：行内格式在代码里存不下）。能就返回 range */
+function bubbleRangeRich() {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount || sel.isCollapsed) return null;
+  const range = sel.getRangeAt(0);
+  if (!els.wysiwyg.contains(range.commonAncestorContainer)) return null;
+  const common = range.commonAncestorContainer;
+  const commonEl = common.nodeType === Node.ELEMENT_NODE ? common : common.parentElement;
+  if (commonEl && commonEl.closest("pre")) return null;
+  const rect = range.getBoundingClientRect();
+  if (!rect || (!rect.width && !rect.height)) return null;
+  return range;
+}
+
+/** 已经生效的格式按钮亮起来，再点一下就取消 */
+function paintBubbleStates(range) {
+  const on = inlineStates(range, els.wysiwyg);
+  on.highlight = highlightActive(range, els.wysiwyg);
+  els.bubbleBar.querySelectorAll(".bubble-btn[data-action]").forEach((btn) => {
+    const active = !!on[btn.dataset.action];
+    btn.classList.toggle("is-on", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
 }
 
 function updateBubbleRich() {
-  const sel = window.getSelection();
-  if (!sel || !sel.rangeCount || sel.isCollapsed) return hideBubble();
-  const range = sel.getRangeAt(0);
-  if (!els.wysiwyg.contains(range.commonAncestorContainer)) return hideBubble();
-  const rect = range.getBoundingClientRect();
-  if (!rect || (!rect.width && !rect.height)) return hideBubble();
+  const range = bubbleRangeRich();
+  if (!range) return hideBubble();
   buildBubble(true);
-  placeBubble(rect.left + rect.width / 2, rect.top - els.bubbleBar.offsetHeight - 8);
+  hideLinkPill(); // 链接条也在文字上方，两条别叠在一起
+  paintBubbleStates(range);
+  placeBubble(range.getBoundingClientRect());
+}
+
+/** UI-63：点过格式按钮后原地刷新：亮起状态和位置（加粗后选区宽度会变），按钮不重建 */
+function refreshBubbleRich() {
+  const range = bubbleRangeRich();
+  if (!range || els.bubbleBar.classList.contains("hidden")) return hideBubble();
+  paintBubbleStates(range);
+  placeBubble(range.getBoundingClientRect());
 }
 
 function hideBubble() {
@@ -2558,21 +3340,13 @@ function handleListEnter(e) {
   if (pos !== ta.selectionEnd) return;
   const lineStart = ta.value.lastIndexOf("\n", pos - 1) + 1;
   const line = ta.value.slice(lineStart, pos);
-  const m = line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
-  if (!m) return;
+  // P1-8 / E22：待办续出「- [ ] 」、空项结束列表、`1)` 编号和引用 `>` 也续行（规则在 todo.js）
+  const act = sourceListContinuation(line);
+  if (!act) return;
   e.preventDefault();
-  if (!m[3].trim()) {
-    commitHistory();
-    ta.setRangeText("", lineStart, pos, "end");
-    state.markdown = ta.value;
-    scheduleRender();
-    autosave();
-    commitHistory();
-    return;
-  }
-  const marker = /^\d+\.$/.test(m[2]) ? `${parseInt(m[2], 10) + 1}.` : m[2];
   commitHistory();
-  ta.setRangeText(`\n${m[1]}${marker} `, pos, pos, "end");
+  if (act.replace != null) ta.setRangeText(act.replace, lineStart, pos, "end");
+  else ta.setRangeText(act.insert, pos, pos, "end");
   state.markdown = ta.value;
   scheduleRender();
   autosave();
@@ -2603,10 +3377,31 @@ function initEditorEnhancements() {
       undoEdit();
       return;
     }
-    if (mod && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
+    // 重做：⇧⌘Z / Ctrl+Shift+Z，Windows 另认 Ctrl+Y（Mac 上 Ctrl+Y 是文本框自带的「粘回」，不抢）
+    const redoY = !IS_MAC_KEYS && e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "y";
+    if (redoY || (mod && e.shiftKey && e.key.toLowerCase() === "z")) {
       e.preventDefault();
       redoEdit();
       return;
+    }
+    // P0-4 源码模式的对等实现：⌘B/I/U 包 ** * ++，⌘E 包反引号，⌘⇧S / ⌘⇧X 包 ~~，⌘K 包成 [文字](https://)
+    // 只认平台主键：Mac 上 Ctrl+B/E/K 是文本框自带的移动光标 / 删行，不能抢
+    const platformMod = IS_MAC_KEYS ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    if (platformMod && !e.altKey && !e.isComposing && e.keyCode !== 229) {
+      const code = e.code || "";
+      const plain = !e.shiftKey && { KeyB: "bold", KeyI: "italic", KeyU: "underline", KeyE: "code", KeyK: "link" }[code];
+      const shifted = !e.shiftKey ? "" : code === "KeyS" || code === "KeyX" ? "strike" : code === "KeyH" ? "highlight" : "";
+      if (plain || shifted) {
+        e.preventDefault();
+        e.stopPropagation();
+        applyTool(plain || shifted);
+        return;
+      }
+      // 源码模式还没有块操作（P1），但 ⌘D 也要拦下来，免得弹出浏览器的「加书签」
+      if (!e.shiftKey && code === "KeyD") {
+        e.preventDefault();
+        return;
+      }
     }
     if (slash.open && !e.isComposing && e.keyCode !== 229) {
       if (e.key === "ArrowDown") {
@@ -2661,24 +3456,37 @@ function initEditorEnhancements() {
   const rich = els.wysiwyg;
   rich.addEventListener("mousedown", (e) => {
     autoFormat = null;
+    // P1-1：⇧点击 / ⌘⇧点击选块、点进正文退出块选择、页边按下拖动框选（block-select.js）
+    if (blockSelectMouseDown(e)) return;
     if (e.target !== rich) return;
+    // E6 / P0-6：点左右留白、段间空隙时光标落进同一行的块；只有点在最后一块下面才在文末续写
+    if (handleMarginMouseDown(e)) return;
     e.preventDefault();
     focusRichEnd();
   });
   rich.addEventListener("input", onRichInput);
   rich.addEventListener("keydown", onRichKeydown);
   rich.addEventListener("paste", onRichPaste);
+  // P0-9 / P1-2：纯文本粘贴的快捷键标记、复制剪切出去是 Markdown、源码模式粘 HTML 先转 Markdown
+  rich.addEventListener("keydown", (e) => clipboardApi().onKeydown(e), true);
+  rich.addEventListener("copy", (e) => clipboardApi().onCopy(e));
+  rich.addEventListener("cut", (e) => clipboardApi().onCut(e));
+  ta.addEventListener("paste", (e) => clipboardApi().onSourcePaste(e));
   rich.addEventListener("compositionstart", onRichCompositionStart);
   rich.addEventListener("compositionend", onRichCompositionEnd);
   rich.addEventListener("mouseup", () => setTimeout(updateBubble, 10));
   rich.addEventListener("keyup", () => setTimeout(updateBubble, 10));
   // 已有链接：悬停出现「URL + 编辑」浮条（Notion 式）
+  // UI-64：停约 300ms 才出、离开约 200ms 收起；从浮条挪回同一个链接时接着显示
   rich.addEventListener("mouseover", (e) => {
     const a = linkElementAt(e.target);
     if (!a || linkDialog) return;
     if (e.relatedTarget && a.contains(e.relatedTarget)) return;
-    clearTimeout(linkPillTimer);
-    showLinkPill(a);
+    if (linkPillShown(a)) {
+      clearTimeout(linkPillTimer);
+      return;
+    }
+    scheduleShowLinkPill(a, { x: e.clientX, y: e.clientY });
   });
   rich.addEventListener("mouseout", (e) => {
     const a = linkElementAt(e.target);
@@ -2732,7 +3540,7 @@ function initEditorEnhancements() {
   });
   slashToken = document.createElement("div");
   slashToken.className = "slash-token hidden";
-  slashToken.innerHTML = '<span class="slash-token-hint">输入以搜索</span>';
+  slashToken.innerHTML = '<span class="slash-token-hint">继续输入可筛选</span>';
   document.body.appendChild(slashToken);
 
   document.addEventListener("mousedown", (e) => {
@@ -2751,6 +3559,79 @@ function initEditorEnhancements() {
   });
 
   bindScrollSync();
+  // P0-1 / P0-5：块操作底座（块单位、移动 / 复制 / 转换、撤销后恢复光标）在 block-ops.js
+  initBlockOps({
+    root: els.wysiwyg,
+    applyTagStyle,
+    turnInto: turnBlock,
+    commitHistory,
+    syncFromRich,
+    toast
+  });
+  // P1-6 / P1-7：代码块的语言 / 复制浮层与按键，表格的行列手柄与按键（历史走 block-ops 的 withBlockHistory）
+  initCodeTools({ root: els.wysiwyg, applyTagStyle, syncFromRich, isRich, toast });
+  initTableTools({ root: els.wysiwyg, applyTagStyle, isRich, toast });
+  // P0-6 / P0-7 / P0-8 / P1-10：块手柄 ⋮⋮ 和 +、块菜单、拖拽移动块、文件拖入的落点线（block-gutter.js / block-menu.js）
+  initBlockMenu({
+    root: els.wysiwyg,
+    images: () => state.images,
+    imageRefMode,
+    isCollected: () => !!currentDocSource(),
+    openCard: () => openCardFromBubble(true),
+    hideBubble,
+    closeSlash,
+    toast
+  });
+  initBlockGutter({
+    root: els.wysiwyg,
+    isRich,
+    isBusy: () => slash.open || !!linkDialog || !els.bubbleBar.classList.contains("hidden"),
+    slashMenu: els.slashMenu,
+    openSlash: openSlashMenuRich,
+    applyTagStyle,
+    commitHistory,
+    syncFromRich,
+    hideBubble,
+    closeSlash
+  });
+  // P1-1 / P1-3：块选择态（Esc、⇧↑↓、⇧点击、页边框选、批量操作）与浮条「转换成」下拉（block-select.js）
+  initBlockSelect({
+    root: els.wysiwyg,
+    isRich,
+    undo: undoEdit,
+    redo: redoEdit,
+    indent: indentListItem,
+    outdent: outdentListItem,
+    copyBlocks: (dt, units) => clipboardApi().writeBlocks(dt, units),
+    images: () => state.images,
+    applyTagStyle,
+    bubbleBar: els.bubbleBar,
+    hideBubble,
+    updateBubble,
+    closeSlash,
+    toast
+  });
+  // P1-4 / P1-8 / P1-9：提示框类型选择器、待办点击勾选、图片选中工具条（图注 / 替换 / 复制 / 剪切 / 删除）
+  initEditorSyntax({
+    root: els.wysiwyg,
+    commitHistory,
+    syncFromRich,
+    applyTagStyle,
+    placeCaretEnd,
+    toast,
+    isRich,
+    addImageFiles: async (files) => {
+      const added = await collectImages([...files]);
+      state.images.push(...added);
+      markImagesDirty();
+      return added;
+    },
+    images: () => state.images
+  });
+  // P2-2：编辑态折叠标题（手柄旁的 ▸/▾、⌘⌥T、光标 / 查找落进折叠区自动展开）；P2-1：斜杠菜单预览卡
+  initFold({ root: els.wysiwyg, isRich, toast });
+  initSlashPreview({ menu: els.slashMenu, getTheme: () => state.theme });
+  initHistoryCaret();
   resetHistory();
 }
 
@@ -2799,36 +3680,19 @@ function replaceBlockTag(el, tag) {
   return next;
 }
 
-function wrapInline(tagName) {
-  const sel = window.getSelection();
-  if (!sel.rangeCount) return;
-  const range = sel.getRangeAt(0);
-  const el = document.createElement(tagName);
-  applyTagStyle(el);
-
-  if (range.collapsed) {
-    el.textContent = tagName === "a" ? "链接文字" : "code";
-    range.insertNode(el);
-  } else {
-    try {
-      range.surroundContents(el);
-    } catch (e) {
-      el.appendChild(range.extractContents());
-      range.insertNode(el);
-    }
-  }
-  sel.removeAllRanges();
-  const r = document.createRange();
-  r.selectNodeContents(el);
-  sel.addRange(r);
-}
-
 /* ---------------- 链接：文案和 URL 都能改 ---------------- */
 
 let linkDialog = null;
 let linkPill = null;
 let linkPillAnchor = null;
 let linkPillTimer = null;
+let linkPillShowTimer = null;
+// UI-64：悬停约 300ms 才出（鼠标划过一串链接不会一个个弹出来），离开约 200ms 收起；指针挪进浮条就留着
+const LINK_PILL_SHOW_MS = 300;
+const LINK_PILL_HIDE_MS = 200;
+// UI-55：「取消链接」在悬停条和链接面板里用同一个断链图标
+const UNLINK_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15 7 17a3.5 3.5 0 0 1-5-5l2-2"/><path d="m15 9 2-2a3.5 3.5 0 0 1 5 5l-2 2"/><path d="M4 20 20 4"/></svg>';
 
 function linkElementAt(node) {
   const el = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
@@ -2869,11 +3733,11 @@ function ensureLinkPill() {
       <span></span>
     </button>
     <span class="link-pill-actions">
-      <button type="button" class="link-pill-icon" data-act="edit" title="编辑链接" aria-label="编辑链接">
+      <button type="button" class="link-pill-icon" data-act="edit" title="编辑链接（${platformKey("⌘K")}）" aria-label="编辑链接">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
       </button>
-      <button type="button" class="link-pill-icon" data-act="remove" title="移除链接" aria-label="移除链接">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15 7 17a3.5 3.5 0 0 1-5-5l2-2"/><path d="m15 9 2-2a3.5 3.5 0 0 1 5 5l-2 2"/><path d="M4 20 20 4"/></svg>
+      <button type="button" class="link-pill-icon" data-act="remove" title="取消链接（文字留着）" aria-label="取消链接">
+        ${UNLINK_ICON}
       </button>
       <span class="link-pill-sep" aria-hidden="true"></span>
       <button type="button" class="link-pill-icon" data-act="copy" title="复制链接" aria-label="复制链接">
@@ -2881,7 +3745,8 @@ function ensureLinkPill() {
       </button>
     </span>`;
   el.addEventListener("mouseenter", () => clearTimeout(linkPillTimer));
-  el.addEventListener("mouseleave", hideLinkPill);
+  // UI-64：离开浮条也等一下再收，挪回链接上还能接着用
+  el.addEventListener("mouseleave", () => scheduleHideLinkPill());
   el.querySelector('[data-act="open"]').addEventListener("click", () => {
     const href = linkPillAnchor && linkPillAnchor.getAttribute("href");
     if (href) window.open(href, "_blank", "noopener");
@@ -2896,11 +3761,12 @@ function ensureLinkPill() {
     if (!anchor) return;
     commitHistory();
     const parent = anchor.parentNode;
-    parent.replaceChild(document.createTextNode(anchor.textContent || ""), anchor);
+    // 只拆掉 <a>，里面的粗体、斜体留着（E11）
+    anchor.replaceWith(...anchor.childNodes);
     parent.normalize();
     syncFromRich();
     hideLinkPill();
-    toast("已移除链接");
+    toast("已取消链接");
   });
   el.querySelector('[data-act="copy"]').addEventListener("click", async () => {
     const href = linkPillAnchor && linkPillAnchor.getAttribute("href");
@@ -2937,30 +3803,61 @@ async function copyLinkUrl(text) {
 
 function hideLinkPill() {
   clearTimeout(linkPillTimer);
+  clearTimeout(linkPillShowTimer);
+  dropLinkPill();
+}
+
+/** 只收起当前这条；不取消等着出的下一条（从链接 A 直接挪到相邻的链接 B 时，B 照常出） */
+function dropLinkPill() {
   if (linkPill) linkPill.classList.add("hidden");
   linkPillAnchor = null;
 }
 
-function showLinkPill(anchor) {
-  if (!anchor || linkDialog) return;
+function linkPillShown(anchor) {
+  return !!linkPill && !linkPill.classList.contains("hidden") && (!anchor || linkPillAnchor === anchor);
+}
+
+/** 选区浮条开着时不出链接条：两条都放在文字上方，会叠在一起 */
+function bubbleShown() {
+  return !!els.bubbleBar && !els.bubbleBar.classList.contains("hidden");
+}
+
+/**
+ * point：悬停时的指针位置。链接折行时按指针所在那一行定位，不按整个链接的外框（会跨两行）。
+ * UI-64：默认放在链接上方，不挡住下面正要读的那一行；上方贴到编辑区顶边放不下时才放下面。
+ */
+function showLinkPill(anchor, point = null) {
+  if (!anchor || !anchor.isConnected || linkDialog || bubbleShown()) return;
   const el = ensureLinkPill();
   linkPillAnchor = anchor;
   const href = anchor.getAttribute("href") || "";
   el.querySelector("span").textContent = href || "链接";
   el.classList.remove("hidden");
-  const r = anchor.getBoundingClientRect();
+  const lines = [...anchor.getClientRects()].filter((x) => x.width || x.height);
+  const r =
+    (point && lines.find((x) => point.y >= x.top - 1 && point.y <= x.bottom + 1)) || lines[0] || anchor.getBoundingClientRect();
   const w = el.offsetWidth || 240;
   const h = el.offsetHeight || 30;
   const left = Math.min(Math.max(12, r.left), window.innerWidth - w - 12);
-  let top = r.bottom + 6;
+  const minTop = Math.max(12, els.wysiwyg ? els.wysiwyg.getBoundingClientRect().top : 12);
+  let top = r.top - h - 6;
+  if (top < minTop) top = r.bottom + 6;
   if (top + h > window.innerHeight - 12) top = Math.max(12, r.top - h - 6);
-  el.style.left = `${left}px`;
-  el.style.top = `${top}px`;
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(top)}px`;
 }
 
-function scheduleHideLinkPill(delay = 800) {
+/** UI-64：悬停意图，停够 LINK_PILL_SHOW_MS 才出；期间移开就作罢 */
+function scheduleShowLinkPill(anchor, point) {
+  clearTimeout(linkPillShowTimer);
+  linkPillShowTimer = setTimeout(() => showLinkPill(anchor, point), LINK_PILL_SHOW_MS);
+}
+
+function scheduleHideLinkPill(delay = LINK_PILL_HIDE_MS) {
+  clearTimeout(linkPillShowTimer);
   clearTimeout(linkPillTimer);
-  linkPillTimer = setTimeout(hideLinkPill, delay);
+  if (!linkPillShown()) return;
+  linkPillTimer = setTimeout(dropLinkPill, delay);
 }
 
 /**
@@ -2994,16 +3891,23 @@ function openLinkDialog(args = {}) {
   let selected = "";
   let originalHref = "";
   let originalText = "";
+  let originalHtml = "";
+  // 新建链接时原来选中的那段内容（带格式）：取消时原样放回（E10 / E11）
+  let removedFrag = null;
 
   if (anchor) {
     originalHref = anchor.getAttribute("href") || "";
     originalText = anchor.textContent || "";
+    originalHtml = anchor.innerHTML;
   } else {
     if (!sel || !sel.rangeCount || !els.wysiwyg.contains(sel.anchorNode)) {
       toast("先把光标放在正文里，或者选中一段文字");
       return null;
     }
     range = sel.getRangeAt(0).cloneRange();
+    // E11：跨段的选区只取第一段，别把两段并成一段
+    const startBlock = blockOf(range.startContainer);
+    if (startBlock && !startBlock.contains(range.endContainer)) range.setEnd(startBlock, startBlock.childNodes.length);
     selected = range.toString().trim();
   }
 
@@ -3016,20 +3920,21 @@ function openLinkDialog(args = {}) {
   pop.className = "link-pop";
   pop.setAttribute("role", "dialog");
   pop.setAttribute("aria-label", anchor ? "编辑链接" : "插入链接");
+  // UI-55：字段叫「网址 / 显示文字」（「链接标题」改的其实是正文里显示的字）；取消链接和悬停条同一个断链图标
   pop.innerHTML = `
     <label class="link-pop-field">
-      <span>页面或 URL</span>
+      <span>网址</span>
       <input class="link-pop-input" data-field="url" type="text" maxlength="2000" spellcheck="false" placeholder="粘贴链接或输入网址" />
     </label>
     <label class="link-pop-field">
-      <span>链接标题</span>
-      <input class="link-pop-input" data-field="text" type="text" maxlength="200" spellcheck="false" placeholder="链接文字" />
+      <span>显示文字</span>
+      <input class="link-pop-input" data-field="text" type="text" maxlength="200" spellcheck="false" placeholder="正文里显示的文字" />
     </label>
-    <p class="link-pop-error" hidden></p>
+    <p class="link-pop-error" role="alert" hidden></p>
     <div class="link-pop-foot">
-      <button type="button" class="link-pop-remove">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9.5 7V5.4c0-.8.6-1.4 1.4-1.4h2.2c.8 0 1.4.6 1.4 1.4V7"/><path d="m6.5 7 .8 12.1c0 .8.7 1.4 1.5 1.4h6.4c.8 0 1.5-.6 1.5-1.4L17.5 7"/><path d="M10.2 11v6"/><path d="M13.8 11v6"/></svg>
-        移除链接
+      <button type="button" class="link-pop-remove" title="去掉链接，文字留着">
+        ${UNLINK_ICON}
+        取消链接
       </button>
       <span class="link-pop-hint">Enter 保存 · Esc 取消</span>
     </div>`;
@@ -3043,9 +3948,15 @@ function openLinkDialog(args = {}) {
   titleField.value = draftText;
   removeBtn.hidden = !anchor && !created;
 
+  // UI-61：错误节点靠 hidden 属性收起（cards.css [hidden]{display:none}），原来只切 class，错误永远显示不出来
   const showError = (text) => {
-    errorEl.textContent = text;
-    errorEl.classList.toggle("hidden", !text);
+    const was = !errorEl.hidden;
+    errorEl.textContent = text || "";
+    errorEl.hidden = !text;
+    if (text) urlField.setAttribute("aria-invalid", "true");
+    else urlField.removeAttribute("aria-invalid");
+    // 面板高度变了：放在选区上方时要跟着挪，别盖住选区
+    if (was !== !!text && !closed) position();
   };
 
   const touchHistory = () => {
@@ -3060,25 +3971,41 @@ function openLinkDialog(args = {}) {
     if (!range || !els.wysiwyg.contains(range.startContainer)) return null;
     const a = document.createElement("a");
     a.setAttribute("href", draftHref || "https://");
-    a.textContent = draftText || draftHref || "链接文字";
     applyTagStyle(a);
-    range.deleteContents();
+    removedFrag = range.extractContents();
+    if (selected && draftText === selected) {
+      // E11：标题没改过，就把选中的内容原样包进链接，粗体、斜体、首尾空格都保留
+      const copy = removedFrag.cloneNode(true);
+      copy.querySelectorAll("a").forEach((inner) => inner.replaceWith(...inner.childNodes));
+      a.appendChild(copy);
+    } else {
+      a.textContent = draftText || draftHref || "链接文字";
+    }
     range.insertNode(a);
     created = a;
     removeBtn.hidden = false;
     return a;
   };
 
-  /** URL 改了才动 href；新链接在第一次拿到合法 URL 时才真正插入 */
-  const applyUrl = () => {
+  /** URL 改了才动 href；新链接在第一次拿到合法 URL 时才真正插入。quiet：不合法时不报错（边打字边应用时用） */
+  const applyUrl = ({ quiet = false } = {}) => {
     const raw = urlField.value.trim();
     if (!raw) {
-      showError("请填写链接地址");
+      if (!quiet) showError("请填写网址");
       return false;
+    }
+    // 已有链接的地址没动过（或改回原样）：照原样放行。导入的 ftp://、相对路径这类不在白名单里，也不该拦住只改文字的人
+    if (anchor && raw === originalHref.trim()) {
+      showError("");
+      if (anchor.getAttribute("href") !== originalHref) {
+        touchHistory();
+        anchor.setAttribute("href", originalHref);
+      }
+      return true;
     }
     const href = safeLinkHref(raw);
     if (!href) {
-      showError("链接地址格式不对：支持 http(s)://、mailto: 和 #锚点。");
+      if (!quiet) showError("网址格式不对：可以填 https:// 开头的地址、example.com 这样的域名、mailto: 或 #锚点");
       return false;
     }
     showError("");
@@ -3109,13 +4036,13 @@ function openLinkDialog(args = {}) {
   };
 
   urlField.addEventListener("input", () => {
-    // 已有链接：合法就实时更新；新链接：合法时才插入
-    const raw = urlField.value.trim();
-    if (!raw) {
-      showError("");
-      return;
-    }
-    applyUrl();
+    // 已有链接：合法就实时更新；新链接：合法时才插入。
+    // UI-61：打字途中不报错（每敲一个字闪一次红字），只清掉旧错误；回车或失焦时才校验
+    if (!errorEl.hidden) showError("");
+    if (urlField.value.trim()) applyUrl({ quiet: true });
+  });
+  urlField.addEventListener("blur", () => {
+    if (!closed && urlField.value.trim()) applyUrl();
   });
   titleField.addEventListener("input", applyText);
 
@@ -3141,13 +4068,22 @@ function openLinkDialog(args = {}) {
     if (cancel) {
       if (anchor) {
         anchor.setAttribute("href", originalHref);
-        anchor.textContent = originalText;
+        // 只在文字真被改过时才还原，别把链接里的粗体、斜体压平（E11）
+        if (anchor.innerHTML !== originalHtml) anchor.innerHTML = originalHtml;
       } else if (created) {
-        created.replaceWith(document.createTextNode(selected || draftText));
+        // 新建的链接取消：原来选中的内容原样放回；空光标插的占位字直接删掉（E10）
+        if (removedFrag && removedFrag.childNodes.length) created.replaceWith(removedFrag);
+        else created.remove();
+        syncFromRich();
       }
     } else if (commit) {
       applyText();
-      if (anchor || created) applyUrl();
+      const raw = urlField.value.trim();
+      // UI-61：点面板外面关掉时地址不对也要说一声（原来新链接悄悄没了，旧链接的改动也悄悄作废）
+      if ((anchor || created || raw) && !applyUrl({ quiet: true })) {
+        const why = !raw ? "没填网址" : safeLinkHref(raw) ? "选区已经丢失" : "链接地址不对";
+        toast(anchor || created ? `${why}，链接还是原来的地址` : `${why}，没有添加`, { tone: "error" });
+      }
     }
     pop.remove();
     hideLinkPill();
@@ -3169,9 +4105,13 @@ function openLinkDialog(args = {}) {
     }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.target === urlField || e.target === titleField)) {
       e.preventDefault();
-      applyUrl();
+      const ok = applyUrl();
       applyText();
-      if (!errorEl.classList.contains("hidden")) return;
+      // UI-61：地址不对就留着面板、亮出原因，焦点回到网址框去改
+      if (!ok) {
+        if (document.activeElement !== urlField) urlField.focus({ preventScroll: true });
+        return;
+      }
       close();
     }
   };
@@ -3181,7 +4121,8 @@ function openLinkDialog(args = {}) {
     const target = anchor || created;
     if (!target) return;
     touchHistory();
-    target.replaceWith(document.createTextNode(target.textContent || ""));
+    // 移除链接只拆掉 <a>，里面的粗体、斜体留着（E11）
+    target.replaceWith(...target.childNodes);
     close({ commit: false });
     syncFromRich();
   });
@@ -3261,6 +4202,7 @@ function makeList(block, tag) {
       while (list.firstChild) next.appendChild(list.firstChild);
       applyTagStyle(next);
       list.replaceWith(next);
+      mergeAdjacentLists(next);
     }
     return block;
   }
@@ -3268,24 +4210,12 @@ function makeList(block, tag) {
   li.innerHTML = block.innerHTML;
   if (!li.textContent.trim() && !li.querySelector("img")) li.innerHTML = "<br>";
   applyTagStyle(li);
-  // 紧挨着同类列表就并进去，视觉上是同一串，不会断成两个列表
-  const prev = block.previousElementSibling;
-  const next = block.nextElementSibling;
-  let list;
-  if (prev && prev.tagName === tag) {
-    list = prev;
-    list.appendChild(li);
-    block.remove();
-  } else {
-    list = document.createElement(tag);
-    applyTagStyle(list);
-    list.appendChild(li);
-    block.replaceWith(list);
-  }
-  if (next && next !== list && next.tagName === tag) {
-    while (next.firstChild) list.appendChild(next.firstChild);
-    next.remove();
-  }
+  const list = document.createElement(tag);
+  applyTagStyle(list);
+  list.appendChild(li);
+  block.replaceWith(list);
+  // 紧挨着同类列表就并进去，视觉上是同一串，不会断成两个列表（合并逻辑和块移动共用，在 block-ops.js）
+  mergeAdjacentLists(list);
   placeCaretEnd(li);
   return li;
 }
@@ -3375,16 +4305,37 @@ function applyToolRich(action) {
   if (!els.wysiwyg.contains(sel.anchorNode)) return;
 
   const block = blockOf(sel.anchorNode);
+  // 行内格式按选区起点所在的块处理（反向拖选时 anchor 在后面那块）
+  const startBlock = blockOf(sel.getRangeAt(0).startContainer) || block;
+  // P0-1：一次操作只占一步撤销（改之前提交一次，改完同步后再提交一次）
+  commitHistory();
+  // 标题 / 表头里的加粗不走 execCommand：主题本来就是粗体，execCommand 会生成 font-weight:normal 的 span，
+  // 界面去粗了 Markdown 却没变（E15）。这里手动包上 / 拆掉 <strong>，存成 `## **x**`
+  if (action === "bold" && startBlock && /^(H[1-6]|TH)$/.test(startBlock.tagName)) {
+    cleanZwsp();
+    afterInlineToggle(toggleInlineTag({ block: startBlock, tag: "strong", match: ["STRONG", "B"], applyTagStyle }));
+    syncFromRich();
+    commitHistory();
+    return;
+  }
   const exec = { bold: "bold", italic: "italic", underline: "underline", strike: "strikeThrough" }[action];
   if (exec) {
     document.execCommand(exec);
     syncFromRich();
+    commitHistory();
     return;
   }
 
   switch (action) {
     case "code":
-      wrapInline("code");
+      toggleInlineCode(startBlock);
+      break;
+    case "highlight":
+      // P1-5：⌘⇧H / 浮条荧光笔，再按一次取消；代码块里不处理
+      if (startBlock && !startBlock.closest("pre")) {
+        cleanZwsp();
+        afterInlineToggle(toggleInlineTag({ block: startBlock, tag: "mark", match: ["MARK"], applyTagStyle }), "高亮不能跨段，只处理了第一段");
+      }
       break;
     case "link":
       openLinkDialog();
@@ -3420,6 +4371,22 @@ function applyToolRich(action) {
       break;
   }
   syncFromRich();
+  commitHistory();
+}
+
+/** ⌘E / 浮条「行内代码」：选区在 code 里就去掉外壳，否则只在一个块里包 <code>；代码块里不处理（P0-4） */
+function toggleInlineCode(block) {
+  if (!block || block.closest("pre")) return;
+  cleanZwsp();
+  afterInlineToggle(toggleInlineTag({ block, tag: "code", match: ["CODE"], textOnly: true, applyTagStyle }), "行内代码不能跨段，只包了第一段");
+}
+
+function afterInlineToggle(res, crossedText = "格式不能跨段，只处理了第一段") {
+  if (!res) return;
+  // 光标后面垫的零宽空格交给 cleanZwsp：一打字就删掉
+  if (res.zwsp) zwspNode = res.zwsp;
+  if (res.error) toast(res.error);
+  else if (res.crossed) toast(crossedText);
 }
 
 /* ---------------- 回车：拆块 / 列表续行 ---------------- */
@@ -3484,6 +4451,39 @@ function splitListItem(li) {
   placeCaretStart(next);
 }
 
+/** 列表项拆开后收拾里面的段落：拆空的 <p> 删掉（只剩它时垫 <br>），开头是子列表时垫一行 */
+function tidyListItem(li) {
+  if (!li || !li.isConnected || li.tagName !== "LI") return;
+  [...li.children]
+    .filter((c) => /^(P|DIV)$/.test(c.tagName) && isBlankBlock(c))
+    .forEach((p) => {
+      if (li.children.length > 1) p.remove();
+      else p.innerHTML = "<br>";
+    });
+  const first = li.firstElementChild;
+  if (!first) {
+    if (!li.textContent.replace(ZWSP_RE, "").trim()) li.innerHTML = "<br>";
+    return;
+  }
+  if (first.tagName !== "UL" && first.tagName !== "OL") return;
+  for (let n = li.firstChild; n && n !== first; n = n.nextSibling) {
+    if (n.nodeValue && n.nodeValue.replace(ZWSP_RE, "").trim()) return;
+  }
+  li.prepend(document.createElement("br"));
+}
+
+/** 松散列表项里按回车：和普通列表项一样拆成两项，光标放进新项的第一段 */
+function splitLooseListItem(li) {
+  const empty = !li.textContent.replace(ZWSP_RE, "").trim() && !li.querySelector("img");
+  splitListItem(li);
+  if (empty) return;
+  const next = li.nextElementSibling;
+  tidyListItem(li);
+  tidyListItem(next);
+  const first = next && next.firstElementChild;
+  if (first && /^(P|DIV)$/.test(first.tagName) && listItemHostOf(first) === next) placeCaretStart(first);
+}
+
 function splitRichBlock() {
   const sel = window.getSelection();
   if (!sel.rangeCount) return;
@@ -3492,12 +4492,18 @@ function splitRichBlock() {
   if (!block) return;
 
   if (block.tagName === "PRE") {
-    document.execCommand("insertText", false, "\n");
-    syncFromRich();
+    // P1-6：新行继承上一行的缩进；最后一行是空行时再按回车，跳出代码块（code-tools.js）
+    codeEnter(block);
     return;
   }
   if (block.tagName === "LI") {
     splitListItem(block);
+    syncFromRich();
+    return;
+  }
+  // 松散列表（li > p）：回车拆的是列表项，不在列表项里另起段落（R15 / P0-2）
+  if (/^(P|DIV)$/.test(block.tagName) && block.parentElement && block.parentElement.tagName === "LI") {
+    splitLooseListItem(block.parentElement);
     syncFromRich();
     return;
   }
@@ -3560,10 +4566,14 @@ function mergeBackward() {
   const before = document.createRange();
   before.setStart(block, 0);
   before.setEnd(range.startContainer, range.startOffset);
-  if (before.toString() !== "" || before.cloneContents().childNodes.length) return false;
+  // 光标在文字节点开头时 cloneContents 会带出一个空文本节点，不能按 childNodes 判断（否则这里永远不生效，
+  // 退格全交给浏览器）；行首之前真有东西的只有字、图片和换行
+  if (before.toString().replace(ZWSP_RE, "") !== "" || before.cloneContents().querySelector("img, br")) return false;
 
   const empty = !block.textContent.trim() && !block.querySelector("img");
   const prev = block.previousElementSibling;
+  // P2-2：上一块藏在折叠区里（光标在折叠标题下一节的开头）：先展开，别把字并进看不见的块里
+  if (prev && isFoldHidden(prev)) unfoldAt(prev);
 
   if (block.tagName === "LI") {
     if (!empty) return false;
@@ -3600,6 +4610,21 @@ function mergeBackward() {
     placeCaretEnd(prev);
     return true;
   }
+
+  // 上一块是空段落：直接删掉它，光标留在当前块开头（E12：以前并出一行 <br>，要按两次）
+  if (isBlankBlock(prev)) {
+    prev.remove();
+    placeCaretStart(block);
+    return true;
+  }
+  // 当前块是空的：删掉它，光标回到上一块末尾，别把占位 <br> 带过去
+  if (isBlankBlock(block)) {
+    block.remove();
+    placeCaretEnd(prev);
+    return true;
+  }
+  // 上一块末尾的占位 <br> 先去掉，否则并过来的字会落到下一行
+  if (prev.lastChild && prev.lastChild.nodeName === "BR") prev.lastChild.remove();
 
   const offset = prev.childNodes.length;
   while (block.firstChild) prev.appendChild(block.firstChild);
@@ -3661,8 +4686,18 @@ function splitContainerAfter(child) {
   const box = child.parentElement;
   const rest = [];
   for (let n = child.nextSibling; n; n = n.nextSibling) rest.push(n);
-  if (rest.length) {
+  // 只剩空白文字（markdown-it 留的换行）时不拆，免得多出一个空列表 / 空引用
+  if (rest.some((n) => n.nodeType === Node.ELEMENT_NODE || (n.nodeValue || "").trim())) {
     const tail = box.cloneNode(false);
+    // 有序列表断开后，后半截接着原来的序号往下数，别从 1 重来
+    if (box.tagName === "OL") {
+      let count = 0;
+      for (let n = box.firstElementChild; n; n = n.nextElementSibling) {
+        if (n.tagName === "LI") count += 1;
+        if (n === child) break;
+      }
+      tail.setAttribute("start", String((parseInt(box.getAttribute("start"), 10) || 1) + count));
+    }
     rest.forEach((n) => tail.appendChild(n));
     box.after(tail);
   }
@@ -3673,23 +4708,45 @@ function splitContainerAfter(child) {
 function liftListItem(li) {
   const list = li.parentElement;
   splitContainerAfter(li);
-  const p = document.createElement("p");
+  let p = document.createElement("p");
   const nested = [];
+  // 松散列表项（li > p、列表里的代码块 / 引用）：块原样搬出来，别把 <p> 套进 <p>
+  const blocks = [];
   [...li.childNodes].forEach((n) => {
-    if (n.nodeType === Node.ELEMENT_NODE && (n.tagName === "UL" || n.tagName === "OL")) nested.push(n);
-    else p.appendChild(n);
+    const el = n.nodeType === Node.ELEMENT_NODE ? n : null;
+    if (el && (el.tagName === "UL" || el.tagName === "OL")) nested.push(n);
+    else if (el && LIFT_BLOCK_TAGS.has(el.tagName)) blocks.push(n);
+    else if (!blocks.length) p.appendChild(n);
+    else if (!(n.nodeType === Node.TEXT_NODE && !n.nodeValue.trim())) {
+      const q = document.createElement("p");
+      q.appendChild(n);
+      blocks.push(q);
+    }
   });
-  if (isBlankBlock(p)) p.innerHTML = "<br>";
+  const blankP = (el) => !el.textContent.replace(ZWSP_RE, "").trim() && !el.querySelector("img");
+  if (blankP(p) && blocks.length && /^(P|DIV)$/.test(blocks[0].tagName)) p = blocks.shift();
+  if (blocks.length ? blankP(p) : isBlankBlock(p)) p.innerHTML = "<br>";
   applyTagStyle(p);
   list.after(p);
-  nested.reverse().forEach((n) => p.after(n));
+  let ref = p;
+  [...blocks, ...nested].forEach((n) => {
+    if (/^(P|DIV)$/.test(n.tagName)) applyTagStyle(n);
+    ref.after(n);
+    ref = n;
+  });
   li.remove();
   if (!list.children.length) list.remove();
   return p;
 }
 
+const LIFT_BLOCK_TAGS = new Set(["P", "DIV", "FIGURE", "PRE", "BLOCKQUOTE", "TABLE", "HR", "H1", "H2", "H3", "H4", "H5", "H6"]);
+
 /** 在当前块下面插一个空段落；列表项、引用里的段落会先把容器断开 */
 function insertEmptyBlockAfter(block) {
+  // 松散列表项（li > p）里的段落按列表项处理：新段落起在列表外面，不塞进列表项
+  if (/^(P|DIV)$/.test(block.tagName) && block.parentElement && block.parentElement.tagName === "LI") {
+    block = block.parentElement;
+  }
   const parent = block.parentElement;
   const anchor =
     block.tagName === "LI" || (parent && parent.tagName === "BLOCKQUOTE") ? splitContainerAfter(block) : block;
@@ -3706,7 +4763,9 @@ function turnInto(block, key, opts = {}) {
   let el = block;
   if (el.tagName === "LI") el = liftListItem(el);
   const quote = el.parentElement && el.parentElement.tagName === "BLOCKQUOTE" ? el.parentElement : null;
-  if (quote && key !== "quote" && quote.children.length === 1) quote.replaceWith(el);
+  // 转成提示框时引用留着（makeCallout 把整个引用变成提示框）
+  // opts.keepQuote：提示框 / 引用里打 `- ` 变列表时，列表留在框里
+  if (quote && key !== "quote" && key !== "callout" && !opts.keepQuote && quote.children.length === 1) quote.replaceWith(el);
 
   switch (key) {
     case "text":
@@ -3750,9 +4809,85 @@ function turnInto(block, key, opts = {}) {
       return makeTable(el, opts.headers);
     case "hr":
       return insertHr(el);
+    case "callout":
+      // P1-4：包成提示框（引用里的段落：整个引用变成提示框），默认 TIP
+      return makeCallout(el, opts.type || "tip");
     default:
       return el;
   }
+}
+
+/* ---------------- ⌘⌥0–9 / 块菜单「转换成」（P0-5，经 block-ops.js 的 runBlockCommand 调用） ---------------- */
+
+/** 块现在的类型（和 turnInto 的 key 同一套）；表格、分隔线、只有图片的段落转不了，返回 null */
+function turnKindOf(block) {
+  if (!block || block.closest("table") || block.tagName === "HR") return null;
+  if (block.tagName === "PRE") return "code";
+  if (block.tagName === "LI") {
+    if (block.hasAttribute("data-checked")) return "todo";
+    return block.parentElement && block.parentElement.tagName === "OL" ? "ol" : "ul";
+  }
+  if (/^H[1-6]$/.test(block.tagName)) return block.tagName.toLowerCase();
+  if (block.querySelector("img") && !block.textContent.replace(/[\s\u200b]/g, "")) return null;
+  if (block.parentElement && block.parentElement.tagName === "BLOCKQUOTE") {
+    return block.parentElement.hasAttribute("data-callout") ? "callout" : "quote";
+  }
+  return "text";
+}
+
+/** 代码块变回段落：一行一行用 <br> 接起来，内容不丢 */
+function codeToParagraph(pre) {
+  const text = (pre.querySelector("code") || pre).textContent.replace(/\n+$/, "");
+  const p = document.createElement("p");
+  text.split("\n").forEach((line, i) => {
+    if (i) p.appendChild(document.createElement("br"));
+    if (line) p.appendChild(document.createTextNode(line));
+  });
+  if (!text) p.innerHTML = "<br>";
+  applyTagStyle(p);
+  pre.replaceWith(p);
+  return p;
+}
+
+/**
+ * 把光标所在的块（或块菜单传进来的整块）转成 key 类型；已经是这个类型时回到正文（和 toggleHeading 一致）。
+ * 返回转换后光标该在的元素；转不了（表格、分隔线、图片段）返回 null。光标位置由 block-ops 放回原来那个字后面。
+ */
+function turnBlock(target, key) {
+  if (!target || !target.isConnected || !els.wysiwyg.contains(target)) return null;
+  let block = target;
+  // 整块传进来的引用 / 列表：按第一段 / 第一项处理
+  if (block.tagName === "BLOCKQUOTE") block = block.firstElementChild;
+  else if (block.tagName === "UL" || block.tagName === "OL") block = block.querySelector("li");
+  if (!block) return null;
+  if (block.tagName !== "PRE" && block.closest("pre")) block = block.closest("pre");
+  block = listItemHostOf(block);
+  const kind = turnKindOf(block);
+  if (!kind) return null;
+  if (key === kind && key !== "text") key = "text";
+  // 引用整体算一块：转回正文就把整个引用拆掉
+  if (kind === "quote" && (key === "text" || key === "quote")) {
+    toggleQuote(block);
+    return block.isConnected ? block : null;
+  }
+  // P1-4 提示框和引用互转只改属性，内容不动；提示框转回正文同样拆掉整块
+  if (kind === "callout" && key === "text") {
+    toggleQuote(block);
+    return block.isConnected ? block : null;
+  }
+  if (kind === "callout" && key === "quote") {
+    clearCallout(block.parentElement);
+    return block;
+  }
+  if (kind === "quote" && key === "callout") {
+    setCallout(block.parentElement, "tip");
+    return block;
+  }
+  if (kind === "code") {
+    block = codeToParagraph(block);
+    if (key === "text") return block;
+  }
+  return turnInto(block, key) || null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -3798,9 +4933,11 @@ const INLINE_RULES = [
   { re: /(^|[^*\\])\*(?=[^\s*])([^*\n]*?[^\s*])\*$/, kind: "em", d: 1 },
   { re: /(^|[^\p{L}\p{N}_\\])_(?=[^\s_])([^_\n]*?[^\s_])_$/u, kind: "em", d: 1 },
   { re: /(^|[^~\\])~~(?=[^\s~])([^~\n]*?[^\s~])~~$/, kind: "del", d: 2 },
+  // P1-5 高亮：两侧紧贴非空白，`a == b ==` 不会被误转
+  { re: /(^|[^=\\])==(?=[^\s=])([^=\n]*?[^\s=])==$/, kind: "mark", d: 2 },
   { re: /(^|[^`\\])`([^`\n]+)`$/, kind: "code" }
 ];
-const INLINE_CLOSERS = "*_`~)";
+const INLINE_CLOSERS = "*_`~)=";
 
 /* 行内格式收尾后，光标后面垫一个零宽空格：否则 Chrome 会把接着打的字塞进 <strong> 里。
  * 一打字就把它删掉；序列化时也会滤掉。 */
@@ -3956,6 +5093,35 @@ function applyBlockShortcut(e) {
     return true;
   }
 
+  // P1-4：引用的首段开头打 [!tip] 再按空格 → 提示框（Typora 的写法）；紧接着 ⌘Z 退回字面文字
+  const quoteHost = block.parentElement;
+  if (block.tagName === "P" && quoteHost && quoteHost.tagName === "BLOCKQUOTE") {
+    const type =
+      quoteHost.firstElementChild === block && !quoteHost.hasAttribute("data-callout") ? calloutMarkerType(head) : "";
+    if (!type) {
+      // 提示框 / 引用里打 `- `、`1. `、`[ ] ` 变列表，列表留在框里（框里写「两段加一个列表」）
+      if (!/\s$/.test(head)) return false;
+      for (const rule of SPACE_RULES) {
+        const m = head.match(rule.re);
+        if (!m) continue;
+        const spec = rule.spec(m);
+        if (!["ul", "ol", "todo"].includes(spec.key)) return false;
+        convertBlock(block, caret, { ...spec, keepQuote: true });
+        return true;
+      }
+      return false;
+    }
+    commitHistory();
+    const clone = quoteHost.cloneNode(true);
+    textRange(block, 0, caret).deleteContents();
+    if (isBlankBlock(block)) block.innerHTML = "<br>";
+    setCallout(quoteHost, type);
+    placeCaretStart(block);
+    rememberAutoFormat({ type: "block", key: "callout", el: quoteHost, clone, caret });
+    syncFromRich();
+    return true;
+  }
+
   if (block.tagName !== "P" || block.parentElement !== els.wysiwyg) return false;
   let spec = null;
   if (/\s$/.test(head)) {
@@ -4066,10 +5232,12 @@ function revertBlockAtStart() {
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount || !sel.isCollapsed) return false;
   const range = sel.getRangeAt(0);
-  const block = blockOf(range.startContainer);
+  const inner = blockOf(range.startContainer);
+  // 松散列表项第一段的段首：按列表项处理（先降级成正文），不是并进上一项
+  const block = listItemHostOf(inner);
   if (!block || block.closest("table")) return false;
   const before = document.createRange();
-  before.setStart(block, 0);
+  before.setStart(inner, 0);
   before.setEnd(range.startContainer, range.startOffset);
   if (before.toString().replace(/\u200b/g, "") !== "" || before.cloneContents().querySelector("img")) return false;
 
@@ -4112,30 +5280,8 @@ function revertBlockAtStart() {
 /* ---------------- 表格里的 Tab：下一格 / 上一格，最后一格再按就加一行（Typora） ---------------- */
 
 function moveTableCell(cell, dir) {
-  const table = cell.closest("table");
-  const cells = [...table.querySelectorAll("th, td")];
-  const i = cells.indexOf(cell) + dir;
-  if (i < 0) return;
-  if (i >= cells.length) {
-    commitHistory();
-    const row = document.createElement("tr");
-    [...cell.closest("tr").children].forEach(() => {
-      const td = document.createElement("td");
-      td.innerHTML = "<br>";
-      applyTagStyle(td);
-      row.appendChild(td);
-    });
-    let body = table.querySelector("tbody");
-    if (!body) {
-      body = document.createElement("tbody");
-      table.appendChild(body);
-    }
-    body.appendChild(row);
-    placeCaretStart(row.firstElementChild);
-    syncFromRich();
-    return;
-  }
-  placeCaretEnd(cells[i]);
+  // P1-7：跳格和加行都在 table-tools.js（新行带上各列的对齐，一步撤销）
+  tableTab(cell, dir);
 }
 
 /* ---------------- 列表缩进：Tab / Shift+Tab ---------------- */
@@ -4250,9 +5396,34 @@ function chooseSlashRich(item) {
     return;
   }
 
-  // 「· 转换成」：整块转换，字留着
+  // P2-3「目录」：按文中的二、三级标题插入一段静态目录（已有目录时问「替换上一个目录」）
+  if (item.action === "toc") {
+    runTocRich({
+      root: els.wysiwyg,
+      block,
+      insertMarkdown: insertMarkdownBlocks,
+      htmlFromMarkdown: (md) => editorHtmlFromMarkdown(md, state.images),
+      styleTree,
+      commitHistory,
+      syncFromRich,
+      toast,
+      placeCaretEnd
+    });
+    return;
+  }
+
+  // 「快捷键」「查找」「查找与替换」「专注模式」「历史版本」「全部折叠 / 展开」（C1 / UI-66）：
+  // 只删掉 "/xxx"，执行命令（面板关掉后回到这里）；和「⋯ 更多」菜单同一组命令
+  if (EDITOR_COMMANDS.has(item.action)) {
+    syncFromRich();
+    runEditorCommand(item.action);
+    return;
+  }
+
+  // 「· 转换成」：整块转换，字留着。和 ⌘⌥0–9、块菜单同一条路（turnBlock）：松散列表项、提示框 ⇄ 引用都按块处理；
+  // 已经是这个类型就不动（斜杠菜单里选「转换成标题 2」不该把标题 2 变回正文）
   if (item.turn) {
-    turnInto(block, item.key);
+    if (turnKindOf(listItemHostOf(block)) !== item.key) turnBlock(block, item.key);
     syncFromRich();
     return;
   }
@@ -4314,30 +5485,59 @@ function onRichKeydown(e) {
     if (!undoAutoFormat()) undoEdit();
     return;
   }
-  if (mod && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
+  // 格式键只认平台主键（Mac ⌘ / Windows Ctrl），且不带 ⇧⌥：
+  // Mac 上 Ctrl+B/K/Y 是编辑区自带的移动光标 / 删到行尾 / 粘回，Windows 上 Ctrl+Shift+I 是开发者工具、⌘⇧B 是书签栏
+  const platformMod = IS_MAC_KEYS ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  const lowerKey = String(e.key || "").toLowerCase();
+  if ((!IS_MAC_KEYS && platformMod && !e.shiftKey && !e.altKey && lowerKey === "y") || (mod && e.shiftKey && lowerKey === "z")) {
     e.preventDefault();
     redoEdit();
     return;
   }
-  if (mod && e.key.toLowerCase() === "b") {
+  if (platformMod && !e.shiftKey && !e.altKey && ["b", "i", "u", "k"].includes(lowerKey)) {
     e.preventDefault();
-    applyToolRich("bold");
+    if (lowerKey === "k") {
+      hideBubble();
+      openLinkDialog();
+    } else {
+      applyToolRich({ b: "bold", i: "italic", u: "underline" }[lowerKey]);
+    }
     return;
   }
-  if (mod && e.key.toLowerCase() === "k") {
-    e.preventDefault();
+  // P0-4：⌘E 行内代码；⌘⇧S / ⌘⇧X 删除线（按 e.code 判断；Mac 上只认 ⌘，Ctrl+E 是编辑区自带的「到行尾」）
+  if (platformMod && !e.altKey && !e.isComposing && e.keyCode !== 229) {
+    if (!e.shiftKey && (e.code === "KeyE" || e.key.toLowerCase() === "e")) {
+      e.preventDefault();
+      applyToolRich("code");
+      return;
+    }
+    if (e.shiftKey && (e.code === "KeyS" || e.code === "KeyX")) {
+      e.preventDefault();
+      e.stopPropagation(); // 别让全局的 ⌘S 顺手再存一次
+      applyToolRich("strike");
+      return;
+    }
+    // P1-5：⌘⇧H（Windows：Ctrl+Shift+H）主题高亮，再按一次取消
+    if (e.shiftKey && e.code === "KeyH") {
+      e.preventDefault();
+      e.stopPropagation();
+      applyToolRich("highlight");
+      return;
+    }
+  }
+  // P1-7：光标在表格单元格里时 ⌘⇧↑/↓ 移动的是整行（table-tools.js），表格外才是移动整块
+  if (tableRowMoveKey(e)) {
+    closeSlash();
     hideBubble();
-    openLinkDialog();
     return;
   }
-  if (mod && e.key.toLowerCase() === "u") {
+  // P0-5：⌘⇧↑/↓ 移动块、⌘D 复制块、⌘⌥0–9 转换块类型（block-ops.js）；放在斜杠菜单分支之前
+  const blockAct = blockKeyAction(e);
+  if (blockAct) {
     e.preventDefault();
-    applyToolRich("underline");
-    return;
-  }
-  if (mod && e.key.toLowerCase() === "i") {
-    e.preventDefault();
-    applyToolRich("italic");
+    closeSlash();
+    hideBubble();
+    runBlockCommand(blockAct);
     return;
   }
 
@@ -4369,23 +5569,38 @@ function onRichKeydown(e) {
     }
   }
 
+  // P1-1：没有浮层时 Esc 选中光标所在的块（浮条开着时第一次 Esc 先收起浮条），block-select.js
+  if (e.key === "Escape" && !(slash.open && slash.rich) && !linkDialog && blockSelectEsc(e)) return;
+
   const curBlock = (() => {
     const sel = window.getSelection();
     return sel && sel.anchorNode ? blockOf(sel.anchorNode) : null;
   })();
 
-  // Tab / Shift+Tab：表格里跳格、列表项缩进、代码块里插两个空格；别的地方不让焦点跳走
+  // P1-6：⌘A 在代码块里第一次只选中这段代码，再按一次才全选全文（code-tools.js）
+  if (curBlock && curBlock.tagName === "PRE" && codeSelectAll(e, curBlock)) return;
+
+  // Tab / Shift+Tab：表格里跳格、列表项缩进、代码块里缩进 / 减少缩进（选中多行时整体处理）；别的地方不让焦点跳走
   if (e.key === "Tab" && !mod && !e.altKey && !e.isComposing) {
     e.preventDefault();
     const cell = curBlock && curBlock.closest("td, th");
+    // 松散列表（li > p）里光标在段落上：缩进的是整个列表项（P0-2）
+    const tabLi =
+      curBlock && curBlock.tagName === "LI"
+        ? curBlock
+        : curBlock && /^(P|DIV)$/.test(curBlock.tagName) && curBlock.parentElement && curBlock.parentElement.tagName === "LI"
+          ? curBlock.parentElement
+          : null;
     if (cell) {
       moveTableCell(cell, e.shiftKey ? -1 : 1);
-    } else if (curBlock && curBlock.tagName === "LI") {
+    } else if (tabLi) {
       commitHistory();
-      if (e.shiftKey ? outdentListItem(curBlock) : indentListItem(curBlock)) syncFromRich();
-    } else if (curBlock && curBlock.tagName === "PRE" && !e.shiftKey) {
-      document.execCommand("insertText", false, "  ");
-      syncFromRich();
+      if (e.shiftKey ? outdentListItem(tabLi) : indentListItem(tabLi)) {
+        syncFromRich();
+        commitHistory(); // 一次缩进算一步撤销（P0-1）
+      }
+    } else if (curBlock && curBlock.tagName === "PRE") {
+      codeTab(curBlock, e.shiftKey);
     }
     return;
   }
@@ -4401,6 +5616,16 @@ function onRichKeydown(e) {
       curBlock.after(p);
       placeCaretStart(p);
       syncFromRich();
+      return;
+    }
+  }
+
+  // P1-7：单元格里 ↩ 跳到下一行同一列（最后一行就加一行），⇧↩ 不换行只提示（E8：原来界面换行、存下来却是空格）
+  if (e.key === "Enter" && !mod && !e.altKey && !e.isComposing && e.keyCode !== 229) {
+    const cell = curBlock && curBlock.closest("td, th");
+    if (cell) {
+      e.preventDefault();
+      tableEnter(cell, e.shiftKey);
       return;
     }
   }
@@ -4427,16 +5652,6 @@ function styleTree(root) {
   root.querySelectorAll("*").forEach((el) => applyTagStyle(el));
 }
 
-/** 粘进来的内容像不像一段 Markdown */
-function looksLikeMarkdown(text) {
-  const t = String(text || "");
-  if (/!\[[^\]]*\]\([^)\s]+/.test(t)) return true;
-  if (/(^|\n)\s{0,3}#{1,6}\s+\S/.test(t)) return true;
-  if (/(^|\n)\s*```/.test(t)) return true;
-  if (/(^|\n)\s{0,3}[-*+]\s+\S/.test(t) && /(^|\n)\s{0,3}[-*+]\s+\S[\s\S]*(^|\n)\s{0,3}[-*+]\s+\S/.test(t)) return true;
-  return false;
-}
-
 function insertMarkdownBlocks(text) {
   if (!isRich()) {
     insertAtCursor(text.endsWith("\n") ? text : text + "\n");
@@ -4448,22 +5663,12 @@ function insertMarkdownBlocks(text) {
   const nodes = [...box.childNodes].filter((n) => n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.nodeValue.trim()));
   if (!nodes.length) return;
 
+  // 落点统一走 insertionAnchor：光标在列表项、表格、引用里时插到最外层容器后面，
+  // 光标在标题框时用上次在编辑区里的位置（R15）
   const sel = window.getSelection();
-  const block = sel && sel.rangeCount ? blockOf(sel.anchorNode) : null;
-  const target = block && block.isConnected ? block : null;
-  const empty = target && !target.textContent.trim() && !target.querySelector("img");
-
-  if (empty) {
-    target.replaceWith(...nodes);
-  } else if (target) {
-    let ref = target;
-    nodes.forEach((n) => {
-      ref.after(n);
-      ref = n;
-    });
-  } else {
-    nodes.forEach((n) => els.wysiwyg.appendChild(n));
-  }
+  const spot = sel && sel.rangeCount ? insertionAnchor(sel.anchorNode, sel.anchorOffset) : insertionAnchor(null);
+  commitHistory();
+  placeBlocksAt(nodes, spot, { replaceBlank: true });
 
   nodes.forEach((n) => styleTree(n));
   const anchor = nodes[nodes.length - 1];
@@ -4471,24 +5676,42 @@ function insertMarkdownBlocks(text) {
   syncFromRich();
 }
 
-function onRichPaste(e) {
-  const files = [...(e.clipboardData?.files || [])];
-  if (files.length) return;
-  const text = e.clipboardData?.getData("text/plain") || "";
-  if (!text) return;
-  e.preventDefault();
-  if (looksLikeMarkdown(text)) {
-    insertMarkdownBlocks(text);
-    return;
+/* P0-9 粘贴 / P1-2 复制剪切：判断与清洗都在 paste.js，这里只把编辑器的状态和工具递过去。
+ * 懒创建（挂在函数上，不受 const 暂时性死区影响）。 */
+function clipboardApi() {
+  if (!clipboardApi.api) {
+    clipboardApi.api = createClipboard({
+      root: () => els.wysiwyg,
+      source: () => els.mdInput,
+      isRich,
+      images: () => state.images,
+      addImages: (list) => {
+        state.images.push(...list);
+        markImagesDirty();
+      },
+      blockOf,
+      applyTagStyle,
+      styleTree,
+      placeCaretEnd,
+      safeLinkHref,
+      syncFromRich,
+      commitHistory,
+      insertSource: (text) => insertAtCursor(text),
+      toast
+    });
   }
-  document.execCommand("insertHTML", false, escapeHtml(text).replace(/\n/g, "<br>"));
-  syncFromRich();
+  return clipboardApi.api;
+}
+
+function onRichPaste(e) {
+  clipboardApi().onRichPaste(e);
 }
 
 /** 点空白处：在末尾续写（Notion 的行为） */
 function focusRichEnd() {
   const last = els.wysiwyg.lastElementChild;
-  if (last && !last.textContent.trim() && !last.querySelector("img")) {
+  // 只有最后一块本来就是空段落 / 空标题时才复用它（分隔线、空列表不能放光标）
+  if (last && /^(P|H[1-6])$/.test(last.tagName) && !last.textContent.replace(ZWSP_RE, "").trim() && !last.querySelector("img")) {
     els.wysiwyg.focus();
     placeCaretEnd(last);
     return;

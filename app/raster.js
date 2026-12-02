@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — 共享栅格器：一段内联样式的 HTML → PNG / JPEG
+ * 墨川 — 共享栅格器：一段内联样式的 HTML → PNG / JPEG
  *
  * 路线：HTML → XHTML（XMLSerializer）→ <svg><foreignObject> → data: URL → <img> → canvas → Blob
  *

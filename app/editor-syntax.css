@@ -1,0 +1,321 @@
+/*
+ * 墨川 — 编辑区里墨川私有语法的样式
+ *   P1-4 提示框 Callout / P1-5 高亮 / P1-8 待办点击勾选 / P1-9 图注与图片悬停工具条
+ * .wysiwyg 下的规则编辑区和设置页「编辑器语法」的示例共用；浮层（工具条、输入框、类型选择器）挂在 body 下。
+ * 底色、圆角这些「推出去也要一样」的样式在 themes.js（内联样式），这里只放编辑时才有的东西。
+ */
+
+/* ---------------- 提示框：图标 + 标题是伪元素，不进正文、不会被序列化 ---------------- */
+.wysiwyg blockquote[data-callout] {
+  min-height: 1.6em;
+}
+/* 框里最后一段的下边距会把底色撑高（推送时 pipeline 也会去掉） */
+.wysiwyg blockquote[data-callout] > :last-child {
+  margin-bottom: 0 !important;
+}
+.wysiwyg blockquote[data-callout]::before {
+  content: attr(data-callout-label);
+  display: block;
+  width: fit-content;
+  margin: 0 0 4px -4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: rgb(29, 29, 27);
+  user-select: none;
+  -webkit-user-select: none;
+}
+#wysiwyg blockquote[data-callout]::before {
+  cursor: pointer;
+}
+
+/* ---------------- 高亮：底色来自主题内联样式；没上样式时给个兜底 ---------------- */
+.wysiwyg mark {
+  background-color: rgba(35, 131, 226, 0.18);
+  color: inherit;
+}
+
+/* ---------------- 图注：img[title] 镜像到段落的 data-caption，显示成图片下方居中的灰字 ---------------- */
+.wysiwyg p[data-caption]:has(img[title])::after {
+  content: attr(data-caption);
+  display: block;
+  margin: -14px 0 0;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.6;
+  letter-spacing: 0.2px;
+  color: #888888;
+  -webkit-text-fill-color: #888888;
+  white-space: pre-wrap;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ---------------- 待办：方框可以点（点击区在 todo.js 里按位置判断），勾上有对勾 ---------------- */
+.wysiwyg.is-todo-hover {
+  cursor: pointer;
+}
+.wysiwyg li[data-checked]::after {
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.wysiwyg.is-todo-hover li[data-checked]:hover::after {
+  border-color: rgba(55, 53, 47, 0.45);
+}
+.wysiwyg li[data-checked="true"]::after {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M2.6 6.3 5 8.6l4.4-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-size: 10px 10px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* ---------------- 图片悬停工具条（图注 / 替换 / 删除），样式对齐代码块浮层 ---------------- */
+.ink-img-bar {
+  position: fixed;
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  animation: ink-img-fade 0.14s var(--ease, ease-out);
+}
+.ink-img-bar[hidden] {
+  display: none;
+}
+.ink-img-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline, rgba(55, 53, 47, 0.09));
+  border-radius: var(--r-sm, 6px);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: var(--shadow-btn, 0 1px 2px rgba(15, 15, 15, 0.06));
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: var(--sub, #787774);
+  font: 500 12px/1 var(--sans, sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.ink-img-btn:hover {
+  color: var(--ink, #37352f);
+  background: #fff;
+  border-color: var(--hairline-strong, rgba(55, 53, 47, 0.16));
+}
+/* 危险项：平时墨色，悬停或键盘聚焦才变红（UI-67） */
+.ink-img-btn[data-act="remove"]:is(:hover, :focus-visible) {
+  color: var(--danger-ink, #b03b3b);
+}
+.ink-img-btn svg {
+  flex: 0 0 auto;
+  display: block;
+}
+.ink-img-btn[hidden] {
+  display: none;
+}
+.ink-img-btn[data-act="copy"]:hover,
+.ink-img-btn[data-act="cut"]:hover {
+  color: var(--ink, #37352f);
+}
+
+.ink-img-select-mask {
+  position: fixed;
+  z-index: 45;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 2px solid rgba(35, 131, 226, 0.95);
+  border-radius: 4px;
+  background: rgba(35, 131, 226, 0.13);
+  box-shadow: 0 0 0 4px rgba(35, 131, 226, 0.08);
+}
+.ink-img-select-mask[hidden] {
+  display: none;
+}
+.ink-img-select-badge {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--link-ink, #2265a8);
+  font: 600 var(--fs-xs, 11px) / 1.5 var(--sans, sans-serif);
+  letter-spacing: 0.3px;
+  box-shadow: 0 1px 3px rgba(15, 15, 15, 0.12);
+}
+
+.ink-img-caption-pop {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  /* UI-7：浮层外观和菜单同一套（--r-menu / --shadow-menu / hairline） */
+  border: 1px solid var(--hairline, rgba(55, 53, 47, 0.09));
+  border-radius: var(--r-menu, 10px);
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: var(--shadow-menu);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: ink-img-fade 0.14s var(--ease, ease-out);
+}
+.ink-img-caption-pop input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--ink, #37352f);
+  font: 13px/1.6 var(--sans, sans-serif);
+  text-align: center;
+}
+.ink-img-caption-pop input::placeholder {
+  color: var(--faint, #9b9a97);
+}
+.ink-img-caption-hint {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--meta, #6b6a66);
+  white-space: nowrap;
+}
+
+/* ---------------- 提示框类型选择器 ---------------- */
+.callout-pick {
+  position: fixed;
+  z-index: 90;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  padding: 10px;
+  border: 1px solid var(--hairline, rgba(55, 53, 47, 0.09));
+  border-radius: var(--r-menu, 10px);
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: var(--shadow-menu);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  font-family: var(--sans, sans-serif);
+  animation: ink-img-fade 0.14s var(--ease, ease-out);
+}
+.callout-pick-types {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+.callout-pick-type {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 0 5px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm, 6px);
+  background: none;
+  color: var(--sub, #787774);
+  font: 12px/1.3 var(--sans, sans-serif);
+  cursor: pointer;
+}
+.callout-pick-type:hover {
+  background: var(--tint-2, rgba(55, 53, 47, 0.055));
+  color: var(--ink, #37352f);
+}
+.callout-pick-type.is-on {
+  border-color: var(--accent, #2383e2);
+  background: var(--info-bg, rgba(35, 131, 226, 0.08));
+  color: var(--ink, #37352f);
+}
+.callout-pick-emoji {
+  font-size: 17px;
+  line-height: 1.2;
+}
+.callout-pick-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin-top: 10px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline-strong, rgba(55, 53, 47, 0.16));
+  border-radius: var(--r-sm, 6px);
+  background: #fff;
+  transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+/* UI-6：聚焦光晕和其它输入框同一个值 */
+.callout-pick-field:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.callout-pick-field span {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--meta, #6b6a66);
+}
+.callout-pick-field input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--ink, #37352f);
+  font: 13px var(--sans, sans-serif);
+}
+.callout-pick-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.callout-pick-note {
+  font-size: 11px;
+  color: var(--meta, #6b6a66);
+}
+.callout-pick-plain {
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r-sm, 6px);
+  background: none;
+  color: var(--sub, #787774);
+  font: 12px var(--sans, sans-serif);
+  cursor: pointer;
+}
+.callout-pick-plain:hover {
+  background: var(--tint-2, rgba(55, 53, 47, 0.055));
+  color: var(--ink, #37352f);
+}
+
+/* ---------------- 设置页：主题弹窗里的「高亮底色」 ---------------- */
+.te-mark-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--sub, #787774);
+  cursor: pointer;
+}
+.te-color input[type="color"]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@keyframes ink-img-fade {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ink-img-bar,
+  .ink-img-caption-pop,
+  .callout-pick {
+    animation: none;
+  }
+}

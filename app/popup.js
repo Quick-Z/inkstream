@@ -1,20 +1,37 @@
 /**
- * 墨川 inkstream — 工具栏弹窗
+ * 墨川 — 工具栏弹窗
  *
  * 在任意平台帖子上点图标：认页面、一键采集、看进度，
  * 也能把帖子链接粘进来直接采。采集本体在 background 里跑，弹窗关掉也继续。
  *
  * 界面刻意做得薄：卡片只留平台图标和标题，状态都收在按钮和一行提示里。
+ * 两条采集各管各的反馈（UI-44）：采本页的进度在「采集本页」下面，粘链接的进度和结果在粘贴框下面。
+ * 顶上一行是上一次推送的结局（UI-71），编辑器以外也能看到。
  */
 
 import { extractUrl } from "../shared/platforms.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { collectableInfo } from "../shared/collect-core.js";
+import { mountUpdateDot } from "../shared/update-check.js";
+import { summarizeJob, isJobFresh } from "../shared/job.js";
+import { titleOr } from "../shared/text.js";
 import { ENTRIES, ENTRY_ICONS } from "./entries.js";
-import { renderVersionFooter } from "./version.js";
+import { openAppPage } from "./nav.js";
+// UI-36：粘贴校验和素材库共用一份（同一句原因、同一套判断）
+import {
+  pasteIssue,
+  keepUrlOnPaste,
+  setLiveNote,
+  UNSUPPORTED_SITE_HINT,
+  COLLECTING_LABEL,
+  STOPPED_TEXT
+} from "./paste-check.js";
 
 /** 认不出平台时用的普通网页图标 */
 const PAGE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.2 12h17.6"/><path d="M12 3c3.4 4 3.4 14 0 18"/><path d="M12 3c-3.4 4-3.4 14 0 18"/></svg>`;
+
+/** 上一次推送任务存在 chrome.storage.local 的这个键（background.js 的 JOB_KEY） */
+const PUSH_JOB_KEY = "inkstream:job";
 
 const els = {};
 let tab = null;
@@ -25,6 +42,10 @@ let urlJob = null;
 let urlView = "idle"; // idle | running | done | error — 粘贴链接这条线
 let urlJobId = "";
 let lastUrlRecordId = "";
+/** 有新版时是 { latest, ... }，设置齿轮据此决定落到设置页哪一面 */
+let updateInfo = null;
+/** 上一次推送任务（UI-71） */
+let pushJob = null;
 
 document.addEventListener("DOMContentLoaded", init);
 
@@ -32,21 +53,29 @@ async function init() {
   [
     "cur-icon", "cur-title",
     "btn-collect", "progress", "progress-bar", "progress-fill", "progress-label", "btn-cancel",
-    "hint", "btn-settings", "url-input", "btn-collect-url", "paste-note"
+    "hint", "btn-settings", "url-input", "btn-collect-url", "paste-note",
+    "paste-progress", "paste-bar", "paste-fill", "paste-label", "btn-paste-cancel", "push-line"
   ].forEach((id) => {
     els[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = document.getElementById(id);
   });
 
   renderEntries();
-  renderVersionFooter(document.getElementById("ver-foot"), { popup: true });
+  bindBrand();
+  // 有新版时给设置齿轮挂个小红点（只读缓存，不在弹窗里发请求）
+  mountUpdateDot(els.btnSettings)
+    .then((r) => {
+      updateInfo = r && r.hasUpdate ? r : null;
+    })
+    .catch(() => {});
 
   els.btnSettings.addEventListener("click", () => {
-    // from=popup：设置页据此知道自己没有上一页，按钮显示「回到首页」
-    chrome.tabs.create({ url: chrome.runtime.getURL("app/settings.html") + "?from=popup" });
-    window.close();
+    // UI-26：复用已开的设置页。from=popup 只给新开的标签用（设置页据此知道自己没有上一页，按钮显示「回到首页」）；
+    // 齿轮上有红点时直接落到「关于与支持」，那里有下载链接和更新步骤；其余不带 hash，设置页自己决定落在哪一面（C4）
+    openAndClose("settings.html", { query: "from=popup", hash: updateInfo ? "about" : "" });
   });
   els.btnCollect.addEventListener("click", onPrimary);
   els.btnCancel.addEventListener("click", onCancel);
+  els.btnPasteCancel.addEventListener("click", onCancel);
 
   els.btnCollectUrl.addEventListener("click", onCollectUrl);
   els.urlInput.addEventListener("input", () => {
@@ -60,13 +89,8 @@ async function init() {
       onCollectUrl();
     }
   });
-  els.urlInput.addEventListener("paste", (e) => {
-    const text = e.clipboardData ? e.clipboardData.getData("text") : "";
-    const url = extractUrl(text);
-    if (!url) return;
-    // 分享文案里常常夹着一堆话，粘进来时只留链接
-    e.preventDefault();
-    els.urlInput.value = url;
+  // 分享文案里常常夹着一堆话，粘进来时只留链接
+  keepUrlOnPaste(els.urlInput, () => {
     urlView = "idle";
     renderPaste();
     paintPrimary();
@@ -89,6 +113,7 @@ async function init() {
 
   paint();
   renderPaste();
+  initPushLine();
 
   const st = await chrome.runtime.sendMessage({ type: "inkstream:collect-status" }).catch(() => null);
   if (st && st.ok && st.job) {
@@ -98,7 +123,7 @@ async function init() {
         view = "running";
         paintPrimary();
       } else {
-        // 在别的页面/素材库里起的采集，弹窗也跟着显示进度
+        // 在别的页面/素材库里起的采集，弹窗也跟着显示进度（挂在粘贴框下面）
         urlJob = job;
         urlJobId = job.id || "";
         urlView = "running";
@@ -108,13 +133,17 @@ async function init() {
     } else if (job.status === "done" && tab && sameUrl(job.url, tab.url)) {
       view = "done";
       paintPrimary();
-    } else if (job.status === "error" && tab && sameUrl(job.url, tab.url)) {
+    } else if ((job.status === "error" || job.status === "stopped") && tab && sameUrl(job.url, tab.url)) {
       view = "error";
       paintPrimary();
     }
   }
 
   chrome.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === "inkstream:job") {
+      paintPushLine(msg.job || null);
+      return;
+    }
     if (!msg || msg.type !== "inkstream:collect-job" || !msg.job) return;
     job = msg.job;
 
@@ -156,6 +185,34 @@ function cleanTitle(title) {
     .trim();
 }
 
+/**
+ * UI-26：墨川自己的页面先找已开的同类标签，没有才新开；弹窗马上要关，走 chrome.tabs.create（opener:false），
+ * 等跳完再关弹窗
+ */
+async function openAndClose(path, opts = {}) {
+  try {
+    await openAppPage(path, { ...opts, opener: false });
+  } catch (e) {
+    /* 打不开就算了，弹窗照样关 */
+  }
+  window.close();
+}
+
+/** 普通左键点击才接管；中键、⌘ 点击照浏览器的习惯新开 */
+function plainClick(e) {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+}
+
+function bindBrand() {
+  const brand = document.querySelector(".pop-brand");
+  if (!brand) return;
+  brand.addEventListener("click", (e) => {
+    if (!plainClick(e)) return;
+    e.preventDefault();
+    openAndClose("index.html");
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* 当前页面                                                            */
 /* ------------------------------------------------------------------ */
@@ -173,19 +230,19 @@ function paintCard() {
 }
 
 function paintPrimary() {
-  // 粘贴链接那条在跑，进度以它为准
+  // 粘贴链接那条在跑：同一时间只能跑一个采集，「采集本页」只置灰、不改字（UI-44），进度画在粘贴框下面
   if (urlView === "running") {
     els.btnCollect.disabled = true;
-    els.btnCollect.textContent = "采集中…";
-    setProgress(urlJob && urlJob.ratio, (urlJob && urlJob.label) || "处理中");
-    setHint("弹窗可以关，采集会继续在后台跑。");
+    els.btnCollect.textContent = "采集本页";
+    els.progress.classList.add("hidden");
+    setHint("下面的链接还在采，读完再采本页。");
     return;
   }
 
   if (view === "running") {
     els.btnCollect.disabled = true;
-    els.btnCollect.textContent = "采集中…";
-    setProgress(job && job.ratio, (job && job.label) || "处理中");
+    els.btnCollect.textContent = COLLECTING_LABEL;
+    setProgress(topBar(), job && job.ratio, (job && job.label) || "处理中");
     setHint("弹窗可以关，采集会继续在后台跑。");
     return;
   }
@@ -195,14 +252,15 @@ function paintPrimary() {
   if (view === "done" && job) {
     els.btnCollect.disabled = false;
     els.btnCollect.textContent = "查看这条素材";
-    setHint(summaryOf(job));
+    setHint(summaryOf(job), "ok");
     return;
   }
 
   if (view === "error") {
     els.btnCollect.disabled = false;
     els.btnCollect.textContent = "再试一次";
-    setHint((job && (job.error || job.label)) || "没读到内容，再试一次。", "error");
+    if (job && job.status === "stopped") setHint(STOPPED_TEXT);
+    else setHint((job && (job.error || job.label)) || "没读到内容，再试一次。", "error");
     return;
   }
 
@@ -221,30 +279,87 @@ function summaryOf(j) {
 /** 没在跑、也没跑完时，只在不方便采的情况下说一句话 */
 function idleHint() {
   if (!tab) return "没拿到当前页面。";
-  if (/^chrome-extension:/.test(tab.url)) return "当前是墨川的页面，把帖子链接粘在下面。";
-  // 认不出是帖子时不解释原因：按钮本来就是禁用的，多一句反而啰嗦
+  if (/^chrome-extension:/.test(tab.url || "")) return "当前是墨川的页面，把帖子链接粘在下面。";
+  // 按钮变灰时必须说清楚为什么，否则用户分不清是没登录、扩展坏了，还是这类页面本来就不支持
+  if (!(info && info.collectable)) return notCollectableReason(tab.url, info);
   return "";
 }
 
-function setHint(text, kind = "") {
-  const has = !!text;
-  els.hint.textContent = has ? text : "";
-  els.hint.className = "hint" + (has ? "" : " hidden") + (kind ? ` is-${kind}` : "");
+/** 「采集本页」为什么是灰的：按平台和页面类型给一句能照着做的话 */
+function notCollectableReason(rawUrl, found) {
+  const url = String(rawUrl || "");
+  if (!url) return "读不到这个页面的地址，把帖子链接粘在下面也能采。";
+  if (!/^https?:/i.test(url)) return "浏览器自带的页面采不了，打开一条帖子再点，或把链接粘在下面。";
+  const platform = found && found.platform;
+  // UI-91：不支持的站点也要说一句能采什么（文案和 pasteIssue 同一份，见 paste-check.js）
+  if (!platform) return UNSUPPORTED_SITE_HINT;
+
+  let path = "/";
+  try {
+    path = new URL(url).pathname.replace(/\/+$/, "") || "/";
+  } catch (e) {
+    /* 解析不了就按通用说法 */
+  }
+  const name = platform.label;
+  const post = platform.id === "xhs" ? "笔记" : platform.id === "wechat" ? "文章" : "帖子";
+  const tail = `点开一条${post}再采`;
+
+  switch (platform.id) {
+    case "xhs":
+      if (path === "/" || path === "/explore") return `这是小红书首页，${tail}。`;
+      if (/^\/user\/profile\//.test(path)) return `这是小红书博主主页，${tail}。`;
+      if (/^\/search_result/.test(path)) return `这是小红书搜索页，${tail}。`;
+      break;
+    case "wechat":
+      if (/^\/cgi-bin\//.test(path) || path === "/") return "这是公众号后台，采集要打开一篇已发出的文章。";
+      break;
+    case "instagram":
+      if (path === "/") return `这是 Instagram 首页，${tail}。`;
+      if (/^\/explore/.test(path)) return `这是 Instagram 探索页，${tail}。`;
+      if (/^\/[^/]+$/.test(path)) return `这是 Instagram 个人主页，${tail}。`;
+      break;
+    case "x":
+      if (path === "/" || path === "/home") return `这是 X 的首页时间线，${tail}。`;
+      if (/^\/(search|explore)/.test(path)) return `这是 X 的搜索页，${tail}。`;
+      if (/^\/(notifications|messages|i)(\/|$)/.test(path)) return `这个 X 页面里没有单条帖子，${tail}。`;
+      if (/^\/[^/]+$/.test(path)) return `这是 X 个人主页，${tail}。`;
+      break;
+    case "facebook":
+      if (path === "/" || path === "/home.php") return `这是 Facebook 首页动态，${tail}。`;
+      break;
+    default:
+      break;
+  }
+  // 英文平台名两边留空格，和「X 首页」「Instagram 首页」的排版一致
+  const nm = /^[A-Za-z]/.test(name) ? ` ${name} ` : name;
+  return `当前页面不是支持的${nm}${post}页，${tail}。`;
 }
 
-function setProgress(ratio, label) {
-  els.progress.classList.remove("hidden");
+/** UI-86：提示行是 live region，出错时换成 role=alert 立刻播报 */
+function setHint(text, kind = "") {
+  setLiveNote(els.hint, text, kind, "hint");
+}
+
+function topBar() {
+  return { box: els.progress, bar: els.progressBar, fill: els.progressFill, label: els.progressLabel };
+}
+
+function pasteBar() {
+  return { box: els.pasteProgress, bar: els.pasteBar, fill: els.pasteFill, label: els.pasteLabel };
+}
+
+function setProgress(target, ratio, label) {
+  target.box.classList.remove("hidden");
   const pct = Math.round(Math.max(0, Math.min(1, ratio || 0)) * 100);
-  els.progressFill.style.width = `${pct}%`;
-  els.progressFill.classList.toggle("is-live", pct < 100);
-  els.progressBar.setAttribute("aria-valuenow", String(pct));
-  els.progressLabel.textContent = label || "";
+  target.fill.style.width = `${pct}%`;
+  target.fill.classList.toggle("is-live", pct < 100);
+  target.bar.setAttribute("aria-valuenow", String(pct));
+  target.label.textContent = label || "";
 }
 
 async function onPrimary() {
   if (view === "done" && job && job.recordId) {
-    chrome.tabs.create({ url: chrome.runtime.getURL("app/collect.html") + `?id=${encodeURIComponent(job.recordId)}` });
-    window.close();
+    openAndClose("collect.html", { query: { id: job.recordId } });
     return;
   }
   if (!tab || !tab.url) return;
@@ -277,15 +392,15 @@ async function onCancel() {
     urlView = "error";
     if (urlJob) {
       urlJob.status = "stopped";
-      urlJob.label = "已取消";
+      urlJob.label = "已停止";
     }
-    setPasteNote("这次先停了，需要的话再采一次。");
+    setPasteNote(STOPPED_TEXT);
     applyUrlJob();
     return;
   }
 
   view = "error";
-  job = { error: "这次先停了，需要的话再采一次。" };
+  job = { status: "stopped", error: STOPPED_TEXT };
   paintPrimary();
 }
 
@@ -294,30 +409,21 @@ async function onCancel() {
 /* ------------------------------------------------------------------ */
 
 function setPasteNote(text, kind = "") {
-  els.pasteNote.textContent = text || "";
-  els.pasteNote.className = "paste-note" + (text ? "" : " hidden") + (kind ? ` is-${kind}` : "");
-}
-
-/** 这段输入为什么还不能采；能采就返回空串 */
-function pasteIssue(raw) {
-  if (!raw) return "先把帖子的链接粘进来";
-  const url = extractUrl(raw);
-  if (!url) return "没认出链接，粘贴完整的帖子地址试试";
-  const found = collectableInfo(url);
-  if (!found.platform) return "暂时只认公众号、小红书、Instagram、X、Facebook 的帖子链接";
-  if (!found.collectable) return "这个地址不是一条帖子，打开具体那条再复制";
-  return "";
+  setLiveNote(els.pasteNote, text, kind, "paste-note");
 }
 
 function renderPaste() {
   const raw = els.urlInput.value.trim();
 
   if (urlView === "running") {
-    els.btnCollectUrl.textContent = "采集中";
+    els.btnCollectUrl.textContent = COLLECTING_LABEL;
     els.btnCollectUrl.disabled = true;
     els.btnCollectUrl.classList.remove("is-ready");
+    setProgress(pasteBar(), urlJob && urlJob.ratio, (urlJob && urlJob.label) || "处理中");
+    setPasteNote("弹窗可以关，采集会继续在后台跑。");
     return;
   }
+  els.pasteProgress.classList.add("hidden");
 
   if (urlView === "done" && !raw) {
     els.btnCollectUrl.textContent = "查看";
@@ -343,8 +449,7 @@ async function onCollectUrl() {
 
   const raw = els.urlInput.value.trim();
   if (urlView === "done" && !raw && lastUrlRecordId) {
-    chrome.tabs.create({ url: chrome.runtime.getURL("app/collect.html") + `?id=${encodeURIComponent(lastUrlRecordId)}` });
-    window.close();
+    openAndClose("collect.html", { query: { id: lastUrlRecordId } });
     return;
   }
 
@@ -359,7 +464,6 @@ async function onCollectUrl() {
   els.urlInput.value = url;
   urlView = "running";
   urlJob = { status: "running", url, ratio: 0.02, label: "打开页面…" };
-  setPasteNote("");
   applyUrlJob();
 
   const res = await chrome.runtime.sendMessage({ type: "inkstream:collect-start", url }).catch((e) => ({
@@ -370,6 +474,7 @@ async function onCollectUrl() {
   if (!res || !res.ok) {
     urlView = "error";
     urlJob = { ...(urlJob || {}), status: "error", error: (res && res.error) || "没启动起来" };
+    setPasteNote(urlJob.error, "error");
     applyUrlJob();
     return;
   }
@@ -379,17 +484,31 @@ async function onCollectUrl() {
   applyUrlJob();
 }
 
-/** 三个次级入口：素材库 / 长文 / 图文。图标注、名称都来自 entries.js，和首页同一套 */
+/**
+ * 三个次级入口：素材库 / 写长文 / 发图文。图标、名称都来自 entries.js，和首页同一套。
+ * UI-35：弹窗里的长文 / 图文是「新开一篇」（?new=1），名字写成动作，和首页「打开上次那篇」的卡片区分开。
+ * UI-26：素材库复用已开的标签；新开一篇的一定新开（reuse:false）。
+ */
 function renderEntries() {
   const box = document.getElementById("entry-actions");
   if (!box) return;
-  box.innerHTML = ENTRIES.map(
-    (e) => `
-      <a class="pop-entry" href="${e.href}${e.fresh ? "?new=1" : ""}" target="_blank" rel="noreferrer">
+  box.innerHTML = ENTRIES.map((e) => {
+    const label = e.fresh && e.freshLabel ? e.freshLabel : e.label;
+    const title = e.fresh ? ` title="新开一篇"` : "";
+    return `
+      <a class="pop-entry" href="${e.href}${e.fresh ? "?new=1" : ""}" target="_blank" data-key="${e.key}"${title}>
         <span aria-hidden="true">${ENTRY_ICONS[e.key] || ""}</span>
-        <span>${e.label}</span>
-      </a>`
-  ).join("");
+        <span>${label}</span>
+      </a>`;
+  }).join("");
+  box.addEventListener("click", (ev) => {
+    const a = ev.target.closest(".pop-entry");
+    if (!a || !plainClick(ev)) return;
+    const entry = ENTRIES.find((e) => e.key === a.dataset.key);
+    if (!entry) return;
+    ev.preventDefault();
+    openAndClose(entry.href, entry.fresh ? { query: { new: 1 }, reuse: false } : {});
+  });
 }
 
 function applyUrlJob() {
@@ -400,6 +519,7 @@ function applyUrlJob() {
 function onUrlJob(j) {
   if (j.status === "running") {
     urlView = "running";
+    urlJob = j;
   } else if (j.status === "done") {
     urlView = "done";
     lastUrlRecordId = j.recordId || "";
@@ -408,9 +528,116 @@ function onUrlJob(j) {
     if (j.imageCount) bits.push(`${j.imageCount} 张图`);
     if (j.videoCount) bits.push(`${j.videoCount} 个视频`);
     setPasteNote(`已存到素材库${bits.length ? ` · ${bits.join(" · ")}` : ""}${j.updated ? "（更新了原来那条）" : ""}`, "ok");
+  } else if (j.status === "stopped") {
+    urlView = "error";
+    setPasteNote(STOPPED_TEXT);
   } else {
     urlView = "error";
     setPasteNote(j.error || j.label || "没读到内容，再试一次。", "error");
   }
   applyUrlJob();
+}
+
+/* ------------------------------------------------------------------ */
+/* 上一次推送（UI-71）                                                  */
+/* ------------------------------------------------------------------ */
+
+async function initPushLine() {
+  if (!els.pushLine) return;
+  let pj = null;
+  const res = await chrome.runtime.sendMessage({ type: "inkstream:get-job" }).catch(() => null);
+  if (res && res.ok) {
+    pj = res.job || null;
+  } else {
+    // 后台没回（刚被回收、或调试页里）：直接读存储
+    const got = await chrome.storage.local.get(PUSH_JOB_KEY).catch(() => null);
+    pj = (got && got[PUSH_JOB_KEY]) || null;
+  }
+  paintPushLine(pj);
+}
+
+/** 和编辑器同一个口径（shared/job.js 的 isJobFresh）：在跑的、或结束 30 分钟以内的才算 */
+function pushJobFresh(pj) {
+  return !!(pj && Array.isArray(pj.platforms) && pj.platforms.length && isJobFresh(pj));
+}
+
+/** 一句话结局：成功 2 · 失败 1 · 1 个待你去确认（计数为 0 的不写） */
+function pushResultText(sum) {
+  const c = sum.counts;
+  const bits = [];
+  if (sum.stopped) bits.push("已停止");
+  if (c.done) bits.push(`成功 ${c.done}`);
+  if (c.waiting) bits.push(`${c.waiting} 个待你去确认`);
+  if (c.error) bits.push(`失败 ${c.error}`);
+  if (c.stopped && !sum.stopped) bits.push(`中途停下 ${c.stopped}`);
+  return bits.join(" · ") || sum.short || "推送结束";
+}
+
+function paintPushLine(pj) {
+  pushJob = pj;
+  const line = els.pushLine;
+  if (!line) return;
+  if (!pushJobFresh(pj)) {
+    line.classList.add("hidden");
+    line.textContent = "";
+    return;
+  }
+  const sum = summarizeJob(pj);
+  const doc = pj.doc || {};
+  const kind = doc.kind === "photo" ? "photo" : "article";
+  const title = titleOr(doc.title, kind);
+  // 标题太长时只截标题，结局那半句一定看得见
+  let lead;
+  let tail;
+  if (sum.tone === "running") {
+    const c = sum.counts;
+    const finished = c.done + c.waiting + c.error + c.stopped;
+    lead = "正在推送《";
+    tail = `》 · ${finished} / ${c.total || 1}`;
+  } else {
+    lead = "上次推送《";
+    tail = `》：${pushResultText(sum)}`;
+  }
+  const text = `${lead}${title}${tail}`;
+
+  line.textContent = "";
+  line.dataset.tone = sum.tone;
+  line.title = sum.long || text;
+  const dot = document.createElement("span");
+  dot.className = "push-dot";
+  dot.setAttribute("aria-hidden", "true");
+  const span = document.createElement("span");
+  span.className = "push-text";
+  span.setAttribute("aria-label", text);
+  const leadEl = document.createElement("span");
+  leadEl.textContent = lead;
+  const titleEl = document.createElement("span");
+  titleEl.className = "push-title";
+  titleEl.textContent = title;
+  const tailEl = document.createElement("span");
+  tailEl.textContent = tail;
+  span.append(leadEl, titleEl, tailEl);
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "pop-link push-view";
+  btn.textContent = "查看";
+  btn.title = `打开这篇${kind === "photo" ? "图文" : "长文"}，看每个平台的结果`;
+  btn.addEventListener("click", openPushedDoc);
+  line.append(dot, span, btn);
+  line.classList.remove("hidden");
+}
+
+/** 「查看」：打开推送的那一篇（已经开着同一篇的标签就切过去），推送面板会自己接上这次的结果 */
+function openPushedDoc() {
+  const doc = (pushJob && pushJob.doc) || {};
+  const page = doc.kind === "photo" ? "photo.html" : "editor.html";
+  const id = doc.id ? String(doc.id) : "";
+  if (!id) {
+    openAndClose(page);
+    return;
+  }
+  openAndClose(page, {
+    query: { doc: id },
+    match: (url) => url.searchParams.get("doc") === id
+  });
 }

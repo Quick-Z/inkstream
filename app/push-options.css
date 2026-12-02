@@ -1,4 +1,4 @@
-/* 墨川 inkstream — 推送面板里的分平台选项（push-options.js） */
+/* 墨川 — 推送面板里的分平台选项（push-options.js） */
 
 .platform-item.po-has-extra {
   align-items: flex-start;
@@ -26,13 +26,14 @@
   gap: 4px 10px;
   font-size: 11px;
   line-height: 1.5;
-  color: var(--faint);
+  color: var(--meta);
 }
 .po-title-count {
   font-variant-numeric: tabular-nums;
 }
+/* UI-76：标题超长会被截成前 n 字，仍然推得出去 → 琥珀，不是红 */
 .po-title-line.is-over .po-title-count {
-  color: var(--danger);
+  color: var(--warn-ink);
   font-weight: 600;
 }
 .po-title-hint {
@@ -47,17 +48,18 @@
 .po-short.hidden {
   display: none;
 }
+/* UI-6：输入框统一描边 / 圆角 / 内边距 / 聚焦光晕（行内小号，高 32） */
 .po-short-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 30px;
+  height: 32px;
   padding: 0 10px;
   border: 1px solid var(--hairline-strong);
-  border-radius: 8px;
-  background: #ffffff;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
   color: var(--ink);
   font-family: var(--sans);
-  font-size: 12.5px;
+  font-size: var(--fs-base);
   outline: none;
   transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
 }
@@ -65,19 +67,20 @@
   color: var(--faint);
 }
 .po-short-input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(35, 131, 226, 0.12);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .po-short-count {
   flex: 0 0 auto;
   min-width: 38px;
   text-align: right;
   font-size: 11px;
-  color: var(--faint);
+  color: var(--meta);
   font-variant-numeric: tabular-nums;
 }
+/* 短标题也超了：一样会被截断，能推 → 琥珀 */
 .po-short-count.is-over {
-  color: var(--danger);
+  color: var(--warn-ink);
 }
 
 .po-linkmode {
@@ -86,13 +89,16 @@
   align-items: center;
   gap: 6px 10px;
 }
+.po-linkmode[hidden] {
+  display: none;
+}
 .po-linkmode.is-note {
   align-items: baseline;
 }
 .po-link-note {
   font-size: 11px;
   line-height: 1.6;
-  color: var(--faint);
+  color: var(--meta);
 }
 .po-label {
   font-size: 11px;
@@ -113,10 +119,30 @@
 .po-drain {
   font-size: 11px;
   line-height: 1.55;
-  color: var(--faint);
+  color: var(--meta);
 }
+.po-drain[hidden] {
+  display: none;
+}
+/* 只提示、不拦截 → 琥珀字（--warn 本身只做底色 / 圆点，当字色对比不够） */
 .po-drain.has-hits {
-  color: var(--warn);
+  color: var(--warn-ink);
+}
+.po-drain-hits {
+  margin-top: 2px;
+}
+.po-drain-hits summary {
+  cursor: pointer;
+  color: var(--sub);
+}
+.po-drain-hits summary:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.po-drain-hits ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  color: var(--sub);
 }
 
 /* 预览弹窗：盖在推送面板上面 */
@@ -125,6 +151,14 @@
 }
 .modal.po-preview {
   width: min(720px, 100%);
+}
+/* openModal 的正文壳不滚动，交给里面的 .po-preview-scroll */
+.modal.po-preview .push-dialog-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
 }
 .po-preview-scroll {
   flex: 1 1 auto;
@@ -137,7 +171,7 @@
   margin: 0 auto;
   padding: 18px 20px 28px;
   border: 1px solid var(--hairline);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   background: #ffffff;
 }
 .po-preview-title {

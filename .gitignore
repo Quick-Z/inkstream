@@ -9,6 +9,10 @@ _metadata/
 # Agent 工作区记忆，只在本地保留
 .workbuddy/
 
+# 本地工作笔记：审计报告、PRD、测试清单、交接文档、开发用沙箱脚本，只在本机保留（见 notes/README.md）
+# 对外的说明只放根目录的 README / CHANGELOG / STATUS / THEMES 和 docs/（README 配图、UI 规范）
+notes/
+
 # 编辑器
 .vscode/
 .idea/

@@ -1,0 +1,683 @@
+/*
+ * 墨川 — 深色外壳（U20）
+ *
+ * 只做外壳：主页、侧栏、顶栏、设置页、弹窗、素材库、图文编辑器外框跟随系统 prefers-color-scheme。
+ * 长文编辑卡、所有预览（公众号 / 小红书 / 版本 / 推送预览）、卡片和封面画布、贴在编辑区上的浮层
+ * 一律保持浅色纸面——它们是公众号所见即所得，深色下看到的必须和推出去的一样。
+ *
+ * 做法：
+ *   1. :root 换成深色变量；另加几组外壳专用变量（--surface* / --tint-* / --primary-* / --*-ink）。
+ *   2. 「浅色纸面」列表（PAPER）把全部变量重置回浅色值，并设 color-scheme: light；
+ *      下面所有覆盖都只用变量，所以落在纸面里的同名组件（按钮、菜单等）自动回到浅色。
+ *      引用别的变量的复合变量（如 --focus-ring）在 :root 就算好了值，PAPER 里也要再写一遍。
+ *   3. 原 CSS 里写死的白底 / 深色字逐条在这里改成变量；不改原文件，删掉本文件即回到纯浅色。
+ *
+ * 新加页面要支持深色：在 <head> 最后 link 本文件；新加「纸面」类组件：加进 PAPER 列表。
+ */
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ink: #e3e2de;
+    --ink-soft: #d5d4d0;
+    --sub: #a19f9a;
+    --faint: #7b7a76;
+    --paper: #2a2a29;
+    --canvas: #191918;
+    --accent: #4a9be8;
+    --ok: #3fb39f;
+    --warn: #d9a650;
+    --danger: #ef7474;
+    --glass: #212120;
+    --glass-strong: #252524;
+    --glass-line: rgba(255, 255, 255, 0.075);
+    --hairline: rgba(255, 255, 255, 0.085);
+    --hairline-strong: rgba(255, 255, 255, 0.15);
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32), 0 10px 24px -18px rgba(0, 0, 0, 0.7);
+    --shadow-pop: 0 24px 60px -24px rgba(0, 0, 0, 0.8), 0 2px 6px rgba(0, 0, 0, 0.35);
+    --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.4);
+    /* popup.css 自己的两条线 */
+    --line: rgba(255, 255, 255, 0.085);
+    --line-strong: rgba(255, 255, 255, 0.16);
+
+    /* 外壳专用：原来写死的白底 → 三层表面 */
+    --surface: #212120;
+    --surface-2: #2a2a29;
+    --surface-3: #333331;
+    /* 原来的 rgba(55,53,47,.03~.1) 底色：深色下换成白色薄层 */
+    --tint-1: rgba(255, 255, 255, 0.04);
+    --tint-2: rgba(255, 255, 255, 0.065);
+    --tint-3: rgba(255, 255, 255, 0.1);
+    /* 主按钮：浅色下是墨底白字，深色下反过来 */
+    --primary-bg: #e3e2de;
+    --primary-bg-hover: #f4f3ef;
+    --primary-line: transparent;
+    --primary-fg: #1c1c1b;
+    --on-ink: #1c1c1b;
+    /* 提示文字：原来的深棕 / 深红 / 深绿在深底上看不清 */
+    --warn-ink: #e2b360;
+    --danger-ink: #f28b8b;
+    --ok-ink: #5cc6b1;
+    --link-ink: #7ab3ee;
+    /* 统一规范新增变量的深色值（浅色默认值在 app.css / popup.css 的 :root） */
+    --meta: #9a9893;
+    --warn-bg: rgba(226, 179, 96, 0.12);
+    --danger-bg: rgba(242, 139, 139, 0.12);
+    --ok-bg: rgba(92, 198, 177, 0.12);
+    --info-bg: rgba(74, 155, 232, 0.14);
+    --warn-line: rgba(226, 179, 96, 0.34);
+    --danger-line: rgba(242, 139, 139, 0.34);
+    --shadow-menu: 0 12px 32px -12px rgba(0, 0, 0, 0.7), 0 2px 6px rgba(0, 0, 0, 0.35);
+    --scroll-thumb: rgba(255, 255, 255, 0.18);
+    --scroll-thumb-hover: rgba(255, 255, 255, 0.3);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 1. 浅色纸面（PAPER）                                                 */
+  /* ------------------------------------------------------------------ */
+  :where(
+      /* 长文编辑卡（含标题、工具条、查找条、大纲、块手柄）与右侧预览 */
+      .editor-card,
+      .preview-card,
+      .wysiwyg,
+      .paper,
+      /* 设置页：主题预览纸、语法示意 */
+      .te-paper,
+      .syntax-inline,
+      .syntax-slash-demo,
+      /* 历史版本、推送前预览 */
+      .ver-scroll,
+      .po-preview-article,
+      /* 贴在编辑区上的浮层 */
+      .theme-menu,
+      .slash-menu,
+      .slash-preview,
+      .link-pill,
+      .link-pop,
+      .ink-code-bar,
+      .ink-code-menu,
+      .ink-table-handle,
+      .ink-table-menu,
+      .ink-img-bar,
+      .ink-img-caption-pop,
+      .callout-pick,
+      .bg-ghost,
+      /* 卡片、拆卡、封面画布 */
+      .card-stage,
+      .split-page-imgwrap,
+      .cover-cover-wrap,
+      .cover-head-wrap
+    ) {
+    color-scheme: light;
+    --ink: #37352f;
+    --ink-soft: #37352f;
+    --sub: #787774;
+    --faint: #9b9a97;
+    --paper: #ffffff;
+    --canvas: #f7f7f5;
+    --accent: #2383e2;
+    /* 复合变量在 :root 已按深色 --accent 算好再继承下来，纸面里要重写一次才会用回浅色蓝 */
+    --focus-ring: 2px solid var(--accent);
+    --ok: #0f7b6c;
+    --warn: #cb912f;
+    --danger: #eb5757;
+    --glass: #ffffff;
+    --glass-strong: #ffffff;
+    --glass-line: rgba(55, 53, 47, 0.09);
+    --hairline: rgba(55, 53, 47, 0.09);
+    --hairline-strong: rgba(55, 53, 47, 0.16);
+    --shadow-card: 0 1px 2px rgba(15, 15, 15, 0.04), 0 10px 24px -18px rgba(15, 15, 15, 0.2);
+    --shadow-pop: 0 24px 60px -24px rgba(15, 15, 15, 0.28), 0 2px 6px rgba(15, 15, 15, 0.04);
+    --shadow-btn: 0 1px 2px rgba(15, 15, 15, 0.06);
+    --line: rgba(55, 53, 47, 0.09);
+    --line-strong: rgba(55, 53, 47, 0.16);
+    --surface: #ffffff;
+    --surface-2: #ffffff;
+    --surface-3: #ffffff;
+    --tint-1: rgba(55, 53, 47, 0.035);
+    --tint-2: rgba(55, 53, 47, 0.055);
+    --tint-3: rgba(55, 53, 47, 0.08);
+    --primary-bg: rgb(55, 53, 47);
+    --primary-bg-hover: rgb(47, 45, 41);
+    --primary-line: rgba(0, 0, 0, 0.5);
+    --primary-fg: #ffffff;
+    --on-ink: #ffffff;
+    --warn-ink: #8a5d0f;
+    --danger-ink: #b03b3b;
+    --ok-ink: #0f7b6c;
+    --link-ink: #2265a8;
+    --meta: #6b6a66;
+    --warn-bg: rgba(203, 145, 47, 0.1);
+    --danger-bg: rgba(235, 87, 87, 0.08);
+    --ok-bg: rgba(15, 123, 108, 0.08);
+    --info-bg: rgba(35, 131, 226, 0.08);
+    --warn-line: rgba(203, 145, 47, 0.32);
+    --danger-line: rgba(235, 87, 87, 0.3);
+    --shadow-menu: 0 12px 32px -12px rgba(15, 15, 15, 0.24), 0 2px 6px rgba(15, 15, 15, 0.06);
+    --scroll-thumb: rgba(55, 53, 47, 0.32);
+    --scroll-thumb-hover: rgba(55, 53, 47, 0.5);
+    color: var(--ink);
+  }
+  /* 原来是透明底、靠外层白卡托着的纸面，深色下自己补一层底 */
+  .ver-scroll {
+    background: var(--paper);
+  }
+  .split-page-imgwrap,
+  .cover-cover-wrap,
+  .cover-head-wrap {
+    background-color: var(--canvas);
+  }
+
+  /* 滚动条 */
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--scroll-thumb);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scroll-thumb-hover);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 2. app.css：顶栏、按钮、卡片、侧栏、弹窗                              */
+  /* ------------------------------------------------------------------ */
+  .topbar {
+    background: var(--surface);
+  }
+  .meta-dot {
+    color: rgba(255, 255, 255, 0.22);
+  }
+  .btn {
+    background: var(--surface-2);
+  }
+  .btn:hover {
+    background: var(--surface-3);
+  }
+  .btn.primary {
+    background: var(--primary-bg);
+    border-color: var(--primary-line);
+    color: var(--primary-fg);
+  }
+  .btn.primary:hover {
+    background: var(--primary-bg-hover);
+  }
+  /* .btn.danger / .solid、导入菜单、.icon-btn 悬停在 app.css 里已经全走变量，这里不用再覆盖 */
+  .card {
+    background: var(--surface);
+  }
+  /* .card 被上面改过，侧栏原本的透明底要重新声明一次 */
+  .sidebar,
+  .photo-sidebar {
+    background: transparent;
+  }
+  .article-item:hover {
+    background: var(--tint-1);
+  }
+  .article-item-thumb {
+    background: var(--tint-2);
+  }
+  .modal-mask {
+    background: rgba(0, 0, 0, 0.5);
+  }
+  /* 设置页开弹窗时滚动条槽的颜色，跟深色遮罩一致（浅色值在 app.css） */
+  html:has(> body.settings-page.modal-open) {
+    background: color-mix(in srgb, var(--canvas) 50%, #000);
+  }
+  .modal {
+    background: var(--surface);
+  }
+  .platform-item:hover {
+    background: var(--tint-1);
+  }
+  .platform-item.checked {
+    background: var(--tint-2);
+  }
+  .platform-avatar {
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+  /* 撤销条（versions.css）和页面提示同一种深色外观（UI-87）。
+     素材库、设置页的 versions.css 是 delete-undo.js 运行时挂在本文件之后的，撤销条多加一级 html 才压得过 */
+  .toast,
+  html .undo-toast,
+  .job-fab {
+    background: rgba(58, 57, 54, 0.97);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  /* 专注模式顶栏的选项：原来的墨色薄底在深色下看不出悬停（UI-87） */
+  .ink-focus-opt:hover {
+    background: var(--tint-2);
+  }
+
+  /* 设置页 */
+  .settings-nav {
+    background: var(--surface);
+  }
+  .settings-nav-item:hover {
+    background: var(--tint-1);
+  }
+  .settings-nav-item.active {
+    background: var(--tint-3);
+  }
+  .option-card {
+    background: var(--tint-1);
+  }
+  .option-card:hover {
+    background: var(--tint-2);
+  }
+  .option-card:has(input:checked) {
+    background: var(--tint-3);
+    border-color: var(--hairline-strong);
+  }
+  /* .option-badge / .option-badge-default 在 app.css 里走变量；这里原来单类覆盖了底色，把「默认」的墨底盖成了 1.27:1（UI-84） */
+  .option-desc code,
+  .settings-note code,
+  .about-steps code,
+  .about-sec-text code {
+    background: var(--tint-2);
+  }
+  .option-sample {
+    color: var(--sub);
+    background: var(--tint-2);
+  }
+  .syntax-code {
+    background: var(--tint-2);
+    color: var(--ink);
+  }
+  .syntax-kbd {
+    background: var(--surface-2);
+  }
+  .plat-row li {
+    background: var(--surface-2);
+  }
+  .about-links a,
+  .theme-author-note a,
+  .about-version-line a,
+  .about-account-more a {
+    border-bottom-color: var(--hairline-strong);
+  }
+  /* 「有新版」的墨红在深色底上要提亮一点 */
+  .ver-foot-link.is-new,
+  .about-update.is-new {
+    color: #e0916f;
+  }
+  .ver-foot-link.is-new:hover {
+    color: #f0a582;
+  }
+  .about-check {
+    border-bottom-color: var(--hairline-strong);
+  }
+  /* 小红点在深色底上提亮一点，才不至于糊成黑点 */
+  .has-update-dot::after {
+    background: #e26450;
+  }
+  .theme-row {
+    background: var(--tint-1);
+  }
+  .theme-row:hover {
+    background: var(--tint-2);
+  }
+  .theme-row.is-default,
+  .theme-row.editing {
+    background: var(--surface-2);
+    border-color: var(--hairline-strong);
+  }
+  .te-color {
+    background: var(--surface-2);
+  }
+  /* 复选框、滑块的颜色统一由 app.css 的全局 accent-color 管（UI-5），这里不再改成墨色 */
+  .te-segment {
+    background: var(--tint-2);
+  }
+  .te-segment button.active {
+    background: var(--surface-3);
+  }
+  .te-preview {
+    background: var(--tint-1);
+  }
+  .account-card {
+    background: var(--tint-1);
+  }
+  .account-card:hover {
+    background: var(--tint-2);
+  }
+  .account-open:hover {
+    background: var(--tint-2);
+  }
+  .cleanup-total {
+    background: var(--tint-1);
+  }
+  .cleanup-row {
+    background: var(--tint-1);
+  }
+  .cleanup-row:hover {
+    background: var(--tint-2);
+  }
+  .cleanup-icon {
+    background: var(--tint-2);
+  }
+
+  /* settings-plus.css / settings-data.css */
+  .ti-error {
+    color: var(--danger-ink);
+  }
+  .ti-swatch i {
+    border-color: var(--hairline-strong);
+  }
+  .backup-block {
+    background: var(--tint-1);
+  }
+  .backup-block:hover {
+    background: var(--tint-2);
+  }
+  .backup-modal-body .cleanup-warn {
+    color: var(--warn-ink);
+  }
+  .cleanup-backup {
+    background: var(--tint-1);
+  }
+  .cleanup-backup[data-stale="1"] {
+    background: rgba(217, 166, 80, 0.1);
+    color: var(--warn-ink);
+  }
+  .backup-video-hint[data-level="warn"] {
+    color: var(--warn-ink);
+  }
+  .backup-video-hint[data-level="over"] {
+    color: var(--danger-ink);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 3. 推送面板（push-result.css / push-options.css）                     */
+  /* ------------------------------------------------------------------ */
+  .push-result-block,
+  .push-last,
+  .push-history-item {
+    background: var(--tint-1);
+  }
+  .platform-note.is-waiting,
+  .push-result-note.is-warn,
+  .push-foreign,
+  .po-login {
+    color: var(--warn-ink);
+  }
+  .push-stop-btn {
+    color: var(--danger-ink);
+  }
+  .po-short-input,
+  .pc-short-input {
+    background: var(--surface-2);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 4. 历史版本 / 最近删除（versions.css）                                 */
+  /* ------------------------------------------------------------------ */
+  .article-del.article-hist:hover,
+  .trash-entry:hover,
+  .trash-entry:focus-visible,
+  .save-state-link:hover,
+  .save-state-link:focus-visible,
+  .ver-item:hover,
+  .ver-name:hover:not(:disabled),
+  .ver-star:hover:not(:disabled) {
+    background: var(--tint-2);
+  }
+  .trash-item:hover {
+    background: var(--tint-1);
+  }
+  .trash-item-thumb {
+    background: var(--tint-2);
+  }
+  .trash-item .btn.tiny.trash-purge:hover {
+    color: var(--danger-ink);
+  }
+  .ver-list {
+    background: var(--tint-1);
+  }
+  .ver-name:focus {
+    background: var(--surface-2);
+  }
+  .ink-keys-mask {
+    background: rgba(0, 0, 0, 0.5);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 5. 出卡片 / 拆卡 / 做封面 弹窗外框（画布本身在 PAPER 里）                */
+  /* ------------------------------------------------------------------ */
+  .card-warn,
+  .card-drain-kind,
+  .split-drain-line,
+  .cover-warn {
+    color: var(--warn-ink);
+  }
+  .card-input,
+  .cover-input,
+  .cover-select,
+  .cover-color-input {
+    background: var(--surface-2);
+  }
+  /* 分段控件（.seg / .card-seg / .cover-seg / .mode-switch / .te-segment）的深色选中块：
+     surface-3 落在 tint-2 轨道上几乎看不出来，统一加一圈描边（UI-3） */
+  .seg > :is(.active, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]),
+  .mode-switch button.active,
+  .te-segment button.active,
+  .card-seg button.active {
+    background: var(--tint-3);
+    box-shadow: 0 0 0 1px var(--hairline-strong), var(--shadow-btn);
+  }
+  .card-drain-ctx mark {
+    color: #1c1c1b;
+  }
+  .split-limit {
+    background: var(--tint-1);
+  }
+  .split-foot-note.is-blocked {
+    color: var(--danger-ink);
+  }
+  .split-drain-ok {
+    color: var(--ok-ink);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 6. 主页（home.css）                                                  */
+  /* ------------------------------------------------------------------ */
+  .entry,
+  .recent {
+    background: var(--surface);
+  }
+  .entry:hover {
+    border-color: var(--hairline-strong);
+  }
+  .recent-item:hover {
+    background: var(--tint-1);
+  }
+  .recent-thumb {
+    background: var(--tint-2);
+  }
+  .recent-src[data-src="collect"] {
+    background: rgba(74, 155, 232, 0.16);
+    color: var(--link-ink);
+  }
+  .recent-src[data-src="local"] {
+    background: rgba(217, 166, 80, 0.16);
+    color: var(--warn-ink);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 7. 素材库（collect.css / collect-plus.css）                           */
+  /* ------------------------------------------------------------------ */
+  .grab-box,
+  .shelf-list,
+  .detail {
+    background: var(--surface);
+  }
+  .filter-trigger {
+    background: var(--surface-2);
+  }
+  .filter-trigger.is-filtered {
+    color: var(--on-ink);
+  }
+  .filter-trigger.is-filtered:hover {
+    background: var(--primary-bg-hover);
+    border-color: var(--primary-bg-hover);
+    color: var(--on-ink);
+  }
+  .filter-trigger.is-filtered .filter-trigger-count {
+    color: rgba(0, 0, 0, 0.55);
+  }
+  .filter-menu {
+    background: var(--surface-2);
+  }
+  /* 当前平台只靠右侧 accent 勾标出，和浅色一致（UI-67） */
+  .filter-option:hover {
+    background: var(--tint-2);
+  }
+  .filter-option:focus-visible {
+    background: var(--tint-3);
+  }
+  .shelf-item:hover {
+    background: var(--tint-1);
+  }
+  .shelf-thumb,
+  .badge.has-ico {
+    background: var(--tint-2);
+  }
+  .src-bar {
+    background: var(--tint-1);
+  }
+  .src-act:hover {
+    background: var(--tint-3);
+  }
+  .btn-danger:hover {
+    background: rgba(239, 116, 116, 0.1);
+  }
+  /* 素材库详情三个动作：深色下也用浅色浮层，主操作只比其余略深一点 */
+  .detail-actions .btn:hover {
+    background: var(--tint-2);
+    color: var(--ink);
+  }
+  .detail-actions .btn:active {
+    background: var(--tint-3);
+  }
+  .detail-actions .btn.primary {
+    background: var(--tint-2);
+    color: var(--ink);
+  }
+  .detail-actions .btn.primary:hover {
+    background: var(--tint-3);
+  }
+  .detail-actions .btn.primary:active {
+    background: var(--tint-3);
+  }
+  /* 编辑器按钮组：深色下不铺底色，靠描边和分隔线成组 */
+  .detail-actions .detail-editor-group {
+    background: transparent;
+  }
+  .detail-actions .detail-editor-group .btn {
+    background: transparent;
+    border-color: var(--hairline);
+    color: var(--sub);
+  }
+  .detail-actions .detail-editor-group .btn:hover {
+    background: var(--tint-2);
+    border-color: var(--hairline);
+    color: var(--ink);
+  }
+  .detail-actions .detail-editor-group .btn:active {
+    background: var(--tint-3);
+  }
+  /* 默认那枚（转成长文）和浅色一样只压深字色，不铺底色，否则像分段控件的选中项（UI-87） */
+  .detail-actions .detail-editor-group .btn.primary {
+    background: transparent;
+    border-color: var(--hairline);
+    color: var(--ink);
+  }
+  .detail-actions .detail-editor-group .btn.primary:hover {
+    background: var(--tint-3);
+  }
+  .detail-actions .detail-editor-group .btn.primary:active {
+    background: var(--tint-3);
+  }
+  .detail-actions .btn.btn-danger {
+    color: var(--faint);
+  }
+  .detail-actions .btn.btn-danger:hover {
+    background: var(--danger-bg);
+    color: var(--danger-ink);
+  }
+  .detail-actions .btn.btn-danger:active {
+    background: var(--danger-bg);
+    color: var(--danger-ink);
+  }
+  .detail-note {
+    color: var(--warn-ink);
+  }
+  .detail-body img,
+  .detail-body pre,
+  .detail-body code,
+  .video-blank {
+    background: var(--tint-2);
+  }
+  .gallery-tile {
+    background: var(--tint-2);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+  }
+  .video-stage video,
+  .video-stage img {
+    background: var(--tint-2);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+  }
+  .gallery-grid::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+  }
+  .gallery-grid::-webkit-scrollbar-thumb:hover {
+    background: var(--scroll-thumb-hover);
+  }
+  .cp-search {
+    background: var(--tint-1);
+  }
+  .cp-search:focus-within {
+    background: var(--surface-2);
+  }
+
+  /* 采集进度条（progress.css，素材库和工具栏弹窗共用） */
+  .ink-bar {
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 8. 图文编辑器外框（photo.css / photo-plus.css）；右侧小红书预览在 PAPER 里 */
+  /* ------------------------------------------------------------------ */
+  .image-tile {
+    background: var(--surface-2);
+  }
+  .tile-btn {
+    border-color: rgba(255, 255, 255, 0.12);
+    background: rgba(36, 36, 35, 0.92);
+  }
+  .tile-btn:hover {
+    background: var(--surface-3);
+  }
+  .image-add {
+    background: var(--tint-1);
+  }
+  .field-input,
+  .field-textarea {
+    background: var(--surface-2);
+  }
+  .pc-clip-dot {
+    color: rgba(255, 255, 255, 0.22);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 9. 工具栏弹窗（popup.css）                                            */
+  /* ------------------------------------------------------------------ */
+  .pop-brand:hover,
+  .pop-icon:hover,
+  .pop-entry:hover {
+    background: var(--tint-2);
+  }
+  .pop-brand:active,
+  .pop-entry:active {
+    background: var(--tint-3);
+  }
+  /* 底色、主按钮、禁用态、提示字色在 popup.css 里都已走变量（UI-1 / UI-4），这里不再逐条覆盖 */
+}

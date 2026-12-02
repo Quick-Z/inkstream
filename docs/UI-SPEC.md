@@ -1,0 +1,91 @@
+# 墨川 UI 统一规范
+
+> 新加页面、弹窗、菜单、提示前先看这一页；不在这里的写法，先补规范再写代码。
+
+## 1. 设计变量（app.css `:root`，popup.css 抄一份，深色值在 dark.css）
+
+| 变量 | 浅色 | 用途 |
+|---|---|---|
+| `--ink` / `--sub` | #37352f / #787774 | 正文 / 次要说明 |
+| `--meta` | #6b6a66 | 信息型灰字：日期、计数、平台说明、按钮置灰原因（≥4.5:1） |
+| `--faint` | #9b9a97 | 只用于占位符、禁用态、纯装饰；不要用在需要读的字上 |
+| `--warn-ink` / `--danger-ink` / `--ok-ink` / `--link-ink` | #8a5d0f / #b03b3b / #0f7b6c / #2265a8 | 语义色**文字** |
+| `--warn` / `--danger` / `--ok` / `--accent` | — | 语义色**底色、描边、圆点**，不当字色 |
+| `--warn-bg` / `--danger-bg` / `--ok-bg` / `--info-bg` | 浅色薄底 | 提示条、软按钮底 |
+| `--warn-line` / `--danger-line` | — | 提示条描边 |
+| `--surface(-2/-3)` / `--tint-1..3` | 白 / 3.5%–8% 墨 | 外壳表面、悬停 / 选中薄层 |
+| `--primary-bg` / `--primary-fg` | 墨 / 白 | 主按钮（深色下反过来） |
+| `--focus-ring` / `--focus-offset` | 2px solid accent / 2px | 所有可聚焦元素的 `:focus-visible` |
+| `--r-xs` 4 · `--r-sm` 6 · `--r-md` 10 · `--r-menu` 10 · `--r-lg` 14 · `--r-xl` 16 · `--r-pill` 999 | | 圆角只用这几档 |
+| `--shadow-btn` / `--shadow-card` / `--shadow-menu` / `--shadow-pop` | | 按钮 / 卡片 / 菜单浮层 / 弹窗 |
+| `--fs-xs` 11 · `--fs-sm` 12 · `--fs-base` 13 · `--fs-md` 14 · `--fs-lg` 16 · `--fs-xl` 20 | | 字号阶梯，中文最小 11px |
+
+颜色语义：蓝 = 进行中、链接、焦点；黄 = 需要你处理、会被截断但能推；红 = 失败、推不出去、必须处理；绿 = 完成；灰 = 已停止。
+
+## 2. 基础组件（app.css）
+
+- 按钮：`.btn`（次要，白底描边）· `.btn.primary`（每个视图最多一个，墨色实心只用在这里）· `.btn.tiny`（行内）· `.btn.danger`（页面上的危险触发：浅红底 + `--danger-ink`）· `.btn.danger.solid`（只用于弹窗里不可撤销的最终确认）· `.icon-btn`。
+  禁用：`--tint-2` 底 + `--faint` 字 + 无投影 + `not-allowed`，不再用 opacity。
+- 弹窗：`.modal-mask > .modal.size-s|m|l|xl`（440 / 640 / 940 / 1040）→ `.modal-head`（19px 宋体 h2 + 可选说明 p，右上角 SVG ×）· `.modal-body` · `.modal-foot`（左：说明或批量危险操作，可空；右：`.modal-actions`，`margin-left:auto`，次要在左、主要在最右）。
+- 分段 / 单选：`.seg`（灰轨白块），选中用 `.active` 或 `[aria-pressed="true"]` / `[aria-checked="true"]`。开关的开启态用蓝色浅底；墨色实心只给主按钮（素材库筛选是记录在案的例外）。
+- 输入：`.input` / `.input-lg`；`type=search` 隐藏原生 ×。复选框、单选统一 `accent-color: var(--accent)`。
+- 标签：`.tag`（灰底小签）· `.tag-solid`（墨色实心，只给「默认」这类状态）· `.eyebrow`（分组小标题）· `.list-head`（侧栏 / 列表头）。
+- 菜单：`.menu`（`--r-menu`、`--shadow-menu`、hairline 描边）· `.menu-item`（32px / 14px，悬停 `--tint-2`）· 当前项右侧 14px accent 色 SVG 勾（`.menu-check`）· `.menu-item.danger` 默认墨色、悬停或键盘选中时 `--danger-ink` · `.menu-sep` · `.menu-label` · `.menu-kbd`。
+- Toast：`#toast.toast`（`.is-error` / `.is-success`，`.toast-close`，`.toast-action`）；撤销条和普通提示上下堆叠，不互相覆盖。
+- 热区：高频小图标按钮视觉尺寸不变，用 `::after` 把可点区域扩到 28px。
+
+## 3. 公共脚本
+
+每个模块文件头都有完整的 JSDoc，用之前先读源码。
+
+| 模块 | 接口 | 用途 |
+|---|---|---|
+| `app/push-dialog.js` | `openModal({title,text,body,buttons,size,className,dirty,initialFocus,…})` → `Promise<id\|null>`；`openPushDialog` 保留为同义；`bindBackdropClose(mask, close, {guard, minOpenMs})`（mousedown 和 click 都落在遮罩上才关）；`confirmDiscard()`；`CLOSE_ICON_SVG`；`lockPageScroll()`；`modalOpen(except)`；`overlayOpen()` | 所有动态弹窗、遮罩关闭、放弃修改确认。注意推送面板 `#push-modal` 本身就是 `.modal-mask`：处理 ⌘Enter / ⌘S 时用 `modalOpen(els.pushModal)`，其余页面快捷键用 `modalOpen()` |
+| `app/delete-undo.js` | `toast` / `pageToast(text, msOrOpts)`，opts = `{tone:'info'\|'success'\|'error', ms, action:{label,onClick}}`（时长按字数算，error ≥8 秒带 ×，有队列）；`showUndoToast`；`confirmDialog`（最终确认用 `.btn.danger.solid`） | 全站唯一的提示与删除确认 |
+| `app/menu-keys.js` | `attachMenuKeys(menu, {itemSelector, onClose, returnFocus, focusFirst, loop})` → `detach()`；`menuItems(menu)` | 下拉菜单键盘：↑↓ / Home / End / Enter / Esc / Tab |
+| `app/leave-guard.js` | `initLeaveGuards({isDirty, flush, saveNow, brandLink, prompt})`；`navigateAfterFlush(href, {isDirty, flush})` | 关页、切后台、点品牌前先存；有未存改动时询问 |
+| `app/save-state.js` | `paintSaveState(el, state, text?, opts)`；`SAVE_STATE_TEXT`；`inferSaveState(text)` | 保存状态文字 + `data-state` + title，两个编辑器共用；窄屏圆点规则在 app.css |
+| `app/sidebar-drawer.js` | `initSidebarDrawer({workspace, sidebar, toggle, breakpoint=1080})` | ≤1080 时侧栏变不透明抽屉：遮罩、Esc 关闭、焦点还给开关 |
+| `app/keys.js` | `platformKey(text)`、`platformKeysIn(text)`、`keyFor(mac, win)`、`keyLabel(name)`、`isMac`、`isModKey(e)` | 快捷键记法（⌘ / Ctrl、Esc、Enter） |
+| `app/block-labels.js` | `KIND_LABEL`、`kindLabel(kind)`、`kindAliases(kind)`、`BLOCK_ACTION_LABEL` | 块类型和块操作的统一叫法（分隔线、创建副本…） |
+| `app/nav.js` | `openAppPage(path, {reuse, query, hash, opener})`；`appPageUrl(path, {query, hash})` | 墨川内部页面复用已开的同类标签，外链才新开 |
+| `app/page-switch.js` | 自初始化 | 顶栏品牌胶囊的页面切换器（首页 / 素材库 / 长文 / 图文），图标与首页入口共用 |
+| `app/busy.js` | `runBusy(btn, busyLabel, fn, opts)`；`isBusy(btnOrKey)` | 按钮进行中状态（aria-busy、防连点） |
+| `app/icons.js` | `ICON.close\|check\|more\|external\|backup\|restore\|cleanup\|article\|photo\|collect\|reset`、`icon(name, size)`、`mountIcons(root)`（`data-icon="close"`） | 线性图标：24 viewBox、描边 1.7、currentColor；关闭键一律用 SVG × |
+| `app/paste-check.js` | `pasteIssue(raw)`、`checkPaste(raw)`、`keepUrlOnPaste(input, onChange)`、`setLiveNote(el, text, kind)`、`SUPPORTED_SITES_TEXT` 等文案常量 | 工具栏弹窗和素材库共用的链接校验与提示文案 |
+| `shared/text.js` | `formatWhen(ts, {time})`、`formatClock(ts)`、`untitledLabel(kind)`、`titleOr(title, kind)`、`joinCjk(str)` | 时间、未命名兜底、中英文间距 |
+| `shared/job.js` | `summarizeJob(job, opts)` → `{tone, short, long, counts, badge}`；`isUserStopped(p)`、`isWaitingShare(p)`、`platformOutcome(p)` | 推送结局：面板、悬浮按钮、角标、标签页标题、弹窗共用 |
+
+## 4. 格式
+
+- 时间：`今天 13:35` / `昨天 13:35` / `11 月 29 日` / `2025 年 11 月 29 日`。数字和中文之间加空格；界面不用相对时间、不用 ISO（诊断文本除外）。
+- 计数：分数写 `n / m`；数量写 `n 张图`、`n 个视频`、`n 篇长文`、`n 条素材`；混合计数用「项」。
+- 中英文、数字混排加空格。
+
+## 5. 术语
+
+| 概念 | 统一用 | 不再用 |
+|---|---|---|
+| 单篇 | 长文 / 图文；两者统称「文稿」 | 用「文稿」专指长文 |
+| 没起标题 | 未命名文稿 / 未命名图文 / 未命名素材 | 未命名文章、未命名采集、未命名长文 |
+| 采集 | 素材库（库）· 素材（单条，量词「条」）· 采集（动作） | 采集记录、这条采集、这条记录 |
+| 回到起始页 | 首页 | 主页 |
+| 主题 | 排版主题 | 公众号文章主题、主题配置 |
+| 推送 | 推送到草稿箱 | 发布（只指平台自己的发布按钮） |
+| 素材转稿 | 转成长文 / 转成图文 | 长文编辑器（作按钮名） |
+| 块类型 | 正文、标题 1–4、无序列表、有序列表、待办、引用、代码块、提示框 | 文本、项目符号列表、待办事项 |
+| 复制 | 复制 = 写剪贴板；创建副本 = 原地多一份 | 复制块 |
+| 登录状态 | 没检测到登录 · 去登录 | 看起来没登录、可能没登录 |
+| 用户中止 | 已停止 | 已取消 |
+| 其他 | 原帖、删除 | 原贴、移除 |
+
+## 6. 键盘
+
+- 修饰键一律经 `platformKey()` 输出：Mac 写 ⌘⌥⇧，Windows 写 Ctrl / Alt / Shift；键名写 Esc、Enter。
+- 两个编辑器共用：⌘S 保存、⌘Enter 推送、⌘\ 开关列表、⌘⌥/ 快捷键面板；按钮 title 里写出快捷键。
+- Esc 优先级：输入框失焦 → 关最上层浮层 → 退出块选择 → 退出专注。
+- 有弹窗时页面级快捷键不响应（`modalOpen()`）；平滑滚动遵守 `prefers-reduced-motion`。
+
+## 7. 断点
+
+三档：`1080px`（侧栏收成抽屉）· `820px`（单列）· `640px`（弹窗按钮堆叠）。工具栏弹窗固定 380px 宽。

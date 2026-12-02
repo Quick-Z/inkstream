@@ -1,5 +1,5 @@
 /**
- * 墨川 inkstream — 公众号主题
+ * 墨川 — 公众号主题
  *
  * 一套主题 = 一组排版参数（字号/行高/颜色/引用样式/圆角…），
  * 由 buildStyles() 生成公众号能吃的内联样式。
@@ -128,6 +128,8 @@ function normalize(cfg, base) {
     align: cfg?.align === "center" ? "center" : "left",
     radius: clamp(cfg?.radius, 0, 20, fallback.radius),
     codeDark: cfg?.codeDark == null ? fallback.codeDark : !!cfg.codeDark,
+    // 高亮底色（P1-5）：空串 = 跟随强调色的浅色版
+    mark: cleanHex(cfg?.mark, ""),
     custom: !!cfg?.custom
   };
   return out;
@@ -290,15 +292,43 @@ const TAG_STYLE_KEY = {
   TABLE: "table",
   TH: "th",
   TD: "td",
-  IMG: "img"
+  IMG: "img",
+  MARK: "mark"
 };
 
-/** 单个标签在当前主题下的内联样式（编辑区新增块时用） */
+/** 提示框（P1-4）各类型的样式 key：callout + 类型首字母大写 */
+const CALLOUT_STYLE_KEY = {
+  note: "calloutNote",
+  tip: "calloutTip",
+  important: "calloutImportant",
+  warning: "calloutWarning",
+  caution: "calloutCaution"
+};
+
+/** 元素自身属性决定的样式：提示框按类型上底色，待办去掉项目符号、已完成变灰。没有特殊样式返回 null */
+function specialStyle(el, theme) {
+  if (!el || !el.getAttribute) return null;
+  if (el.tagName === "BLOCKQUOTE" && el.hasAttribute("data-callout")) {
+    const key = CALLOUT_STYLE_KEY[String(el.getAttribute("data-callout")).toLowerCase()] || "calloutTip";
+    return theme[key] || theme.blockquote || "";
+  }
+  if (el.tagName === "LI" && el.hasAttribute("data-checked")) {
+    return (theme.li || "") + (theme.taskItem || "") + (el.getAttribute("data-checked") === "true" ? theme.taskDone || "" : "");
+  }
+  return null;
+}
+
+/**
+ * 单个标签在当前主题下的内联样式（编辑区新增块时用）
+ * opts.el：传了元素就按它的属性取样式（提示框、待办），见 specialStyle
+ */
 export function styleFor(tag, themeId, opts = {}) {
   const theme = styleMap(themeId);
   const name = String(tag || "").toUpperCase();
   if (name === "PRE") return theme.pre || "";
   if (name === "CODE") return opts.inPre ? theme.preCode || "" : theme.code || "";
+  const special = opts.el ? specialStyle(opts.el, theme) : null;
+  if (special != null) return special;
   const key = TAG_STYLE_KEY[name];
   return (key && theme[key]) || "";
 }
@@ -320,13 +350,29 @@ export function applyStyles(html, themeId) {
       el.setAttribute("style", inPre ? theme.preCode : theme.code);
       return;
     }
+    const special = specialStyle(el, theme);
+    if (special != null) {
+      el.setAttribute("style", special + (el.getAttribute("style") || ""));
+      return;
+    }
     const key = TAG_STYLE_KEY[tag];
     if (key && theme[key]) {
       const existing = el.getAttribute("style") || "";
-      el.setAttribute("style", theme[key] + existing);
+      el.setAttribute("style", theme[key] + (tag === "P" ? listParagraphMargin(el) : "") + existing);
     }
   });
   return box.innerHTML;
+}
+
+/**
+ * 松散列表（markdown-it 渲染成 li > p）：列表项里的段落去掉段落外边距，否则公众号上列表项间距会变大；
+ * 同一项里还有下一块（第二段、代码块）时留一点间隔。不在列表项里返回空串。
+ */
+function listParagraphMargin(p) {
+  const li = p.parentElement;
+  if (!li || li.tagName !== "LI") return "";
+  const next = p.nextElementSibling;
+  return next && next.tagName !== "UL" && next.tagName !== "OL" ? "margin:0 0 8px;" : "margin:0;";
 }
 
 
@@ -363,6 +409,52 @@ function withAlpha(hex, alpha) {
 }
 
 const round1 = (n) => Math.round(n * 10) / 10;
+
+/** 两个颜色按比例混合，输出 #rrggbb（公众号对 rgba 底色支持不稳，用实色） */
+function mixHex(a, b, t) {
+  const ha = cleanHex(a, "#000000").slice(1);
+  const hb = cleanHex(b, "#ffffff").slice(1);
+  const ch = (h, i) => parseInt(h.slice(i, i + 2), 16);
+  const out = [0, 2, 4].map((i) => Math.round(ch(ha, i) * (1 - t) + ch(hb, i) * t));
+  return "#" + out.map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+/** 高亮底色（P1-5）：主题里填了就用；没填就是强调色的浅色版 */
+export function markColor(cfg) {
+  const own = cleanHex(cfg && cfg.mark, "");
+  if (own) return own;
+  const accent = cleanHex(cfg && cfg.accent, "#2383e2");
+  // 很深的强调色（杂志的近黑）冲淡得更多，免得高亮成一块灰
+  const h = accent.slice(1);
+  const lum = (0.299 * parseInt(h.slice(0, 2), 16) + 0.587 * parseInt(h.slice(2, 4), 16) + 0.114 * parseInt(h.slice(4, 6), 16)) / 255;
+  return mixHex(accent, "#ffffff", lum < 0.25 ? 0.86 : 0.8);
+}
+
+/** 提示框（P1-4）五种类型的浅底色和左侧色条（色条只在编辑区用，推送样式里不带边框） */
+const CALLOUT_TINTS = {
+  note: "#eef4fb",
+  tip: "#edf7f0",
+  important: "#f3effa",
+  warning: "#fdf5e6",
+  caution: "#fdeeee"
+};
+
+function calloutStyles(cfg) {
+  const size = round1(cfg.size - 0.5);
+  const radius = Math.max(6, Math.min(12, cfg.radius || 6));
+  const base = `margin:0 0 20px;padding:14px 18px;border:none;border-radius:${radius}px;color:${cfg.text};font-size:${size}px;line-height:${round1(
+    cfg.lineHeight - 0.05
+  )};`;
+  return {
+    callout: base,
+    calloutNote: base + `background:${CALLOUT_TINTS.note};`,
+    calloutTip: base + `background:${CALLOUT_TINTS.tip};`,
+    calloutImportant: base + `background:${CALLOUT_TINTS.important};`,
+    calloutWarning: base + `background:${CALLOUT_TINTS.warning};`,
+    calloutCaution: base + `background:${CALLOUT_TINTS.caution};`,
+    calloutLabel: `margin:0 0 6px;font-size:${size}px;line-height:${round1(cfg.lineHeight - 0.05)};color:${cfg.heading};`
+  };
+}
 
 function quoteStyle(cfg) {
   const size = round1(cfg.size - 1);
@@ -542,7 +634,17 @@ export function buildStyles(input) {
     };margin:${spec.hr}px 0;`,
     table: table.table,
     th: table.th,
-    td: table.td
+    td: table.td,
+    // P1-5 高亮：跟随主题的一种底色
+    markColor: markColor(cfg),
+    mark: `background-color:${markColor(cfg)};color:inherit;padding:0 2px;border-radius:2px;`,
+    // P1-9 图注：图片下面居中的灰色小字
+    caption: `margin:0 0 ${spec.p.margin.split(" ")[2] || "18px"};text-align:center;font-size:13px;line-height:1.6;color:#888888;`,
+    // P1-8 待办：项目符号去掉（推送时前面写 ☐ / ☑），已完成变灰加删除线
+    taskItem: "list-style:none;",
+    taskDone: `color:${cfg.structure === "plain" ? "#999999" : "#9b9a97"};text-decoration:line-through;`,
+    // P1-4 提示框
+    ...calloutStyles(cfg)
   };
 }
 
@@ -583,7 +685,8 @@ const THEME_CODE_FIELDS = [
   "quote",
   "align",
   "radius",
-  "codeDark"
+  "codeDark",
+  "mark"
 ];
 
 function bytesToBase64(bytes) {

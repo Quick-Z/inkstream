@@ -1,24 +1,33 @@
 /**
- * 墨川 inkstream — 本地数据盘点与清理
+ * 墨川 — 本地数据盘点与清理
  *
  * 所有文稿都在 IndexedDB 的 inkstream/docs 里，按 key 前缀分三块：
  *   文章  article-index / article:<id> / article-images:<id>（以及旧版 current*）
- *   贴图  photo-index  / photo:<id>  / photo-images:<id>
+ *   贴图  photo-index / photo-trash / photo:<id> / photo-images:<id>
  *   采集  collect-index / collect:<id> / collect-images:<id> / collect-videos:<id>
  *
  * 这里只负责数数和删，不碰界面；设置页和各个板块页都可以直接用。
  */
 
-import { forEachDoc, deleteDocs, clearDocsStore } from "./store.js";
+import { forEachDoc, deleteDocs, clearDocsStore, ARTICLE_TRASH_KEY, PHOTO_TRASH_KEY } from "./store.js";
+import { clearLocalResidue, clearTaskResidue, clearPushRecords, clearPushRecordsOfKind } from "./local-residue.js";
 
 export const DATA_FAMILIES = [
   {
     id: "articles",
-    label: "文章",
+    // U15 术语：长文 / 图文 / 素材（库）/ 文稿（本地）；「草稿」只指平台草稿箱
+    label: "长文",
     unit: "篇",
-    desc: "长文稿件，连同文稿里用到的图片",
+    desc: "长文文稿，连同文稿里用到的图片、历史版本和最近删除里的文稿",
+    // 清理确认里「连同…」那半句（UI-50）
+    along: "图片和历史版本",
+    index: "article-index",
+    trash: ARTICLE_TRASH_KEY,
     match: (key) =>
       key === "article-index" ||
+      // P1-14 历史版本 / P2-5 最近删除：跟着文章一起数、一起清
+      key === "article-trash" ||
+      key.startsWith("article-versions:") ||
       key === "current" ||
       key === "current-images" ||
       key.startsWith("article:") ||
@@ -27,18 +36,25 @@ export const DATA_FAMILIES = [
   },
   {
     id: "photos",
-    label: "贴图",
+    label: "图文",
     unit: "篇",
-    desc: "图文稿件，连同图片和列表缩略图",
+    desc: "图文文稿，连同图片、列表缩略图和最近删除里的图文",
+    along: "图片和列表缩略图",
+    index: "photo-index",
+    trash: PHOTO_TRASH_KEY,
     match: (key) =>
-      key === "photo-index" || key.startsWith("photo:") || key.startsWith("photo-images:"),
+      key === "photo-index" ||
+      key === "photo-trash" ||
+      key.startsWith("photo:") ||
+      key.startsWith("photo-images:"),
     doc: (key) => key.startsWith("photo:")
   },
   {
     id: "collect",
-    label: "采集",
+    label: "素材",
     unit: "条",
     desc: "从各个平台收下来的正文、图片和视频",
+    along: "图片和视频",
     match: (key) =>
       key === "collect-index" ||
       key.startsWith("collect:") ||
@@ -78,14 +94,26 @@ function roughSize(value, depth = 0) {
   return 0;
 }
 
+/** 列表 / 回收站索引里的 id */
+function idsOf(list) {
+  return new Set((Array.isArray(list) ? list : []).filter((e) => e && typeof e.id === "string").map((e) => e.id));
+}
+
 /**
  * 数一遍本地库。
- * 返回 { articles, photos, collect, total, unknown }，每项是 { count, bytes }。
+ * 返回 { articles, photos, collect, total, unknown }，每项是 { count, bytes, trashed }：
+ * count 含「最近删除」里的文稿（清理会一起删），trashed 是其中在最近删除里的篇数。
+ * UI-50：trashed 的算法和备份页（backup.js backupEstimate）一致——在回收站里、且不在列表里的才算，
+ * 所以两边都能写成「列表里 19 篇 + 最近删除 1 篇」。
  */
 export async function scanData() {
   const stats = {};
+  const docIds = {};
+  const lists = {};
   DATA_FAMILIES.forEach((f) => {
-    stats[f.id] = { count: 0, bytes: 0 };
+    stats[f.id] = { count: 0, bytes: 0, trashed: 0 };
+    docIds[f.id] = new Set();
+    lists[f.id] = { index: null, trash: null };
   });
   const unknown = { count: 0, bytes: 0 };
 
@@ -98,33 +126,73 @@ export async function scanData() {
       return;
     }
     stats[fam.id].bytes += bytes;
-    if (fam.doc(key)) stats[fam.id].count += 1;
+    if (fam.index && key === fam.index) lists[fam.id].index = value;
+    if (fam.trash && key === fam.trash) lists[fam.id].trash = value;
+    if (fam.doc(key)) {
+      stats[fam.id].count += 1;
+      const m = /^(?:article|photo):(.+)$/.exec(String(key));
+      if (m) docIds[fam.id].add(m[1]);
+    }
   });
 
-  const total = { count: 0, bytes: 0 };
+  DATA_FAMILIES.forEach((f) => {
+    if (!f.trash) return;
+    const live = idsOf(lists[f.id].index);
+    idsOf(lists[f.id].trash).forEach((id) => {
+      if (!live.has(id) && docIds[f.id].has(id)) stats[f.id].trashed += 1;
+    });
+  });
+
+  const total = { count: 0, bytes: 0, trashed: 0 };
   DATA_FAMILIES.forEach((f) => {
     total.count += stats[f.id].count;
     total.bytes += stats[f.id].bytes;
+    total.trashed += stats[f.id].trashed;
   });
 
   return { ...stats, total, unknown };
 }
 
-/** 只清理一块，返回删掉的 key 数量 */
+/**
+ * 只清理一块，返回删掉的 key 数量。
+ * 顺带清掉这一块在 IndexedDB 之外的残留（S4）：文章 / 图文的各平台短标题和「上次打开」，
+ * 采集的「最近一次采集」记录；推送记录（可能带正文片段）在清文章或图文时一并忘掉。正在跑的任务不动。
+ */
 export async function clearFamily(id) {
   const fam = familyById(id);
   if (!fam) return 0;
   const keys = [];
+  const docIds = new Set();
   await forEachDoc((key) => {
-    if (fam.match(key)) keys.push(key);
+    if (!fam.match(key)) return;
+    keys.push(key);
+    const m = /^(article|photo):(.+)$/.exec(String(key));
+    if (m) docIds.add(m[2]);
   });
-  return deleteDocs(keys);
+  const removed = await deleteDocs(keys);
+  clearLocalResidue(id, docIds);
+  await clearTaskResidue({
+    push: id === "articles" || id === "photos",
+    collect: id === "collect",
+    cancelRunning: false
+  }).catch(() => null);
+  // U6 的推送记录（chrome.storage inkstream:push-history）里有这一类文稿的标题，一并删掉
+  if (id === "articles") await clearPushRecordsOfKind("article");
+  if (id === "photos") await clearPushRecordsOfKind("photo");
+  return removed;
 }
 
-/** 全部清理：直接把 docs 这个 object store 清空 */
+/**
+ * 全部清理：把 docs 这个 object store 清空，再清掉 IndexedDB 之外的残留（S4）：
+ * 各平台短标题、上次打开哪篇、账号昵称缓存，以及上一次推送 / 采集的记录（正在跑的先停掉）。
+ * 主题和各项偏好设置保留。
+ */
 export async function clearAllData() {
+  const tasks = await clearTaskResidue({ push: true, collect: true, cancelRunning: true }).catch(() => null);
   await clearDocsStore();
-  return true;
+  clearLocalResidue("all");
+  await clearPushRecords();
+  return { ok: true, tasks };
 }
 
 export function formatBytes(bytes) {

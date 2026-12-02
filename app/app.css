@@ -26,6 +26,49 @@
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   /* 侧栏头 / 编辑器工具条 / 预览头 共用同一高度，三栏顶部对齐 */
   --pane-head-h: 50px;
+
+  /* ---- 统一规范（docs/UI-SPEC.md）---- */
+  /* 信息型灰字（日期、计数、平台说明）：白底 / 米底都 ≥4.5:1；--faint 只留给占位符、禁用、装饰 */
+  --meta: #6b6a66;
+  /* 语义色：--warn / --danger / --ok 只做底色、描边、圆点；文字一律用 *-ink */
+  --warn-ink: #8a5d0f;
+  --danger-ink: #b03b3b;
+  --ok-ink: #0f7b6c;
+  --link-ink: #2265a8;
+  --warn-bg: rgba(203, 145, 47, 0.1);
+  --danger-bg: rgba(235, 87, 87, 0.08);
+  --ok-bg: rgba(15, 123, 108, 0.08);
+  --info-bg: rgba(35, 131, 226, 0.08);
+  --warn-line: rgba(203, 145, 47, 0.32);
+  --danger-line: rgba(235, 87, 87, 0.3);
+  /* 外壳表面 / 薄层 / 主按钮（浅色默认值；深色值在 dark.css） */
+  --surface: #ffffff;
+  --surface-2: #ffffff;
+  --surface-3: #ffffff;
+  --tint-1: rgba(55, 53, 47, 0.035);
+  --tint-2: rgba(55, 53, 47, 0.055);
+  --tint-3: rgba(55, 53, 47, 0.08);
+  --primary-bg: rgb(55, 53, 47);
+  --primary-bg-hover: rgb(47, 45, 41);
+  --primary-line: rgba(0, 0, 0, 0.5);
+  --primary-fg: #ffffff;
+  --on-ink: #ffffff;
+  /* 焦点框：outline: var(--focus-ring); outline-offset: var(--focus-offset) */
+  --focus-ring: 2px solid var(--accent);
+  --focus-offset: 2px;
+  /* 圆角阶梯：4 / 6 / 10（菜单）/ 14（卡片）/ 16（大卡、弹窗）/ 胶囊 */
+  --r-xs: 4px;
+  --r-menu: 10px;
+  --r-xl: 16px;
+  --r-pill: 999px;
+  --shadow-menu: 0 12px 32px -12px rgba(15, 15, 15, 0.24), 0 2px 6px rgba(15, 15, 15, 0.06);
+  /* 字号阶梯：中文最小 11px */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
 }
 * {
   box-sizing: border-box;
@@ -33,6 +76,33 @@
 html, body {
   margin: 0px;
   height: 100%;
+}
+/* UI-7：滚动条是 8px 的经典样式，会占宽。设置页整页滚动，各分栏长短不一，切分栏时滚动条一出一收，
+ * 顶栏和卡片右缘会跳 8px，所以预留滚动条位置。
+ * 其他页不预留：编辑器、图文、素材库整页不滚动，首页通常一屏放得下——空着的槽不会被弹窗遮罩盖住，
+ * 会在右边露出一条亮边，还会让首页和编辑器的顶栏反而错开 8px。 */
+html:has(> body.settings-page) {
+  scrollbar-gutter: stable;
+}
+/* 设置页开弹窗会锁滚动，槽空出来：根背景压成遮罩的颜色，别露亮边（深色值在 dark.css） */
+html:has(> body.settings-page.modal-open) {
+  background: color-mix(in srgb, var(--canvas) 66%, rgb(24, 20, 14));
+}
+/* UI-83：所有可聚焦控件同一种焦点框；文本输入框不在这里，它们用 .input 的光晕 */
+:where(button, a[href], [tabindex]:not([tabindex="-1"]), summary, select):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+/* UI-5：复选框、单选、滑块统一用强调色（各组件不要再单独改 accent-color） */
+:where(input[type="checkbox"], input[type="radio"], input[type="range"]) {
+  accent-color: var(--accent);
+}
+/* UI-6：type=search 不要 Chrome 自带的蓝色 ×，需要清除就自己画 */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
 }
 body {
   font-family: var(--sans);
@@ -49,6 +119,8 @@ body {
   z-index: 1;
 }
 .topbar {
+  position: sticky;
+  top: 12px;
   margin: 12px 16px 0px;
   height: 58px;
   display: flex;
@@ -61,6 +133,18 @@ body {
   box-shadow: var(--shadow-card);
   z-index: 6;
 }
+/* 页头吸顶后保留 12px 留白：顶部盖一层与页面同色的底，别让内容从缝隙和圆角里钻出来 */
+body.home-body::before,
+body.settings-page::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 70px;
+  background: var(--canvas);
+  z-index: 4;
+  pointer-events: none;
+}
+
 .brand {
   display: flex;
   align-items: baseline;
@@ -74,20 +158,13 @@ body {
   letter-spacing: 3px;
   font-weight: 700;
 }
-.brand-latin {
-  display: none;
-  font-size: 9.5px;
-  letter-spacing: 2.4px;
-  text-transform: uppercase;
-  color: var(--faint);
-}
 .doc-meta {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0px;
   font-size: 11.5px;
-  color: var(--faint);
+  color: var(--meta);
   letter-spacing: 0.2px;
   white-space: nowrap;
   overflow: hidden;
@@ -95,34 +172,43 @@ body {
 .meta-dot {
   color: rgba(55, 53, 47, 0.16);
 }
-/* 文档标题（工具条里） */
+/* 文档标题（工具条里）
+ * UI-12：标题是用户内容，按「衬线只用于品牌、页面 h1、弹窗 h2、内容标题」用宋体，
+ * 字号抬到 19px，和图文标题同一层级；高度 36px，仍放得进 50px 的工具条（三栏顶部对齐不变）。 */
 .doc-title {
   flex: 1 1 auto;
   min-width: 60px;
-  height: 30px;
+  height: 36px;
   margin: 0 2px;
   padding: 0 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
-  font-family: var(--sans);
-  font-size: 14px;
+  font-family: var(--serif);
+  font-size: 19px;
   font-weight: 600;
-  letter-spacing: 0.1px;
+  letter-spacing: 0.5px;
   color: var(--ink);
   outline: none;
   text-overflow: ellipsis;
-  transition: background 0.15s var(--ease);
+  transition: background 0.15s var(--ease), box-shadow 0.15s var(--ease);
 }
 .doc-title::placeholder {
   color: var(--faint);
+  font-family: var(--sans);
+  font-size: 15px;
   font-weight: 400;
+  letter-spacing: 0;
 }
 .doc-title:hover {
-  background: rgba(55, 53, 47, 0.04);
+  background: var(--tint-1);
 }
 .doc-title:focus {
-  background: rgba(55, 53, 47, 0.05);
+  background: var(--tint-2);
+}
+/* 键盘 Tab 进来时再补一圈和输入框一样的光晕，光改底色看不出焦点（UI-83） */
+.doc-title:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .top-actions {
   display: flex;
@@ -134,7 +220,7 @@ body {
   padding: 0px 14px;
   border-radius: var(--r-sm);
   border: 1px solid var(--hairline);
-  background: rgb(255, 255, 255);
+  background: var(--surface-2);
   color: var(--ink-soft);
   font-family: var(--sans);
   font-size: 12.5px;
@@ -154,7 +240,7 @@ body {
   opacity: 0.72;
 }
 .btn:hover {
-  background: rgb(255, 255, 255);
+  background: var(--surface-3);
   border-color: var(--hairline-strong);
   box-shadow: var(--shadow-btn);
   transform: translateY(-1px);
@@ -162,29 +248,68 @@ body {
 .btn:active {
   transform: translateY(0px) scale(0.985);
 }
+/* UI-4：主按钮 = 墨底 / 600 / r6 / 小投影（原来的大投影会溢出 #btn-collect 的输入框）；深色下变量自动反转 */
 .btn.primary {
-  background: rgb(55, 53, 47);
-  border-color: rgba(0, 0, 0, 0.5);
-  color: rgb(255, 255, 255);
-  box-shadow: rgba(15, 15, 15, 0.9) 0px 10px 24px -12px, rgba(255, 255, 255, 0.12) 0px 1px 0px inset;
+  background: var(--primary-bg);
+  border-color: var(--primary-line);
+  color: var(--primary-fg);
+  font-weight: 600;
+  box-shadow: var(--shadow-btn), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .btn.primary svg {
   opacity: 0.9;
 }
 .btn.primary:hover {
-  background: rgb(47, 45, 41);
-}
-.btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-  transform: none;
-  box-shadow: none;
+  background: var(--primary-bg-hover);
+  box-shadow: var(--shadow-btn), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .btn.tiny {
   height: 26px;
   padding: 0px 10px;
   font-size: 11.5px;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
+}
+/* UI-14：页面上的危险触发 = 浅红底 + --danger-ink；弹窗里不可撤销的最终确认 = .btn.danger.solid 实心红，不带光晕。 */
+.btn.danger {
+  color: var(--danger-ink);
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+}
+.btn.danger:hover {
+  color: var(--danger-ink);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.btn.danger.solid {
+  background: var(--danger-ink);
+  border-color: transparent;
+  color: var(--on-ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-btn);
+}
+/* 悬停往墨色方向压一点：浅色下更深，深色下（底是浅红）更亮 */
+.btn.danger.solid:hover {
+  background: color-mix(in srgb, var(--danger-ink) 86%, var(--ink));
+  border-color: transparent;
+  color: var(--on-ink);
+}
+/* UI-4：统一禁用态——浅灰底 + 淡字 + 无投影 + not-allowed，不再用 opacity
+ * （半透明的墨色按钮像「灰色可点」，实心红会变粉）。.btn 叠三次是为了压过 .btn.danger.solid:hover 这类变体；
+ * 进行中的按钮（aria-busy / .is-busy）虽然 disabled，但保留原外观，只换光标。 */
+.btn.btn.btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"], .is-busy) {
+  background: var(--tint-2);
+  border-color: transparent;
+  color: var(--faint);
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
+}
+.btn.btn.btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"], .is-busy) svg {
+  opacity: 0.6;
+}
+.btn:is([aria-busy="true"], .is-busy) {
+  cursor: progress;
+  transform: none;
 }
 .upload-wrap {
   position: relative;
@@ -198,7 +323,7 @@ body {
   transition: transform 0.18s var(--ease), opacity 0.18s var(--ease);
 }
 #btn-upload.menu-open {
-  background: rgb(255, 255, 255);
+  background: var(--surface-3);
   border-color: var(--hairline-strong);
   box-shadow: var(--shadow-btn);
   transform: translateY(-1px);
@@ -213,10 +338,11 @@ body {
   right: 0px;
   width: 238px;
   padding: 6px;
-  border-radius: 13px;
-  background: rgb(255, 255, 255);
-  border: 1px solid var(--glass-line);
-  box-shadow: rgba(15, 15, 15, 0.34) 0px 22px 50px -22px, rgba(15, 15, 15, 0.06) 0px 2px 6px;
+  /* UI-7：和 .menu 同一套外观 */
+  border-radius: var(--r-menu);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-menu);
   z-index: 40;
   animation: pop-in 0.14s var(--ease);
 }
@@ -230,24 +356,29 @@ body {
   border-style: none;
   border-color: currentcolor;
   border-image: none;
-  border-radius: 9px;
+  border-radius: var(--r-sm);
   background: transparent;
   font-family: var(--sans);
   text-align: left;
   cursor: pointer;
 }
 .upload-item:hover {
-  background: rgba(55, 53, 47, 0.055);
+  background: var(--tint-2);
+}
+/* 菜单里用 Tab / 方向键移动时：底色 + 内收的焦点框（外扩会被菜单裁掉） */
+.upload-item:focus-visible {
+  background: var(--tint-2);
+  outline-offset: -2px;
 }
 .upload-ico {
   width: 27px;
   height: 27px;
   flex: 0 0 auto;
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(55, 53, 47, 0.05);
+  background: var(--tint-2);
   color: var(--sub);
 }
 .upload-ico svg {
@@ -268,8 +399,8 @@ body {
 }
 .upload-text em {
   font-style: normal;
-  font-size: 10.5px;
-  color: var(--faint);
+  font-size: var(--fs-xs);
+  color: var(--meta);
   letter-spacing: 0.1px;
 }
 .link-btn {
@@ -305,9 +436,315 @@ body {
   height: 16px;
 }
 .icon-btn:hover {
-  background: rgba(55, 53, 47, 0.06);
+  background: var(--tint-2);
   border-color: var(--hairline);
   color: var(--ink);
+}
+.icon-btn:disabled {
+  color: var(--faint);
+  background: transparent;
+  border-color: transparent;
+  cursor: not-allowed;
+}
+/* 有新版时角上的小红点（.has-update-dot 由 shared/update-check.js 挂上）；不是按钮，别抢点击 */
+.has-update-dot {
+  position: relative;
+}
+.has-update-dot::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c8452c;
+  box-shadow: 0 0 0 2px var(--canvas);
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* 基础组件（docs/UI-SPEC.md §2）：新写的分段、输入框、菜单、小签直接用这些类 */
+/* ------------------------------------------------------------------ */
+
+/* UI-3 分段 / 单选：灰轨白块（和 .mode-switch、.card-seg 同一个样子）。
+ * 选中：.active 或 aria-pressed / aria-checked / aria-selected="true"。色块选项里放 .seg-swatch（10px 圆点）。 */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px;
+  width: fit-content;
+  padding: 3px;
+  border-radius: var(--r-md);
+  background: var(--tint-2);
+}
+.seg.is-wrap {
+  flex-wrap: wrap;
+}
+.seg > button,
+.seg > [role="radio"],
+.seg > [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--sub);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+.seg > :hover {
+  color: var(--ink);
+}
+.seg > :is(.active, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) {
+  background: var(--surface-3);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(15, 15, 15, 0.1);
+}
+/* 按钮之间只有 2px，焦点框贴近一点；roving 的 role=radio 也要有框 */
+.seg > :focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+.seg > :disabled {
+  color: var(--faint);
+  cursor: not-allowed;
+}
+.seg-swatch {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+
+/* UI-6 输入框：32px / r6 / 描边 + 统一聚焦光晕（--accent 55% 描边 + 3px 14% 光圈）。
+ * .input-lg：图文标题这类大输入；.input-search：灰底无边的搜索框（原生 × 已在全局隐藏）。 */
+.input {
+  height: 32px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--fs-base);
+  outline: none;
+  transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease), background 0.16s var(--ease);
+}
+.input::placeholder {
+  color: var(--faint);
+}
+.input:hover {
+  border-color: color-mix(in srgb, var(--ink) 24%, transparent);
+}
+.input:focus,
+.input-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.input:disabled {
+  color: var(--faint);
+  background: var(--tint-1);
+  cursor: not-allowed;
+}
+textarea.input {
+  height: auto;
+  padding: 8px 10px;
+  line-height: 1.7;
+  resize: vertical;
+}
+.input-lg {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
+}
+.input-search {
+  border-color: transparent;
+  background: var(--tint-1);
+}
+.input-search:hover:not(:focus, :focus-within) {
+  border-color: transparent;
+  background: var(--tint-2);
+}
+.input-search:focus,
+.input-search:focus-within {
+  background: var(--surface-2);
+}
+
+/* UI-7 菜单：r10 / --shadow-menu / hairline 描边；条目 32px / 14px，悬停或键盘选中 --tint-2。
+ * 当前项右侧放 .menu-check（14px 强调色勾）；危险项平时墨色，选中时才变红。键盘交互见 app/menu-keys.js。 */
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 180px;
+  padding: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-menu);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-menu);
+  color: var(--ink);
+  font-family: var(--sans);
+  animation: pop-in 0.14s var(--ease);
+}
+.menu.hidden,
+.menu[hidden] {
+  display: none;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--fs-md);
+  line-height: 1.35;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.menu-item > svg:first-child,
+.menu-item .menu-ico {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--sub);
+}
+.menu-item:hover,
+.menu-item:focus-visible,
+.menu-item.is-active,
+.menu-item[data-active="true"] {
+  background: var(--tint-2);
+}
+/* menu-keys.js 给 div / li 条目的是 tabindex=-1，全局焦点框不管它们，这里单独写；内收，别被菜单裁掉 */
+.menu-item:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+.menu-item.danger:hover,
+.menu-item.danger:focus-visible,
+.menu-item.danger.is-active,
+.menu-item.danger[data-active="true"] {
+  color: var(--danger-ink);
+}
+.menu-item.danger:is(:hover, :focus-visible, .is-active, [data-active="true"]) > svg:first-child,
+.menu-item.danger:is(:hover, :focus-visible, .is-active, [data-active="true"]) .menu-ico {
+  color: var(--danger-ink);
+}
+.menu-item:is(:disabled, [aria-disabled="true"]) {
+  background: transparent;
+  color: var(--faint);
+  cursor: not-allowed;
+}
+.menu-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.menu-desc {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--sub);
+}
+.menu-check {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  color: var(--accent);
+}
+.menu-kbd {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 12px;
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  color: var(--meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.menu-sep {
+  flex: 0 0 auto;
+  height: 1px;
+  margin: 5px 4px;
+  border: 0;
+  background: var(--hairline);
+}
+.menu-label {
+  padding: 6px 10px 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  color: var(--meta);
+}
+
+/* UI-10 小签 / 分组标题 / 列表头 */
+.tag,
+.tag-solid {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--r-xs);
+  background: var(--tint-2);
+  color: var(--meta);
+  font-family: var(--sans);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+/* 墨色实心只给「默认」这类状态；深色下 --ink / --on-ink 自动反转 */
+.tag-solid {
+  background: var(--ink);
+  color: var(--on-ink);
+  letter-spacing: 0.3px;
+}
+.eyebrow {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 1.6px;
+  color: var(--meta);
+  text-transform: uppercase;
+}
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 1.6px;
+  color: var(--meta);
+  text-transform: uppercase;
+}
+.list-head > :is(button, a) {
+  letter-spacing: 0;
+  text-transform: none;
 }
 .workspace {
   min-height: 0px;
@@ -351,11 +788,52 @@ body {
   justify-content: space-between;
   padding: 0px 10px 0px 14px;
 }
+/* 侧栏「长文」：和 .list-head 同一套字（UI-10） */
 .sidebar-title {
-  font-size: 10.5px;
-  letter-spacing: 1.8px;
-  color: var(--faint);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 1.6px;
+  color: var(--meta);
   text-transform: uppercase;
+}
+/* UI-28：侧栏头下的搜索框，和素材库的 .cp-search 同一个样子（灰底无边，32 高；底色和聚焦光晕来自 .input-search）。
+ * 写成通用类，图文侧栏也能直接用：<label class="input-search sidebar-search"><svg/><input type="search"></label> */
+.sidebar-search {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  margin: 0 12px 6px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  color: var(--faint);
+  cursor: text;
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease), background 0.15s var(--ease);
+}
+.sidebar-search[hidden] {
+  display: none;
+}
+.sidebar-search svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+.sidebar-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--fs-base);
+}
+.sidebar-search input::placeholder {
+  color: var(--faint);
 }
 /*
  * 侧栏文稿列表：几何尺寸全部对齐素材库的 .shelf-item ——
@@ -435,8 +913,8 @@ body {
   color: var(--ink);
 }
 .article-item-meta {
-  font-size: 10.8px;
-  color: var(--faint);
+  font-size: var(--fs-xs);
+  color: var(--meta);
   letter-spacing: 0.2px;
   white-space: nowrap;
   overflow: hidden;
@@ -444,6 +922,7 @@ body {
 }
 /* 删除：和素材库的 .shelf-del 完全一致（22px 幽灵按钮 + 15px 垃圾桶，悬停才现身） */
 .article-del {
+  position: relative;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -452,12 +931,20 @@ body {
   height: 22px;
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--faint);
   cursor: pointer;
   opacity: 0;
   transition: opacity 0.15s var(--ease), background 0.15s var(--ease), color 0.15s var(--ease);
+}
+/* UI-89：看起来还是 22px，可点范围用伪元素四周各扩 3px 到 28px */
+.article-del::after,
+.shelf-del::after,
+.account-open::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
 }
 .article-del svg {
   width: 15px;
@@ -466,16 +953,51 @@ body {
   pointer-events: none;
 }
 .article-item:hover .article-del,
+.article-item.active .article-del,
 .article-del:focus-visible {
   opacity: 1;
 }
 .article-del:hover {
-  background: rgba(235, 87, 87, 0.1);
-  color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
 }
 @media (hover: none) {
   .article-del {
     opacity: 1;
+  }
+}
+/* UI-24：行尾按钮（长文：历史版本 + 删除；图文：删除）浮在行的右侧、不占宽度——
+ * 以前它们只是 opacity:0，照样占着 50 多 px，1280–1440 宽下标题被挤成「季度运 / 营报…」。
+ * 现在标题拿满整行；按钮只在悬停、当前篇、键盘聚焦时出现，这时标题末尾渐隐，字不会压在按钮底下。
+ * Tab 顺序不变（按钮还在标题后面），a11y.css 的 :focus-visible 规则照样把它们亮出来。 */
+/* --row-fade：标题末尾从这里开始渐隐（按钮左缘 + 14px 过渡）；两个按钮挨着放（22px 的框里图标只有 15px，看着仍有间隙） */
+.article-item {
+  position: relative;
+  --row-fade: linear-gradient(to left, transparent 22px, #000 36px);
+}
+.article-item[hidden] {
+  display: none;
+}
+.article-item:has(> .article-hist) {
+  --row-fade: linear-gradient(to left, transparent 44px, #000 58px);
+}
+.article-item > .article-del {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  margin: -11px 0 0;
+}
+.article-item > .article-hist {
+  right: 31px;
+}
+.article-item:is(:hover, .active, :focus-visible, :has(:focus-visible)) .article-item-text {
+  -webkit-mask-image: var(--row-fade);
+  mask-image: var(--row-fade);
+}
+@media (hover: none) {
+  .article-item .article-item-text {
+    -webkit-mask-image: var(--row-fade);
+    mask-image: var(--row-fade);
   }
 }
 .article-empty {
@@ -484,7 +1006,7 @@ body {
   border: 1px dashed var(--hairline-strong);
   border-radius: 12px;
   font-size: 12px;
-  color: var(--faint);
+  color: var(--meta);
   text-align: center;
   line-height: 1.8;
 }
@@ -528,7 +1050,7 @@ body {
 }
 .toolbar-hint {
   font-size: 11px;
-  color: var(--faint);
+  color: var(--meta);
   letter-spacing: 0.2px;
 }
 .md-input {
@@ -579,16 +1101,16 @@ body {
   color: var(--ink-soft);
 }
 .preview-sub {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 400;
-  color: var(--faint);
+  color: var(--meta);
   letter-spacing: 0.4px;
 }
 .theme-select {
   flex: 0 0 auto;
 }
 .theme-trigger {
-  height: 30px;
+  height: 32px;
   padding: 0px 8px 0px 9px;
   display: inline-flex;
   align-items: center;
@@ -638,10 +1160,11 @@ body {
   z-index: 60;
   width: 262px;
   padding: 6px;
-  border-radius: 14px;
-  background: rgb(255, 255, 255);
-  border: 1px solid var(--glass-line);
-  box-shadow: rgba(15, 15, 15, 0.4) 0px 24px 56px -24px, rgba(15, 15, 15, 0.06) 0px 2px 6px;
+  /* UI-7：和 .menu 同一套外观 */
+  border-radius: var(--r-menu);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-menu);
   display: flex;
   flex-direction: column;
   animation: pop-in 0.14s var(--ease);
@@ -663,14 +1186,18 @@ body {
   border-style: none;
   border-color: currentcolor;
   border-image: none;
-  border-radius: 9px;
+  border-radius: var(--r-sm);
   background: transparent;
   font-family: var(--sans);
   text-align: left;
   cursor: pointer;
 }
 .theme-option:hover {
-  background: rgba(55, 53, 47, 0.055);
+  background: var(--tint-2);
+}
+.theme-option:focus-visible {
+  background: var(--tint-2);
+  outline-offset: -2px;
 }
 .theme-option-dot {
   width: 9px;
@@ -696,32 +1223,34 @@ body {
   color: var(--ink);
   letter-spacing: 0.1px;
 }
+/* 「自定义」小签：.tag 的外观（UI-10） */
 .theme-option-badge {
-  font-size: 9.5px;
+  font-size: var(--fs-xs);
   font-weight: 500;
-  line-height: 14px;
-  color: var(--faint);
-  background: rgba(55, 53, 47, 0.06);
-  border-radius: 4px;
-  padding: 0px 4px;
+  line-height: 16px;
+  color: var(--meta);
+  background: var(--tint-2);
+  border-radius: var(--r-xs);
+  padding: 0px 5px;
 }
 .theme-option-note {
-  font-size: 10.5px;
-  color: var(--faint);
+  font-size: var(--fs-xs);
+  color: var(--meta);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 当前项：右侧 14px 强调色勾（和 .menu-check 一致） */
 .theme-option-check {
-  width: 13px;
-  height: 13px;
-  margin-top: 3px;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
   flex: 0 0 auto;
-  color: var(--ink);
+  color: var(--accent);
   opacity: 0;
 }
 .theme-option.active .theme-option-check {
-  opacity: 0.85;
+  opacity: 1;
 }
 .theme-menu-sep {
   height: 1px;
@@ -738,16 +1267,20 @@ body {
   border-style: none;
   border-color: currentcolor;
   border-image: none;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: none;
   font-family: var(--sans);
   font-size: 12px;
   color: var(--sub);
   cursor: pointer;
 }
-.theme-menu-config:hover {
-  background: rgba(55, 53, 47, 0.055);
+.theme-menu-config:hover,
+.theme-menu-config:focus-visible {
+  background: var(--tint-2);
   color: var(--ink);
+}
+.theme-menu-config:focus-visible {
+  outline-offset: -2px;
 }
 .theme-menu-config svg {
   width: 13px;
@@ -830,6 +1363,19 @@ body {
   box-shadow: var(--shadow-pop);
   animation: modal-pop 0.22s var(--ease);
 }
+/* UI-17：弹窗只用四档宽度——s 确认 / m 表单、记录 / l 编辑类 / xl 预览类（openModal({size}) 挂这几个类） */
+.modal.size-s {
+  width: min(440px, 100%);
+}
+.modal.size-m {
+  width: min(640px, 100%);
+}
+.modal.size-l {
+  width: min(940px, 100%);
+}
+.modal.size-xl {
+  width: min(1040px, 100%);
+}
 @keyframes modal-pop {
   0% {
     opacity: 0;
@@ -859,6 +1405,27 @@ body {
   line-height: 1.7;
   color: var(--sub);
 }
+/* UI-17：右上角关闭键。34px 按钮里不管放文字 × 还是 16px 的 SVG X 都居中，视觉大小一致 */
+.modal-head > .icon-btn {
+  flex: 0 0 34px;
+  margin: -6px -10px 0 0;
+  padding: 0;
+  font-family: var(--sans);
+  font-size: 20px;
+  font-weight: 300;
+  line-height: 1;
+  color: var(--sub);
+}
+/* 上面的 color 和 .icon-btn:hover 同权重且在后，悬停变深要单独写回 */
+.modal-head > .icon-btn:hover:not(:disabled) {
+  color: var(--ink);
+}
+.modal-head > .icon-btn svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
 .push-progress {
   display: flex;
   align-items: center;
@@ -868,19 +1435,9 @@ body {
 .push-progress.hidden {
   display: none;
 }
-.push-bar {
+.push-progress .ink-bar {
   flex: 1 1 0%;
   height: 6px;
-  border-radius: 999px;
-  background: rgba(55, 53, 47, 0.07);
-  overflow: hidden;
-}
-.push-bar-fill {
-  height: 100%;
-  width: 0%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #6aabe9 0%, var(--accent) 100%);
-  transition: width 0.4s var(--ease);
 }
 .push-progress-label {
   min-width: 40px;
@@ -893,14 +1450,16 @@ body {
   padding: 0px 18px 6px;
   overflow-y: auto;
 }
+/* 「选择平台」：.list-head 同一套字（UI-10） */
 .platform-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 4px 8px 8px;
-  font-size: 10.5px;
-  letter-spacing: 1.4px;
-  color: var(--faint);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 1.6px;
+  color: var(--meta);
   text-transform: uppercase;
 }
 .platform-list {
@@ -932,7 +1491,6 @@ body {
 .platform-item input[type="checkbox"] {
   width: 15px;
   height: 15px;
-  accent-color: var(--accent);
   cursor: pointer;
 }
 .platform-avatar {
@@ -972,7 +1530,7 @@ body {
 }
 .platform-desc {
   font-size: 11px;
-  color: var(--faint);
+  color: var(--meta);
   margin-top: 2px;
 }
 .platform-status {
@@ -981,16 +1539,26 @@ body {
   text-align: right;
   font-size: 11.5px;
   line-height: 1.5;
-  color: var(--faint);
+  color: var(--meta);
 }
+/* UI-1 / P1-7：进行中用蓝色，黄色只留给「等你处理」（待分享、会被截断） */
 .platform-status.running {
-  color: var(--warn);
+  color: var(--link-ink);
 }
 .platform-status.done {
-  color: var(--ok);
+  color: var(--ok-ink);
 }
 .platform-status.error {
-  color: var(--danger);
+  color: var(--danger-ink);
+}
+.platform-item.is-disabled {
+  cursor: default;
+}
+.platform-item.is-disabled:hover {
+  background: transparent;
+}
+.platform-item.is-disabled.checked:hover {
+  background: rgba(55, 53, 47, 0.055);
 }
 .spinner {
   display: inline-block;
@@ -1023,9 +1591,11 @@ body {
   line-height: 1.6;
   color: var(--sub);
 }
+/* UI-14：按钮组永远靠右（页脚只有按钮时，space-between 会把它挤到左下角）；次要在左、主要在最右 */
 .modal-actions {
   display: flex;
   gap: 8px;
+  margin-left: auto;
 }
 .job-fab {
   position: fixed;
@@ -1034,8 +1604,8 @@ body {
   z-index: 30;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 10px 16px;
+  gap: 2px;
+  padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 999px;
   background: rgba(55, 53, 47, 0.94);
@@ -1043,10 +1613,9 @@ body {
   color: rgb(251, 251, 250);
   font-family: var(--sans);
   font-size: 12px;
-  cursor: pointer;
   box-shadow: rgba(15, 15, 15, 0.5) 0px 16px 36px -18px;
   animation: fab-in 0.22s var(--ease);
-  transition: transform 0.15s var(--ease), background 0.15s var(--ease);
+  overflow: hidden;
 }
 @keyframes fab-in {
   0% {
@@ -1058,28 +1627,79 @@ body {
     transform: none;
   }
 }
-.job-fab:hover {
-  transform: translateY(-1px);
-  background: rgba(32, 29, 21, 0.92);
-}
 .job-fab.hidden {
+  display: none;
+}
+.job-fab-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.job-fab-open:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.job-fab-stop-inline,
+.job-fab-close {
+  min-height: 36px;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.job-fab-stop-inline {
+  padding: 0 13px;
+  color: #f3b0a8;
+}
+.job-fab-stop-inline:hover {
+  background: rgba(235, 87, 87, 0.18);
+}
+.job-fab-close {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  padding: 0;
+}
+.job-fab-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.job-fab-close.hidden,
+.job-fab-stop-inline.hidden {
   display: none;
 }
 .job-fab-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: rgb(203, 145, 47);
-  box-shadow: rgba(224, 179, 74, 0.18) 0px 0px 0px 3px;
+  background: var(--accent);
+  box-shadow: rgba(35, 131, 226, 0.24) 0px 0px 0px 3px;
   animation: 1.3s ease-in-out 0s infinite normal none running fab-pulse;
 }
 .job-fab.done .job-fab-dot {
-  background: rgb(15, 123, 108);
+  background: var(--ok);
   box-shadow: rgba(111, 191, 139, 0.18) 0px 0px 0px 3px;
   animation: auto ease 0s 1 normal none running none;
 }
+.job-fab.waiting .job-fab-dot {
+  background: var(--warn);
+  box-shadow: rgba(203, 145, 47, 0.2) 0px 0px 0px 3px;
+  animation: auto ease 0s 1 normal none running none;
+}
+.job-fab.stopped .job-fab-dot {
+  background: #b3b1ab;
+  box-shadow: rgba(179, 177, 171, 0.18) 0px 0px 0px 3px;
+  animation: auto ease 0s 1 normal none running none;
+}
 .job-fab.error .job-fab-dot {
-  background: rgb(235, 87, 87);
+  background: var(--danger);
   box-shadow: rgba(224, 120, 95, 0.18) 0px 0px 0px 3px;
   animation: auto ease 0s 1 normal none running none;
 }
@@ -1091,40 +1711,144 @@ body {
     opacity: 0.35;
   }
 }
+/*
+ * 页面提示 #toast.toast（delete-undo.js 的 pageToast 写它）。UI-19：
+ *   .is-error / .is-success：句首一个语义色圆点；报错用圆角块，长句换行也不难看
+ *   .toast-action：句尾的操作按钮（同撤销条的「撤销」）；.toast-close：报错常驻时的 ×
+ *   撤销条（versions.css .undo-toast）在同一位置：它显示期间 <html> 挂 .has-undo-toast，提示抬到它上面，不互相盖住
+ */
 .toast {
   position: fixed;
   left: 50%;
   bottom: 58px;
   transform: translateX(-50%);
-  z-index: 60;
+  z-index: 80; /* 高于 .push-dialog-mask（70）：弹窗开着时报错也看得见 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   max-width: 70vw;
   padding: 10px 18px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: rgba(55, 53, 47, 0.95);
   color: rgb(255, 255, 255);
   font-size: 12px;
+  line-height: 1.5;
   text-align: center;
   box-shadow: rgba(15, 15, 15, 0.5) 0px 16px 36px -20px;
+  transition: bottom 0.2s var(--ease);
 }
 .toast.hidden {
   display: none;
 }
-.settings-page {
-  overflow-y: auto;
+/* 撤销条 58px 起、高 42px，提示放在它上面再空 10px */
+html.has-undo-toast .toast {
+  bottom: 110px;
+}
+.toast.is-error,
+.toast.is-success {
+  text-align: left;
+}
+/* 提示条在浅色、深色下都是墨色底，圆点直接用深底版的语义色（浅色版的 --ok / --danger 在墨底上太暗） */
+.toast.is-error::before,
+.toast.is-success::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3fb39f;
+  box-shadow: 0 0 0 3px rgba(63, 179, 159, 0.22);
+}
+.toast.is-error {
+  border-radius: var(--r-lg);
+  box-shadow: rgba(15, 15, 15, 0.5) 0px 16px 36px -20px, inset 0 0 0 1px rgba(239, 116, 116, 0.45);
+}
+.toast.is-error::before {
+  background: #ef7474;
+  box-shadow: 0 0 0 3px rgba(239, 116, 116, 0.24);
+}
+/* 带按钮时右边留白收窄，按钮贴着圆角 */
+.toast:has(.toast-action, .toast-close) {
+  padding: 6px 6px 6px 18px;
+}
+.toast-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.toast-action {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.1);
+  color: #8ec5ff;
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.toast-action:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.36);
+}
+.toast-close {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-family: var(--sans);
+  font-size: 17px;
+  font-weight: 300;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+.toast-close svg {
   display: block;
+  width: 14px;
+  height: 14px;
+}
+.toast-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+/* 深底上的焦点框用浅蓝，--accent 在墨色底上看不清 */
+.toast-action:focus-visible,
+.toast-close:focus-visible {
+  outline-color: #8ec5ff;
+}
+.settings-page {
+  /* 不要给 body 固定 100% 高：内容会溢出到 html 上滚动，sticky 页头会被 body 的高度截住 */
+  height: auto;
+  min-height: 100vh;
+  overflow: visible;
+  display: block;
+  /* 页头留白放在 body 里，避免 topbar 的外边距撑出 12px 假滚动条 */
+  padding-top: 12px;
 }
 .settings-page.modal-open {
   overflow: hidden;
 }
-.settings-page .topbar {
-  position: sticky;
-  top: 0px;
-  z-index: 5;
+/* body 不再自己滚动后，弹窗打开时锁住 html 这层滚动 */
+html:has(body.settings-page.modal-open) {
+  overflow: hidden;
 }
-.settings-crumb {
-  font-size: 12.5px;
-  letter-spacing: 1px;
-  color: var(--sub);
+.settings-page > .topbar {
+  position: sticky;
+  top: 12px;
+  margin-top: 0px;
+  z-index: 5;
 }
 .settings-page .top-actions {
   margin-left: auto;
@@ -1188,6 +1912,10 @@ body {
 .settings-nav-item.active svg {
   opacity: 0.85;
 }
+.settings-nav-new[hidden] {
+  display: none;
+}
+
 .settings-nav-sep {
   flex: 0 0 auto;
   height: 1px;
@@ -1236,7 +1964,6 @@ body {
 }
 .option-card input {
   margin-top: 3px;
-  accent-color: var(--accent);
   cursor: pointer;
 }
 .option-body {
@@ -1251,14 +1978,16 @@ body {
   font-weight: 600;
   color: var(--ink-soft);
 }
+/* 小签：.tag 的外观；底色、字色都走变量，深色下不用再逐条覆盖（UI-10 / UI-84） */
 .option-badge {
   font-family: var(--sans);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 500;
-  color: rgb(120, 119, 116);
-  background: rgba(55, 53, 47, 0.06);
-  border-radius: 4px;
-  padding: 1px 6px;
+  line-height: 16px;
+  color: var(--meta);
+  background: var(--tint-2);
+  border-radius: var(--r-xs);
+  padding: 0 6px;
 }
 .option-desc {
   margin: 6px 0px 8px;
@@ -1286,7 +2015,7 @@ body {
   margin: 16px 0px 0px;
   font-size: 11.5px;
   line-height: 1.8;
-  color: var(--faint);
+  color: var(--meta);
 }
 .settings-about {
   padding: 20px 24px 18px;
@@ -1366,7 +2095,7 @@ body {
 }
 .syntax-plus, .syntax-text {
   font-size: 12px;
-  color: var(--faint);
+  color: var(--meta);
 }
 .syntax-note {
   margin: 10px 0px 0px;
@@ -1543,16 +2272,16 @@ body {
 .about-data-warn {
   margin: 16px 0px 0px;
   padding: 12px 14px;
-  border: 1px solid rgba(203, 145, 47, 0.26);
+  border: 1px solid var(--warn-line);
   border-radius: 8px;
-  background: rgba(203, 145, 47, 0.07);
+  background: var(--warn-bg);
 }
 .about-data-warn b {
   display: block;
   margin-bottom: 5px;
   font-size: 12px;
   font-weight: 600;
-  color: #8a6414;
+  color: var(--warn-ink);
 }
 .about-data-warn p {
   margin: 0px;
@@ -1581,10 +2310,10 @@ body {
 }
 .about-eyebrow {
   margin: 0px 0px 3px;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 2.2px;
   text-transform: uppercase;
-  color: var(--faint);
+  color: var(--meta);
 }
 .about-name {
   margin: 0px;
@@ -1653,9 +2382,9 @@ body {
   border-top: 1px solid var(--hairline);
 }
 .about-plats-label {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   letter-spacing: 1.6px;
-  color: var(--faint);
+  color: var(--meta);
 }
 .plat-row {
   list-style: none;
@@ -1759,7 +2488,7 @@ body {
 .about-qr figcaption {
   font-size: 11px;
   letter-spacing: 0.6px;
-  color: var(--faint);
+  color: var(--meta);
 }
 .about-links {
   display: flex;
@@ -1770,7 +2499,7 @@ body {
   padding-top: 14px;
   border-top: 1px solid var(--hairline);
   font-size: 11.5px;
-  color: var(--faint);
+  color: var(--meta);
 }
 .about-links a {
   color: var(--sub);
@@ -1787,7 +2516,7 @@ body {
   flex-basis: 100%;
   font-size: 11px;
   line-height: 1.8;
-  color: var(--faint);
+  color: var(--meta);
 }
 @media (max-width: 720px) {
   .about-qrs {
@@ -1816,31 +2545,34 @@ body {
 }
 .theme-rows {
   list-style: none;
-  margin: 4px 0 0;
+  margin: 18px 0 0;
   padding: 0px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 12px;
 }
 .theme-row {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 11px 14px;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0px;
+  padding: 16px 16px 14px;
   border: 1px solid var(--hairline);
-  border-radius: 13px;
+  border-radius: 14px;
   background: rgba(255, 255, 255, 0.45);
   transition: background 0.16s var(--ease), border-color 0.16s var(--ease);
 }
 .theme-row:hover {
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.82);
+  border-color: var(--hairline-strong);
 }
 .theme-row.is-default {
   background: rgb(255, 255, 255);
   border-color: rgba(55, 53, 47, 0.22);
 }
+/* 「默认」= .tag-solid：墨底反白字；深色下 --ink / --on-ink 自动反转，不会再被 .option-badge 的底色盖掉（UI-84） */
 .option-badge-default {
-  color: rgb(255, 255, 255);
+  color: var(--on-ink);
   background: var(--ink);
   letter-spacing: 0.3px;
 }
@@ -1849,9 +2581,16 @@ body {
   border-color: rgba(55, 53, 47, 0.24);
   box-shadow: rgba(15, 15, 15, 0.6) 0px 12px 26px -22px;
 }
+.theme-row-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0px;
+}
 .theme-row-dot {
   width: 9px;
   height: 9px;
+  margin-top: 5px;
   border-radius: 999px;
   flex: 0 0 auto;
 }
@@ -1862,6 +2601,7 @@ body {
 .theme-row-title {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
   font-size: 13px;
   font-weight: 600;
@@ -1869,19 +2609,18 @@ body {
   letter-spacing: 0.1px;
 }
 .theme-row-note {
-  margin-top: 2px;
+  margin-top: 5px;
   font-size: 11.5px;
-  line-height: 1.6;
-  color: var(--faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.65;
+  color: var(--meta);
 }
 .theme-row-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  flex: 0 0 auto;
+  margin-top: auto;
+  padding-top: 14px;
 }
 .theme-row-actions .btn {
   color: var(--sub);
@@ -1906,7 +2645,7 @@ body {
   max-width: 560px;
   font-size: 12px;
   line-height: 1.7;
-  color: var(--faint);
+  color: var(--meta);
 }
 .te-body {
   display: grid;
@@ -1948,7 +2687,7 @@ body {
   padding: 0px 9px;
   border: 1px solid var(--hairline);
   border-radius: 8px;
-  background: rgb(255, 255, 255);
+  background: var(--surface-2);
   color: var(--ink);
   font-family: var(--sans);
   font-size: 12.5px;
@@ -1958,13 +2697,14 @@ body {
 .te-input:hover {
   border-color: var(--hairline-strong);
 }
+/* 聚焦光晕和 .input 同一档（UI-6） */
 .te-input:focus {
-  border-color: rgba(35, 131, 226, 0.55);
-  box-shadow: rgba(35, 131, 226, 0.12) 0px 0px 0px 3px;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .te-input:disabled {
   color: var(--faint);
-  background: rgba(55, 53, 47, 0.03);
+  background: var(--tint-1);
   cursor: not-allowed;
 }
 select.te-input {
@@ -1973,7 +2713,6 @@ select.te-input {
 .te-field input[type="range"] {
   height: 31px;
   margin: 0px;
-  accent-color: rgb(55, 53, 47);
   cursor: pointer;
 }
 .te-color {
@@ -2049,7 +2788,6 @@ select.te-input {
   cursor: pointer;
 }
 .te-check input {
-  accent-color: rgb(55, 53, 47);
   cursor: pointer;
 }
 .te-preview {
@@ -2062,9 +2800,9 @@ select.te-input {
 }
 .te-preview-label {
   padding-left: 3px;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 1.2px;
-  color: var(--faint);
+  color: var(--meta);
   text-transform: uppercase;
 }
 .te-paper {
@@ -2120,9 +2858,6 @@ select.te-input {
     margin: 0 3px;
     align-self: center;
   }
-  .settings-nav::-webkit-scrollbar {
-    height: 0px;
-  }
 }
 @media (max-width: 680px) {
   .te-grid {
@@ -2142,9 +2877,10 @@ select.te-input {
     gap: 10px;
   }
 }
+/* UI-24：长文列表不再随宽度缩到 196–200px（标题只剩 6 个字），和图文一样不低于 226px */
 @media (max-width: 1280px) {
   .workspace {
-    grid-template-columns: 200px minmax(0px, 1fr) minmax(340px, 412px);
+    grid-template-columns: 226px minmax(0px, 1fr) minmax(340px, 412px);
   }
   .workspace.no-sidebar {
     grid-template-columns: minmax(0px, 1fr) minmax(340px, 412px);
@@ -2161,30 +2897,103 @@ select.te-input {
     grid-template-columns: minmax(0px, 1fr);
     grid-template-rows: minmax(0px, 1fr) minmax(0px, 1fr);
   }
-  .sidebar {
-    display: none;
-  }
-  .workspace.sidebar-open .sidebar {
-    display: flex;
-    position: fixed;
-    left: 16px;
-    top: 82px;
-    bottom: 58px;
-    width: 250px;
-    z-index: 25;
-    box-shadow: var(--shadow-pop);
-  }
   .toolbar-hint {
     display: none;
   }
   .topbar {
     gap: 8px;
   }
-  .brand-latin {
+}
+
+/* ---------------- 窄屏：列表抽屉（UI-23 / UI-29，长文、图文共用，开关逻辑见 app/sidebar-drawer.js） ----------------
+ * ≤1080px 时列表不再占一栏，开关打开的是浮在左侧的抽屉：不透明底、描边、圆角，两个编辑器同宽同高；
+ * 后面垫一层半透明遮罩，点遮罩或按 Esc 收起。原来长文这里是透明底，列表和正文叠字。
+ * 选择器叠了 .card：压过 photo.css 的 .photo-workspace.no-sidebar .photo-sidebar（宽屏收起的偏好不该挡住抽屉）。 */
+.sidebar-drawer-mask {
+  display: none;
+}
+@media (max-width: 1080px) {
+  :is(.workspace, .photo-workspace) > :is(.sidebar, .photo-sidebar).card {
     display: none;
   }
+  :is(.workspace, .photo-workspace).sidebar-open > :is(.sidebar, .photo-sidebar).card {
+    display: flex;
+    position: fixed;
+    left: 16px;
+    top: 82px;
+    bottom: 16px;
+    width: 256px;
+    z-index: 30;
+    background: var(--surface);
+    border: 1px solid var(--glass-line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-pop);
+  }
+  /* 遮罩在顶栏下面（顶栏 z-index 6）：开关、推送这些按钮照样能点 */
+  :is(.workspace, .photo-workspace).sidebar-open > .sidebar-drawer-mask {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    background: rgba(15, 15, 15, 0.22);
+    animation: drawer-mask-in 0.16s var(--ease);
+  }
+}
+@keyframes drawer-mask-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------------- 保存状态（UI-25，长文、图文共用，写法见 app/save-state.js） ----------------
+ * #save-state 带 data-state：ok（已打开 / 已保存）· dirty · saving · error · idle（还没有文稿）。
+ * 宽屏是文字；保存失败无论多宽都用 --danger-ink，别再是一行浅灰小字。
+ * ≤1080px 顶栏放不下整条状态行：只留保存状态，前面加彩色圆点（字数、图数让位）；≤760px 只剩圆点，文字在 title 里。 */
+.doc-meta #save-state[data-state="error"] {
+  color: var(--danger-ink);
+}
+/* 还没有文稿时只留状态（「还没有长文」），字数、图数不显示 0 */
+.doc-meta.is-empty > :not(#save-state) {
+  display: none;
+}
+@media (max-width: 1080px) {
   .doc-meta {
+    flex: 0 1 auto;
+  }
+  /* 专注模式自己会把字数放回来（focus-mode.css），这里不管它 */
+  body:not(.ink-focus) .doc-meta > :not(#save-state) {
     display: none;
+  }
+  .doc-meta #save-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .doc-meta #save-state::before {
+    content: "";
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--ink) 28%, transparent);
+  }
+  .doc-meta #save-state[data-state="ok"]::before {
+    background: #3aa675;
+  }
+  .doc-meta #save-state[data-state="dirty"]::before {
+    background: var(--warn);
+  }
+  .doc-meta #save-state[data-state="saving"]::before {
+    background: var(--accent);
+  }
+  .doc-meta #save-state[data-state="error"]::before {
+    background: var(--danger);
+  }
+}
+@media (max-width: 760px) {
+  body:not(.ink-focus) .doc-meta #save-state {
+    font-size: 0;
+    gap: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2198,6 +3007,34 @@ select.te-input {
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
+}
+/* UI-66：工具条右端的「⋯ 更多」：查找、替换、专注、历史版本、折叠、快捷键，原来只有快捷键和斜杠菜单能找到。
+ * 菜单挂在按钮旁边、留在编辑卡里（深色下和主题菜单一样是白纸，见 dark.css 的 PAPER）；外观来自 .menu / .menu-item。 */
+.more-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+.toolbar-more {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+.toolbar-more.menu-open {
+  background: var(--tint-2);
+  border-color: var(--hairline);
+  color: var(--ink);
+}
+.more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  width: 248px;
+}
+.more-menu .menu-item {
+  min-height: 30px;
+  padding: 5px 8px;
+  font-size: var(--fs-base);
 }
 
 .toolbar-history {
@@ -2232,9 +3069,10 @@ select.te-input {
   width: 324px;
   max-height: 40vh;
   overflow: hidden;
-  border-radius: 10px;
+  /* UI-7：圆角、投影和 .menu 一套；描边用 1px 外圈投影画，不改 324 的外框尺寸 */
+  border-radius: var(--r-menu);
   background: rgb(255, 255, 255);
-  box-shadow: rgba(25, 25, 25, 0.05) 0px 20px 24px 0px, rgba(25, 25, 25, 0.027) 0px 5px 8px 0px, rgba(42, 28, 0, 0.07) 0px 0px 0px 1px;
+  box-shadow: var(--shadow-menu), 0 0 0 1px var(--hairline);
   font-family: var(--sans);
   color: rgb(44, 44, 43);
   user-select: none;
@@ -2312,7 +3150,7 @@ select.te-input {
   cursor: pointer;
 }
 .slash-item:hover, .slash-item.active {
-  background: rgba(33, 27, 23, 0.05);
+  background: var(--tint-2);
 }
 .slash-icon {
   display: grid;
@@ -2373,10 +3211,10 @@ select.te-input {
   align-items: center;
   gap: 2px;
   padding: 4px;
-  border-radius: 11px;
+  border-radius: var(--r-menu);
   background: rgba(55, 53, 47, 0.96);
   backdrop-filter: blur(18px);
-  box-shadow: rgba(15, 15, 15, 0.5) 0px 14px 30px -16px;
+  box-shadow: var(--shadow-menu);
   animation: pop-in 0.12s var(--ease);
 }
 .bubble-bar.hidden {
@@ -2399,6 +3237,19 @@ select.te-input {
 }
 .bubble-btn:hover {
   background: rgba(255, 255, 255, 0.14);
+}
+/* 墨色浮条上的焦点框：浅蓝、内收（按钮之间只有 2px 间距） */
+.bubble-btn:focus-visible {
+  outline-color: #8ec5ff;
+  outline-offset: -2px;
+}
+/* P0-4：已经生效的格式（加粗、行内代码、链接…）按钮亮起来，再点一下取消 */
+.bubble-btn.is-on {
+  background: rgba(255, 255, 255, 0.12);
+  color: rgb(110, 181, 240);
+}
+.bubble-btn.is-on:hover {
+  background: rgba(255, 255, 255, 0.2);
 }
 .bubble-btn b {
   font-weight: 700;
@@ -2476,7 +3327,7 @@ select.te-input {
 }
 .preview-note {
   font-size: 11px;
-  color: var(--faint);
+  color: var(--meta);
 }
 .wysiwyg {
   flex: 1 1 0%;
@@ -2566,7 +3417,7 @@ select.te-input {
 }
 @media (max-width: 1280px) {
   .workspace.mode-rich {
-    grid-template-columns: 196px minmax(0px, 1fr);
+    grid-template-columns: 226px minmax(0px, 1fr);
   }
   .toolbar-hint {
     display: none;
@@ -2641,7 +3492,7 @@ select.te-input {
 }
 @media (max-width: 1366px) {
   .workspace {
-    grid-template-columns: 196px minmax(0px, 1fr) minmax(320px, 372px);
+    grid-template-columns: 226px minmax(0px, 1fr) minmax(320px, 372px);
     gap: 12px;
     padding: 10px 14px;
   }
@@ -2649,7 +3500,7 @@ select.te-input {
     grid-template-columns: minmax(0px, 1fr) minmax(320px, 372px);
   }
   .workspace.mode-rich {
-    grid-template-columns: 196px minmax(0px, 1fr);
+    grid-template-columns: 226px minmax(0px, 1fr);
   }
   .workspace.mode-rich.no-sidebar {
     grid-template-columns: minmax(0px, 1fr);
@@ -2657,7 +3508,7 @@ select.te-input {
 }
 @media (min-width: 1081px) and (max-width: 1180px) {
   .workspace {
-    grid-template-columns: 196px minmax(0px, 1fr);
+    grid-template-columns: 226px minmax(0px, 1fr);
     grid-template-rows: minmax(0px, 1.4fr) minmax(0px, 1fr);
   }
   .workspace .sidebar {
@@ -2688,19 +3539,7 @@ select.te-input {
     grid-template-rows: minmax(0px, 1.35fr) minmax(0px, 1fr);
     padding: 10px 12px;
   }
-  .workspace .sidebar {
-    display: none;
-  }
-  .workspace.sidebar-open .sidebar {
-    display: flex;
-    position: fixed;
-    left: 14px;
-    top: 78px;
-    bottom: 20px;
-    width: 250px;
-    z-index: 25;
-    box-shadow: var(--shadow-pop);
-  }
+  /* 列表在这个宽度收成抽屉：样子见前面「窄屏：列表抽屉」（长文、图文共用） */
   .workspace.mode-rich {
     grid-template-columns: minmax(0px, 1fr);
     grid-template-rows: minmax(0px, 1fr);
@@ -2710,7 +3549,7 @@ select.te-input {
   }
 }
 
-/* 顶栏品牌：点回主页 */
+/* 顶栏品牌：点回首页 */
 .brand-link {
   align-items: center;
   text-decoration: none;
@@ -2728,10 +3567,47 @@ select.te-input {
   padding: 2px 8px;
   border: 1px solid var(--hairline);
   border-radius: 999px;
-  font-size: 10px;
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--fs-xs);
   letter-spacing: 1.4px;
-  color: var(--faint);
+  color: var(--meta);
   line-height: 1.5;
+  cursor: pointer;
+}
+.brand-mode:hover {
+  color: var(--ink-soft);
+  border-color: var(--hairline-strong);
+}
+.brand-mode[aria-expanded="true"] {
+  color: var(--ink);
+  background: var(--tint-2);
+}
+/* UI-27：品牌胶囊的页面切换菜单 */
+.brand-switch-menu {
+  position: fixed;
+  z-index: 80;
+}
+.brand-switch-menu .menu-ico {
+  display: grid;
+  place-items: center;
+}
+.brand-switch-menu .menu-ico svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+.brand-switch-menu .menu-label-text {
+  flex: 1 1 auto;
+}
+.brand-switch-menu .menu-check-wrap {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.brand-switch-menu .menu-check {
+  width: 14px;
+  height: 14px;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2749,7 +3625,7 @@ select.te-input {
 .accounts-time {
   margin-left: auto;
   font-size: 11px;
-  color: var(--faint);
+  color: var(--meta);
   white-space: nowrap;
 }
 .account-list {
@@ -2853,14 +3729,15 @@ select.te-input {
   gap: 4px;
   margin-top: 4px;
 }
+/* 账号小签：.tag 外观，字号不小于 11px（UI-2 / UI-10） */
 .account-tag {
-  font-size: 9.5px;
+  font-size: var(--fs-xs);
   font-weight: 500;
-  line-height: 1.5;
+  line-height: 16px;
   letter-spacing: 0.2px;
-  color: var(--faint);
-  background: rgba(55, 53, 47, 0.055);
-  border-radius: 4px;
+  color: var(--meta);
+  background: var(--tint-2);
+  border-radius: var(--r-xs);
   padding: 0 5px;
 }
 .account-foot {
@@ -2874,7 +3751,7 @@ select.te-input {
   min-width: 0;
   font-size: 11.5px;
   line-height: 1.6;
-  color: var(--faint);
+  color: var(--meta);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2886,13 +3763,13 @@ select.te-input {
 }
 .account-note-label {
   flex: 0 0 auto;
-  font-size: 9.5px;
-  line-height: 1.5;
+  font-size: var(--fs-xs);
+  line-height: 16px;
   letter-spacing: 0.2px;
-  color: var(--faint);
-  background: rgba(55, 53, 47, 0.05);
-  border-radius: 4px;
-  padding: 0 4px;
+  color: var(--meta);
+  background: var(--tint-2);
+  border-radius: var(--r-xs);
+  padding: 0 5px;
 }
 .account-note-name {
   min-width: 0;
@@ -2921,32 +3798,39 @@ select.te-input {
   height: 8px;
   margin-right: 5px;
 }
+/* UI-1：语义色全部走变量，深色下不用再逐条覆盖 */
 .account-state.is-in {
-  color: #0f7b6c;
-  background: rgba(15, 123, 108, 0.08);
-  border-color: rgba(15, 123, 108, 0.16);
+  color: var(--ok-ink);
+  background: var(--ok-bg);
+  border-color: color-mix(in srgb, var(--ok) 20%, transparent);
 }
 .account-state.is-out {
-  color: #b03b3b;
-  background: rgba(235, 87, 87, 0.07);
-  border-color: rgba(235, 87, 87, 0.18);
+  color: var(--danger-ink);
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
 }
 .account-state.is-checking {
   color: var(--sub);
-  background: rgba(55, 53, 47, 0.05);
+  background: var(--tint-2);
+  border-color: var(--hairline);
+}
+.account-state.is-idle {
+  color: var(--meta);
+  background: var(--tint-1);
   border-color: var(--hairline);
 }
 .account-state.is-unknown {
-  color: #9a6a1c;
-  background: rgba(203, 145, 47, 0.09);
-  border-color: rgba(203, 145, 47, 0.2);
+  color: var(--warn-ink);
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
 }
 .account-card.is-out .account-name-link {
   text-decoration: underline;
-  text-decoration-color: rgba(235, 87, 87, 0.38);
+  text-decoration-color: var(--danger-line);
   text-underline-offset: 3px;
 }
 .account-open {
+  position: relative;
   flex: 0 0 auto;
   width: 22px;
   height: 22px;
@@ -2975,16 +3859,7 @@ select.te-input {
 /* 设置页：清理                                                        */
 /* ------------------------------------------------------------------ */
 
-.btn.danger {
-  color: #b03b3b;
-  border-color: rgba(235, 87, 87, 0.26);
-  background: rgba(235, 87, 87, 0.055);
-}
-.btn.danger:hover {
-  color: #972d2d;
-  border-color: rgba(235, 87, 87, 0.42);
-  background: rgba(235, 87, 87, 0.11);
-}
+/* .btn.danger / .btn.danger.solid 在文件开头的按钮段（UI-14） */
 .cleanup-total {
   display: inline-block;
   margin: 0 0 12px;
@@ -2995,38 +3870,46 @@ select.te-input {
   color: var(--sub);
 }
 .cleanup-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.cleanup-row {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 12px;
-  padding: 12px 14px;
+}
+/* UI-11：第一列固定 36px（图标宽），数量行跨前两列；原来第一列是 auto，会被「20 篇 34 KB」撑宽，把标题推开 */
+.cleanup-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas:
+    "icon main main"
+    "icon main main"
+    "meta meta action";
+  align-items: start;
+  gap: 12px;
+  padding: 16px;
   border: 1px solid var(--hairline);
-  border-radius: 13px;
+  border-radius: 14px;
   background: rgba(255, 255, 255, 0.45);
-  transition: background 0.16s var(--ease);
+  transition: background 0.16s var(--ease), border-color 0.16s var(--ease);
 }
 .cleanup-row:hover {
   background: rgba(255, 255, 255, 0.82);
+  border-color: var(--hairline-strong);
 }
 .cleanup-icon {
-  flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+  grid-area: icon;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: rgba(55, 53, 47, 0.055);
   color: var(--sub);
   font-family: var(--serif);
-  font-size: 13.5px;
+  font-size: 14px;
 }
 .cleanup-main {
-  flex: 1 1 auto;
+  grid-area: main;
   min-width: 0;
 }
 .cleanup-title {
@@ -3035,27 +3918,29 @@ select.te-input {
   color: var(--ink);
 }
 .cleanup-note {
-  margin-top: 2px;
+  margin-top: 4px;
   font-size: 11.5px;
-  line-height: 1.6;
-  color: var(--faint);
+  line-height: 1.65;
+  color: var(--meta);
 }
 .cleanup-meta {
-  flex: 0 0 auto;
+  grid-area: meta;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
+  align-items: baseline;
+  gap: 6px;
+  align-self: end;
   font-size: 12px;
   color: var(--ink-soft);
   white-space: nowrap;
 }
 .cleanup-size {
-  font-size: 10.5px;
-  color: var(--faint);
+  font-size: var(--fs-xs);
+  color: var(--meta);
 }
 .cleanup-row .btn {
-  flex: 0 0 auto;
+  grid-area: action;
+  align-self: end;
+  justify-self: end;
 }
 .cleanup-all {
   margin-top: 14px;
@@ -3080,7 +3965,7 @@ select.te-input {
 }
 .cleanup-all-text span {
   font-size: 11.5px;
-  color: var(--faint);
+  color: var(--meta);
 }
 .cleanup-dialog {
   width: min(460px, 100%);
@@ -3098,24 +3983,16 @@ select.te-input {
   margin: 0;
   padding: 8px 10px;
   border-radius: 8px;
-  background: rgba(235, 87, 87, 0.06);
+  background: var(--danger-bg);
   font-size: 11.5px;
   line-height: 1.7;
-  color: #b03b3b;
+  color: var(--danger-ink);
 }
-.cleanup-dialog #cleanup-confirm {
-  background: #eb5757;
-  border-color: #d94747;
-  color: #fff;
-  box-shadow: rgba(235, 87, 87, 0.35) 0 10px 22px -12px;
-}
-.cleanup-dialog #cleanup-confirm:hover {
-  background: #df4a4a;
-  border-color: #cc3f3f;
-}
+/* 清理弹窗的确认键：外观见按钮段的 .btn.danger.solid（不再带红色光晕，禁用时走统一禁用态） */
 
 /* 采集页：列表里的单条删除 */
 .shelf-del {
+  position: relative;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -3144,8 +4021,8 @@ select.te-input {
   opacity: 1;
 }
 .shelf-del:hover {
-  background: rgba(235, 87, 87, 0.1);
-  color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
 }
 
 @media (hover: none) {
@@ -3167,12 +4044,6 @@ select.te-input {
   }
   .account-note {
     white-space: normal;
-  }
-  .cleanup-icon {
-    display: none;
-  }
-  .cleanup-size {
-    display: none;
   }
   .cleanup-all {
     align-items: flex-start;
