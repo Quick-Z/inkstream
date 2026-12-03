@@ -4089,3 +4089,43 @@ select.te-input {
     transition: none;
   }
 }
+
+/* 品牌下载按钮（设置页「如何更新」）：
+   这两颗是「去哪儿拿包」的出口，夹在一排浅色小按钮里容易被当成说明链接，
+   所以用品牌色填充 + 图标 + 白色字，提高一点存在感和可点面积 */
+.btn.tiny.brand-gh,
+.btn.tiny.brand-pan {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  border-color: transparent;
+  box-shadow: var(--shadow-btn), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.btn.tiny.brand-gh svg,
+.btn.tiny.brand-pan svg {
+  width: 15px;
+  height: 15px;
+  opacity: 1;
+}
+/* GitHub：黑底（官方 #24292F） */
+.btn.tiny.brand-gh {
+  background: #24292f;
+}
+.btn.tiny.brand-gh:hover {
+  background: #31383f;
+  border-color: transparent;
+}
+/* 百度网盘：品牌蓝，上浅下深一点，别用纯亮蓝配白字（对比太低） */
+.btn.tiny.brand-pan {
+  background: linear-gradient(180deg, #2fa6f5 0%, #0b84e8 100%);
+}
+.btn.tiny.brand-pan:hover {
+  background: linear-gradient(180deg, #2298ea 0%, #0977d2 100%);
+  border-color: transparent;
+}
+.btn.tiny.brand-gh:active,
+.btn.tiny.brand-pan:active {
+  transform: translateY(0) scale(0.985);
+}
