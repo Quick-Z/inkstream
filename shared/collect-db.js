@@ -98,6 +98,114 @@ export async function readCollectIndex() {
   return (await getDoc(INDEX_KEY).catch(() => null)) || [];
 }
 
+/** 列出 docs 里某个前缀的 key（回收 / 对账用） */
+export async function listDocKeys(prefix = "") {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, "readonly");
+    const req = tx.objectStore(STORE).getAllKeys();
+    req.onsuccess = () => {
+      const keys = (req.result || []).map(String).filter((k) => k.startsWith(prefix));
+      resolve(keys);
+    };
+    req.onerror = () => reject(idbError(req.error, "读取本地库被中止"));
+  });
+}
+
+/** 索引项的形态（和 shared/collect-core.js 的 indexEntry 同一口径） */
+export function indexEntryOf(record) {
+  return {
+    id: record.id,
+    platform: record.platform,
+    kind: record.kind,
+    title: record.title,
+    author: record.author,
+    cover: record.cover,
+    url: record.url,
+    imageCount: record.imageCount,
+    videoCount: record.videoCount,
+    collectedAt: record.collectedAt
+  };
+}
+
+/**
+ * 素材索引对账（B）：本地可能有「有正文、没索引项」的孤儿记录，成因有两种，处理方向相反。
+ *   · 同链接已经有新记录（采集同一条帖子的替换路径没跑完）→ 孤儿是陈旧残留，连图片一起删掉；
+ *   · 链接在索引里找不到 → 索引那条丢了，把记录补回索引，否则界面永远看不到它（还会被清理页多算一条）。
+ * 返回 { added, removed }，都是被处理的条数。
+ */
+export async function reconcileCollectIndex() {
+  const keys = await listDocKeys(recordKey(""));
+  const index = await readCollectIndex();
+  const out = { added: 0, removed: 0, deduped: 0 };
+
+  // 同一条帖子在索引里出现多次（导入、替换路径被打断都会留下）：
+  // 采集本身是按链接替换的，所以这类重复一定是残留，留下最新的一条。
+  const newest = new Map();
+  const dupes = [];
+  for (const it of index) {
+    if (!it || !it.id || !it.url) continue;
+    const prev = newest.get(it.url);
+    if (!prev) {
+      newest.set(it.url, it);
+      continue;
+    }
+    const keep = (it.collectedAt || 0) >= (prev.collectedAt || 0) ? it : prev;
+    const drop = keep === it ? prev : it;
+    newest.set(it.url, keep);
+    dupes.push(drop.id);
+  }
+  if (dupes.length) {
+    const dropIds = new Set(dupes);
+    await updateDoc(INDEX_KEY, (current) => {
+      const arr = Array.isArray(current) ? current : [];
+      const next = arr.filter((it) => !(it && dropIds.has(it.id)));
+      return next.length === arr.length ? undefined : next;
+    });
+    for (const id of dropIds) {
+      await delDoc(recordKey(id)).catch(() => {});
+      await delDoc(imagesKey(id)).catch(() => {});
+      await delDoc(videosKey(id)).catch(() => {});
+    }
+    out.deduped = dropIds.size;
+  }
+
+  const fresh = await readCollectIndex();
+  const byUrl = new Map();
+  const have = new Set();
+  for (const it of fresh) {
+    if (!it || !it.id) continue;
+    have.add(it.id);
+    if (it.url) byUrl.set(it.url, it);
+  }
+  const add = [];
+  for (const key of keys) {
+    const id = key.slice(recordKey("").length);
+    if (have.has(id)) continue;
+    const rec = await getDoc(key).catch(() => null);
+    if (!rec) continue;
+    if (rec.url && byUrl.has(rec.url)) {
+      await delDoc(key).catch(() => {});
+      await delDoc(imagesKey(id)).catch(() => {});
+      await delDoc(videosKey(id)).catch(() => {});
+      out.removed += 1;
+      continue;
+    }
+    add.push(indexEntryOf(rec));
+  }
+  if (add.length) {
+    await updateDoc(INDEX_KEY, (current) => {
+      const list = Array.isArray(current) ? current.slice() : [];
+      const ids = new Set(list.map((it) => it && it.id));
+      const batch = add.filter((it) => it && it.id && !ids.has(it.id));
+      if (!batch.length) return undefined;
+      return batch.concat(list).sort((a, b) => (b.collectedAt || 0) - (a.collectedAt || 0));
+    });
+    out.added = add.length;
+  }
+  return out;
+}
+
 export async function loadCollection(id) {
   const [record, images, videos] = await Promise.all([
     getDoc(recordKey(id)).catch(() => null),
@@ -119,4 +227,94 @@ export async function deleteCollection(id) {
     return list.filter((it) => it && it.id !== id);
   });
   return Array.isArray(next) ? next : [];
+}
+
+/* ------------------------------------------------------------------ */
+/* 素材的「最近删除」（C）                                             */
+/*                                                                     */
+/* 以前删素材只给 5 秒撤销，过期就正文和图片一起没了；长文却有 30 天   */
+/* 回收站。这里对齐长文：删 = 从索引挪进 collect-trash，正文和图片留在  */
+/* 库里，30 天内可以恢复，过期或「彻底删除」才真的清。                  */
+/* ------------------------------------------------------------------ */
+
+export const COLLECT_TRASH_KEY = "collect-trash";
+export const COLLECT_TRASH_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export async function readCollectTrash() {
+  const list = await getDoc(COLLECT_TRASH_KEY).catch(() => null);
+  return Array.isArray(list) ? list : [];
+}
+
+/** 挪进最近删除：只动索引和回收站列表，正文 / 图片 / 视频原样留着 */
+export async function moveCollectionToTrash(id, entry = null) {
+  const list = await readCollectIndex();
+  const at = list.findIndex((it) => it && it.id === id);
+  const row = entry || (at >= 0 ? list[at] : null);
+  await updateDoc(INDEX_KEY, (current) => {
+    const arr = Array.isArray(current) ? current : [];
+    if (!arr.some((it) => it && it.id === id)) return undefined;
+    return arr.filter((it) => it && it.id !== id);
+  });
+  await updateDoc(COLLECT_TRASH_KEY, (current) => {
+    const arr = (Array.isArray(current) ? current : []).filter((it) => it && it.id !== id);
+    arr.unshift({
+      id,
+      title: (row && row.title) || "",
+      platform: (row && row.platform) || "",
+      kind: (row && row.kind) || "",
+      collectedAt: (row && row.collectedAt) || 0,
+      deletedAt: Date.now(),
+      pos: at >= 0 ? at : 0,
+      entry: row
+    });
+    return arr;
+  });
+  return row;
+}
+
+/** 从最近删除恢复：索引项插回原来的位置 */
+export async function restoreCollectionFromTrash(id) {
+  const list = await readCollectTrash();
+  const row = list.find((it) => it && it.id === id);
+  if (!row) return null;
+  await updateDoc(COLLECT_TRASH_KEY, (current) => {
+    const arr = Array.isArray(current) ? current : [];
+    return arr.some((it) => it && it.id === id) ? arr.filter((it) => it && it.id !== id) : undefined;
+  });
+  await updateDoc(INDEX_KEY, (current) => {
+    const arr = Array.isArray(current) ? current : [];
+    if (arr.some((it) => it && it.id === id)) return undefined;
+    const entry = row.entry || { id, title: row.title, platform: row.platform, kind: row.kind, collectedAt: row.collectedAt };
+    const next = arr.slice();
+    next.splice(Math.min(row.pos || 0, next.length), 0, entry);
+    return next;
+  });
+  return row;
+}
+
+/** 彻底删一条（连同正文、图片、视频） */
+export async function dropCollectTrashItem(id) {
+  await updateDoc(COLLECT_TRASH_KEY, (current) => {
+    const arr = Array.isArray(current) ? current : [];
+    return arr.some((it) => it && it.id === id) ? arr.filter((it) => it && it.id !== id) : undefined;
+  });
+  await deleteCollection(id).catch(() => {});
+}
+
+/**
+ * 清掉过期的（默认 30 天）。force=true 时清空全部。
+ * @returns {number} 清掉了几条
+ */
+export async function purgeCollectTrash({ force = false, now = Date.now() } = {}) {
+  const list = await readCollectTrash();
+  const expired = list.filter((it) => it && (force || now - (it.deletedAt || 0) > COLLECT_TRASH_DAYS * DAY_MS));
+  for (const it of expired) {
+    await updateDoc(COLLECT_TRASH_KEY, (current) => {
+      const arr = Array.isArray(current) ? current : [];
+      return arr.some((x) => x && x.id === it.id) ? arr.filter((x) => x && x.id !== it.id) : undefined;
+    });
+    await deleteCollection(it.id).catch(() => {});
+  }
+  return expired.length;
 }

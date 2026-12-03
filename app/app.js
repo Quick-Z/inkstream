@@ -34,7 +34,7 @@ import { initFind, openFind } from "./find.js";
 import { initShortcutPanel, openShortcutPanel } from "./shortcut-panel.js";
 import { initFocusMode, toggleFocusMode, isFocusMode, exitFocusMode } from "./focus-mode.js";
 // P1-14 历史版本 / P2-5 最近删除 / U16 删除后可撤销
-import { initVersions, openVersions, versionsOnOpen, versionsAfterSave, versionsBeforeLeave, HISTORY_ICON } from "./versions.js";
+import { initVersions, openVersions, versionsOnOpen, versionsAfterSave, versionsBeforeLeave, addVersion, HISTORY_ICON } from "./versions.js";
 import { moveArticleToTrash, restoreArticleFromTrash, purgeExpiredTrash, mountTrashEntry } from "./trash.js";
 // UI-19：全站同一个 toast（出错时 { tone: "error" }，会多停一会儿并带 ×）
 import { showUndoToast, toast } from "./delete-undo.js";
@@ -967,12 +967,49 @@ function initVersionsAndTrash() {
 
 /* ---------------- 多窗口同步 ---------------- */
 
+/** 归一化：只比内容，差不多的空白不算差异（和 versions.js 的 canon 同一口径） */
+function canonDoc(s) {
+  return String(s || "")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * 本地刚保存的那一版，是不是已经被远端覆盖了。
+ * 成立条件：同一篇、15 秒内保存过、存储里的内容和我存的不一样。
+ */
+function overwrittenSinceLastSave(id, doc) {
+  const mine = lastSavedSnapshot;
+  if (!mine || mine.id !== id) return null;
+  if (Date.now() - mine.at > OVERWRITE_WARN_MS) return null;
+  const theirs = canonDoc(doc && doc.markdown);
+  const mineMd = canonDoc(mine.markdown);
+  if (!mineMd || theirs === mineMd) return null;
+  // 远端那一版里还带着我这段：说明另一个窗口是在我的基础上接着改的，没丢东西
+  if (theirs.includes(mineMd)) return null;
+  lastSavedSnapshot = null;
+  return mine;
+}
+
 async function adoptRemoteDoc(id) {
   if (state.currentId !== id || docDirty || saving || switching) return;
   const doc = await loadDoc(ARTICLE_PREFIX + id).catch(() => null);
   if (!doc || state.currentId !== id || docDirty) return;
   const images = (await loadDoc(IMAGES_PREFIX + id).catch(() => null)) || [];
   if (state.currentId !== id || docDirty) return;
+
+  // A：自己刚存进去的那一版被别的窗口盖掉了 —— 先把它记进历史版本，别让用户白写
+  const lost = overwrittenSinceLastSave(id, doc);
+  if (lost) {
+    addVersion(id, {
+      title: lost.title,
+      markdown: lost.markdown,
+      chars: lost.markdown.replace(/\s+/g, "").length,
+      reason: "conflict"
+    }).catch(() => {});
+    toast("另一个窗口保存的版本盖掉了你刚才的保存；你这版已经记进历史版本，可以从中找回", { tone: "error" });
+  }
 
   const migrated = rewriteImageRefs(doc.markdown || "", images, imageRefMode());
   state.title = doc.title || "";
@@ -2176,6 +2213,14 @@ function markImagesDirty() {
 let docDirty = false;
 let editStamp = 0;
 let remoteWarnAt = 0;
+/**
+ * A：刚存进本地的那一版（id / at / title / markdown）。
+ * 两个窗口各改一段、先后保存时，后落盘的那份会盖掉前一份，而前一份所在窗口
+ * 收到广播时已经「不 dirty」，会直接采用远端内容 —— 用户自己的修改就无声消失了。
+ * 这里留一份最近的快照，采用远端之前比一下：被覆盖就先把这一版记进历史版本并提示。
+ */
+let lastSavedSnapshot = null;
+const OVERWRITE_WARN_MS = 15000;
 
 /* ---------------- 清理后的空白状态 ---------------- */
 
@@ -2297,6 +2342,7 @@ async function doSave(manual) {
     });
     syncSend({ type: "saved", id, articles: state.articles, updatedAt: now });
     if (editStamp === stamp) docDirty = false;
+    lastSavedSnapshot = { id, at: now, title: state.title, markdown: state.markdown };
     // P1-14：有改动时每 10 分钟记一个版本（不等它写完）
     versionsAfterSave(id, { title: state.title, markdown: state.markdown });
     renderSidebar();

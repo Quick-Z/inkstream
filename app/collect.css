@@ -1437,3 +1437,134 @@ body.collect-body {
     transform: translate(-50%, -50%);
   }
 }
+
+/* 最近删除（C）：素材删除不再「5 秒后就没了」，和长文的回收站对齐 */
+
+.shelf-trash {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 16px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sub);
+  font-size: var(--fs-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.shelf-trash:hover {
+  border-color: var(--hairline-strong);
+  color: var(--ink);
+}
+.shelf-trash[hidden] {
+  display: none;
+}
+.shelf-trash-count {
+  margin-left: auto;
+  color: var(--meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.trash-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(28, 26, 23, 0.42);
+}
+.trash-modal[hidden] {
+  display: none;
+}
+.trash-box {
+  width: min(560px, 100%);
+  max-height: min(70vh, 620px);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);
+}
+.trash-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.trash-head h2 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.trash-note {
+  margin: 8px 0 12px;
+  color: var(--meta);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+}
+.trash-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+.trash-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 2px;
+  border-top: 1px solid var(--hairline);
+}
+.trash-row:first-child {
+  border-top: 0;
+}
+.trash-row-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.trash-row-title {
+  display: block;
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trash-row-meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--meta);
+  font-size: var(--fs-xs);
+}
+.trash-row-actions {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.trash-empty {
+  padding: 18px 2px;
+  color: var(--meta);
+  font-size: var(--fs-xs);
+}
+.trash-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+.trash-tip {
+  color: var(--meta);
+  font-size: var(--fs-xs);
+}

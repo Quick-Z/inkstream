@@ -31,6 +31,15 @@ export function loginUrlForPush(pushId) {
   return acc ? acc.openUrl : "";
 }
 
+/**
+ * 「去登录」按钮上写的名字：用站点短名（公众号 / 小红书 / X），
+ * 不用面板入口名（公众号贴图 / 小红书写长文）——后者读起来是「去登录小红书写长文」。
+ */
+export function loginNameForPush(pushId) {
+  const acc = accountForPush(pushId);
+  return (acc && (acc.short || acc.label)) || "";
+}
+
 function canReadCookies() {
   return typeof chrome !== "undefined" && !!chrome.cookies && typeof chrome.cookies.get === "function";
 }
@@ -60,15 +69,25 @@ function cookieHasLogin(cookie) {
   return !/^(0|false|null|undefined|deleted|expired)$/i.test(value);
 }
 
-/** 探测一个账号平台（ACCOUNT_PLATFORMS 里的条目） */
+/**
+ * 探测一个账号平台（ACCOUNT_PLATFORMS 里的条目）
+ *
+ * 有些站会给**游客**也发一个同名 Cookie（小红书 web_session、思否 sl-session），
+ * 只看有没有值会把这些站一律判成「已登录」——退出登录后面板不提示，用户直接推，
+ * 白等半分钟才失败。所以清单里可以标 guestCookies：只有「登录后才会有的」才算数，
+ * 只剩游客 Cookie 时如实返回 unknown（界面不提示也不拦，交给适配器认登录墙）。
+ */
 export async function probeAccount(platform) {
   if (!platform || !canReadCookies()) return { status: "unknown", matched: "" };
   const names = Array.isArray(platform.cookies) ? platform.cookies : [];
   if (!names.length) return { status: "unknown", matched: "" };
+  const guests = new Set(Array.isArray(platform.guestCookies) ? platform.guestCookies : []);
   const cookies = await Promise.all(names.map((name) => getCookie(platform.probeUrl, name)));
   if (cookies.every((c) => c === undefined)) return { status: "unknown", matched: "" };
-  const at = cookies.findIndex((c) => cookieHasLogin(c));
-  return { status: at >= 0 ? "in" : "out", matched: at >= 0 ? names[at] : "" };
+  const strongAt = cookies.findIndex((c, i) => cookieHasLogin(c) && !guests.has(names[i]));
+  if (strongAt >= 0) return { status: "in", matched: names[strongAt] };
+  if (cookies.some((c) => cookieHasLogin(c))) return { status: "unknown", matched: "" };
+  return { status: "out", matched: "" };
 }
 
 /* ---------------- 推送弹窗用：带短缓存的批量探测 ---------------- */

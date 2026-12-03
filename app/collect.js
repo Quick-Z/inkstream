@@ -15,6 +15,15 @@ import {
   readCollectIndex,
   loadCollection,
   deleteCollection,
+  reconcileCollectIndex,
+  moveCollectionToTrash,
+  restoreCollectionFromTrash,
+  dropCollectTrashItem,
+  purgeCollectTrash,
+  readCollectTrash,
+  COLLECT_TRASH_DAYS,
+  listDocKeys,
+  indexEntryOf,
   putDoc,
   recordKey,
   imagesKey as collectImagesKey,
@@ -28,7 +37,7 @@ import { makeZip } from "../shared/zip.js";
 import { kindOf } from "../shared/kinds.js";
 import { TRASH_ICON, ENTRY_ICONS } from "./entries.js";
 // UI-19：提示统一走 delete-undo.js 的 toast（报错 tone:"error"）
-import { showUndoToast, toast } from "./delete-undo.js";
+import { showUndoToast, toast, confirmDialog } from "./delete-undo.js";
 // UI-26：设置页、转好的文稿都走 nav.js；UI-18：大图遮罩用 bindBackdropClose；UI-39：筛选菜单键盘用 menu-keys.js
 import { openAppPage } from "./nav.js";
 import { bindBackdropClose } from "./push-dialog.js";
@@ -113,6 +122,7 @@ async function init() {
   [
     "url-input", "btn-collect", "grab-note", "grab-status", "grab-bar", "grab-bar-fill", "grab-label", "grab-cancel",
     "shelf", "shelf-filter", "shelf-toggle", "detail", "toast", "btn-settings",
+    "shelf-trash", "shelf-trash-count", "trash-modal", "trash-close", "trash-list", "trash-empty",
     "lightbox", "lb-img", "lb-count", "lb-prev", "lb-next", "lb-close", "lb-download"
   ].forEach((id) => {
     els[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = document.getElementById(id);
@@ -146,6 +156,7 @@ async function init() {
 
   renderFilters();
   mountShelfSearch(els.shelf, () => renderShelf());
+  bindTrash();
 
   const params = new URLSearchParams(location.search);
   const preset = params.get("url");
@@ -168,6 +179,8 @@ async function init() {
 
   // 只恢复进度条/按钮，不动当前选中的记录——上次采集多半早就结束了，
   // 拿它跳一次等于把 ?id 指的这条顶掉（就是「点谁都是第一条」的来由）
+  prepareTrash();
+
   const st = await chrome.runtime.sendMessage({ type: "inkstream:collect-status" }).catch(() => null);
   if (st && st.ok && st.job) onJob(st.job, { restore: true });
 }
@@ -176,7 +189,15 @@ async function init() {
 /* 列表                                                                */
 /* ------------------------------------------------------------------ */
 
+let reconciled = false;
+
 async function loadList(wanted) {
+  // B：第一次进素材库先对一次账。孤儿记录有两种：同链接已有新记录的是残留（删掉），
+  // 链接不在索引里的是索引丢了（补回来），否则它永远看不见，还会被清理页多算一条。
+  if (!reconciled) {
+    reconciled = true;
+    await reconcileCollectIndex().catch(() => {});
+  }
   state.items = await readCollectIndex();
   renderShelf();
   // 地址里带了 id 就开那一条，没带才退回第一条
@@ -1364,7 +1385,8 @@ async function deleteCollectWithUndo(id, title) {
   const before = await readCollectIndex();
   const pos = before.findIndex((it) => it.id === id);
   const entry = pos >= 0 ? before[pos] : null;
-  await deleteCollection(id);
+  // C：挪进「最近删除」，正文和图片原样留在库里，30 天内都能恢复
+  await moveCollectionToTrash(id, entry);
   if (wasCurrent) {
     state.urls.forEach((u) => URL.revokeObjectURL(u));
     state.urls = [];
@@ -1385,18 +1407,13 @@ async function deleteCollectWithUndo(id, title) {
   }
   // 标题太长会把「5 秒内可撤销」挤出撤销条：只截标题
   const short = Array.from(name).length > 24 ? `${Array.from(name).slice(0, 23).join("")}…` : name;
-  showUndoToast(`已删除《${short}》· 5 秒内可撤销`, {
-    onExpire: () => forgetConverted(id),
+  showUndoToast(`已删除《${short}》· 5 秒内可撤销（之后进最近删除）`, {
+    onExpire: () => {
+      forgetConverted(id);
+      renderTrashEntry();
+    },
     onUndo: async () => {
-      await putDoc(collectImagesKey(id), held.images || []);
-      await putDoc(collectVideosKey(id), held.videos || []);
-      await putDoc(recordKey(id), held.record);
-      await updateDoc(COLLECT_INDEX_KEY, (current) => {
-        const list = Array.isArray(current) ? current.slice() : [];
-        if (list.some((it) => it && it.id === id)) return undefined;
-        list.splice(Math.min(pos, list.length), 0, entry);
-        return list;
-      });
+      await restoreCollectionFromTrash(id);
       state.items = await readCollectIndex();
       renderShelf();
       await openDetail(id);
@@ -1404,6 +1421,120 @@ async function deleteCollectWithUndo(id, title) {
       toast(`已恢复《${name}》`, { tone: "success" });
     }
   });
+}
+
+
+/* ------------------------------------------------------------------ */
+/* 最近删除（C）                                                       */
+/* ------------------------------------------------------------------ */
+
+function bindTrash() {
+  els.shelfTrash?.addEventListener("click", openTrash);
+  els.trashClose?.addEventListener("click", closeTrash);
+  els.trashModal?.addEventListener("mousedown", (e) => {
+    if (e.target === els.trashModal) closeTrash();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && els.trashModal && !els.trashModal.hidden) closeTrash();
+  });
+  els.trashEmpty?.addEventListener("click", emptyTrash);
+}
+
+/** 打开素材库时清一遍过期的（30 天），再把「最近删除」入口的数量画出来 */
+async function prepareTrash() {
+  const purged = await purgeCollectTrash().catch(() => 0);
+  if (purged) {
+    state.items = await readCollectIndex();
+    renderShelf();
+  }
+  renderTrashEntry();
+}
+
+async function renderTrashEntry() {
+  if (!els.shelfTrash) return;
+  const list = await readCollectTrash().catch(() => []);
+  els.shelfTrash.hidden = !list.length;
+  if (els.shelfTrashCount) els.shelfTrashCount.textContent = list.length ? `（${list.length}）` : "";
+  if (!els.trashModal || els.trashModal.hidden) return;
+  renderTrashList(list);
+}
+
+function daysLeft(deletedAt) {
+  const left = COLLECT_TRASH_DAYS - Math.floor((Date.now() - (deletedAt || 0)) / 86400000);
+  return Math.max(0, left);
+}
+
+function renderTrashList(list) {
+  if (!els.trashList) return;
+  els.trashList.innerHTML = "";
+  if (!list.length) {
+    els.trashList.innerHTML = '<li class="trash-empty">最近删除是空的</li>';
+    if (els.trashEmpty) els.trashEmpty.disabled = true;
+    return;
+  }
+  if (els.trashEmpty) els.trashEmpty.disabled = false;
+  list.forEach((row) => {
+    const li = document.createElement("li");
+    li.className = "trash-row";
+    const meta = [PLATFORMS[row.platform]?.label || row.platform, `${formatWhen(row.deletedAt, { time: "always" })} 删除`, `还剩 ${daysLeft(row.deletedAt)} 天`]
+      .filter(Boolean)
+      .join(" · ");
+    li.innerHTML = `<div class="trash-row-main"><span class="trash-row-title">${escapeHtml(titleOr(row.title, "collect"))}</span><span class="trash-row-meta">${escapeHtml(meta)}</span></div>
+      <div class="trash-row-actions"><button class="btn tiny" type="button" data-restore="${escapeAttr(row.id)}">恢复</button><button class="btn tiny danger" type="button" data-drop="${escapeAttr(row.id)}">彻底删除</button></div>`;
+    els.trashList.appendChild(li);
+  });
+  els.trashList.querySelectorAll("[data-restore]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.restore;
+      await restoreCollectionFromTrash(id).catch(() => null);
+      state.items = await readCollectIndex();
+      renderShelf();
+      notifySync();
+      await renderTrashEntry();
+      toast("已恢复到素材列表", { tone: "success" });
+    });
+  });
+  els.trashList.querySelectorAll("[data-drop]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.drop;
+      const ok = await confirmDialog({
+        title: "彻底删除这条素材？",
+        text: "正文、图片和视频都会删掉，删了找不回来。",
+        confirmLabel: "彻底删除",
+        danger: true
+      }).catch(() => false);
+      if (!ok) return;
+      await dropCollectTrashItem(id).catch(() => {});
+      await renderTrashEntry();
+      toast("已彻底删除");
+    });
+  });
+}
+
+async function openTrash() {
+  if (!els.trashModal) return;
+  els.trashModal.hidden = false;
+  await renderTrashEntry();
+  els.trashClose?.focus();
+}
+
+function closeTrash() {
+  if (els.trashModal) els.trashModal.hidden = true;
+}
+
+async function emptyTrash() {
+  const list = await readCollectTrash().catch(() => []);
+  if (!list.length) return;
+  const ok = await confirmDialog({
+    title: `清空最近删除（${list.length} 条）？`,
+    text: "这些素材的正文、图片和视频会一起删掉，删了找不回来。",
+    confirmLabel: "清空",
+    danger: true
+  }).catch(() => false);
+  if (!ok) return;
+  await purgeCollectTrash({ force: true }).catch(() => 0);
+  await renderTrashEntry();
+  toast("已清空最近删除");
 }
 
 /** 详情区的空状态（没选中、刚删掉、库被清空） */

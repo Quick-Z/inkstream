@@ -28,6 +28,7 @@ export const REASON_LABEL = {
   paste: "大段粘贴前",
   "delete-blocks": "删除多块前",
   restore: "恢复前",
+  conflict: "被覆盖前",
   manual: "手动保存"
 };
 

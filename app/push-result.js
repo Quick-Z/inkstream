@@ -13,7 +13,7 @@
  */
 
 import { receiptText, platformName, isUserStopped } from "../shared/job.js";
-import { cachedLoginStatus, loginUrlForPush } from "../shared/account-probe.js";
+import { cachedLoginStatus, loginUrlForPush, loginNameForPush } from "../shared/account-probe.js";
 import { trapTab, CLOSE_ICON_SVG } from "./push-dialog.js";
 
 const REPO = "https://github.com/Quick-Z/inkstream";
@@ -468,13 +468,18 @@ const LOGIN_ERROR_RE = /没登录|未登录|还没有?登录|请先.{0,12}登录
 
 export function isLoginFailure(p) {
   if (!p || p.status !== "error" || isUserStopped(p)) return false;
+  // 适配器自己认出来的（被踢到登录页 / 卡在安全验证）优先，
+  // 它比「猜 message」和 cookie 探测都准：探测会把游客 Cookie 当成已登录
+  if (p.loginRequired) return true;
   if (LOGIN_ERROR_RE.test(String(p.message || ""))) return true;
   return cachedLoginStatus(p.id) === "out";
 }
 
 function renderLoginFailure(box, failed, onRetry) {
   const names = failed.map((p) => platformName(p.id)).join("、");
-  const wrap = resultBlock("is-error is-login", `${names} 没检测到登录`);
+  // 适配器明确说了「还没登录」时才敢断言；只靠 cookie 探测判出来的仍写「没检测到登录」
+  const certain = failed.some((p) => p.loginRequired);
+  const wrap = resultBlock("is-error is-login", `${names} ${certain ? "需要先登录" : "没检测到登录"}`);
   wrap.appendChild(
     h("p", {
       class: "push-result-note",
@@ -486,7 +491,7 @@ function renderLoginFailure(box, failed, onRetry) {
     const url = loginUrlForPush(p.id);
     if (!url) return;
     actions.appendChild(
-      h("a", { class: "btn tiny", href: url, target: "_blank", rel: "noopener", text: `去登录${platformName(p.id)}` })
+      h("a", { class: "btn tiny", href: url, target: "_blank", rel: "noopener", text: `去登录${loginNameForPush(p.id)}` })
     );
   });
   if (typeof onRetry === "function") {

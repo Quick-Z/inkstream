@@ -15,7 +15,7 @@
   // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
   const SRC_BRIDGE = "inkstream-run";
   const SRC_PAGE = "inkstream-result";
-  const ADAPTER_VERSION = 22;
+  const ADAPTER_VERSION = 24;
   const PROBE_EVENT = "inkstream:adapter-probe";
   const ARM_EVENT = "inkstream:adapter-arm";
 
@@ -129,6 +129,17 @@
     }
     if (lastErr) throw lastErr;
     return null;
+  }
+
+  /** 字数（去掉空白后的字符数）：成功文案里说「约 1.5 万字」比「2 段文字」有用得多 */
+  function charCount(text) {
+    return String(text || "").replace(/\s+/g, "").length;
+  }
+
+  function sizeWords(n) {
+    const v = Number(n) || 0;
+    if (v >= 10000) return `${(v / 10000).toFixed(1).replace(/\.0$/, "")} 万字`;
+    return `${v} 字`;
   }
 
   function isVisible(el) {
@@ -667,7 +678,7 @@
     }
     return {
       ok: true,
-      message: `已填入草稿：${htmlSegs.length} 段文字、${imgCount} 张图片${saveInfo.clicked ? "，已点保存草稿" : ""}`,
+      message: `已填入草稿：${sizeWords(charCount(payload.markdown))}、${imgCount} 张图片${saveInfo.clicked ? "，已点保存草稿" : ""}`,
       detail: {
         images: imgCount,
         // saveTexts 为空的平台（掘金 / 思否 / 51CTO / 知乎）由编辑器自动存草稿
@@ -1154,7 +1165,7 @@
 
       return {
         ok: true,
-        message: `已填入公众号草稿：${htmlSegs.length} 段文字、${imgCount} 张图片${saved ? "，已保存草稿" : ""}`,
+        message: `已填入公众号草稿：${sizeWords(charCount(payload.markdown))}、${imgCount} 张图片${saved ? "，已保存草稿" : ""}`,
         detail: { images: imgCount, saved, warning }
       };
     },
@@ -1304,7 +1315,7 @@
     /* 博客园「文章」：Markdown / Editor.md / TinyMCE / TextBox；填好停在编辑页，不点保存 */
     async cnblogs(payload, report = sendProgress) {
       if (/signin|login/i.test(location.href)) {
-        return { ok: false, error: "博客园还没登录，请先在这个浏览器登录博客园" };
+        return { ok: false, error: "博客园还没登录，请先在这个浏览器里登录博客园" };
       }
 
       // 博客园是 Angular 应用：标签页刚打开时 #md-editor / #post-title 往往还没渲染出来。
@@ -1581,7 +1592,7 @@
     /* 51CTO：WuKong 编辑器；用它的实例整篇 setHtml，图片会走编辑器自己的上传器 */
     async cto51(payload, report = sendProgress) {
       if (/home\.51cto\.com\/index|login/i.test(location.href)) {
-        return { ok: false, error: "51CTO 还没登录，请先在这个浏览器登录 51CTO" };
+        return { ok: false, error: "51CTO 还没登录，请先在这个浏览器里登录 51CTO" };
       }
       const titleEl = await waitFor(
         () => document.querySelector("input#title, input[placeholder*='标题'], input[name='title']"),
@@ -1637,7 +1648,7 @@
       await sleep(2000);
       return {
         ok: true,
-        message: `已填入 51CTO 草稿：${payload.segments.filter((s) => s.type === "html").length} 段文字、${payload.images.length} 张图片；51CTO 会自动存草稿`,
+        message: `已填入 51CTO 草稿：${sizeWords(charCount(payload.markdown))}、${payload.images.length} 张图片；51CTO 会自动存草稿`,
         detail: { images: payload.images.length, saved: true }
       };
     },
@@ -2021,7 +2032,7 @@
       return {
         ok: true,
         message:
-          `已填入小红书写长文：${htmlSegs.length} 段文字、${imgIdx} 张图片` +
+          `已填入小红书写长文：${sizeWords(charCount(payload.markdown))}、${imgIdx} 张图片` +
           (failedImages.length ? `（${failedImages.join("、")} 没传上去）` : "") +
           (saved ? "，已暂存到草稿箱" : "；草稿靠编辑器自动保存"),
         // 没点到「暂存离开」时靠编辑器自动保存
@@ -2386,6 +2397,74 @@
   };
 
   /* ------------------------------------------------------------------ */
+  /* 登录墙 / 安全验证                                                    */
+  /*                                                                     */
+  /* 未登录时平台几乎都是 302 到登录页（实测落点：/login、/signin、        */
+  /* auth/page/login、redirectReason=401、passport.*；IG 与 FB 停在首页但  */
+  /* 露出口令框；公众号是扫码登录，只能认文案；CSDN 走的是安全验证页）。    */
+  /* 适配器只看得到「编辑器没加载出来」，以前就报「页面可能改版了」，       */
+  /* 用户照着去查改版、去提 Issue 都是白跑。所以跑适配器之前先认一次。      */
+  /* ------------------------------------------------------------------ */
+
+  const LOGIN_URL_RE =
+    /(\/login\b|\/signin\b|\/sign_in\b|\/log_in\b|\/accounts\/login|auth\/page\/login|redirectReason=401|[?&]mode=login(&|$)|passport\.)/i;
+  const EDITOR_SEL = ".CodeMirror, .ProseMirror, .ql-editor, .DraftEditor-root, .syl-editor, [contenteditable='true']";
+  // 公众号是扫码登录，没有口令框，只能认文案；只认登录页独有的那两句，
+  // 别把首页上的「微信扫一扫」宣传语当成登录墙
+  const WECHAT_QR_RE = /使用账号登录|选择公众平台账号登录/;
+  const VERIFY_RE = /安全验证|Security Verification|verify you are human|完成验证/i;
+
+  function editorMounted() {
+    return [...document.querySelectorAll(EDITOR_SEL)].some(isVisible);
+  }
+
+  /** "login" 需要登录 / "verify" 卡在安全验证 / "" 没有登录墙 */
+  function loginWallKind() {
+    try {
+      if (LOGIN_URL_RE.test(location.pathname + location.search)) return "login";
+      if (editorMounted()) return "";
+      if ([...document.querySelectorAll('input[type="password"]')].some(isVisible)) return "login";
+      const text = (document.body && document.body.innerText) || "";
+      if (/(^|\.)mp\.weixin\.qq\.com$/i.test(location.hostname) && WECHAT_QR_RE.test(text.slice(0, 400))) {
+        return "login";
+      }
+      // 安全验证只认标题：正文里「完成验证」「安全验证」这类词到处都是（51CTO 首页就命中过），
+      // 用正文判会把正常的未登录页说成验证页
+      if (VERIFY_RE.test(document.title || "")) return "verify";
+    } catch (e) {
+      /* 认不出来就当没有 */
+    }
+    return "";
+  }
+
+  // 站点名，不是面板里的入口名：「请先登录小红书写长文」说起来别扭
+  const STATION_NAME = {
+    wechat: "公众号",
+    wechat_photo: "公众号",
+    xhs: "小红书",
+    xhs_article: "小红书",
+    juejin: "掘金",
+    segmentfault: "思否",
+    csdn: "CSDN",
+    cnblogs: "博客园",
+    cto51: "51CTO",
+    zhihu: "知乎",
+    toutiao: "头条号",
+    smzdm: "什么值得买",
+    instagram: "Instagram",
+    x: "X",
+    facebook: "Facebook"
+  };
+
+  function loginWallError(platformId, kind) {
+    const site = STATION_NAME[platformId] || "这个平台";
+    if (kind === "verify") {
+      return `打开${site}时弹出了安全验证（多半是登录过期），先在这个浏览器里完成验证，再回来重推`;
+    }
+    return `${site} 还没登录，请先在这个浏览器里登录${site}，再回来重推`;
+  }
+
+  /* ------------------------------------------------------------------ */
   /* 消息入口                                                            */
   /* ------------------------------------------------------------------ */
 
@@ -2443,6 +2522,13 @@
     const adapter = adapters[data.platformId];
     if (!adapter) {
       reply({ ok: false, error: "没有这个平台的适配器：" + data.platformId });
+      return;
+    }
+    // 被踢到登录页就别再跑适配器：白等几十秒，最后还会误报「页面可能改版了」
+    const wall = loginWallKind();
+    if (wall) {
+      LOG("登录墙", data.platformId, wall, location.href);
+      reply({ ok: false, loginRequired: true, loginWall: wall, error: loginWallError(data.platformId, wall) });
       return;
     }
     try {

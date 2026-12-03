@@ -9,6 +9,11 @@
  * probeUrl 必须落在 manifest 的 host_permissions 里，否则 chrome.cookies 拿不到。
  * 这里只放登录态相关的 Cookie，像 a1 / device_id / guest_id 这类设备标识不算。
  *
+ * guestCookies：游客也会拿到的同名 Cookie（小红书的 web_session、思否的 sl-session）。
+ * 只有「登录后才会有的」才算已登录；只剩游客 Cookie 时探测返回 unknown ——
+ * 既不能说已登录（会漏掉推送前的提醒），也不能断言没登录（会误拦真登录的人）。
+ * 这类站真正的判断交给页面适配器：未登录会被踢到登录页，适配器一眼就认得（见 content/adapter.js 的 loginWallKind）。
+ *
  * uses 是卡片上的用途标签（UI-49）：墨川从不替你点「发布」，所以不写「发布」——
  *   推草稿：推到平台的草稿箱；推送：填好发帖框后停在发布前（Instagram、X、Facebook 没有稳定的草稿箱）；采集：能从这里收素材。
  */
@@ -52,7 +57,10 @@ export const ACCOUNT_PLATFORMS = [
     tone: { bg: "rgba(0, 154, 116, 0.14)", ink: "#0b6b52", text: "思" },
     openUrl: "https://segmentfault.com/",
     probeUrl: "https://segmentfault.com/",
-    cookies: ["sl-session"]
+    cookies: ["sl-session"],
+    // 游客也会拿到 sl-session（实测：清空全部 Cookie 后访问首页又会发一个），靠名字分不出登录与否，
+    // 只能报 unknown；真正的判断交给适配器（未登录时 /write 会跳到 /user/login）
+    guestCookies: ["sl-session"]
   },
   {
     id: "csdn",
@@ -122,7 +130,9 @@ export const ACCOUNT_PLATFORMS = [
     tone: { bg: "rgba(255, 36, 66, 0.11)", ink: "#b3172f", text: "小" },
     openUrl: "https://creator.xiaohongshu.com/publish/publish",
     probeUrl: "https://creator.xiaohongshu.com/publish/publish",
-    cookies: ["web_session", "id_token", "galaxy_creator_session_id"]
+    cookies: ["web_session", "id_token", "galaxy_creator_session_id"],
+    // web_session 游客也会发（打开 www.xiaohongshu.com 就有），只有创作者后台的登录凭证才算数
+    guestCookies: ["web_session"]
   },
   {
     id: "instagram",

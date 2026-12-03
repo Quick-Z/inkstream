@@ -24,7 +24,7 @@ import {
   isUserStopped,
   createFractionTracker
 } from "../shared/job.js";
-import { probePushLogins, loginUrlForPush } from "../shared/account-probe.js";
+import { probePushLogins, loginUrlForPush, loginNameForPush } from "../shared/account-probe.js";
 import { openPushDialog, trapTab, overlayOpen, announce, bindBackdropClose } from "./push-dialog.js";
 import { openPushHistory, renderLastPush } from "./push-history-ui.js";
 import { renderPushResult, platformStatusView } from "./push-result.js";
@@ -44,6 +44,11 @@ function el(tag, cls, text) {
 
 function names(ids) {
   return ids.map((id) => platformName(id)).join("、");
+}
+
+/** 站点名（公众号 / 小红书 / X）：写进「没有 … 的登录记录」「去登录 …」更顺 */
+function stationNames(ids) {
+  return ids.map((id) => loginNameForPush(id) || platformName(id)).join("、");
 }
 
 function withTimeout(promise, ms) {
@@ -489,9 +494,17 @@ export function createPushPanel(cfg) {
       if (els.btnStartPush) {
         if (retryIds.length) {
           mode = "retry";
+          // 「剩下的」只算真的还没开始的；停在中途的也在这个按钮里重推，但得说出来
+          const notStarted = mine.filter((p) => p.status === "queued").length;
+          const stoppedMid = retryIds.length - notStarted;
+          const stopFam = "停止了的";
           els.btnStartPush.textContent = sum.counts.error
             ? `重试失败的 ${retryIds.length} 个`
-            : `接着推剩下的 ${retryIds.length} 个`;
+            : stoppedMid && notStarted
+              ? `接着推 ${retryIds.length} 个（${notStarted} 个没开始 + ${stoppedMid} 个${stopFam}）`
+              : stoppedMid
+                ? `把${stopFam} ${stoppedMid} 个再推一遍`
+                : `接着推剩下的 ${notStarted} 个`;
           els.btnStartPush.disabled = false;
           againBtn.hidden = false;
         } else {
@@ -590,7 +603,7 @@ export function createPushPanel(cfg) {
     out.forEach((id) => {
       const url = loginUrlForPush(id);
       if (!url) return;
-      const a = el("a", "btn tiny", `去登录${platformName(id)}`);
+      const a = el("a", "btn tiny", `去登录${loginNameForPush(id) || platformName(id)}`);
       a.href = url;
       a.target = "_blank";
       a.rel = "noopener";
@@ -599,7 +612,7 @@ export function createPushPanel(cfg) {
     dialogBusy = true;
     const choice = await openPushDialog({
       title: "没检测到登录",
-      text: `这个浏览器里没有 ${names(out)} 的登录记录。没登录时要白等二三十秒才会失败；可以先去登录，回来再推。`,
+      text: `这个浏览器里没有 ${stationNames(out)} 的登录记录。没登录时要白等二三十秒才会失败；可以先去登录，回来再推。`,
       body: links.childNodes.length ? links : null,
       buttons: [
         { id: "cancel", label: "取消", focus: true },

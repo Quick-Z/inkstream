@@ -98,6 +98,7 @@ export function createFractionTracker() {
 /*   waiting        boolean   停在最终提交前（Instagram / Facebook / 博客园编辑页） */
 /*   adapterVersion number    页面适配器版本（MAIN world 才读得到，靠结果带回） */
 /*   warning        string    保存时平台弹出的提示（可能为空）            */
+/*   loginRequired  boolean   适配器认出「被踢到登录页 / 卡在安全验证」    */
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
@@ -333,7 +334,10 @@ export function receiptFields(res) {
     autoSaved: !!(res && res.autoSaved),
     waiting: !!detail.waiting,
     adapterVersion: res && typeof res.adapterVersion === "number" ? res.adapterVersion : null,
-    warning: detail.warning ? String(detail.warning).slice(0, 200) : null
+    warning: detail.warning ? String(detail.warning).slice(0, 200) : null,
+    // 适配器自己认出来「是被踢到登录页 / 卡在安全验证」：结果面板据此分组，
+    // 别再靠正则猜 message（猜不中就会把没登录的人引去提 Issue）
+    loginRequired: !!(res && res.loginRequired)
   };
 }
 

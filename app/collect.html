@@ -55,6 +55,7 @@
             <button id="shelf-toggle" class="shelf-toggle" type="button" aria-expanded="true" aria-controls="shelf">收起列表</button>
           </div>
           <ul id="shelf" class="shelf-items"></ul>
+          <button id="shelf-trash" class="shelf-trash" type="button" hidden>最近删除<span id="shelf-trash-count" class="shelf-trash-count"></span></button>
         </aside>
         <article id="detail" class="detail">
           <div class="detail-empty">
@@ -66,6 +67,23 @@
     </main>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <div id="trash-modal" class="trash-modal hidden" role="dialog" aria-modal="true" aria-labelledby="trash-title">
+      <div class="trash-box">
+        <div class="trash-head">
+          <h2 id="trash-title">最近删除</h2>
+          <button id="trash-close" class="lb-btn lb-icon" type="button" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p class="trash-note">删掉的素材在这里保留 30 天，正文、图片和视频都在；过期或「彻底删除」后不可恢复。</p>
+        <ul id="trash-list" class="trash-list"></ul>
+        <div class="trash-foot">
+          <span class="trash-tip">恢复后回到素材列表原来的位置</span>
+          <button id="trash-empty" class="btn tiny danger" type="button">清空最近删除</button>
+        </div>
+      </div>
+    </div>
 
     <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="查看原图">
       <div class="lb-top">
