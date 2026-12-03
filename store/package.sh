@@ -87,7 +87,12 @@ const notes = body.join("\n").trim();
 if (notes) fs.writeFileSync(out, notes + "\n");
 NODE
 
-( cd "$STAGE_ROOT" && zip -qr "../${NAME}.zip" inkstream -x "*.DS_Store" )
+# 可复现：把包内所有文件的时间戳统一成同一个值（默认取当前 commit 的时间），
+# 否则同一份源码打两次会得到两个不同 SHA-256，网盘那份就没法用正文里的校验值核对。
+STAMP="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%cd --date=format:%Y%m%d%H%M.%S 2>/dev/null || echo 202601010000.00)}"
+find "$STAGE" -exec touch -t "$STAMP" {} +
+
+( cd "$STAGE_ROOT" && zip -qrX "../${NAME}.zip" inkstream -x "*.DS_Store" )
 
 echo "版本   ${VERSION}"
 echo "产物   ${OUT}"
