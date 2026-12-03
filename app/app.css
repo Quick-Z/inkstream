@@ -4050,3 +4050,42 @@ select.te-input {
     flex-direction: column;
   }
 }
+
+/* 气泡提示（app/tooltip.js）：全站接管 title，不再用系统那颗灰色小方块 */
+.ink-tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  max-width: 280px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  /* 固定深色：气泡会飘在浅色纸面（编辑器、预览）和深色外壳上两种背景里，
+     跟着主题变色会在白纸面上变得看不清，干脆和 Notion 的提示一样始终深底白字 */
+  background: rgba(32, 30, 27, 0.96);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: 0.2px;
+  text-align: left;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  box-shadow: 0 8px 22px -12px rgba(15, 15, 15, 0.45), 0 1px 3px rgba(15, 15, 15, 0.08);
+}
+.ink-tip[hidden] {
+  display: none;
+}
+.ink-tip.is-on {
+  opacity: 1;
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ink-tip {
+    transition: none;
+  }
+}
