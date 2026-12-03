@@ -55,7 +55,7 @@ Word 里的字体字号颜色不带进来，排版统一交给主题。老版 .d
 
 Chrome / Edge / Brave / Arc，需要 111 以上内核。不用构建，不用装依赖。
 
-**下载装**：去 [Releases](https://github.com/Quick-Z/inkstream/releases) 下最新的 `inkstream-x.y.z.zip`，解压到一个不会被删的目录（解压后删了扩展就没了），然后：
+**下载装**：去 [Releases](https://github.com/Quick-Z/inkstream/releases) 下最新的 `inkstream-x.y.z.zip`；GitHub 连不上时用百度网盘（[pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA](https://pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA?pwd=lhsj)，提取码 `lhsj`），放的是同一份 zip。解压到一个不会被删的目录（解压后删了扩展就没了），然后：
 
 1. 打开 `chrome://extensions`（Edge 是 `edge://extensions`），开启右上角的「开发者模式」
 2. 点「加载已解压的扩展程序」，选中解压出来的 `inkstream` 文件夹
@@ -69,7 +69,7 @@ shasum -a 256 inkstream-x.y.z.zip
 
 Windows 用 `certutil -hashfile inkstream-x.y.z.zip SHA256`。对不上就不要装。
 
-唯一的官方来源是 GitHub 仓库 Quick-Z/inkstream 的 Releases。不要从 crx 镜像站、网盘转存或别人二次打包的版本安装——开发者模式下的扩展能读你登录的平台页面，来源不明就不要给这个权限。
+官方来源只有两处：[GitHub 仓库的 Releases](https://github.com/Quick-Z/inkstream/releases) 和作者自己的百度网盘（提取码 `lhsj`）。不要从 crx 镜像站、别人的网盘转存或二次打包的版本安装——开发者模式下的扩展能读你登录的平台页面，来源不明就不要给这个权限。
 
 **从源码装**：把仓库 clone 下来，第 2 步直接选仓库根目录即可。
 
@@ -91,7 +91,7 @@ Windows 用 `certutil -hashfile inkstream-x.y.z.zip SHA256`。对不上就不要
 
 ## 更新与备份
 
-**更新**：到 [Releases](https://github.com/Quick-Z/inkstream/releases) 下载新的 `inkstream-x.y.z.zip`，解压后用里面的 `inkstream` 文件夹覆盖原来那个文件夹（位置别换），再到 `chrome://extensions` 的墨川卡片上点刷新 ↻。已经打开的平台页面也刷新一下，旧标签页里的页面脚本才能和新后台重新接上。
+**更新**：到 [Releases](https://github.com/Quick-Z/inkstream/releases)（或[百度网盘](https://pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA?pwd=lhsj)，提取码 `lhsj`）下载新的 `inkstream-x.y.z.zip`，解压后用里面的 `inkstream` 文件夹覆盖原来那个文件夹（位置别换），再到 `chrome://extensions` 的墨川卡片上点刷新 ↻。已经打开的平台页面也刷新一下，旧标签页里的页面脚本才能和新后台重新接上。
 
 换文件夹位置、换电脑或重装浏览器，Chrome 会把墨川当成另一个扩展，旧文稿看起来就「不见了」。**要换位置，先备份，再在新扩展里导入。**
 
