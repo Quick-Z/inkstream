@@ -94,9 +94,26 @@ find "$STAGE" -exec touch -t "$STAMP" {} +
 
 ( cd "$STAGE_ROOT" && zip -qrX "../${NAME}.zip" inkstream -x "*.DS_Store" )
 
+SHA="$(shasum -a 256 "$OUT" | cut -d' ' -f1)"
+BYTES="$(wc -c < "$OUT" | tr -d ' ')"
+MB="$(awk -v b="$BYTES" 'BEGIN{printf "%.1f", b/1048576}')"
+
+# Release 正文：只留「在哪下、多大、校验值、怎么装」，更新细节看 CHANGELOG，不在发布页铺开
+BODY="store/build/${NAME}-release-body.md"
+cat > "$BODY" <<EOF
+**[下载 ${NAME}.zip](https://github.com/Quick-Z/inkstream/releases/download/v${VERSION}/${NAME}.zip)**（${MB} MB）
+
+百度网盘备用：[pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA](https://pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA?pwd=lhsj)（提取码 \`lhsj\`）　·　SHA-256：\`${SHA}\`
+
+**怎么装**：解压 → 打开 \`chrome://extensions\` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选中解压出来的 \`inkstream\` 文件夹。需要 Chrome 111 以上。
+
+更新说明见 [CHANGELOG.md](https://github.com/Quick-Z/inkstream/blob/main/CHANGELOG.md)。
+EOF
+
 echo "版本   ${VERSION}"
 echo "产物   ${OUT}"
 [ -f "$NOTES" ] && echo "说明   ${NOTES}"
-echo "体积   $(du -h "$OUT" | cut -f1)"
+echo "正文   ${BODY}"
+echo "体积   ${MB} MB"
 echo "条目   $(unzip -l "$OUT" | tail -1 | awk '{print $2}')"
-echo "校验   $(shasum -a 256 "$OUT" | cut -d' ' -f1)"
+echo "校验   ${SHA}"
