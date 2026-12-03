@@ -106,6 +106,14 @@ Windows 用 `certutil -hashfile inkstream-x.y.z.zip SHA256`。对不上就不要
 - **标题会被平台截断**：头条号 30 字、公众号 64 字、小红书 20 字。
 - **水印只保证「不取平台加水印的那一版」**，作者压进画面的字和 logo 去不掉。
 
+## 版本号
+
+- 语义化版本 `主.次.修`，唯一来源是 `manifest.json` 的 `version`，`store/package.sh` 从它读，别在别处手写版本号。
+- 一次发布 = 一个 tag（`vX.Y.Z`）+ 一条 `CHANGELOG` 章节 + 一个 Release。顺序固定：改 `manifest.json` → 补 `CHANGELOG` → 提交 → 打 tag → `bash store/package.sh` → 发 Release → 传网盘。
+- 提交信息里只有**改版本号那一次**写数字（`chore: 版本号改为 X.Y.Z`），功能提交不写，免得历史上出现往回跳的编号。
+- 没发布的中间编号不单独开 `CHANGELOG` 章节，内容并进下一次发布。
+- `background.js` 的 `PROTOCOL`、`content/adapter.js` 的 `ADAPTER_VERSION`、`shared/collect-core.js` 的 `COLLECTOR_VERSION` 是内部契约号（页面脚本与后台对得上才工作），跟商店版本号无关。
+
 ## 关于作者
 
 墨川是给自己写稿准备的工具：文章写一次，就能落进各个平台的草稿箱，不用再复制粘贴一遍。现有功能全部免费，不限次数、不限平台，没有内购。
