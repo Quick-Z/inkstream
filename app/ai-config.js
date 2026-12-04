@@ -513,6 +513,54 @@ export function buildContinueMessages({ before, after }) {
   ];
 }
 
+/** 短标题的系统提示：只发标题本身，不发正文 */
+export const SHORT_TITLE_SYSTEM_PROMPT = [
+  "你是一位中文新媒体编辑。",
+  "用户会给你一个标题和一个字数上限，请把它改短：保留原标题的核心信息和具体名词，",
+  "去掉可有可无的修饰、铺陈和口号，不要换一个话题，不要用「震惊」「必看」这类夸张词。",
+  "不要加书名号、引号或句末标点，不要解释。",
+  "按用户要求的行数输出，一行一个标题。"
+].join("\n");
+
+export function buildShortTitleMessages(title, limit, count = 3) {
+  return [
+    { role: "system", content: SHORT_TITLE_SYSTEM_PROMPT },
+    {
+      role: "user",
+      content:
+        `原标题：${title}\n` +
+        `上限：${limit} 个字（标点也算一个字）。\n` +
+        `请给 ${count} 个不同角度的版本，每个都不超过 ${limit} 个字。\n` +
+        "只输出标题本身，一行一个；不要编号、不要引号、不要解释。"
+    }
+  ];
+}
+
+/** 起标题的系统提示：只发正文节选（优化时再带原标题） */
+export const TITLE_SYSTEM_PROMPT = [
+  "你是一位中文编辑，擅长起标题。",
+  "用户会给你一篇文章的正文节选，请根据内容拟标题：",
+  "准确概括文章，不夸大、不做标题党；具体，优先保留正文里的关键名词、数字和结论；",
+  "长度一般在 8–28 个字，读起来顺口。",
+  "不要加书名号、引号、句末标点，也不要「标题：」这类前缀。",
+  "只输出标题本身，一行一个，不要编号，不要解释。"
+].join("\n");
+
+export function buildTitleMessages({ mode = "generate", title = "", content = "", count = 3, limit = null } = {}) {
+  const base =
+    mode === "optimize" && title
+      ? `原稿标题：${title}\n请在原稿基础上优化：保留原来的角度和关键信息，让表达更准确、更有吸引力，但不要夸大或改成标题党。`
+      : "请根据下面的正文起标题。";
+  const instruction = limit ? `${base}\n这次每个标题都不要超过 ${limit} 个字。` : base;
+  return [
+    { role: "system", content: TITLE_SYSTEM_PROMPT },
+    {
+      role: "user",
+      content: `${instruction}\n\n正文（节选）：\n${content}\n\n请给 ${count} 个版本，一行一个。`
+    }
+  ];
+}
+
 /** 模型偶尔会把整段包进 ``` 或加「优化后：」，这里统一剥掉 */
 export function cleanAIOutput(raw) {
   let text = String(raw || "").trim();

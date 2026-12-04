@@ -4129,3 +4129,84 @@ select.te-input {
 .btn.tiny.brand-pan:active {
   transform: translateY(0) scale(0.985);
 }
+
+/* ------------------------------------------------------------------ */
+/* 标题右边的 AI 按钮（title-ai.js）                                    */
+/* ------------------------------------------------------------------ */
+
+.doc-title-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.doc-title-wrap .doc-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.title-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.title-input-wrap .field-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.title-ai-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--sub);
+  cursor: pointer;
+  transition: color 0.15s var(--ease), background 0.15s var(--ease);
+}
+.doc-title-wrap .title-ai-btn {
+  margin-right: 4px;
+}
+.title-input-wrap .title-ai-btn {
+  width: 32px;
+  height: 32px;
+}
+.title-ai-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.title-ai-btn:hover {
+  color: var(--ink);
+  background: var(--tint-2);
+}
+.title-ai-btn:focus-visible {
+  outline: none;
+  color: var(--ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.title-ai-btn.is-busy {
+  cursor: progress;
+  color: var(--accent);
+}
+.title-ai-btn.is-busy svg {
+  animation: title-ai-pulse 0.9s ease-in-out infinite;
+}
+@keyframes title-ai-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+/* 菜单本身用全局 .menu 的外观，只补定位 */
+.title-ai-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 220px;
+}

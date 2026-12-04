@@ -28,6 +28,7 @@ import { probePushLogins, loginUrlForPush, loginNameForPush } from "../shared/ac
 import { openPushDialog, trapTab, overlayOpen, announce, bindBackdropClose } from "./push-dialog.js";
 import { openPushHistory, renderLastPush } from "./push-history-ui.js";
 import { renderPushResult, platformStatusView } from "./push-result.js";
+import { checkTitlesBeforePush } from "./push-title-check.js";
 import { paintActionBadge } from "../shared/update-check.js";
 import { titleOr } from "../shared/text.js";
 
@@ -586,10 +587,30 @@ export function createPushPanel(cfg) {
     return cfg.runPush({});
   }
 
-  /* ---------------- 开始前：登录检查（U4） ---------------- */
+  /* ---------------- 开始前：标题检查 + 登录检查（U4） ---------------- */
 
-  async function beforeStart(ids) {
+  async function beforeStart(ids, { retry = false } = {}) {
     if (dialogBusy) return null;
+    // 重试失败的平台时标题没变，不再拦一次
+    if (!retry) {
+      dialogBusy = true;
+      let ok = false;
+      try {
+        const doc = typeof cfg.getDoc === "function" ? cfg.getDoc() : null;
+        ok = await checkTitlesBeforePush({
+          ids,
+          title: (doc && doc.title) || "",
+          docId: (doc && doc.id) || "",
+          toast: cfg.toast,
+          refresh: () => {
+            if (typeof cfg.renderPlatformList === "function") cfg.renderPlatformList();
+          }
+        });
+      } finally {
+        dialogBusy = false;
+      }
+      if (!ok) return null;
+    }
     let statuses;
     try {
       statuses = await withTimeout(probePushLogins(ids), 2500);

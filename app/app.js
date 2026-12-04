@@ -85,6 +85,7 @@ import {
 import { initBlockMenu, closeBlockMenu } from "./block-menu.js";
 // AI 写作：长文里选中文字 / 块菜单「技能 → 提升写作」，交互照 Notion 的 Improve writing
 import { initAIWriter, improveSelection, isAIPreviewActive, cancelAIPreview, AI_SPARK_ICON, continueAtCaret } from "./ai-writer.js";
+import { initTitleAI } from "./title-ai.js";
 // P1-1 块选择态 / P1-3 浮条「转换成」下拉
 import {
   initBlockSelect,
@@ -158,6 +159,7 @@ document.addEventListener("DOMContentLoaded", init);
 async function init() {
   [
     "title-input",
+    "btn-title-ai",
     "md-input",
     "wysiwyg",
     "mode-switch",
@@ -223,6 +225,18 @@ async function init() {
   renderThemeSwitch();
   renderPlatformList();
   bindEvents();
+  initTitleAI({
+    button: els.btnTitleAi,
+    input: els.titleInput,
+    getContent: () => (isRich() ? serializeRich() : state.markdown),
+    setTitle: (title) => {
+      els.titleInput.value = title;
+      els.titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+      els.titleInput.focus();
+      els.titleInput.setSelectionRange(title.length, title.length);
+    },
+    toast
+  });
   pushPanel();
   initViewModules();
   initCrossWindowSync();
@@ -2660,7 +2674,7 @@ async function runPush(opts = {}) {
   pushPreparing = true;
   let allowed = null;
   try {
-    allowed = await pushPanel().beforeStart(chosen.map((p) => p.id));
+    allowed = await pushPanel().beforeStart(chosen.map((p) => p.id), { retry: !!opts.retryOf });
   } finally {
     pushPreparing = false;
   }

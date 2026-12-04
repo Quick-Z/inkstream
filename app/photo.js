@@ -17,6 +17,7 @@ import { saveErrorText, isQuotaError } from "../shared/idb-error.js";
 import { exportPhotoZip } from "./export.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { createPushPanel } from "./push-panel.js";
+import { initTitleAI } from "./title-ai.js";
 import { renderSourceBar, normalizeSource } from "./source-bar.js";
 import { ENTRY_ICONS, TRASH_ICON } from "./entries.js";
 import { ICON } from "./icons.js";
@@ -142,6 +143,7 @@ document.addEventListener("DOMContentLoaded", init);
 async function init() {
   [
     "title-input",
+    "btn-title-ai",
     "body-input",
     "title-count",
     "body-count",
@@ -199,6 +201,19 @@ async function init() {
   restoreSelection();
   renderPlatformList();
   bindEvents();
+  initTitleAI({
+    button: els.btnTitleAi,
+    input: els.titleInput,
+    getContent: () => state.body,
+    limit: 20,
+    setTitle: (title) => {
+      els.titleInput.value = title;
+      els.titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+      els.titleInput.focus();
+      els.titleInput.setSelectionRange(title.length, title.length);
+    },
+    toast
+  });
   // UI-23 / UI-29：≤1080px 列表变抽屉（和长文共用 app/sidebar-drawer.js）
   sidebarDrawer = initSidebarDrawer({
     workspace: els.workspace,
@@ -1809,7 +1824,7 @@ async function runPush(opts = {}) {
   pushPreparing = true;
   let allowed = null;
   try {
-    allowed = await pushPanel().beforeStart(chosen.map((p) => p.id));
+    allowed = await pushPanel().beforeStart(chosen.map((p) => p.id), { retry: !!opts.retryOf });
   } finally {
     pushPreparing = false;
   }
