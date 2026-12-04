@@ -8,7 +8,7 @@
  *   id, startedAt, finishedAt, status,
  *   doc: { id, kind: "article"|"photo"|"", title },
  *   retryOf,                        // 只重试部分平台时指向上一次；记录里会替换掉上一次那条
- *   platforms: [{ id, status, label, message, clicked, autoSaved, waiting, warning,
+ *   platforms: [{ id, status, label, message, clicked, autoSaved, waiting, waitingStage, warning,
  *                 carried, aborted, interrupted, seconds }]
  * }
  *
@@ -28,6 +28,7 @@ const PLATFORM_FIELDS = [
   "clicked",
   "autoSaved",
   "waiting",
+  "waitingStage",
   "warning",
   "carried",
   "aborted",

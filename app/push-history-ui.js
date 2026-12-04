@@ -9,7 +9,7 @@
  */
 
 import { loadPushHistory, lastPushForDoc, entryCounts, clearPushHistory, MAX_ENTRIES } from "../shared/push-history.js";
-import { platformName, receiptText, isUserStopped } from "../shared/job.js";
+import { platformName, receiptText, isUserStopped, isEditorFilled } from "../shared/job.js";
 import { formatWhen } from "../shared/text.js";
 import { openPushDialog, openModal } from "./push-dialog.js";
 import { toast } from "./delete-undo.js";
@@ -38,7 +38,10 @@ function countsText(entry) {
 }
 
 function statusWord(p) {
-  if (p.status === "done") return p.waiting ? p.label || "已填好待确认" : p.label || "已填入草稿";
+  if (p.status === "done") {
+    if (isEditorFilled(p)) return "已填好内容";
+    return p.waiting ? p.label || "已填好待确认" : p.label || "已填入草稿";
+  }
   if (p.status === "queued") return p.label || "未开始";
   if (isUserStopped(p)) return "已停止";
   return p.label && p.label !== "失败" ? p.label : "失败";
@@ -61,7 +64,9 @@ function entryNode(entry, { open = false } = {}) {
 
   const ul = el("ul", "push-history-plats");
   (entry.platforms || []).forEach((p) => {
-    const li = el("li", `push-history-plat is-${p.status === "done" ? (p.waiting ? "waiting" : "ok") : p.status === "queued" ? "idle" : "error"}`);
+    // 停在编辑页（博客园）内容已经填好了，和「已填入草稿」一样算成功；只有停在发布按钮前才是待确认
+    const filled = p.waiting && !isEditorFilled(p);
+    const li = el("li", `push-history-plat is-${p.status === "done" ? (filled ? "waiting" : "ok") : p.status === "queued" ? "idle" : "error"}`);
     li.append(el("span", "push-history-name", platformName(p.id)), el("span", "push-history-state", statusWord(p)));
     const receipt = p.status === "done" || p.status === "error" ? receiptText(p) : "";
     const lines = [];

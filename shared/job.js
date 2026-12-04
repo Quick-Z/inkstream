@@ -95,7 +95,8 @@ export function createFractionTracker() {
 /*   clicked        string[]  适配器实际点过的按钮文案（只记「保存类」，  */
 /*                            例如「保存为草稿」「确定（保存提示）」）     */
 /*   autoSaved      boolean   没点任何按钮，靠平台自己自动存草稿          */
-/*   waiting        boolean   停在最终提交前（Instagram / Facebook / 博客园编辑页） */
+/*   waiting        boolean   停在最终提交前（Instagram / Facebook 发布按钮前、博客园编辑页） */
+/*   waitingStage   "editor"  停在编辑页（内容已填好，算成功，面板用绿色）；其余为 null */
 /*   adapterVersion number    页面适配器版本（MAIN world 才读得到，靠结果带回） */
 /*   warning        string    保存时平台弹出的提示（可能为空）            */
 /*   loginRequired  boolean   适配器认出「被踢到登录页 / 卡在安全验证」    */
@@ -131,6 +132,15 @@ export function isUserStopped(p) {
 /** 填好了但停在最终提交前、等用户自己去点保存/分享的平台（Instagram / Facebook 没有草稿箱，博客园停在编辑页） */
 export function isWaitingShare(p) {
   return !!p && p.status === "done" && (!!p.waiting || p.label === "已填好待分享");
+}
+
+/**
+ * 停在编辑页的那种：内容已经填进页面，只是没点保存（博客园）。
+ * 面板和推送记录都按「填好了」算，用绿色；老记录没有 waitingStage 字段，按平台 id 兜一下。
+ */
+export function isEditorFilled(p) {
+  if (!p || !p.waiting) return false;
+  return p.waitingStage === "editor" || p.id === "cnblogs";
 }
 
 /**
@@ -333,6 +343,8 @@ export function receiptFields(res) {
     clicked: Array.isArray(res && res.clicked) ? res.clicked.map((t) => String(t)).slice(0, 12) : null,
     autoSaved: !!(res && res.autoSaved),
     waiting: !!detail.waiting,
+    // 停在哪一步："editor" = 内容已填进编辑页（博客园，算填好了）；null = 停在最终发布按钮前（IG / FB）
+    waitingStage: detail.waitingStage === "editor" ? "editor" : null,
     adapterVersion: res && typeof res.adapterVersion === "number" ? res.adapterVersion : null,
     warning: detail.warning ? String(detail.warning).slice(0, 200) : null,
     // 适配器自己认出来「是被踢到登录页 / 卡在安全验证」：结果面板据此分组，

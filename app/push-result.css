@@ -197,8 +197,9 @@
 /* U6 推送记录、U7 重试、U8 两段结果、U11 读屏                          */
 /* ================================================================== */
 
-/* U3：停在最终提交前（Instagram / Facebook / 博客园）用黄色，不是绿色的「已填入草稿」。
-   UI-78：黄色只留给「等你处理」；进行中是蓝色（.platform-status.running 在 app.css） */
+/* U3：黄色只留给「真的还没写完」——停在最终发布按钮前（Instagram / Facebook）。
+   博客园停在编辑页时内容已经填好了，走 .platform-status.done 的绿色，文案也用短的「已在编辑页」。
+   UI-78：进行中是蓝色（.platform-status.running 在 app.css） */
 .platform-status.waiting {
   color: var(--warn-ink);
   font-weight: 600;

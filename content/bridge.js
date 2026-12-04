@@ -20,9 +20,14 @@
   const SRC_BRIDGE = "inkstream-run";
   const SRC_PAGE = "inkstream-result";
   const PROTOCOL = 3;
-  // id -> { done, reply, platformId }
+  // id -> { done, reply, platformId, timer, touch }
   const pending = new Map();
   let seq = 0;
+  /**
+   * 一轮 run 多久没有进度就判卡死。以前这里是个「总共 300 秒」的硬超时，
+   * 长文章 + 多图（知乎 3313 字、7 张图）正常跑完要五分多钟，就被误判成失败。
+   */
+  const IDLE_TIMEOUT_MS = 300000;
 
   function randomId() {
     try {
@@ -70,6 +75,8 @@
     if (!data || data.source !== "inkstream-progress" || typeof data.id !== "string") return;
     const entry = pending.get(data.id);
     if (!entry) return;
+    // 有进度就续命（见 entry.touch 的注释）
+    if (entry.touch) entry.touch();
     try {
       chrome.runtime
         .sendMessage({ type: "inkstream:progress", platformId: entry.platformId, info: data.info })
@@ -106,26 +113,50 @@
       return false;
     }
     const id = "r" + ++seq + "_" + randomId();
-    const timer = setTimeout(() => {
-      if (!pending.has(id)) return;
-      pending.delete(id);
-      // 只回一个错误不够：适配器还在跑，会接着写完并点保存。先让它停手
-      postAbort([id], "页面脚本执行超时");
-      sendResponse({
-        ok: false,
-        timeout: true,
-        error: "页面脚本执行超时（300 秒），墨川已让页面停手；有的平台会自动存草稿，请到草稿箱确认"
-      });
-    }, 300000);
-
-    pending.set(id, {
+    const entry = {
       reply: keys.reply,
       platformId: msg.platformId,
-      done: (result) => {
-        clearTimeout(timer);
-        sendResponse(result);
+      timer: null,
+      done: null,
+      touch: null
+    };
+    const stopTimer = () => {
+      if (entry.timer) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
       }
-    });
+    };
+    /**
+     * 空闲计时：适配器每报一次进度就重新计 5 分钟。
+     *
+     * 以前是「这一轮总共只给 300 秒」——知乎推 3313 字 + 7 张图，正文和图片确实都填进编辑页了，
+     * 但整套上传就花了五分多钟，于是被判超时、回执写「没推成功」，用户看到的和页面上的事实正好相反。
+     * 现在只有「连着 5 分钟没有任何进度」才算卡死，长文章、慢图不会再被误杀。
+     */
+    entry.touch = () => {
+      stopTimer();
+      entry.timer = setTimeout(() => {
+        if (!pending.has(id)) return;
+        pending.delete(id);
+        stopTimer();
+        // 只回一个错误不够：适配器还在跑，会接着写完并点保存。先让它停手
+        postAbort([id], "页面脚本长时间没有动静");
+        sendResponse({
+          ok: false,
+          timeout: true,
+          error:
+            "页面脚本 5 分钟没有动静，墨川已经停手。" +
+            "内容有可能已经填进那个标签页了，先去页面看一眼；要重推先去草稿箱确认，免得出重复草稿"
+        });
+      }, IDLE_TIMEOUT_MS);
+    };
+    entry.done = (result) => {
+      stopTimer();
+      sendResponse(result);
+    };
+    entry.touch();
+
+    pending.set(id, entry);
 
     window.postMessage(
       {

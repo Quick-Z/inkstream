@@ -12,7 +12,7 @@
  * 诊断信息不联网、不自动上传：只在用户点「复制」或「去 GitHub 填写」时才离开这个页面。
  */
 
-import { receiptText, platformName, isUserStopped } from "../shared/job.js";
+import { receiptText, platformName, isUserStopped, isEditorFilled } from "../shared/job.js";
 import { cachedLoginStatus, loginUrlForPush, loginNameForPush } from "../shared/account-probe.js";
 import { trapTab, CLOSE_ICON_SVG } from "./push-dialog.js";
 
@@ -179,14 +179,16 @@ function renderPlatformNote(li, p) {
   const lines = [];
   if (p && p.status === "done") {
     if (p.waiting) {
+      // 先说我这一项填了什么，再说你要做什么；停在编辑页的那条不用催「别关」两次
+      if (p.message) lines.push(String(p.message));
       lines.push(
         p.id === "cnblogs"
-          ? "内容只在那个标签页里，别关它；确认后自己点「存为草稿」或「发布」"
+          ? "内容只在这个标签页里，别关它；确认后自己点「存为草稿」或「发布」"
           : "内容只在那个标签页里，别关它；确认后在平台上手动点分享 / 发布"
       );
     }
     // 只把「有事要你知道」的说明摆出来（截掉、没放、没传上去、停在最终提交前…），普通的「已填入 n 段」留在悬停里
-    if (p.message && (p.waiting || NOTE_WORTHY_RE.test(String(p.message)))) lines.push(String(p.message));
+    if (!p.waiting && p.message && NOTE_WORTHY_RE.test(String(p.message))) lines.push(String(p.message));
     if (p.warning && !String(p.message || "").includes(p.warning)) lines.push(`平台提示：${p.warning}`);
   }
   // UI-77：失败原文放到名字下面，状态列只留「失败」两个字
@@ -202,12 +204,16 @@ function renderPlatformNote(li, p) {
     note = h("div", { class: "platform-note" });
     (li.querySelector(".platform-info") || li).appendChild(note);
   }
-  note.classList.toggle("is-waiting", !!p.waiting);
+  note.classList.toggle("is-waiting", !!p.waiting && !isEditorFilled(p));
   note.classList.toggle("is-error", p.status === "error" && !isUserStopped(p));
   note.textContent = lines.join("；");
 }
 
-/** 推送平台的显示状态（U3）：文案用后台算好的 p.label，停在最终提交前的用黄色而不是绿色 */
+/**
+ * 推送平台的显示状态（U3）：文案用后台算好的 p.label。
+ * 停在编辑页（博客园）算填好了，用绿色，和「已填入草稿」同一档；
+ * 只有停在最终发布按钮前（Instagram / Facebook）才用黄色，那是真没写完。
+ */
 export function platformStatusView(p) {
   if (!p) return { cls: "idle", text: "" };
   if (p.status === "running") {
@@ -216,12 +222,17 @@ export function platformStatusView(p) {
   }
   if (p.status === "done") {
     if (p.waiting) {
+      const atEditor = isEditorFilled(p);
+      // 状态列只有 44% 宽：编辑页那条固定写 5 个字（「已填好，停在编辑页」会折成两行，很难看），
+      // 措辞要说清「内容已经填进去了」，不能只是「在编辑页」，否则看着像只把页面打开了；
+      // 旧脚本带回来的长 label 也在这里统一收短
+      const text = atEditor ? "已填好内容" : p.label && p.label !== "已填入草稿" ? p.label : "已填好待分享";
       return {
-        cls: "waiting",
-        text: p.label && p.label !== "已填入草稿" ? p.label : "已填好待确认",
+        cls: atEditor ? "done" : "waiting",
+        text,
         detail:
           (p.message ? p.message + "\n" : "") +
-          (p.id === "cnblogs"
+          (atEditor
             ? "停在编辑页：内容只在那个标签页里，别关它；确认后自己点「存为草稿」或「发布」"
             : "停在发布前一步：这个平台没有草稿箱，别关那个标签页")
       };

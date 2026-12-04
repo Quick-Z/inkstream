@@ -15,7 +15,7 @@
   // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
   const SRC_BRIDGE = "inkstream-run";
   const SRC_PAGE = "inkstream-result";
-  const ADAPTER_VERSION = 24;
+  const ADAPTER_VERSION = 25;
   const PROBE_EVENT = "inkstream:adapter-probe";
   const ARM_EVENT = "inkstream:adapter-arm";
 
@@ -320,6 +320,46 @@
     await sleep(80);
     await pasteInto(el, { text: title });
     return true;
+  }
+
+  /**
+   * 输框类标题：等框出现 → 写进去 → 回头确认还在，不在就再写一次。
+   *
+   * 掘金这类 SPA 的标题框和编辑器一起挂载，脚本刚跑到页面时可能还没有这个框；
+   * 写完正文 / 传完图片时页面又可能重排一次。以前只 `querySelector` 看一眼，
+   * 没看到就把标题跳过了（结果正文有、标题空），所以这里既等也校验。
+   *
+   * @returns {Promise<boolean>} 最终标题是不是这个值
+   */
+  async function writeTitleInput(selector, title, { timeout = 12000 } = {}) {
+    const wanted = String(title || "");
+    if (!wanted) return false;
+    const deadline = Date.now() + timeout;
+    let el = null;
+    while (Date.now() < deadline) {
+      el = document.querySelector(selector);
+      if (el && isVisible(el)) break;
+      el = null;
+      checkAborted();
+      await sleep(200);
+    }
+    if (!el) return false;
+    const valueNow = () => {
+      const cur = document.querySelector(selector);
+      return cur ? cur.value : null;
+    };
+    if (valueNow() === wanted) return true;
+    for (let i = 0; i < 3; i += 1) {
+      const live = document.querySelector(selector) || el;
+      setNativeValue(live, wanted);
+      live.focus({ preventScroll: true });
+      live.blur();
+      await sleep(250);
+      if (valueNow() === wanted) return true;
+      checkAborted();
+      el = document.querySelector(selector) || el;
+    }
+    return valueNow() === wanted;
   }
 
   /** 按可见文字精确找可点击元素，自动排除危险动作 */
@@ -634,6 +674,9 @@
     const htmlSegs = payload.segments.filter((s) => s.type === "html");
     let htmlIdx = 0;
     let imgCount = 0;
+    // 某张图平台没接住（知乎偶尔会直接显示「上传失败」）：记下来接着填下一段，
+    // 别为一张图把整篇判成「没推成功」——内容其实已经在编辑页里了
+    const failedImages = [];
 
     for (const seg of payload.segments) {
       if (seg.type === "html") {
@@ -644,12 +687,20 @@
         await pasteInto(getBody(), { html, text: seg.text || htmlToText(html) });
         await sleep(cfg.blockDelay || 550);
       } else if (seg.type === "image") {
+        const img = getImg(seg);
         report({ stage: "image", current: imgCount, total: payload.images.length });
-        await pasteImage(getBody(), getImg(seg), {
-          timeout: cfg.imageTimeout || 60000,
-          settle: cfg.imageSettle == null ? 700 : cfg.imageSettle
-        });
-        imgCount += 1;
+        try {
+          await pasteImage(getBody(), img, {
+            timeout: cfg.imageTimeout || 60000,
+            settle: cfg.imageSettle == null ? 700 : cfg.imageSettle
+          });
+          imgCount += 1;
+        } catch (e) {
+          // 用户点了停止 / 被叫停：照旧往外抛，别把中止当成「图片失败」吞掉
+          if (e && e.inkstreamAborted) throw e;
+          failedImages.push((img && img.filename) || (seg.image && seg.image.filename) || "一张图");
+          LOG("这张图没传上去", (img && img.filename) || "", String((e && e.message) || e));
+        }
         report({ stage: "image", current: imgCount, total: payload.images.length });
         await sleep(cfg.imageDelay || 700);
       }
@@ -683,9 +734,16 @@
         images: imgCount,
         // saveTexts 为空的平台（掘金 / 思否 / 51CTO / 知乎）由编辑器自动存草稿
         saved: cfg.saveTexts && cfg.saveTexts.length ? !!saveInfo.clicked : true,
-        warning: saveInfo.warning || null
+        warning: imageWarning(failedImages) || saveInfo.warning || null
       }
     };
+  }
+
+  /** 有图没传上去时的一句话；没有就返回空串（调用方拿它决定要不要在回执下面提示） */
+  function imageWarning(failed) {
+    if (!failed || !failed.length) return "";
+    const names = failed.slice(0, 3).join("、");
+    return `${failed.length} 张图片没传上去（${names}${failed.length > 3 ? " 等" : ""}），位置空着，保存前自己补一下`;
   }
 
   /* ------------------------------------------------------------------ */
@@ -1172,14 +1230,15 @@
 
     /* 掘金：ByteMD + CodeMirror 5 */
     async juejin(payload, report = sendProgress) {
-      const titleEl = document.querySelector("input.title-input, textarea.title-input");
-      if (titleEl) {
-        setNativeValue(titleEl, payload.title.slice(0, 100));
-        titleEl.blur();
-        report({ stage: "title" });
-      }
-      const cm = await waitFor(() => document.querySelector(".CodeMirror")?.CodeMirror, { timeout: 15000 });
+      const TITLE_SEL = "input.title-input, textarea.title-input";
+      const wantTitle = String(payload.title || "").slice(0, 100);
+      // 先等编辑器挂载：标题框和它一起渲染，等它就是等页面稳定
+      const cm = await waitFor(() => document.querySelector(".CodeMirror")?.CodeMirror, { timeout: 20000 });
       if (!cm) return { ok: false, error: "掘金编辑器没有加载出来" };
+      // 掘金是 SPA：标题框可能比页面晚到，写早了还会被下一次渲染擦掉。
+      // 以前是「看一眼有没有这个框」，没有就直接跳过，于是出现「正文有了、标题空着」
+      let titleOk = await writeTitleInput(TITLE_SEL, wantTitle);
+      if (titleOk) report({ stage: "title" });
       const pasteTarget = () => document.querySelector(".CodeMirror textarea");
 
       const urls = await uploadImagesViaMarkdown({
@@ -1197,10 +1256,19 @@
       report({ stage: "writing" });
       cm.setValue(markdownWithUrls(payload.markdown, urls, payload.images));
       cm.focus();
+      // 传图这一段有几十秒，页面中间会重排；结束前再确认一次标题，被擦掉就补上
+      if (!titleOk || document.querySelector(TITLE_SEL)?.value !== wantTitle) {
+        titleOk = await writeTitleInput(TITLE_SEL, wantTitle, { timeout: 4000 });
+      }
       return {
         ok: true,
         message: `已填入掘金草稿：${payload.images.length} 张图片已上传；掘金会自动存草稿`,
-        detail: { images: payload.images.length, saved: true }
+        detail: {
+          images: payload.images.length,
+          saved: true,
+          // 标题没写进去就直说，别让回执看着全绿、打开草稿才发现空着
+          ...(titleOk ? {} : { warning: "标题没能填进去，保存前自己补一下" })
+        }
       };
     },
 
@@ -1371,6 +1439,7 @@
       }
 
       // 博客园不再自动点「存为草稿 / 发布」：填好标题、正文和图片后停在编辑页，由用户确认后自己提交。
+      // waitingStage:"editor" 让结果面板把这一项算成「填好了」（绿色），和 IG / FB 的「停在发布前」（黄色）区分开。
       const finish = (message) => ({
         ok: true,
         message,
@@ -1378,7 +1447,8 @@
           images: payload.images.length,
           saved: false,
           waiting: true,
-          waitingLabel: "已填好，停在编辑页"
+          waitingStage: "editor",
+          waitingLabel: "已填好内容"
         }
       });
 
@@ -1565,8 +1635,10 @@
         report({ stage: "writing" });
         setHtml(buildRichHtml(payload, urls));
         await sleep(800);
+        // 提示语由结果面板统一补「别关标签页，确认后自己点存为草稿 / 发布」，
+        // 这里只说这一项自己的事，别再重复一遍。
         return finish(
-          `已填入博客园文章编辑页（TinyMCE 编辑器）：${payload.images.length} 张图片已上传；没有点保存，确认后自己点「存为草稿」或「发布」`
+          payload.images.length ? `已上传 ${payload.images.length} 张图片` : "已填入标题和正文"
         );
       }
 
@@ -1579,12 +1651,15 @@
         payload,
         report
       );
-      res.message = `已填入博客园文章编辑页：${payload.images.length} 张图片已上传；没有点保存，确认后自己点「存为草稿」或「发布」`;
+      res.message = payload.images.length
+        ? `已上传 ${payload.images.length} 张图片`
+        : "已填入标题和正文";
       res.detail = {
         ...(res.detail || {}),
         saved: false,
         waiting: true,
-        waitingLabel: "已填好，停在编辑页"
+        waitingStage: "editor",
+        waitingLabel: "已填好内容"
       };
       return res;
     },
@@ -2474,7 +2549,7 @@
     if (!data || data.source !== SRC_BRIDGE || !data.id) return;
 
     // S1：只认带着本轮密钥的请求。对不上（还没上膛 / 页面伪造）就回一个不带回执密钥的 unarmed，
-    // bridge 据此让后台重新上膛再发，不会傻等 300 秒；密钥用一次就作废
+    // bridge 据此让后台重新上膛再发，不会一直空等；密钥用一次就作废
     if (!armed || typeof data.key !== "string" || data.key !== armed.req) {
       postToWindow({ source: SRC_PAGE, id: data.id, unarmed: true }, "*");
       return;
