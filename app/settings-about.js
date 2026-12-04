@@ -15,7 +15,7 @@ import {
   setAuthorHidden,
   HIDE_AUTHOR_KEY
 } from "./version.js";
-import { checkForUpdate, cachedUpdate, RELEASES_URL } from "../shared/update-check.js";
+import { checkForUpdate, cachedUpdate, isRateLimited, RELEASES_URL } from "../shared/update-check.js";
 import { formatWhen } from "../shared/text.js";
 
 const $ = (id) => document.getElementById(id);
@@ -61,7 +61,6 @@ function downloadLabel(result) {
 function paintUpdate(result) {
   const box = $("about-update");
   const btn = $("btn-check-update");
-  const dl = $("about-download");
   if (!box || !btn) return;
 
   const checked = !!(result && result.checkedAt);
@@ -83,8 +82,12 @@ function paintUpdate(result) {
     a.textContent = downloadLabel(result);
     box.appendChild(a);
   } else if (failed) {
-    box.textContent = "检查失败，稍后再试";
-    box.title = result.error ? `原因：${result.error}` : "";
+    // 接口限流单独说清楚：不是网络坏，是 GitHub 对同一个出口 IP 每小时只放 60 次匿名请求
+    const limited = isRateLimited(result);
+    box.textContent = limited ? "GitHub 接口限流，等几分钟再试" : "检查失败，稍后再试";
+    box.title = result.error
+      ? `原因：${result.error}${limited ? "（同一个出口 IP 每小时只有 60 次匿名额度，很多人共用时会用完）" : ""}`
+      : "";
   } else if (checked && result.ok && !result.latest) {
     box.textContent = "仓库里还没有发布记录";
   } else if (checked) {
@@ -100,16 +103,6 @@ function paintUpdate(result) {
   // 侧栏「关于与支持」上的小红点（和工具栏图标、齿轮上的一样）：不管当前停在哪一面都要跟着亮
   const navNew = $("nav-about-new");
   if (navNew) navNew.hidden = !hasNew;
-
-  // 「如何更新」那节里的下载直链
-  if (dl) {
-    const asset = hasNew && result.latest.asset;
-    dl.hidden = !(asset && asset.url);
-    if (asset && asset.url) {
-      dl.href = asset.url;
-      dl.textContent = downloadLabel(result);
-    }
-  }
 }
 
 async function runUpdateCheck(force) {

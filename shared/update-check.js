@@ -6,6 +6,8 @@
  *
  * 边界写死在这里：
  * - 只发一个 GET，地址是 api.github.com 的 releases 列表，读的是公开的版本号；
+ * - 接口限流（匿名额度按出口 IP 算，共享 IP 很容易被别人用光）时，退一步读
+ *   raw.githubusercontent.com 上 main 分支的 manifest.json 版本号，只拿到版本号；
  * - 不带账号、不带 Cookie（fetch 默认 omit 跨站凭据）、不带任何本地数据；
  * - 结果缓存在 chrome.storage.local，6 小时内不重复请求（手动点「检查更新」除外）。
  *
@@ -18,6 +20,8 @@ import { formatWhen } from "./text.js";
 export const REPO = "Quick-Z/inkstream";
 export const RELEASES_URL = `https://github.com/${REPO}/releases`;
 const API_URL = `https://api.github.com/repos/${REPO}/releases?per_page=20`;
+/** 备用来源：仓库 main 分支里的 manifest.json 版本号（raw 是 CDN，没有 API 那套匿名额度） */
+const RAW_MANIFEST_URL = `https://raw.githubusercontent.com/${REPO}/main/manifest.json`;
 const CACHE_KEY = "inkstream:update-check:v1";
 const JOB_KEY = "inkstream:job";
 
@@ -152,12 +156,59 @@ async function fetchLatest() {
   return { latest: pickLatest(list) };
 }
 
+/**
+ * 兜底来源：直接读 main 分支的 manifest.json，只拿版本号。
+ *
+ * api.github.com 的匿名额度是「每个 IP 每小时 60 次」，而国内家宽/移动网络多是整栋楼、
+ * 整个基站共用出口 IP，这 60 次很容易被同一个 IP 上的别人用完（403「接口限流」，
+ * 表现就是设置页一直「检查失败」）。raw.githubusercontent.com 是 CDN，没有这套额度。
+ * 代价是拿不到发布说明和 zip 直链：有新版本时去 Releases 页面自己挑。
+ */
+async function fetchLatestFromRaw() {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(RAW_MANIFEST_URL, {
+      method: "GET",
+      credentials: "omit",
+      cache: "no-store",
+      signal: ctrl.signal
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    const err = new Error(`HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  const data = await res.json();
+  const version = String((data && data.version) || "").trim();
+  if (!parseVersion(version)) throw new Error("版本号读不出来");
+  return {
+    version,
+    tag: `v${version}`,
+    name: `v${version}`,
+    url: RELEASES_URL,
+    publishedAt: "",
+    prerelease: false,
+    notes: "",
+    asset: null
+  };
+}
+
 function errorText(e) {
   if (!e) return "未知错误";
   if (e.name === "AbortError") return "请求超时";
   if (e.status) return e.message;
   if (/Failed to fetch|NetworkError|Load failed/i.test(String(e.message))) return "网络不通";
   return String(e.message || e);
+}
+
+/** 这次失败是不是「GitHub 匿名额度用完了」（同一个出口 IP 每小时 60 次，共享网络常见） */
+export function isRateLimited(result) {
+  return !!(result && !result.ok && /限流/.test(String(result.error || "")));
 }
 
 /* ------------------------------------------------------------------ */
@@ -177,6 +228,8 @@ function shape(payload) {
     latest,
     hasUpdate,
     error: payload.error || "",
+    // "releases" = 正常读的 Releases 列表；"manifest" = 接口限流时退到 main 的 manifest.json，只拿到版本号
+    source: payload.source || "releases",
     fromCache: false
   };
 }
@@ -205,8 +258,20 @@ export async function checkForUpdate(opts = {}) {
 
   let payload;
   try {
-    const { latest } = await fetchLatest();
-    payload = { ok: true, checkedAt: Date.now(), local: localVersion(), latest };
+    let latest = null;
+    let source = "releases";
+    try {
+      ({ latest } = await fetchLatest());
+    } catch (apiErr) {
+      // 接口限流 / 打不开时退一步，只问版本号；两条路都不通才算失败
+      try {
+        latest = await fetchLatestFromRaw();
+        source = "manifest";
+      } catch (rawErr) {
+        throw apiErr;
+      }
+    }
+    payload = { ok: true, checkedAt: Date.now(), local: localVersion(), latest, source };
   } catch (e) {
     payload = {
       ok: false,

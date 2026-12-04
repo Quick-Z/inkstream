@@ -9,7 +9,7 @@
  *   ## 0.9.0 · 2026-12-01
  */
 
-import { checkForUpdate, RELEASES_URL } from "../shared/update-check.js";
+import { checkForUpdate, isRateLimited, RELEASES_URL } from "../shared/update-check.js";
 import { openAppPage } from "./nav.js";
 
 export const REPO_URL = "https://github.com/Quick-Z/inkstream";
@@ -225,8 +225,11 @@ export function renderVersionFooter(el, opts = {}) {
       btnUpdate.title = "已经是当前最新的版本";
     } else {
       // P2-10 / UI-57：原因放进 title，正文和设置页同一个说法
-      btnUpdate.textContent = "检查失败，稍后再试";
-      btnUpdate.title = result.error ? `原因：${result.error}` : "这次没能连上 GitHub";
+      const limited = isRateLimited(result);
+      btnUpdate.textContent = limited ? "接口限流，等几分钟再试" : "检查失败，稍后再试";
+      btnUpdate.title = result.error
+        ? `原因：${result.error}${limited ? "（同一个出口 IP 每小时只有 60 次匿名额度，很多人共用时会用完）" : ""}`
+        : "这次没能连上 GitHub";
     }
     clearTimeout(flashTimer);
     flashTimer = setTimeout(paintUpdate, 3600);
