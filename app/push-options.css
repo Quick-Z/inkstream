@@ -44,9 +44,39 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  /* 这一行是**一个**控件：输入框 + AI 按钮 + 计数。整行统一手型，
+     不给内部留「文本 / 箭头 / 手型」三种光标，指针怎么抖都不会变（以前图标和输入框边缘一直在跳）。
+     点进输入框、真的在打字时才换成文本光标（见下面的 :focus） */
+  cursor: pointer;
+  /* 上下各外扩 6px 命中区（内边距 + 负外边距，视觉位置不变）：正好吃掉与相邻说明行之间的
+     间距，32px 高的控件四周不再有「箭头」的窄缝，指针贴边也不会跳 */
+  padding: 6px 0;
+  margin: -6px 0;
 }
 .po-short.hidden {
   display: none;
+}
+.po-short,
+.po-short * {
+  cursor: pointer;
+}
+.po-short-input:focus {
+  cursor: text;
+}
+/* 短标题框右边那枚 ✨：跟输入框同高（32）、同一种描边，否则会矮一截显得没对齐；
+   图标也放大到 20（默认 14 在 32px 的方框里太空），颜色用 --faint（比正文轻一档），hover 再压到 --sub */
+.po-short .po-title-ai-btn {
+  width: 32px;
+  height: 32px;
+  border-color: var(--hairline-strong);
+  color: var(--faint);
+}
+.po-short .po-title-ai-btn:hover {
+  color: var(--sub);
+}
+.po-short .po-title-ai-btn svg {
+  width: 20px;
+  height: 20px;
 }
 /* UI-6：输入框统一描边 / 圆角 / 内边距 / 聚焦光晕（行内小号，高 32） */
 .po-short-input {

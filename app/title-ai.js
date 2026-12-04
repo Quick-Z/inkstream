@@ -93,7 +93,7 @@ export function initTitleAI({ button, input, getContent, setTitle, toast, limit 
     menu = document.createElement("div");
     menu.className = "menu title-ai-menu hidden";
     menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", "AI 标题");
+    menu.setAttribute("aria-label", "AI 优化标题");
     document.body.appendChild(menu);
     return menu;
   }

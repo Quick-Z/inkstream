@@ -17,6 +17,19 @@ import { titleLimit, titleLimitSource, titleLength, NO_TITLE_FIELD } from "../sh
 import { MARKDOWN_PLATFORM_IDS } from "../shared/md-syntax.js";
 import { decorateLoginLine } from "./push-login.js";
 import { openModal } from "./push-dialog.js";
+import { toast } from "./delete-undo.js";
+import {
+  buildShortTitleMessages,
+  chatCompletion,
+  hasOriginPermission,
+  isAIConfigured,
+  loadAIConfig
+} from "./ai-config.js";
+import { parseTitles, pickTitleSuggestion } from "./title-suggest.js";
+
+/** 短标题框右边的 AI 图标，和「AI 起标题」用同一枚 ✨ */
+const SPARK_ICON =
+  '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 2.9 11.6 7.4 16.1 9l-4.5 1.6L10 15.1 8.4 10.6 3.9 9l4.5-1.6Z"/><path d="M15.3 2.9v2.2M14.2 4h2.2"/></svg>';
 
 const LINK_MODE_KEY = "inkstream:wechat-link-mode";
 const OVERRIDE_PREFIX = "inkstream:title-overrides:";
@@ -322,7 +335,29 @@ export function createPushOptions(ctx) {
         saveTitleOverride(ctx.getDocId(), id, input.value);
         updateTitleLine(extra, id);
       });
-      wrap.append(input, count);
+      wrap.append(input, buildShortTitleAI(id, input, extra), count);
+      // 这一行是一个控件（输入框 + AI 按钮 + 计数），光标统一成手型：
+      // 只要行内出现两种光标（文本 / 箭头 / 手型），指针在图标或输入框边缘一抖就会来回跳。
+      // 写在 style 上而不是只靠 CSS：扩展页会缓存样式表，改 CSS 后不重载就还是旧样子。
+      const asPointer = (node) => {
+        node.style.cursor = "pointer";
+        return node;
+      };
+      [wrap, count, ...wrap.querySelectorAll(".po-title-ai-btn, .po-title-ai-btn svg")].forEach(asPointer);
+      asPointer(input);
+      // 点进去真在打字时才换文本光标（这是个稳定状态，不会闪）
+      input.addEventListener("focus", () => {
+        input.style.cursor = "text";
+      });
+      input.addEventListener("blur", () => {
+        input.style.cursor = "pointer";
+      });
+      // 点这一行的空白处就落到输入框上，别白点
+      wrap.addEventListener("click", (e) => {
+        if (e.target !== wrap) return;
+        e.stopPropagation();
+        input.focus();
+      });
       extra.appendChild(wrap);
     }
 
@@ -352,6 +387,94 @@ export function createPushOptions(ctx) {
     row.hidden = count === 0;
     const note = row.querySelector(".po-link-note");
     if (note) note.textContent = `外链 ${count} 个，推送时会在链接后加 [n] 并整理到文末参考链接`;
+  }
+
+  /**
+   * 短标题框右边的 ✨：按这个平台的标题栏上限让 AI 拟几条，选一条填进短标题框。
+   * 和推送前「标题有点长」那道检查共用一套提示词——只发主标题，正文不出去。
+   */
+  function buildShortTitleAI(id, input, extra) {
+    const limit = titleLimit(id);
+    const name = names[id] || "这个平台";
+    const btn = el("button", "po-title-ai-btn");
+    btn.type = "button";
+    btn.innerHTML = SPARK_ICON;
+    btn.setAttribute("aria-label", "让 AI 拟短标题");
+    btn.title = `让 AI 按${name}的上限（${limit} 字）拟一个短标题，只发主标题，不发正文`;
+    let busy = false;
+
+    btn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (busy) return;
+      const title = String(ctx.getTitle() || "").trim();
+      const config = loadAIConfig();
+      if (!isAIConfigured(config)) {
+        toast("先到「设置 → AI 配置」填一个 API Key，再用 AI 拟短标题", { tone: "error" });
+        return;
+      }
+      if (!title) {
+        toast("这篇还没有标题，AI 没有可改的", { tone: "error" });
+        return;
+      }
+
+      busy = true;
+      btn.disabled = true;
+      btn.classList.add("is-busy");
+      btn.setAttribute("aria-busy", "true");
+      const idleTitle = btn.title;
+      btn.title = "正在让 AI 拟…";
+      try {
+        if (!(await hasOriginPermission(config.baseUrl))) {
+          toast(`还没允许墨川访问 ${originOf(config.baseUrl)}，去设置 → AI 配置 再保存一次`, { tone: "error" });
+          return;
+        }
+        const raw = await chatCompletion({
+          config,
+          messages: buildShortTitleMessages(
+            title,
+            limit,
+            3,
+            `${name}的标题栏最多 ${limit} 个字，超出的部分会被平台截掉`
+          ),
+          maxTokens: 300,
+          temperature: 0.7
+        });
+        const list = parseTitles(raw, { limit });
+        if (!list.length) {
+          toast(`AI 给的还超过 ${limit} 字，再点一次试试，或者自己改`, { tone: "error" });
+          return;
+        }
+        const picked = await pickTitleSuggestion({
+          candidates: list,
+          heading: `${name}短标题`,
+          note: `AI 只看了主标题（没发正文），按${name} ${limit} 字的上限拟的。选一条会填进上面的短标题框，主标题不动。`,
+          limit
+        });
+        if (!picked) return;
+        input.value = picked;
+        saveTitleOverride(ctx.getDocId(), id, picked);
+        updateTitleLine(extra, id);
+        toast("已填好短标题", { tone: "success" });
+      } catch (err) {
+        toast(String((err && err.message) || err), { tone: "error" });
+      } finally {
+        busy = false;
+        btn.disabled = false;
+        btn.classList.remove("is-busy");
+        btn.removeAttribute("aria-busy");
+        btn.title = idleTitle;
+      }
+    });
+    return btn;
+  }
+
+  function originOf(baseUrl) {
+    try {
+      return new URL(baseUrl).host;
+    } catch (e) {
+      return baseUrl || "这个接口";
+    }
   }
 
   function updateTitleLine(extra, id) {

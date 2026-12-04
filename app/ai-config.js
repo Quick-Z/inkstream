@@ -522,13 +522,14 @@ export const SHORT_TITLE_SYSTEM_PROMPT = [
   "按用户要求的行数输出，一行一个标题。"
 ].join("\n");
 
-export function buildShortTitleMessages(title, limit, count = 3) {
+export function buildShortTitleMessages(title, limit, count = 3, hint = "") {
   return [
     { role: "system", content: SHORT_TITLE_SYSTEM_PROMPT },
     {
       role: "user",
       content:
         `原标题：${title}\n` +
+        (hint ? `平台要求：${hint}\n` : "") +
         `上限：${limit} 个字（标点也算一个字）。\n` +
         `请给 ${count} 个不同角度的版本，每个都不超过 ${limit} 个字。\n` +
         "只输出标题本身，一行一个；不要编号、不要引号、不要解释。"
