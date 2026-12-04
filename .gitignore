@@ -26,3 +26,6 @@ store/build/
 
 # 商店素材由 store/slides.html 生成，不入库
 store/assets/
+
+# 公众号发布文章与配图，只在本机保留，不入库
+publish/
