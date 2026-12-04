@@ -64,8 +64,8 @@ const TURN_KEYS = ["text", "h1", "h2", "h3", "h4", "todo", "ul", "ol", "quote", 
 const TURN_ALIASES = { callout: ["callout", "tip", "note", "tishikuang", "提示", "注意"] };
 const TURNABLE_KINDS = new Set(["text", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "todo", "quote", "code", "callout"]);
 
-/** 分组名；别的模块登记的条目可以带自己的 group（code / table），没登记名字的组不显示组名 */
-const GROUP_LABEL = { turn: "转换成", action: "操作", code: "代码", table: "表格", card: "卡片", filtered: "搜索结果" };
+/** 分组名；别的模块登记的条目可以带自己的 group（ai / code / table），没登记名字的组不显示组名 */
+const GROUP_LABEL = { turn: "转换成", action: "操作", ai: "技能", code: "代码", table: "表格", card: "卡片", filtered: "搜索结果" };
 
 let idSeq = 0;
 

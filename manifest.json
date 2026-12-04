@@ -25,7 +25,6 @@
     "https://mp.toutiao.com/*",
     "https://post.smzdm.com/*",
     "https://creator.xiaohongshu.com/*",
-
     "https://*.weixin.qq.com/*",
     "https://*.juejin.cn/*",
     "http://*.juejin.cn/*",
@@ -46,7 +45,6 @@
     "https://*.x.com/*",
     "https://*.twitter.com/*",
     "https://*.facebook.com/*",
-
     "https://www.xiaohongshu.com/*",
     "https://www.instagram.com/*",
     "https://x.com/*",
@@ -54,13 +52,16 @@
     "https://www.facebook.com/*",
     "https://m.facebook.com/*",
     "https://web.facebook.com/*",
-
     "https://*.qpic.cn/*",
     "https://*.xhscdn.com/*",
     "https://*.cdninstagram.com/*",
     "https://*.fbcdn.net/*",
     "https://*.twimg.com/*",
     "https://cdn.syndication.twimg.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
   ],
   "background": {
     "service_worker": "background.js",

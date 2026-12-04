@@ -83,6 +83,8 @@ import {
   isInternalTextDrop
 } from "./block-gutter.js";
 import { initBlockMenu, closeBlockMenu } from "./block-menu.js";
+// AI 写作：长文里选中文字 / 块菜单「技能 → 提升写作」，交互照 Notion 的 Improve writing
+import { initAIWriter, improveSelection, isAIPreviewActive, cancelAIPreview, AI_SPARK_ICON, continueAtCaret } from "./ai-writer.js";
 // P1-1 块选择态 / P1-3 浮条「转换成」下拉
 import {
   initBlockSelect,
@@ -311,6 +313,8 @@ function renderEditorSurface() {
 }
 
 function renderRich() {
+  // 切换文稿 / 撤销重绘前，先把还没处理完的 AI 预览收掉（DOM 马上就要整篇重画）
+  if (isAIPreviewActive()) cancelAIPreview({ restore: false });
   resetBlockSelection(); // P1-1：整篇重绘，块选择作废（撤销后由 block-ops 按快照重新选中）
   const raw = editorHtmlFromMarkdown(state.markdown, state.images);
   els.wysiwyg.innerHTML = applyStyles(raw, state.theme) || "<p><br></p>";
@@ -324,6 +328,8 @@ function renderRich() {
 }
 
 function serializeRich() {
+  // AI 改写预览时 DOM 里有「划掉的旧字 + 蓝色的新字」，不能当正文序列化
+  if (isAIPreviewActive()) return state.markdown;
   return markdownFromEditor(els.wysiwyg, state.images, imageRefMode());
 }
 
@@ -335,6 +341,8 @@ function scheduleSyncFromRich() {
 
 function syncFromRich() {
   if (!isRich()) return;
+  // AI 改写还没接受 / 撤销：先别把 diff 写进 state 和存档
+  if (isAIPreviewActive()) return;
   clearTimeout(syncTimer);
   state.markdown = serializeRich();
   historyDirty = true;
@@ -2845,6 +2853,11 @@ function applyHistory(snap, caret) {
 }
 
 function undoEdit() {
+  // AI 改写是一层临时预览：第一下撤销先把它放回原文（不占历史）
+  if (isAIPreviewActive()) {
+    cancelAIPreview();
+    return;
+  }
   commitHistory();
   if (historyIndex > 0) {
     // 撤销回到「这一步改动开始前」的光标；没记到就用上一步提交时的光标
@@ -2856,6 +2869,10 @@ function undoEdit() {
 }
 
 function redoEdit() {
+  if (isAIPreviewActive()) {
+    cancelAIPreview();
+    return;
+  }
   if (historyIndex < historyStates.length - 1) {
     historyIndex += 1;
     const to = historyStates[historyIndex];
@@ -2944,7 +2961,14 @@ function openSlash(opts) {
 
 function renderSlashMenu() {
   const menu = els.slashMenu;
-  const groups = searchSlash(slash.query, { turnInto: slash.rich });
+  // AI 续写只在所见即所得模式出现；源码模式没有块光标，先不给这个入口
+  const groups = searchSlash(slash.query, { turnInto: slash.rich })
+    .map((g) => {
+      if (slash.rich) return g;
+      const items = g.items.filter((item) => !item.richOnly);
+      return items.length ? { group: g.group, items } : null;
+    })
+    .filter(Boolean);
   slash.items = groups.flatMap((g) => g.items);
   slash.active = Math.min(slash.active, slash.items.length);
   menu.innerHTML = "";
@@ -3202,6 +3226,8 @@ function onSourceSlashChange() {
 /* ---------------- 选区工具条 ---------------- */
 
 let bubbleRange = null;
+// AI 改写预览时编辑区是锁着的；连按按键只提示一次，别刷屏
+let aiLockToastAt = 0;
 
 /* 按钮提示里的快捷键经 platformKey 输出：Mac 写 ⌘⇧，Windows 写 Ctrl+Shift+（UI-52） */
 const BUBBLE_ITEMS = [
@@ -3249,6 +3275,21 @@ function buildBubble(rich) {
     });
     bar.appendChild(btn);
   });
+  // AI 写作（Notion 的 Improve writing）：选中文字后直接点；结果在原文里显示词级 diff
+  if (rich) {
+    const aiBtn = document.createElement("button");
+    aiBtn.type = "button";
+    aiBtn.className = "bubble-btn bubble-btn-ai";
+    aiBtn.innerHTML = `${AI_SPARK_ICON}<span>提升写作</span>`;
+    aiBtn.title = "用 AI 提升这段文字";
+    aiBtn.setAttribute("aria-label", "提升写作（AI）");
+    aiBtn.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      hideBubble();
+      improveSelection();
+    });
+    bar.appendChild(aiBtn);
+  }
   // 出卡片（卡片线一期）：取选区所在的整块，弹窗在 card-dialog.js
   const cardBtn = document.createElement("button");
   cardBtn.type = "button";
@@ -3628,10 +3669,72 @@ function initEditorEnhancements() {
     closeSlash,
     toast
   });
+  // AI 写作：浮条按钮和块菜单「技能 → 提升写作」共用这一套；预览期间锁住编辑区
+  initAIWriter({
+    root: els.wysiwyg,
+    blockOf,
+    commitHistory,
+    syncFromRich,
+    toast,
+    hideFloatingUi: () => {
+      hideBubble();
+      hideLinkPill();
+    },
+    openSettings: () => {
+      try {
+        if (typeof chrome !== "undefined" && chrome.tabs && chrome.runtime && chrome.runtime.getURL) {
+          chrome.tabs.create({ url: `${chrome.runtime.getURL("app/settings.html")}#ai` });
+          return;
+        }
+      } catch (e) {
+        /* 不是扩展页时走下面的兜底 */
+      }
+      window.open("settings.html#ai", "_blank");
+    }
+  });
+  rich.addEventListener(
+    "beforeinput",
+    (e) => {
+      if (!isAIPreviewActive()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const now = Date.now();
+      if (now - aiLockToastAt > 1200) {
+        aiLockToastAt = now;
+        toast("先点「接受」或「撤销」处理 AI 的改动");
+      }
+    },
+    true
+  );
+  // 回车 / 退格 / ⌘B 这类会直接改 DOM 的按键也要拦住，别把 diff 改坏
+  rich.addEventListener(
+    "keydown",
+    (e) => {
+      if (!isAIPreviewActive()) return;
+      const mod = e.metaKey || e.ctrlKey;
+      const key = String(e.key || "").toLowerCase();
+      if (e.key === "Escape") return; // ai-writer 在 document 上处理
+      if (mod && e.key === "Enter") return; // 接受
+      if (mod && key === "z") return; // 撤销 / 重做先还原预览
+      if (mod && ["c", "a", "f"].includes(key)) return; // 复制 / 全选 / 查找不改正文
+      if (!mod && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown", "Shift", "Meta", "Control", "Alt"].includes(e.key)) {
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const now = Date.now();
+      if (now - aiLockToastAt > 1200) {
+        aiLockToastAt = now;
+        toast("先点「接受」或「撤销」处理 AI 的改动");
+      }
+    },
+    true
+  );
   initBlockGutter({
     root: els.wysiwyg,
     isRich,
-    isBusy: () => slash.open || !!linkDialog || !els.bubbleBar.classList.contains("hidden"),
+    isBusy: () =>
+      slash.open || !!linkDialog || !els.bubbleBar.classList.contains("hidden") || isAIPreviewActive(),
     slashMenu: els.slashMenu,
     openSlash: openSlashMenuRich,
     applyTagStyle,
@@ -5419,6 +5522,27 @@ function chooseSlashRich(item) {
   const typedEnd = start + 1 + slash.query.length;
   closeSlash();
   if (!block || !block.isConnected) return;
+
+  // AI 续写："/xxx" 不留在正文里，也不单独占一步撤销；startContinue 会以清理后的正文为基线
+  if (item.action === "ai-continue") {
+    const caret = caretIndexIn(block);
+    const cut = textRange(block, start, Math.max(caret > start ? caret : typedEnd, start + 1));
+    cut.deleteContents();
+    if (isBlankBlock(block)) {
+      block.innerHTML = "<br>";
+      placeCaretStart(block);
+    } else {
+      cut.collapse(true);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(cut);
+    }
+    els.wysiwyg.focus({ preventScroll: true });
+    syncFromRich();
+    continueAtCaret();
+    return;
+  }
+
   commitHistory();
 
   // 先删掉 "/xxx"，选完以后指令本身不留在正文里

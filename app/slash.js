@@ -62,6 +62,7 @@ export const SLASH_GROUPS = [
   { id: "basic", label: "基础块" },
   { id: "media", label: "媒体" },
   { id: "inline", label: "行内" },
+  { id: "ai", label: "AI" },
   { id: "help", label: "工具" }
 ];
 
@@ -226,6 +227,27 @@ export const SLASH_ITEMS = [
     aliases: ["link", "url", "href", "web link", "lianjie", "超链接", "网址"]
   },
   {
+    // AI 续写：删掉 "/xxx" 后按光标位置调用 ai-writer；只在所见即所得模式出现
+    key: "ai-continue",
+    group: "ai",
+    label: "AI 续写",
+    hint: "",
+    action: "ai-continue",
+    richOnly: true,
+    aliases: [
+      "ai",
+      "continue",
+      "continue writing",
+      "ai continue",
+      "xuxie",
+      "接着写",
+      "往下写",
+      "续写",
+      "ai 续写",
+      "帮我续写"
+    ]
+  },
+  {
     // P1-15：不插入任何内容，只打开快捷键面板（app.js 里按 action 分派）
     key: "shortcuts",
     group: "help",
@@ -307,6 +329,10 @@ ICONS.toc = svg(
   '<path d="M3.5 5.25h.01"/><path d="M6.5 5.25h10"/><path d="M6.5 10h.01"/><path d="M9.25 10h7.25"/><path d="M6.5 14.75h.01"/><path d="M9.25 14.75h7.25"/>'
 );
 
+ICONS["ai-continue"] = svg(
+  '<path d="M10 2.9 11.6 7.4 16.1 9l-4.5 1.6L10 15.1 8.4 10.6 3.9 9l4.5-1.6Z"/><path d="M15.3 2.9v2.2M14.2 4h2.2"/>'
+);
+
 /**
  * P2-1：悬停 / 键盘停留 400ms 出现的预览卡：desc 一句说明，demo 是示例 Markdown（用当前主题渲染，素材对齐设置页「编辑器语法」）。
  * 没有 demo 的条目只显示说明。
@@ -328,6 +354,7 @@ const DETAILS = {
   image: { desc: "从电脑选图片插进来；也可以直接拖进编辑区或粘贴。" },
   code: { desc: "代码块，可以选语言。", demo: "```js\nconst greet = (name) => `你好，${name}`;\n```" },
   link: { desc: platformKeysIn("插入链接；选中文字后按 ⌘K 也可以。"), demo: "源码在 [GitHub](https://github.com)" },
+  "ai-continue": { desc: "从光标位置往下写一段，AI 会读前后文，让续写自然接到后文；生成后先预览再接受。" },
   shortcuts: { desc: "打开快捷键面板，查看全部快捷键。" },
   find: { desc: "在正文里查找；标题里的命中也会提示。" },
   replace: { desc: "查找并替换；「全部替换」只算一步撤销。" },

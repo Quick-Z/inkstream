@@ -16,6 +16,7 @@ import {
   DEFAULT_THEMES
 } from "./themes.js";
 import { mountAccounts } from "./settings-accounts.js";
+import { mountAI } from "./settings-ai.js";
 import { mountCleanup, onCleanupShown } from "./settings-cleanup.js";
 import { onSyntaxShown } from "./settings-syntax.js";
 import { mountBackup, onBackupShown } from "./settings-backup.js";
@@ -672,6 +673,7 @@ function startPane() {
 /* ---------------- 启动 ---------------- */
 
 mountAccounts();
+mountAI();
 mountCleanup();
 mountBackup();
 mountThemeCode({ onImported: () => renderRows() });
