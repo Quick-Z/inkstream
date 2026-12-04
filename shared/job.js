@@ -290,11 +290,6 @@ export function summarizeJob(job, opts = {}) {
   } else {
     long = `${userStopped ? "已停止" : "推送结束"}：${parts.join("，") || "没有推任何平台"}`;
   }
-  const tails = [];
-  if (counts.waiting) tails.push(`${nameList(ids.waiting)} 停在最终提交前，别关那个标签页，确认后在平台上手动点${waitAction}`);
-  if (counts.stopped) tails.push("中途停下的平台没有点保存，有的会自动存草稿，请到草稿箱确认");
-  if (userStopped && counts.done) tails.push("已推好的草稿会保留");
-  if (tails.length) long += `。${tails.join("；")}`;
 
   return { tone, short, long, counts, stopped: userStopped, ids, badge: BADGE[tone] || null };
 }

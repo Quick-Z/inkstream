@@ -15,7 +15,7 @@
   // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
   const SRC_BRIDGE = "inkstream-run";
   const SRC_PAGE = "inkstream-result";
-  const ADAPTER_VERSION = 25;
+  const ADAPTER_VERSION = 30;
   const PROBE_EVENT = "inkstream:adapter-probe";
   const ARM_EVENT = "inkstream:adapter-arm";
 
@@ -131,6 +131,24 @@
     return null;
   }
 
+  /**
+   * 和 waitFor 一样轮询一个值，但「平台已经明确报错」时能立刻收手。
+   * 图片上传必须这样：思否上传失败会弹「操作失败，请检查网络后，重新尝试」，
+   * 编辑器里的 `![上传中...]()` 却一直挂着——光靠超时要白等满 60 秒才重试。
+   * @returns {Promise<{value: any, stopped: boolean}>}
+   */
+  async function pollUpload(fn, { timeout = 60000, interval = 400, stopWhen } = {}) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      checkAborted();
+      const v = fn();
+      if (v) return { value: v, stopped: false };
+      if (typeof stopWhen === "function" && stopWhen()) return { value: null, stopped: true };
+      await sleep(interval);
+    }
+    return { value: null, stopped: false };
+  }
+
   /** 字数（去掉空白后的字符数）：成功文案里说「约 1.5 万字」比「2 段文字」有用得多 */
   function charCount(text) {
     return String(text || "").replace(/\s+/g, "").length;
@@ -201,6 +219,102 @@
     const ext = (blob.type || "image/png").split("/")[1] || "png";
     const filename = /\.[a-z0-9]+$/i.test(safe) ? safe : `${safe}.${ext}`;
     return new File([blob], filename, { type: blob.type || "image/png" });
+  }
+
+  /**
+   * 思否专用：贴图前先把大图缩小。
+   *
+   * 思否图床对大图很不友好——实测 3.3MB 单张传到 75 秒左右，前端自己弹
+   * 「操作失败，请检查网络后，重新尝试」，编辑器里只剩下 `![上传中...]()`。
+   * 1MB 以内的同一张图几秒就过，所以这里统一压到长边 1600 / ≤1MB：
+   * 思否正文栏宽 700–800px，1600 已经是两倍屏的清晰度。
+   * GIF（会掉帧）、SVG、解不开的格式原样返回，交给思否自己处理。
+   * @returns {Promise<null|{dataUrl:string, filename:string, before:number, after:number}>} null 表示不用换
+   */
+  async function shrinkForSegmentfault(dataUrl, filename, { maxEdge = 1600, maxBytes = 700 * 1024 } = {}) {
+    const src = String(dataUrl || "");
+    const mimeMatch = /^data:([^;,]+)/i.exec(src);
+    const mime = mimeMatch ? mimeMatch[1].toLowerCase() : "";
+    if (!/^image\/(png|jpe?g|webp|bmp)$/.test(mime)) return null;
+    const bin = atob(src.slice(src.indexOf(",") + 1));
+    const before = bin.length;
+    let img;
+    try {
+      img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = src;
+      });
+    } catch (e) {
+      return null;
+    }
+    const long = Math.max(img.naturalWidth, img.naturalHeight);
+    if (!long || (before <= maxBytes && long <= maxEdge)) return null;
+
+    // 透明图不能转 JPEG（透明处会变黑）；不透明的 PNG/WebP 允许退到 JPEG，
+    // 否则一张大截图压到 1MB 以内是做不到的
+    const alphaProbe = () => {
+      if (mime !== "image/png" && mime !== "image/webp") return false;
+      const s = Math.min(1, 96 / Math.max(img.naturalWidth, img.naturalHeight));
+      const pc = document.createElement("canvas");
+      pc.width = Math.max(1, Math.round(img.naturalWidth * s));
+      pc.height = Math.max(1, Math.round(img.naturalHeight * s));
+      const pctx = pc.getContext("2d", { willReadFrequently: true });
+      pctx.drawImage(img, 0, 0, pc.width, pc.height);
+      const d = pctx.getImageData(0, 0, pc.width, pc.height).data;
+      pc.width = 0;
+      pc.height = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return true;
+      return false;
+    };
+    const canJpeg = !alphaProbe();
+    const keepType = mime === "image/jpeg" ? "image/jpeg" : mime;
+
+    let best = null;
+    const consider = (out, type) => {
+      if (!out || out.indexOf(",") < 0) return null;
+      const bytes = Math.round((out.length - out.indexOf(",") - 1) * 0.75);
+      if (!best || bytes < best.bytes) best = { out, bytes, type };
+      return bytes;
+    };
+    const render = (edge, type, quality, white) => {
+      const scale = Math.min(1, edge / long);
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const ctx = c.getContext("2d");
+      if (white) {
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, c.width, c.height);
+      }
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      let out = "";
+      try {
+        out = c.toDataURL(type, quality);
+      } catch (e) {
+        out = "";
+      }
+      c.width = 0;
+      c.height = 0;
+      return out;
+    };
+
+    const edges = [maxEdge, Math.round(maxEdge * 0.75), Math.round(maxEdge * 0.6)];
+    for (const edge of edges) {
+      const a = consider(render(edge, keepType, 0.9, false), keepType);
+      if (a && a <= maxBytes) break;
+      if (canJpeg && keepType !== "image/jpeg") {
+        const b = consider(render(edge, "image/jpeg", 0.86, true), "image/jpeg");
+        if (b && b <= maxBytes) break;
+      }
+    }
+    if (!best || best.bytes >= before) return null;
+    const ext = best.type === "image/jpeg" ? "jpg" : best.type.split("/")[1];
+    const name = String(filename || "image").replace(/\.[a-z0-9]+$/i, "") + "." + ext;
+    LOG("思否：图片过大，先缩一版再传", filename, `${Math.round(before / 1024)}KB → ${Math.round(best.bytes / 1024)}KB`);
+    return { dataUrl: best.out, filename: name, before, after: best.bytes };
   }
 
   function caretToEnd(el) {
@@ -320,6 +434,50 @@
     await sleep(80);
     await pasteInto(el, { text: title });
     return true;
+  }
+
+  /**
+   * 标题框现在的值：输入框读 value，contenteditable 标题读 innerText。
+   * 只用来复核，不负责写。
+   */
+  function titleValueNow(selector) {
+    const el = document.querySelector(selector);
+    if (!el) return null;
+    return isPlainField(el) ? el.value : (el.innerText || "").trim();
+  }
+
+  /**
+   * 标题：等框出现 → 写 → 复核（最多 3 次）。和 writeTitleInput 一样要「等 + 验」，
+   * 区别是 contenteditable 那种标题也能写（走 fillTitle 的粘贴路径）。
+   *
+   * 掘金踩过一次同样的坑之后才发现这是通病：编辑器和标题框都是页面后期挂载的，
+   * 只 `querySelector` 看一眼，没看到就把标题跳过，回执还报成功。
+   *
+   * @returns {Promise<boolean>} 最终标题是不是这个值
+   */
+  async function fillTitleWhenReady(selector, title, { timeout = 12000 } = {}) {
+    const wanted = String(title || "");
+    if (!wanted || !selector) return true;
+    const deadline = Date.now() + timeout;
+    let el = null;
+    while (Date.now() < deadline) {
+      el = document.querySelector(selector);
+      if (el && isVisible(el)) break;
+      el = null;
+      checkAborted();
+      await sleep(200);
+    }
+    if (!el) return false;
+    if (titleValueNow(selector) === wanted) return true;
+    for (let i = 0; i < 3; i += 1) {
+      const live = document.querySelector(selector) || el;
+      await fillTitle(live, wanted);
+      await sleep(250);
+      if (titleValueNow(selector) === wanted) return true;
+      checkAborted();
+      el = document.querySelector(selector) || el;
+    }
+    return titleValueNow(selector) === wanted;
   }
 
   /**
@@ -563,42 +721,87 @@
     return url;
   }
 
-  /** Markdown 编辑器：先把每张图粘进编辑器拿到平台图床地址，再整体写入正文 */
+  /**
+   * Markdown 编辑器：先把每张图粘进编辑器拿到平台图床地址，再整体写入正文。
+   *
+   * 思否那类「图床很慢」的平台要传大图（实测 3MB 单张要 25–35 秒），默认 60 秒的等待容易把慢当成失败，
+   * 所以这里开放三个选项：
+   *   timeout    单张等多久（默认 60s）
+   *   retries    超时后重贴几次（默认 0：掘金/博客园保持原样，失败即报错）
+   *   beforeRetry 重贴前的清理回调（清空占位、关掉平台自己的报错弹窗）
+   *   tolerate   某张最终失败时不再整篇抛错，而是跳过它继续（返回 failed 列表）
+   * @returns {Promise<{urls: Record<string,string>, failed: Array<{image: object, error: string}>}>}
+   */
   async function uploadImagesViaMarkdown({
     images,
     getValue,
     setValue,
     pasteTarget,
     extract,
-    onProgress
+    onProgress,
+    timeout = 60000,
+    retries = 0,
+    beforeRetry,
+    errorSignal,
+    tolerate = false
   }) {
     const urls = {};
+    const failed = [];
     for (const image of images) {
-      setValue("");
-      await sleep(150);
-      const file = await dataUrlToFile(image.dataUrl, image.filename);
-      await pasteInto(pasteTarget(), { files: [file] });
-      const url = await waitFor(
-        () => {
-          const v = getValue() || "";
-          const found = extract(v);
-          return found || null;
-        },
-        { timeout: 60000, interval: 400 }
-      );
-      if (!url) throw new Error("图片上传超时：" + image.filename);
-      urls[image.id] = url;
-      if (onProgress) onProgress(Object.keys(urls).length, images.length);
-      LOG("图片已上传", image.filename, "->", url.slice(0, 80));
+      let url = null;
+      let lastError = "";
+      for (let attempt = 0; attempt <= retries && !url; attempt++) {
+        if (attempt > 0) {
+          LOG("重试上传", image.filename, `第 ${attempt} 次`);
+          if (beforeRetry) await beforeRetry(image, attempt);
+        }
+        try {
+          setValue("");
+          await sleep(150);
+          const file = await dataUrlToFile(image.dataUrl, image.filename);
+          await pasteInto(pasteTarget(), { files: [file] });
+          // 不用 waitFor：平台自己弹了报错就该立刻重试，别傻等满 timeout
+          const got = await pollUpload(() => extract(getValue() || "") || null, {
+            timeout,
+            interval: 400,
+            stopWhen: errorSignal
+          });
+          url = got.value;
+          if (!url) lastError = got.stopped ? "平台报错了" : `等了 ${Math.round(timeout / 1000)} 秒没拿到图床地址`;
+        } catch (e) {
+          lastError = e && e.message ? e.message : String(e);
+          if (/取消|aborted/i.test(lastError)) throw e;
+        }
+      }
+      if (url) {
+        urls[image.id] = url;
+        if (onProgress) onProgress(Object.keys(urls).length, images.length);
+        LOG("图片已上传", image.filename, "->", url.slice(0, 80));
+      } else {
+        setValue("");
+        failed.push({ image, error: lastError || "上传失败" });
+        if (!tolerate) throw new Error("图片上传超时：" + image.filename);
+        LOG("图片上传失败，已跳过", image.filename, lastError);
+      }
     }
-    return urls;
+    return { urls, failed };
   }
 
-  function markdownWithUrls(markdown, urls, images) {
+  function markdownWithUrls(markdown, urls, images, { dropMissing = false } = {}) {
     let out = String(markdown || "");
     for (const image of images || []) {
       const url = urls[image.id];
-      if (!url) continue;
+      if (!url) {
+        // 图没传上去：默认保持原样（调用方要么已抛错、要么自己处理）；
+        // dropMissing 时把这行图片语法整段去掉，免得正文里留下一串 inkstream-img:id
+        if (!dropMissing) continue;
+        const missRe = new RegExp(
+          "!\\[[^\\]]*\\]\\(inkstream-img:" + image.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[^)]*\\)\\n?",
+          "g"
+        );
+        out = out.replace(missRe, "");
+        continue;
+      }
       // 图片后面可以跟 title（P1-9 图注）：`![alt](inkstream-img:id "图注")`，换地址时 title 原样留着
       const re = new RegExp(
         "!\\[([^\\]]*)\\]\\(inkstream-img:" +
@@ -616,6 +819,33 @@
       .filter((s) => s.type === "html")
       .map((s, idx, arr) => (spacer && idx < arr.length - 1 ? s.html + "<p><br></p>" : s.html))
       .join("");
+  }
+
+  /**
+   * 整篇 HTML，图片直接内嵌成 data: 的 <img>，交给编辑器自己转存图床。
+   * 给「一次粘贴整篇」的编辑器用（什么值得买），段落和图的位置都由它按 HTML 顺序解析。
+   */
+  function segmentsToHtmlWithImages(segments, getImg) {
+    return segments
+      .map((seg) => {
+        if (seg.type !== "image") return seg.html || "";
+        const img = getImg(seg);
+        if (!img || !img.dataUrl) return "";
+        const alt = String(img.alt || img.filename || "").replace(/"/g, "&quot;");
+        return `<img src="${img.dataUrl}" alt="${alt}">`;
+      })
+      .join("");
+  }
+
+  /** 平台占位图：什么值得买在上传中会先塞一张 loading gif，不能当成「已经传好」 */
+  const IMG_PLACEHOLDER_RE = /^data:|loading_\d+\.gif|\/loading\/loading/i;
+
+  /** 真·已经传到图床的图片数（占位图不算） */
+  function readyImageCount(scope) {
+    return [...scope.querySelectorAll("img")].filter((i) => {
+      const src = i.getAttribute("src") || "";
+      return /^https?:/i.test(src) && !IMG_PLACEHOLDER_RE.test(src);
+    }).length;
   }
 
   /**
@@ -645,9 +875,11 @@
 
   async function fillRich(cfg, payload, report = sendProgress) {
     const getImg = imageLookup(payload);
-    const titleEl = document.querySelector(cfg.title);
-    if (titleEl) {
-      await fillTitle(titleEl, payload.title.slice(0, cfg.maxTitle || 100));
+    const wantTitle = String(payload.title || "").slice(0, cfg.maxTitle || 100);
+    // 标题框可能比正文晚挂载（SPA）：等它出现再写、写完复核。
+    // 以前是 `querySelector` 看一眼，没看到就跳过 —— 正文有、标题空，回执还报成功
+    let titleOk = await fillTitleWhenReady(cfg.title, wantTitle, { timeout: cfg.titleTimeout || 12000 });
+    if (titleOk && wantTitle) {
       report({ stage: "title" });
       await sleep(300);
     }
@@ -663,8 +895,9 @@
       return bodyEl;
     };
 
-    // 清掉可能存在的旧草稿内容，保证只留本次文章
-    if (cfg.clearBefore) {
+    // 清掉可能存在的旧草稿内容，保证只留本次文章。
+    // pasteWhole 的平台不用这套：它的编辑器不认 execCommand 的删除，改为「全选后粘贴替换」
+    if (cfg.clearBefore && !cfg.pasteWhole) {
       bodyEl.focus({ preventScroll: true });
       document.execCommand("selectAll");
       document.execCommand("delete");
@@ -677,32 +910,65 @@
     // 某张图平台没接住（知乎偶尔会直接显示「上传失败」）：记下来接着填下一段，
     // 别为一张图把整篇判成「没推成功」——内容其实已经在编辑页里了
     const failedImages = [];
+    const wholeWarnings = [];
 
-    for (const seg of payload.segments) {
-      if (seg.type === "html") {
-        htmlIdx += 1;
-        let html = seg.html;
-        if (cfg.spacer && htmlIdx < htmlSegs.length) html += "<p><br></p>";
-        report({ stage: "text", current: htmlIdx, total: htmlSegs.length });
-        await pasteInto(getBody(), { html, text: seg.text || htmlToText(html) });
-        await sleep(cfg.blockDelay || 550);
-      } else if (seg.type === "image") {
-        const img = getImg(seg);
-        report({ stage: "image", current: imgCount, total: payload.images.length });
-        try {
-          await pasteImage(getBody(), img, {
-            timeout: cfg.imageTimeout || 60000,
-            settle: cfg.imageSettle == null ? 700 : cfg.imageSettle
-          });
-          imgCount += 1;
-        } catch (e) {
-          // 用户点了停止 / 被叫停：照旧往外抛，别把中止当成「图片失败」吞掉
-          if (e && e.inkstreamAborted) throw e;
-          failedImages.push((img && img.filename) || (seg.image && seg.image.filename) || "一张图");
-          LOG("这张图没传上去", (img && img.filename) || "", String((e && e.message) || e));
+    if (cfg.pasteWhole) {
+      // 整篇一次粘贴：有的编辑器（什么值得买）不按逐段的方式工作——
+      // 单独粘的图片节点会被丢掉，走文件粘贴则是上传完全部堆到正文末尾、顺序还反。
+      // 把带 data: 图片的整篇 HTML 一次粘进去，段落和图的位置由编辑器按顺序解析，
+      // 图片再由它自己转存到图床。
+      const wantImgs = payload.segments.filter((s) => s.type === "image" && getImg(s)).length;
+      report({ stage: "text", current: 1, total: 1 });
+      const html = segmentsToHtmlWithImages(payload.segments, getImg);
+      const before = readyImageCount(getBody());
+      // 编辑器不吃 execCommand 的「全选 / 删除」（后台标签页里连选区都建不起来），
+      // 所以这里只负责把整篇填进去；草稿里本来就有内容时如实说出来，别装作已替换
+      const hadContent = !!(getBody().innerText || "").trim() || !!getBody().querySelector("img");
+      await pasteInto(getBody(), { html, text: payload.body || "" });
+      if (hadContent) {
+        wholeWarnings.push("草稿里原来就有内容，墨川没有清掉，是在它后面接着填的，保存前去草稿箱确认一下");
+      }
+      if (wantImgs) {
+        report({ stage: "image", current: 0, total: wantImgs });
+        await waitFor(() => readyImageCount(getBody()) >= before + wantImgs, {
+          timeout: cfg.imageTimeout || 90000,
+          interval: 500
+        });
+        imgCount = Math.min(wantImgs, Math.max(0, readyImageCount(getBody()) - before));
+        if (imgCount < wantImgs) {
+          wholeWarnings.push(`${wantImgs - imgCount} 张图片没传上去，位置空着，保存前自己补一下`);
         }
-        report({ stage: "image", current: imgCount, total: payload.images.length });
-        await sleep(cfg.imageDelay || 700);
+        report({ stage: "image", current: imgCount, total: wantImgs });
+      }
+      await sleep(cfg.imageSettle == null ? 900 : cfg.imageSettle);
+    } else {
+      for (const seg of payload.segments) {
+        if (seg.type === "html") {
+          htmlIdx += 1;
+          let html = seg.html;
+          if (cfg.spacer && htmlIdx < htmlSegs.length) html += "<p><br></p>";
+          report({ stage: "text", current: htmlIdx, total: htmlSegs.length });
+          await pasteInto(getBody(), { html, text: seg.text || htmlToText(html) });
+          await sleep(cfg.blockDelay || 550);
+        } else if (seg.type === "image") {
+          const img = getImg(seg);
+          report({ stage: "image", current: imgCount, total: payload.images.length });
+          try {
+            const opts = {
+              timeout: cfg.imageTimeout || 60000,
+              settle: cfg.imageSettle == null ? 700 : cfg.imageSettle
+            };
+            await pasteImage(getBody(), img, opts);
+            imgCount += 1;
+          } catch (e) {
+            // 用户点了停止 / 被叫停：照旧往外抛，别把中止当成「图片失败」吞掉
+            if (e && e.inkstreamAborted) throw e;
+            failedImages.push((img && img.filename) || (seg.image && seg.image.filename) || "一张图");
+            LOG("这张图没传上去", (img && img.filename) || "", String((e && e.message) || e));
+          }
+          report({ stage: "image", current: imgCount, total: payload.images.length });
+          await sleep(cfg.imageDelay || 700);
+        }
       }
     }
 
@@ -714,17 +980,36 @@
       /* ignore */
     }
 
+    // 填图 / 长正文要几十秒，页面可能重排把标题擦掉：结束前再确认一次，不对就补写
+    if (wantTitle && titleValueNow(cfg.title) !== wantTitle) {
+      const again = await fillTitleWhenReady(cfg.title, wantTitle, { timeout: 5000 });
+      if (again) {
+        titleOk = true;
+        report({ stage: "title" });
+      } else {
+        titleOk = false;
+      }
+    }
+
     let saveInfo = { clicked: false };
     if (cfg.saveTexts && cfg.saveTexts.length) {
       report({ stage: "save" });
       saveInfo = await clickSaveDraft(cfg.saveTexts, cfg.saveAllow || SAVE_ALLOW);
     }
+    // 有哪件事没做成都要说出来，别让回执全绿、打开草稿才发现缺东西
+    const warnings = [
+      imageWarning(failedImages),
+      ...wholeWarnings,
+      saveInfo.warning || "",
+      titleOk ? "" : "标题没能填进去，保存前自己补一下"
+    ].filter(Boolean);
+
     // 配置了保存按钮但没能点下去：内容填了，草稿并没有存成，按失败报给用户
     if (cfg.saveTexts && cfg.saveTexts.length && !saveInfo.clicked) {
       return {
         ok: false,
         error: `已填入内容，但没有点保存：${saveInfo.warning || "没找到保存草稿按钮，已停止（没有点击任何按钮）"}`,
-        detail: { images: imgCount, saved: false, warning: saveInfo.warning || null }
+        detail: { images: imgCount, saved: false, warning: warnings.length ? warnings.join("；") : null }
       };
     }
     return {
@@ -734,7 +1019,7 @@
         images: imgCount,
         // saveTexts 为空的平台（掘金 / 思否 / 51CTO / 知乎）由编辑器自动存草稿
         saved: cfg.saveTexts && cfg.saveTexts.length ? !!saveInfo.clicked : true,
-        warning: imageWarning(failedImages) || saveInfo.warning || null
+        warning: warnings.length ? warnings.join("；") : null
       }
     };
   }
@@ -1241,7 +1526,7 @@
       if (titleOk) report({ stage: "title" });
       const pasteTarget = () => document.querySelector(".CodeMirror textarea");
 
-      const urls = await uploadImagesViaMarkdown({
+      const { urls } = await uploadImagesViaMarkdown({
         images: payload.images,
         getValue: () => cm.getValue(),
         setValue: (v) => cm.setValue(v),
@@ -1287,8 +1572,32 @@
       const cm = await waitFor(() => document.querySelector(".CodeMirror")?.CodeMirror, { timeout: 15000 });
       if (!cm) return { ok: false, error: "思否编辑器没有加载出来" };
 
-      const urls = await uploadImagesViaMarkdown({
-        images: payload.images,
+      // 思否上传失败会自己弹一个 Bootstrap 模态框（「提示 / 操作失败，请检查网络后，重新尝试 / 确定」），
+      // 它盖在编辑页上，后面点保存会被挡住；每次重试前和收尾都把它关掉。
+      const sfAlertBox = () =>
+        [...document.querySelectorAll(".modal.show, .modal-dialog, [role=dialog]")]
+          .filter((m) => isVisible(m) && !/modal-backdrop/.test(m.className))
+          .find((m) => /操作失败|上传失败|请检查网络|重新尝试/.test(m.innerText || ""));
+      const closeSfAlert = () => {
+        const box = sfAlertBox();
+        if (!box) return false;
+        const btn = findClickable(["确定", "我知道了", "关闭"], { root: box });
+        if (btn) safeClick(btn, { allow: /^(确定|我知道了|关闭)$/, note: "思否上传提示" });
+        else dismissDialog(box);
+        return true;
+      };
+
+      // 思否图床对大图不友好：3.3MB 单张会等到它自己弹「操作失败，请检查网络后，重新尝试」。
+      // 贴之前先压到长边 1600 / ≤1MB（1MB 以内的图实测几秒就过），
+      // 之后即使还慢，也有 90 秒 + 两次重贴兜着；三次都失败也不整篇报错，
+      // 正文先写进去，最后如实说哪几张没传上。
+      const prepared = [];
+      for (const image of payload.images) {
+        const shrunk = await shrinkForSegmentfault(image.dataUrl, image.filename);
+        prepared.push(shrunk ? { ...image, dataUrl: shrunk.dataUrl, filename: shrunk.filename } : image);
+      }
+      const { urls, failed } = await uploadImagesViaMarkdown({
+        images: prepared,
         getValue: () => cm.getValue(),
         setValue: (v) => cm.setValue(v),
         pasteTarget: () => document.querySelector(".CodeMirror textarea"),
@@ -1296,16 +1605,50 @@
           const m = v.match(/!\[[^\]]*\]\((\/img\/[^)\s]+|https?:[^)\s]+)\)/);
           return m ? m[1] : null;
         },
+        timeout: 90000,
+        retries: 2,
+        tolerate: true,
+        errorSignal: () => !!sfAlertBox(),
+        beforeRetry: async () => {
+          closeSfAlert();
+          // 等一会儿再贴：连着贴第二张时思否偶尔还会报同样的错，隔 1.5 秒就稳
+          await sleep(1500);
+        },
         onProgress: (current, total) => report({ stage: "image", current, total })
       });
 
       report({ stage: "writing" });
-      cm.setValue(markdownWithUrls(payload.markdown, urls, payload.images));
+      // 没传上去的图整行去掉：不然正文里会留下 `![x](inkstream-img:xxx)` 这种墨川内部语法
+      const want = markdownWithUrls(payload.markdown, urls, payload.images, { dropMissing: true });
+      // 思否的图片回调比「粘贴完成」晚：它回填时如果发现原来的「上传中...」占位没了，
+      // 会把这行图片塞到编辑器开头。等一会儿再写正文，写完还要核对一次。
+      const imgLines = (s) => (String(s).match(/!\[[^\]]*\]\(\/img\//g) || []).length;
+      const expect = imgLines(want);
+      await sleep(1500);
+      let written = false;
+      for (let i = 0; i < 3 && !written; i++) {
+        cm.setValue(want);
+        await sleep(i === 0 ? 1200 : 900);
+        const got = cm.getValue() || "";
+        if (imgLines(got) <= expect && !/上传中/.test(got)) written = true;
+        else LOG("思否回填把正文改乱了，重写一次", i + 1);
+      }
+      closeSfAlert();
       cm.focus();
+      const uploaded = payload.images.length - failed.length;
+      const missingNames = failed.slice(0, 3).map((f) => f.image.filename).join("、");
       return {
         ok: true,
-        message: `已填入思否草稿：${payload.images.length} 张图片已上传；思否会自动存草稿`,
-        detail: { images: payload.images.length, saved: true }
+        message: `已填入思否草稿：${uploaded} 张图片已上传；思否会自动存草稿`,
+        detail: {
+          images: uploaded,
+          saved: true,
+          ...(failed.length
+            ? {
+                warning: `${failed.length} 张图片没传上去（${missingNames}${failed.length > 3 ? " 等" : ""}），正文里已跳过这些图；可在思否编辑器里手动补上`
+              }
+            : {})
+        }
       };
     },
 
@@ -1516,7 +1859,7 @@
 
       if (found.kind === "cm") {
         const cm = document.querySelector(".CodeMirror")?.CodeMirror || found.cm;
-        const urls = await uploadImagesViaMarkdown({
+        const { urls } = await uploadImagesViaMarkdown({
           images: payload.images,
           getValue: () => cm.getValue(),
           setValue: (v) => cm.setValue(v),
@@ -1800,6 +2143,10 @@
             title: ".article-title, textarea[placeholder*='请输入文章标题']",
             body: ".ProseMirror",
             clearBefore: true,
+            // 什么值得买：逐段粘贴会把图片堆到正文末尾（顺序还反），单独粘的图甚至会被丢掉。
+            // 整篇 HTML 一次粘进去，段落和图的位置才按原文来
+            pasteWhole: true,
+            imageTimeout: 120000,
             saveTexts: []
           },
           payload

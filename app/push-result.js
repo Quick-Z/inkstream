@@ -3,8 +3,8 @@
  *
  * renderJob 每次刷新时调用 renderPushResult(job, opts)：
  *   1. 平台行：显示点击回执（只点了「保存为草稿」/ 未点击任何按钮（平台自动存草稿））；
- *   2. 成功的平台：「还要你手动做的事」清单（U8：有平台失败时也照样列出）；
- *      全部成功时才有一生一次的作者小字（受隐藏开关控制）；
+ *   2. 全部成功时不再列「还要你手动做的事」清单（平台行已经说清停在哪一步），
+ *      只留一生一次的作者小字（受隐藏开关控制）；
  *   3. 有失败：没登录的单独一组（去登录 / 登录后重试，不引导提 Issue，U4）；
  *      其余失败：复制诊断（先预览）/ 去 GitHub 反馈（提示 Issue 公开）/ 已知问题，
  *      外加「你用的版本发布于 N 天前」——失败分支不出现任何关注引导。
@@ -249,94 +249,45 @@ export function platformStatusView(p) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 2. 全部成功：还要你手动做的事                                         */
+/* 2. 全部成功：一生一次的作者小字                                       */
 /* ------------------------------------------------------------------ */
 
-function todoFor(p) {
-  switch (p.id) {
-    case "wechat":
-      return ["设置封面", "原创声明", "检查摘要", "含 AI 生成内容时勾选内容声明", "需要时加入合集"];
-    case "wechat_photo":
-      return ["检查图片顺序和描述", "原创声明", "需要时勾选 AI 声明"];
-    case "xhs":
-    case "xhs_article":
-      return ["检查封面", "添加或检查话题", "需要时勾选 AI 声明", "设置可见范围"];
-    case "cnblogs":
-      return ["确认内容后手动点「存为草稿」或「发布」", "选择分类和标签", "设置封面和摘要"];
-    case "juejin":
-    case "segmentfault":
-    case "csdn":
-    case "cto51":
-      return ["选择分类和标签", "设置封面和摘要"];
-    case "zhihu":
-      return ["添加话题", "设置封面"];
-    case "toutiao":
-      return ["设置封面（单图或三图）", "勾选声明"];
-    case "smzdm":
-      return ["选择分类", "需要时关联商品"];
-    case "x":
-    case "facebook":
-      return ["检查图片和文字"];
-    case "instagram":
-      return ["停在分享前，确认后手动点分享"];
-    default:
-      return ["检查封面和标签"];
-  }
-}
-
-/** 结果区的一段：可折叠（U8：失败和待办两段各自能收起来） */
+/** 结果区的一段：可折叠（失败和待办两段各自能收起来） */
 function resultBlock(cls, title) {
   const wrap = h("details", { class: `push-result-block ${cls}`, open: true });
   wrap.appendChild(h("summary", { class: "push-result-title", text: title }));
   return wrap;
 }
 
-function renderChecklist(box, job, platforms, { allOk = true } = {}) {
-  const wrap = resultBlock("is-ok", allOk ? "还要你手动做的事" : `已推成功的 ${platforms.length} 个，还要你手动做的事`);
-  const ul = h("ul", { class: "push-todo" });
-  platforms.forEach((p) => {
-    const items = todoFor(p);
-    ul.appendChild(
-      h("li", {}, [
-        h("span", { class: "push-todo-plat", text: platformName(p.id) }),
-        h("span", { class: "push-todo-items", text: items.join(" · ") })
-      ])
-    );
-  });
-  wrap.appendChild(ul);
-  wrap.appendChild(
-    h("p", {
-      class: "push-result-note",
-      text: "墨川只把内容填进平台编辑器、存成草稿，最后的「发布 / 分享」永远由你自己在平台上按。"
-    })
-  );
-
+/**
+ * 推送结束后不再摆「每个平台还要你做什么」的清单：平台行已经写了停在哪一步
+ * （「已填入草稿」/「已填好内容」）和要不要自己点保存，重复的清单只剩噪音。
+ */
+function renderThanks(box, job) {
   // 一生一次的作者小字：只在第一次全部成功的那一轮显示（同一轮任务重绘时保持），受「隐藏作者信息」控制
   const shown = readLS(FIRST_SUCCESS_KEY);
-  if (allOk && !authorHidden() && (!shown || shown === `job:${job.id}`)) {
-    if (!shown) writeLS(FIRST_SUCCESS_KEY, `job:${job.id}`);
-    const thanks = h("p", { class: "push-thanks" }, [
-      h("a", {
-        href: "settings.html#about",
-        target: "_blank",
-        rel: "noopener",
-        text: "觉得省事，可以看看作者的账号 →"
-      }),
-      h("button", {
-        class: "push-thanks-close",
-        type: "button",
-        title: "不再显示",
-        "aria-label": "不再显示",
-        html: CLOSE_ICON_SVG,
-        onclick: () => {
-          writeLS(FIRST_SUCCESS_KEY, "dismissed");
-          thanks.remove();
-        }
-      })
-    ]);
-    wrap.appendChild(thanks);
-  }
-  box.appendChild(wrap);
+  if (authorHidden() || (shown && shown !== `job:${job.id}`)) return;
+  if (!shown) writeLS(FIRST_SUCCESS_KEY, `job:${job.id}`);
+  const thanks = h("p", { class: "push-thanks" }, [
+    h("a", {
+      href: "settings.html#about",
+      target: "_blank",
+      rel: "noopener",
+      text: "觉得省事，可以看看作者的账号 →"
+    }),
+    h("button", {
+      class: "push-thanks-close",
+      type: "button",
+      title: "不再显示",
+      "aria-label": "不再显示",
+      html: CLOSE_ICON_SVG,
+      onclick: () => {
+        writeLS(FIRST_SUCCESS_KEY, "dismissed");
+        thanks.remove();
+      }
+    })
+  ]);
+  box.appendChild(thanks);
 }
 
 /* ------------------------------------------------------------------ */
@@ -621,12 +572,12 @@ export function renderPushResult(job, { list, box, platformIds, page = "editor",
     el.hidden = true;
     return;
   }
-  // U8：上面是没推成功的（没登录的单独一组），下面始终列出已成功平台的待办
+  // U8：上面是没推成功的（没登录的单独一组）；全部成功时结果区只留作者小字，不再列待办清单
   if (loginFailed.length) renderLoginFailure(el, loginFailed, onRetry);
   if (otherFailed.length) renderFailure(el, job, otherFailed, page);
   if (done.length) {
     const allOk = !failed.length && job.status === "done" && done.length === mine.length;
-    renderChecklist(el, job, done, { allOk });
+    if (allOk) renderThanks(el, job);
   }
-  el.hidden = false;
+  el.hidden = !el.childNodes.length;
 }

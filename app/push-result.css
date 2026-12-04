@@ -48,29 +48,6 @@
   line-height: 1.7;
   color: var(--sub);
 }
-.push-todo {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.push-todo li {
-  display: flex;
-  gap: 10px;
-  font-size: 12px;
-  line-height: 1.6;
-}
-.push-todo-plat {
-  flex: 0 0 auto;
-  min-width: 84px;
-  font-weight: 600;
-  color: var(--ink-soft);
-}
-.push-todo-items {
-  color: var(--sub);
-}
 .push-result-actions {
   display: flex;
   flex-wrap: wrap;
