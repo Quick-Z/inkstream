@@ -109,8 +109,14 @@
             <p class="settings-desc">按平台设置主题。公众号这套用于长文预览、公众号和卡片；掘金这套只在推送长文时带上，下面有简略预览。</p>
 
             <div class="te-segment theme-tabs" role="tablist" aria-label="平台主题">
-              <button type="button" id="theme-tab-wechat" class="active" role="tab" aria-selected="true" aria-controls="theme-panel-wechat" data-theme-tab="wechat">公众号</button>
-              <button type="button" id="theme-tab-juejin" role="tab" aria-selected="false" aria-controls="theme-panel-juejin" data-theme-tab="juejin">掘金</button>
+              <button type="button" id="theme-tab-wechat" class="active" role="tab" aria-selected="true" aria-controls="theme-panel-wechat" data-theme-tab="wechat">
+                <span class="plat-slot theme-tab-icon" data-plat-icon="wechat" aria-hidden="true"></span>
+                <span>公众号</span>
+              </button>
+              <button type="button" id="theme-tab-juejin" role="tab" aria-selected="false" aria-controls="theme-panel-juejin" data-theme-tab="juejin">
+                <span class="plat-slot theme-tab-icon" data-plat-icon="juejin" aria-hidden="true"></span>
+                <span>掘金</span>
+              </button>
             </div>
 
             <div id="theme-panel-wechat" class="theme-panel" role="tabpanel" aria-labelledby="theme-tab-wechat" data-theme-panel="wechat">

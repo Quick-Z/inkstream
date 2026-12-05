@@ -9,8 +9,11 @@
   margin: 0px 0px 20px;
 }
 .theme-tabs button {
-  height: 27px;
-  padding: 0px 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0px 12px;
   font-size: 12px;
 }
 
