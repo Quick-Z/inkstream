@@ -1,0 +1,130 @@
+/*
+ * 墨川 — 设置页「页面按钮」
+ * 平台开关列表。颜色全部走 app.css 的变量，深色模式不用额外覆盖。
+ */
+
+.inline-plat-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.inline-plat {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+}
+
+.inline-plat + .inline-plat {
+  border-top: 1px solid var(--hairline);
+}
+
+.inline-plat-icon {
+  display: block;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+}
+
+.inline-plat-icon > svg,
+.inline-plat-icon > img {
+  display: block;
+  width: 32px;
+  height: 32px;
+}
+
+.inline-plat-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.inline-plat-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.inline-plat-desc {
+  margin-top: 3px;
+  font-size: 11.8px;
+  line-height: 1.7;
+  color: var(--meta);
+}
+
+.inline-plat.is-soon .inline-plat-icon {
+  opacity: 0.52;
+  filter: grayscale(1);
+}
+
+.inline-plat.is-soon .inline-plat-desc {
+  color: var(--sub);
+}
+
+/* 开关：整块可点，键盘焦点落在轨道上 */
+.inline-switch {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  cursor: pointer;
+}
+
+.inline-switch input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.inline-switch-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--hairline-strong);
+  transition: background 0.18s var(--ease);
+}
+
+.inline-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+  transition: transform 0.18s var(--ease);
+}
+
+.inline-switch input:checked + .inline-switch-track {
+  background: var(--accent);
+}
+
+.inline-switch input:checked + .inline-switch-track::after {
+  transform: translateX(16px);
+}
+
+.inline-switch input:focus-visible + .inline-switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.inline-switch.is-disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.inline-switch.is-disabled input {
+  cursor: default;
+}

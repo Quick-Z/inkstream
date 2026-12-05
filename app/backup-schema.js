@@ -14,6 +14,7 @@
  */
 
 import { makeDraftTheme, DEFAULT_THEMES } from "./themes.js";
+import { JUEJIN_THEME_IDS } from "../shared/juejin-themes.js";
 import { TITLE_OVERRIDE_PREFIX, TEXT_OVERRIDE_PREFIX } from "./local-residue.js";
 
 export { TITLE_OVERRIDE_PREFIX, TEXT_OVERRIDE_PREFIX };
@@ -160,6 +161,7 @@ export const LS_RULES = {
   "inkstream:themes:v1": { label: "主题", validate: cleanThemesRaw, merge: "themes" },
   "inkstream:default-theme": { label: "默认主题", validate: (raw) => (isSafeId(raw) ? raw : null) },
   "inkstream:wechat-link-mode": { label: "公众号外链处理", validate: enumOf("keep", "footnote", "text") },
+  "inkstream:juejin-theme": { label: "掘金主题", validate: (raw) => (JUEJIN_THEME_IDS.has(raw) ? raw : null) },
   "inkstream:image-ref-mode": { label: "图片引用方式", validate: enumOf("internal", "path") },
   "inkstream:push-image-mode": { label: "推送图片处理", validate: enumOf("original", "auto") },
   "inkstream:editor-mode": { label: "编辑器模式", validate: enumOf("rich", "source") },
@@ -210,8 +212,19 @@ export function cleanLsValue(key, raw) {
 /* chrome.storage.local                                                */
 /* ------------------------------------------------------------------ */
 
-// 目前没有需要备份的 chrome.storage.local 设置；保留结构给后续新增项
-export const CS_RULES = {};
+export const CS_RULES = {
+  "inkstream:inline-platforms": {
+    label: "页面按钮开关",
+    validate(value) {
+      if (!isPlainObject(value)) return null;
+      const out = {};
+      for (const id of ["instagram", "xhs", "x", "facebook"]) {
+        if (typeof value[id] === "boolean") out[id] = value[id];
+      }
+      return Object.keys(out).length ? out : null;
+    }
+  }
+};
 
 /** 返回清洗后的值；undefined 表示不收 */
 export function cleanCsValue(key, value) {

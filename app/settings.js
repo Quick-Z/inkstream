@@ -13,6 +13,7 @@ import {
   getDefaultThemeId,
   setDefaultThemeId,
   markColor,
+  encodeThemeCode,
   DEFAULT_THEMES
 } from "./themes.js";
 import { mountAccounts } from "./settings-accounts.js";
@@ -21,7 +22,9 @@ import { mountCleanup, onCleanupShown } from "./settings-cleanup.js";
 import { onSyntaxShown } from "./settings-syntax.js";
 import { mountBackup, onBackupShown } from "./settings-backup.js";
 import { mountThemeCode, copyThemeCode } from "./settings-theme-code.js";
+import { mountJuejinTheme } from "./settings-juejin-theme.js";
 import { mountAbout } from "./settings-about.js";
+import { mountInlineButtons } from "./settings-inline.js";
 // U16：删除确认统一用自定义弹窗（不再「按钮点两次」）；UI-19：提示统一走 delete-undo.js 的 toast；UI-16：恢复默认给撤销
 import { confirmDialog, toast, showUndoToast } from "./delete-undo.js";
 // UI-13：编辑类弹窗有改动时点遮罩不关、Esc / × / 取消先问
@@ -31,6 +34,7 @@ import { mountIcons } from "./icons.js";
 import { platformIcon } from "../shared/brand-icons.js";
 
 const IMAGE_MODE_KEY = "inkstream:image-ref-mode";
+const THEME_TAB_KEY = "inkstream:theme-platform-tab";
 
 /* ------------------------------------------------------------------ */
 /* 返回                                                                */
@@ -136,7 +140,10 @@ radios.forEach((r) => {
 /* 主题                                                                */
 /* ------------------------------------------------------------------ */
 
-const themeRows = document.getElementById("theme-rows");
+const wechatThemeSelect = document.getElementById("wechat-theme-select");
+const wechatThemeMeta = document.getElementById("wechat-theme-meta");
+const wechatThemePreview = document.getElementById("wechat-theme-preview");
+const wechatThemeCode = document.getElementById("wechat-theme-code");
 const themeModal = document.getElementById("theme-modal");
 const teBody = themeModal.querySelector(".te-body");
 const btnAddTheme = document.getElementById("btn-add-theme");
@@ -178,42 +185,18 @@ const out = {
 const previewBody = document.getElementById("te-preview-body");
 
 const SAMPLE = [
-  "<h2>把复杂的事情写简单</h2>",
+  "<h2>雷猴世界</h2>",
   "<p>这一段是正文示例，用来感受字号、行高和文字颜色。好的排版不抢内容，只让眼睛少走弯路。</p>",
   "<blockquote>引用也会跟着主题变：有人喜欢竖线，有人喜欢底色块。</blockquote>",
   "<p>行内 <code>code</code>、<a href=\"#\">链接</a> 与 <mark>高亮</mark> 的样式同样属于主题的一部分。</p>",
   "<pre><code>npm run build</code></pre>"
 ].join("");
 
-/* UI-97：主题卡上的三行缩略预览（标题、正文、引用），和编辑弹窗走同一套 buildStyles + applyStyles */
-const THUMB_SAMPLE = [
-  "<h2>把复杂的事情写简单</h2>",
-  "<p>正文示例：好的排版不抢内容，<strong>重点</strong>、<a href=\"#\">链接</a>和<mark>高亮</mark>都跟着主题走。</p>",
-  "<blockquote>引用：有人喜欢竖线，有人喜欢底色块。</blockquote>"
-].join("");
-
-function themeThumb(theme) {
-  const paper = document.createElement("div");
-  // te-paper：深色模式下也保持白纸（dark.css 的 PAPER 列表），看到的就是推出去的样子
-  paper.className = "te-paper theme-row-preview";
-  paper.setAttribute("aria-hidden", "true");
-  paper.inert = true; // 示例里的链接不进 Tab 顺序
-  const body = document.createElement("div");
-  body.className = "te-paper-body";
-  try {
-    const styles = buildStyles(theme);
-    body.setAttribute("style", styles.body);
-    body.innerHTML = applyStyles(THUMB_SAMPLE, styles);
-  } catch (e) {
-    return null; // 预览画不出来不影响列表
-  }
-  paper.appendChild(body);
-  return paper;
-}
-
 let editing = null;
 let editingBuiltin = false;
 let lastFocus = null;
+// 下拉里正在看 / 管理的主题；默认主题不等于正在看的这套
+let viewedThemeId = "";
 // UI-13：打开时表单的快照；和当前表单不一样就算「有改动」
 let editorSnapshot = "";
 
@@ -230,127 +213,127 @@ function segSet(box, value) {
   });
 }
 
+function addThemeBadge(parent, text, className = "option-badge", title = "") {
+  const badge = document.createElement("span");
+  badge.className = className;
+  badge.textContent = text;
+  if (title) badge.title = title;
+  parent.appendChild(badge);
+}
+
+function themeAction(text, title, onClick) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn tiny";
+  btn.textContent = text;
+  if (title) btn.title = title;
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
+/** 公众号主题：下拉选一套，下面预览、主题码和这套主题的操作都跟着换 */
 function renderRows() {
-  themeRows.innerHTML = "";
+  const themes = listThemes();
   const defaultId = getDefaultThemeId();
-  listThemes().forEach((t) => {
-    const isDefault = t.id === defaultId;
-    const li = document.createElement("li");
-    li.className = "theme-row" + (isDefault ? " is-default" : "");
+  if (!themes.length) return;
+  if (!themes.some((t) => t.id === viewedThemeId)) viewedThemeId = defaultId;
+  const current = themes.find((t) => t.id === viewedThemeId) || themes[0];
 
-    const dot = document.createElement("span");
-    dot.className = "theme-row-dot";
-    dot.style.background = t.accent;
+  // 下拉：选中哪套，新建文稿就用哪套
+  wechatThemeSelect.replaceChildren();
+  themes.forEach((t) => {
+    const option = document.createElement("option");
+    option.value = t.id;
+    option.textContent = t.name;
+    wechatThemeSelect.append(option);
+  });
+  wechatThemeSelect.value = current.id;
 
-    const main = document.createElement("div");
-    main.className = "theme-row-main";
+  const isDefault = current.id === defaultId;
+  const modified = !current.custom && isThemeModified(current.id);
 
-    const title = document.createElement("div");
-    title.className = "theme-row-title";
-    title.append(document.createTextNode(t.name));
+  // 这套主题的说明和操作
+  wechatThemeMeta.replaceChildren();
+  const info = document.createElement("div");
+  info.className = "plat-theme-meta-info";
+  const title = document.createElement("div");
+  title.className = "plat-theme-meta-title";
+  const dot = document.createElement("span");
+  dot.className = "theme-row-dot";
+  dot.style.background = current.accent;
+  title.append(dot, document.createTextNode(current.name));
+  addThemeBadge(title, current.custom ? "自定义" : "内置");
+  if (modified) addThemeBadge(title, "已修改");
 
-    if (isDefault) {
-      const def = document.createElement("span");
-      def.className = "option-badge option-badge-default";
-      def.textContent = "默认";
-      def.title = "新建文稿默认用这套，编辑器里还能随时单独换";
-      title.appendChild(def);
-    }
+  const note = document.createElement("p");
+  note.className = "plat-theme-meta-note";
+  note.textContent = describeTheme(current);
+  info.append(title, note);
 
-    const kind = document.createElement("span");
-    kind.className = "option-badge";
-    kind.textContent = t.custom ? "自定义" : "内置";
-    title.appendChild(kind);
+  const actions = document.createElement("div");
+  actions.className = "plat-theme-meta-actions";
+  actions.append(themeAction("编辑", "", () => openEditor(current, false)));
 
-    if (!t.custom && isThemeModified(t.id)) {
-      const mod = document.createElement("span");
-      mod.className = "option-badge";
-      mod.textContent = "已修改";
-      title.appendChild(mod);
-    }
+  actions.append(
+    themeAction("复制主题码", "把这套主题的参数复制成一段文字，别人在设置页「粘贴导入」就能用", () => copyThemeCode(current))
+  );
 
-    const note = document.createElement("div");
-    note.className = "theme-row-note";
-    note.textContent = describeTheme(t);
-
-    main.append(title, note);
-
-    const head = document.createElement("div");
-    head.className = "theme-row-head";
-    head.append(dot, main);
-
-    const actions = document.createElement("div");
-    actions.className = "theme-row-actions";
-
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "btn tiny";
-    edit.textContent = "编辑";
-    edit.addEventListener("click", () => openEditor(t, false));
-    actions.appendChild(edit);
-
-    const share = document.createElement("button");
-    share.type = "button";
-    share.className = "btn tiny";
-    share.textContent = "复制主题码";
-    share.title = "把这套主题的参数复制成一段文字，别人在设置页「粘贴导入」就能用";
-    share.addEventListener("click", () => copyThemeCode(t));
-    actions.appendChild(share);
-
-    if (!isDefault) {
-      const makeDefault = document.createElement("button");
-      makeDefault.type = "button";
-      makeDefault.className = "btn tiny";
-      makeDefault.textContent = "设为默认";
-      makeDefault.title = `以后新建文稿默认用「${t.name}」`;
-      makeDefault.addEventListener("click", () => {
-        setDefaultThemeId(t.id);
-        renderRows();
-        toast(`新建文稿将默认使用「${t.name}」`);
-      });
-      actions.appendChild(makeDefault);
-    }
-
-    // UI-16：「删除 / 恢复默认」单独靠右放，和「设为默认」拉开距离
-    const second = document.createElement("button");
-    second.type = "button";
-    second.className = "btn tiny theme-row-second";
-    second.textContent = t.custom ? "删除" : "恢复默认";
-    const modified = !t.custom && isThemeModified(t.id);
-    second.disabled = !t.custom && !modified;
-    if (!t.custom) {
-      second.title = modified ? `把「${t.name}」改回内置的样子（5 秒内可以撤销）` : "没改过，和内置的一样";
-    }
-    second.addEventListener("click", async () => {
-      if (t.custom) {
+  const second = themeAction(
+    current.custom ? "删除" : "恢复内置",
+    current.custom
+      ? ""
+      : modified
+        ? `把「${current.name}」改回内置的样子（5 秒内可以撤销）`
+        : "没改过，和内置的一样",
+    async () => {
+      if (current.custom) {
         const ok = await confirmDialog({
-          title: `删除主题「${t.name}」？`,
+          title: `删除主题「${current.name}」？`,
           text: isDefault
-            ? `它现在是默认主题，删除后新建文稿改用「${DEFAULT_THEMES[0].name}」。用了它的文稿会回到默认主题。`
+            ? `它现在是新建文稿用的主题，删除后新建文稿改用「${DEFAULT_THEMES[0].name}」。用了它的文稿会回到默认主题。`
             : "用了它的文稿会回到默认主题。删除后找不回来，可以先「复制主题码」留一份。",
           confirmLabel: "删除主题"
         });
         if (!ok) return;
-        deleteTheme(t.id);
+        deleteTheme(current.id);
         // 主题都删了，编辑到一半的也就不用留（删除前已经确认过）
-        if (editing && editing.id === t.id) closeEditor();
+        if (editing && editing.id === current.id) closeEditor();
+        viewedThemeId = "";
         renderRows();
         toast(
           isDefault
-            ? `已删除「${t.name}」，新建文稿改用「${fallbackThemeName()}」`
-            : `已删除主题「${t.name}」`
+            ? `已删除「${current.name}」，新建文稿改用「${fallbackThemeName()}」`
+            : `已删除主题「${current.name}」`
         );
         return;
       }
-      resetBuiltin(t);
-    });
-    actions.appendChild(second);
+      resetBuiltin(current);
+    }
+  );
+  second.disabled = !current.custom && !modified;
+  actions.append(second);
+  wechatThemeMeta.append(info, actions);
 
-    const thumb = themeThumb(t);
-    li.append(...(thumb ? [head, thumb, actions] : [head, actions]));
-    themeRows.appendChild(li);
-  });
+  // 预览：和编辑弹窗同一套 buildStyles + applyStyles
+  try {
+    const styles = buildStyles(current);
+    wechatThemePreview.setAttribute("style", styles.body);
+    wechatThemePreview.innerHTML = applyStyles(SAMPLE, styles);
+  } catch (e) {
+    wechatThemePreview.innerHTML = "";
+  }
+
+  // 主题码：和「复制主题码」按钮给出去的是同一段
+  wechatThemeCode.textContent = encodeThemeCode(current);
 }
+
+wechatThemeSelect.addEventListener("change", () => {
+  const next = listThemes().find((t) => t.id === wechatThemeSelect.value);
+  setDefaultThemeId(wechatThemeSelect.value);
+  viewedThemeId = wechatThemeSelect.value;
+  renderRows();
+  if (next) toast(`新建文稿将使用「${next.name}」`);
+});
 
 /**
  * UI-16：内置主题「恢复默认」——先留一份改过的配置，执行后给 5 秒撤销（和删除文稿同一套做法），
@@ -392,7 +375,7 @@ function openEditor(theme, isNew) {
   teHeading.textContent = isNew ? "新建主题" : `编辑「${theme.name}」`;
   // UI-56：排版主题不只管公众号，长文预览和卡片也用它
   teHint.textContent = editingBuiltin
-    ? "这是内置主题，改了也可以随时恢复默认。"
+    ? "这是内置主题，改了也可以随时恢复内置样式。"
     : "保存后会出现在编辑器的主题下拉里；长文预览、公众号和卡片共用这套排版。";
 
   field.name.value = editing.name;
@@ -542,8 +525,8 @@ function onFieldChange() {
 });
 
 btnAddTheme.addEventListener("click", () => {
-  // 正在编辑就把当前表单（含未保存的改动）当成起点
-  const base = editing ? draftConfig() : listThemes()[0];
+  // 正在编辑就把当前表单（含未保存的改动）当成起点；否则从下拉里正在看的那套复制
+  const base = editing ? draftConfig() : (listThemes().find((t) => t.id === viewedThemeId) || listThemes()[0]);
   openEditor(base, true);
 });
 
@@ -580,6 +563,8 @@ function saveEditor() {
   const cfg = draftConfig();
   const saved = saveTheme(cfg);
   closeEditor();
+  setDefaultThemeId(saved.id);
+  viewedThemeId = saved.id;
   renderRows();
   toast(`已保存主题「${saved.name}」`, { tone: "success" });
 }
@@ -670,13 +655,62 @@ function startPane() {
   return last && !NO_RESUME.has(last) ? last : "themes";
 }
 
+/* ---------------- 排版主题里的平台 tab ---------------- */
+
+/** 公众号 / 掘金共用一个「排版主题」页，tab 只切面板；记住上次看的是哪个平台 */
+function mountThemeTabs() {
+  const tabs = [...document.querySelectorAll("[data-theme-tab]")];
+  const panels = [...document.querySelectorAll("[data-theme-panel]")];
+  if (!tabs.length || !panels.length) return;
+
+  function show(name) {
+    const valid = panels.some((p) => p.dataset.themePanel === name) ? name : "wechat";
+    tabs.forEach((tab) => {
+      const on = tab.dataset.themeTab === valid;
+      tab.classList.toggle("active", on);
+      tab.setAttribute("aria-selected", on ? "true" : "false");
+      tab.tabIndex = on ? 0 : -1;
+    });
+    panels.forEach((panel) => panel.classList.toggle("hidden", panel.dataset.themePanel !== valid));
+    try {
+      localStorage.setItem(THEME_TAB_KEY, valid);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => show(tab.dataset.themeTab));
+    tab.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const next = tabs[(index + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+      next.focus();
+      next.click();
+    });
+  });
+
+  let saved = "";
+  try {
+    saved = localStorage.getItem(THEME_TAB_KEY) || "";
+  } catch (e) {
+    saved = "";
+  }
+  show(saved || "wechat");
+}
+
 /* ---------------- 启动 ---------------- */
 
 mountAccounts();
+mountInlineButtons();
 mountAI();
 mountCleanup();
 mountBackup();
-mountThemeCode({ onImported: () => renderRows() });
+mountThemeCode({
+  onImported: () => renderRows()
+});
+mountJuejinTheme();
+mountThemeTabs();
 mountAbout(); // 版本号、作者信息开关、[data-author] 显隐
 renderRows();
 showPane(startPane(), { updateHash: false });

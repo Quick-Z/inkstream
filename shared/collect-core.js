@@ -31,7 +31,7 @@ const POST_PATTERNS = {
   xhs: [/\/explore\/[0-9a-z]+/i, /\/discovery\/item\//i, /xhslink\.com\//i],
   instagram: [/\/(p|reel|tv)\/[A-Za-z0-9_-]+/],
   x: [/\/status\/\d+/],
-  facebook: [/\/posts\//, /permalink\.php/, /story_fbid=/, /\/photo/, /\/videos\//, /\/watch\/?\?v=/]
+  facebook: [/\/posts\//, /permalink\.php/, /story_fbid=/, /\/photo/, /\/videos\//, /\/reel\//, /\/watch\/?\?v=/]
 };
 
 export function collectableInfo(url) {
@@ -798,7 +798,15 @@ async function enrichX(res) {
 
 export async function collectUrl(url, options = {}) {
   // signal：外部取消（后台 cancelCollect / 判卡死时 abort），会立刻中断正在进行的下载
-  const { tabId = null, onProgress = () => {}, shouldStop = () => false, signal = null } = options;
+  // mode = "download"：只读页面拿到原图 / 视频地址，不写素材库，交给后台下载到本地
+  const {
+    tabId = null,
+    onProgress = () => {},
+    shouldStop = () => false,
+    signal = null,
+    mode = "save"
+  } = options;
+  const downloadMode = mode === "download";
   const info = collectableInfo(url);
   let tab = null;
   let owned = false;
@@ -838,6 +846,31 @@ export async function collectUrl(url, options = {}) {
 
     const platform = res.platform && PLATFORMS[res.platform] ? res.platform : info.platform ? info.platform.id : "generic";
     if (shouldStop() || (signal && signal.aborted)) throw new Error("已停止");
+
+    if (downloadMode) {
+      // 只把原图和视频地址带回后台，由 chrome.downloads 直接下载；不占素材库、不压缩画质
+      const record = buildRecord(res, platform, ready.url || url, [], [], "");
+      record.imageCount = (res.images || []).length;
+      record.videoCount = (res.videos || []).length;
+      dropReferer();
+      return {
+        ok: true,
+        mode: "download",
+        record,
+        media: {
+          images: (res.images || []).map((img) => ({ url: img.url, alt: img.alt || "" })),
+          videos: (res.videos || []).map((video) => ({
+            url: video.url || "",
+            kind: video.kind || "video",
+            poster: video.poster || "",
+            note: video.note || ""
+          }))
+        },
+        platform,
+        tabId: tab.id
+      };
+    }
+
     const images = await downloadImages(res.images || [], platform, onProgress, shouldStop, signal);
     const videos = await downloadVideos(res.videos || [], platform, onProgress, shouldStop, signal);
     dropReferer();
@@ -871,4 +904,4 @@ export async function collectUrl(url, options = {}) {
   }
 }
 
-export { saveCollection };
+export { saveCollection, fetchBinary, blobToDataUrl };

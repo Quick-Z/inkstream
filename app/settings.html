@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="settings-plus.css" />
     <link rel="stylesheet" href="settings-ai.css" />
+    <link rel="stylesheet" href="settings-inline.css" />
+    <link rel="stylesheet" href="settings-platform.css" />
     <link rel="stylesheet" href="settings-data.css" />
     <link rel="stylesheet" href="editor-syntax.css" />
     <link rel="stylesheet" href="a11y.css" />
@@ -36,6 +38,10 @@
         <button class="settings-nav-item" data-pane="accounts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.3-3.5 3.9-5.2 7-5.2s5.7 1.7 7 5.2"/></svg>
           <span>平台账号</span>
+        </button>
+        <button class="settings-nav-item" data-pane="inline">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5 10.5 17l1.4-4.6 4.6-1.4L5 3.5Z"/><path d="M14.5 14.5 20 20"/></svg>
+          <span>页面按钮</span>
         </button>
         <button class="settings-nav-item" data-pane="ai">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 14 8.9l5.7 2-5.7 2L12 18.6 10 12.9 4.3 10.9l5.7-2Z"/><path d="M18.6 3.2v2.8M17.2 4.6h2.8"/></svg>
@@ -99,20 +105,92 @@
 
         <section id="themes" class="settings-pane" data-pane="themes">
           <div class="card settings-card">
-            <div class="settings-head">
-              <div class="settings-head-text">
-                <h1 class="settings-h1">排版主题</h1>
-                <p class="settings-desc">长文预览、公众号和卡片共用。新建文稿默认用标着「默认」的那套，编辑器里还能随时单独换。</p>
-              </div>
-              <div class="settings-head-actions">
-                <button id="btn-import-theme" class="btn" type="button" title="把别人分享的主题码粘进来，预览后导入">粘贴导入</button>
-                <button id="btn-add-theme" class="btn">＋ 新建主题</button>
+            <h1 class="settings-h1">排版主题</h1>
+            <p class="settings-desc">按平台设置主题。公众号这套用于长文预览、公众号和卡片；掘金这套只在推送长文时带上，下面有简略预览。</p>
+
+            <div class="te-segment theme-tabs" role="tablist" aria-label="平台主题">
+              <button type="button" id="theme-tab-wechat" class="active" role="tab" aria-selected="true" aria-controls="theme-panel-wechat" data-theme-tab="wechat">公众号</button>
+              <button type="button" id="theme-tab-juejin" role="tab" aria-selected="false" aria-controls="theme-panel-juejin" data-theme-tab="juejin">掘金</button>
+            </div>
+
+            <div id="theme-panel-wechat" class="theme-panel" role="tabpanel" aria-labelledby="theme-tab-wechat" data-theme-panel="wechat">
+              <div class="plat-theme-card">
+                <div class="settings-head">
+                  <div class="settings-head-text">
+                    <div class="plat-theme-head">
+                      <span class="plat-slot" data-plat-icon="wechat"></span>
+                      <div class="plat-theme-text">
+                        <h2 class="plat-theme-title">微信公众号</h2>
+                        <p class="plat-theme-desc">长文预览、公众号和卡片共用这套排版；新建文稿用这里选中的那套，编辑器里还能单独换。</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="settings-head-actions">
+                    <button id="btn-import-theme" class="btn" type="button" title="把别人分享的主题码粘进来，预览后导入">粘贴导入</button>
+                    <button id="btn-add-theme" class="btn">＋ 新建主题</button>
+                  </div>
+                </div>
+
+                <label class="plat-theme-field">
+                  <span class="te-label">公众号主题</span>
+                  <select id="wechat-theme-select" class="te-input"></select>
+                </label>
+
+                <div id="wechat-theme-meta" class="plat-theme-meta"></div>
+
+                <div class="plat-theme-split">
+                  <div class="plat-theme-preview">
+                    <span class="te-preview-label" aria-hidden="true">预览</span>
+                    <div class="te-paper plat-theme-paper" aria-hidden="true" inert>
+                      <div id="wechat-theme-preview" class="te-paper-body"></div>
+                    </div>
+                  </div>
+
+                  <div class="plat-theme-code-col">
+                    <span class="te-preview-label" aria-hidden="true">主题码</span>
+                    <pre id="wechat-theme-code" class="plat-theme-code"></pre>
+                  </div>
+
+                  <p class="plat-theme-code-hint">这是这套公众号主题的主题码，只用于分享和导入，不会写进文章。</p>
+                </div>
+
+                <p class="settings-note theme-author-note" data-author>作者偶尔在公众号「德育处主任」发新主题（回复「主题」），也会同步到 GitHub 的 <a href="https://github.com/Quick-Z/inkstream/blob/main/THEMES.md" target="_blank" rel="noreferrer">THEMES.md</a>。</p>
               </div>
             </div>
 
-            <ul id="theme-rows" class="theme-rows"></ul>
+            <div id="theme-panel-juejin" class="theme-panel hidden" role="tabpanel" aria-labelledby="theme-tab-juejin" data-theme-panel="juejin">
+              <div class="plat-theme-card">
+                <div class="plat-theme-head">
+                  <span class="plat-slot" data-plat-icon="juejin"></span>
+                  <div class="plat-theme-text">
+                    <h2 class="plat-theme-title">稀土掘金</h2>
+                    <p class="plat-theme-desc">掘金用 Markdown 文件头记录主题。选好后，长文推送到掘金时会自动把对应的配置代码加在正文最前面。</p>
+                  </div>
+                </div>
 
-            <p class="settings-note theme-author-note" data-author>作者偶尔在公众号「德育处主任」发新主题（回复「主题」），也会同步到 GitHub 的 <a href="https://github.com/Quick-Z/inkstream/blob/main/THEMES.md" target="_blank" rel="noreferrer">THEMES.md</a>。</p>
+                <label class="plat-theme-field">
+                  <span class="te-label">Markdown 主题</span>
+                  <select id="juejin-theme-select" class="te-input"></select>
+                </label>
+
+                <div class="plat-theme-split">
+                  <div class="plat-theme-preview">
+                    <span class="te-preview-label" aria-hidden="true">预览</span>
+                    <div class="te-paper plat-theme-paper" aria-hidden="true" inert>
+                      <div id="juejin-theme-preview" class="te-paper-body markdown-body"></div>
+                    </div>
+                  </div>
+
+                  <div class="plat-theme-code-col">
+                    <span class="te-preview-label" aria-hidden="true">主题代码</span>
+                    <p id="juejin-theme-code-empty" class="plat-theme-code-empty">不设置时不会加代码，掘金使用默认主题。</p>
+                    <pre id="juejin-theme-code" class="plat-theme-code" hidden></pre>
+                  </div>
+
+                  <p class="plat-theme-code-hint">掘金只认文章最开头的这段代码，放在中间不会生效；推送时会自动加上，不会写进原稿。</p>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -142,6 +220,17 @@
             <ul id="account-list" class="account-list"></ul>
 
             <p class="settings-note">检测时会读取各平台的登录 Cookie 判断有没有登录；已登录的平台，还会带着你的登录态请求平台自己的接口或页面，读出账号昵称显示在这里（个别平台会在后台临时打开一个标签页，读到昵称就关掉）。昵称只存在本机，Cookie 不保存、不上传，也不碰账号密码。浏览器清过 Cookie 或平台登录过期时，这里会显示没检测到登录，重新登录即可。</p>
+          </div>
+        </section>
+
+        <section id="inline" class="settings-pane hidden" data-pane="inline">
+          <div class="card settings-card">
+            <h1 class="settings-h1">页面按钮</h1>
+            <p class="settings-desc">打开后，刷这些平台时鼠标移到帖子上，右上角才会出现一组「转存」「下载」按钮，移开自动收起，不会一直挡住内容。转存会把帖子存进墨川的素材库；下载会把原图、原视频和文案打成一个 zip 存到本地，不占素材库。</p>
+
+            <ul id="inline-platform-list" class="inline-plat-list"></ul>
+
+            <p class="settings-note">开关打开后，已经开着的这些平台标签页会自动补上按钮，其他标签页刷新一次即可。按钮只读取当前这条帖子，不会点赞、关注或修改任何内容；下载的 zip 用帖子标题做文件名，按平台放在浏览器下载目录的「墨川 / 平台名」文件夹里。</p>
           </div>
         </section>
 

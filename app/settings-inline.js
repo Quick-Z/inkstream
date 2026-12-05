@@ -1,0 +1,142 @@
+/**
+ * 墨川 — 设置页「页面按钮」
+ *
+ * 控制哪些平台的页面里直接出现「转存 / 下载」。目前只开放 Instagram，
+ * 其余平台先列出来标明「即将支持」，开关结构不用再改。
+ *
+ * 设置存在 chrome.storage.local（内容脚本和后台都要读），打开开关后
+ * 会让后台把脚本补注入已经开着的 Instagram 标签页，不用手动刷新。
+ */
+
+import { platformIcon } from "../shared/brand-icons.js";
+import { toast } from "./delete-undo.js";
+
+const KEY = "inkstream:inline-platforms";
+
+const PLATFORMS = [
+  {
+    id: "instagram",
+    name: "Instagram",
+    desc: "首页、探索和帖子详情里，每条帖子右上角都出现「转存」和「下载」。",
+    ready: true
+  },
+  {
+    id: "xhs",
+    name: "小红书",
+    desc: "首页、搜索和笔记详情里的卡片，右上角出现「转存」「下载」。",
+    ready: true
+  },
+  {
+    id: "x",
+    name: "X（Twitter）",
+    desc: "时间线和单条帖子里的按钮。",
+    ready: true
+  },
+  {
+    id: "facebook",
+    name: "Facebook",
+    desc: "动态流和单条帖子里的按钮。",
+    ready: true
+  }
+];
+
+function makeSwitch(checked, disabled) {
+  const label = document.createElement("label");
+  label.className = "inline-switch";
+  if (disabled) label.classList.add("is-disabled");
+
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.checked = !!checked;
+  input.disabled = !!disabled;
+  input.setAttribute("role", "switch");
+  input.setAttribute("aria-checked", checked ? "true" : "false");
+
+  const track = document.createElement("span");
+  track.className = "inline-switch-track";
+  track.setAttribute("aria-hidden", "true");
+
+  label.append(input, track);
+  return { label, input };
+}
+
+function makeRow(def, checked, onChange) {
+  const li = document.createElement("li");
+  li.className = "inline-plat";
+  if (!def.ready) li.classList.add("is-soon");
+
+  const icon = document.createElement("span");
+  icon.className = "inline-plat-icon";
+  icon.innerHTML = platformIcon(def.id, 32);
+
+  const main = document.createElement("div");
+  main.className = "inline-plat-main";
+
+  const title = document.createElement("div");
+  title.className = "inline-plat-title";
+  title.append(document.createTextNode(def.name));
+  if (!def.ready) {
+    const badge = document.createElement("span");
+    badge.className = "option-badge";
+    badge.textContent = "即将支持";
+    title.appendChild(badge);
+  }
+
+  const desc = document.createElement("div");
+  desc.className = "inline-plat-desc";
+  desc.textContent = def.desc;
+
+  main.append(title, desc);
+
+  const { label, input } = makeSwitch(checked, !def.ready);
+  input.addEventListener("change", () => {
+    input.setAttribute("aria-checked", input.checked ? "true" : "false");
+    onChange(input.checked);
+  });
+
+  li.append(icon, main, label);
+  return li;
+}
+
+export async function mountInlineButtons() {
+  const list = document.getElementById("inline-platform-list");
+  if (!list) return;
+
+  let stored = {};
+  try {
+    const got = await chrome.storage.local.get(KEY);
+    stored = got && got[KEY] && typeof got[KEY] === "object" ? got[KEY] : {};
+  } catch (e) {
+    stored = {};
+  }
+
+  const paint = () => {
+    list.innerHTML = "";
+    PLATFORMS.forEach((def) => {
+      list.appendChild(
+        makeRow(def, stored[def.id] === true, async (on) => {
+          stored = { ...stored, [def.id]: on };
+          try {
+            await chrome.storage.local.set({ [KEY]: stored });
+          } catch (e) {
+            toast("设置没存上，再试一次");
+            return;
+          }
+          if (on) {
+            toast(`已打开 ${def.name} 页面按钮`, { tone: "success" });
+            // 已经开着的 Instagram 标签页马上补上按钮，不用手动刷新
+            chrome.runtime.sendMessage({ type: "inkstream:inline-refresh" }).catch(() => {});
+          } else {
+            toast(`已关闭 ${def.name} 页面按钮`);
+          }
+        })
+      );
+    });
+  };
+
+  paint();
+  // 插件更新 / 重载后，已经开着的平台标签页里可能还是旧脚本；打开这页时顺手补一次
+  if (PLATFORMS.some((def) => stored[def.id] === true)) {
+    chrome.runtime.sendMessage({ type: "inkstream:inline-refresh" }).catch(() => {});
+  }
+}

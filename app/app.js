@@ -10,6 +10,7 @@ import { createClipboard, clipboardWantsImages } from "./paste.js";
 import { isJobFresh } from "../shared/job.js";
 import { startPushJob } from "../shared/push-client.js";
 import { createPushOptions, buildPushVariants } from "./push-options.js";
+import { getJuejinThemeId, withJuejinTheme } from "../shared/juejin-themes.js";
 import * as pipelineApi from "./pipeline.js";
 import { shrinkImagesForPush, checkPayloadSize } from "./push-images.js";
 import { loadDoc, saveDoc, deleteDoc } from "./store.js";
@@ -2631,13 +2632,20 @@ async function buildPayload(ids = null) {
     markdown: pipelineApi.portableMarkdown(built.resolvedMarkdown)
   };
   // 分平台变体：公众号外链改写（转文末引用/只留文字）、超长平台的短标题；后台推每个平台前合并
-  const variants = buildPushVariants({
-    // 只重试部分平台时（U7）按这次真正要推的平台出变体，别漏了公众号外链改写
-    selected: Array.isArray(ids) ? ids : PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id),
+  // 只重试部分平台时（U7）按这次真正要推的平台出变体，别漏了公众号外链改写
+  const selectedIds = Array.isArray(ids) ? ids : PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id);
+  let variants = buildPushVariants({
+    selected: selectedIds,
     title: payload.title,
     docId: state.currentId,
     article: { markdown, images: pushImages, theme: state.theme, buildSegments }
   });
+  // 设置里给掘金选了主题：只改推送变体，原稿里不写这段文件头
+  const juejinTheme = getJuejinThemeId();
+  if (juejinTheme && selectedIds.includes("juejin")) {
+    variants = variants || {};
+    variants.juejin = { ...(variants.juejin || {}), markdown: withJuejinTheme(payload.markdown, juejinTheme) };
+  }
   if (variants) payload.variants = variants;
   return payload;
 }

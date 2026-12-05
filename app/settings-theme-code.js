@@ -26,7 +26,7 @@ import { platformKey } from "./keys.js";
 const $ = (id) => document.getElementById(id);
 
 const SAMPLE = [
-  "<h2>把复杂的事情写简单</h2>",
+  "<h2>雷猴世界</h2>",
   "<p>这一段是正文示例，用来感受字号、行高和文字颜色。<strong>重点</strong>和 <a href=\"#\">链接</a> 也会跟着主题变。</p>",
   "<blockquote>引用：有人喜欢竖线，有人喜欢底色块。</blockquote>",
   "<pre><code>git commit -m \"hello\"</code></pre>"

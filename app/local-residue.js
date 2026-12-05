@@ -14,7 +14,7 @@
  *     inkstream:collect-job  最近一次采集的链接和标题
  *     inkstream:push-history 推送记录（只在「全部清理」时删）
  *
- * 主题、默认主题、平台勾选、外链处理方式、系列封面模板、卡片偏好、编辑器偏好这些设置不动。
+ * 主题、默认主题、掘金主题、平台勾选、外链处理方式、系列封面模板、卡片偏好、编辑器偏好这些设置不动。
  */
 
 export const TITLE_OVERRIDE_PREFIX = "inkstream:title-overrides:";
@@ -34,7 +34,7 @@ const PUSH_HISTORY_KEY = "inkstream:push-history";
 export const RESIDUE_NOTES = {
   all: {
     also: "各平台短标题和短文案、推送记录、上次推送和采集的记录（含推送中断时留下的整篇内容）、各平台账号昵称的缓存",
-    keep: "主题、默认主题、平台勾选、外链处理方式、系列封面和卡片偏好等设置"
+    keep: "主题、默认主题、掘金主题、平台勾选、外链处理方式、系列封面和卡片偏好等设置"
   },
   articles: { also: "这些长文的各平台短标题、长文的推送记录、上一次推送的结果（正在推送时不动）", keep: "" },
   photos: { also: "这些图文的各平台短标题和短文案、图文的推送记录、上一次推送的结果（正在推送时不动）", keep: "" },

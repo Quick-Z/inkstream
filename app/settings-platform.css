@@ -1,0 +1,173 @@
+/*
+ * 墨川 — 设置页「排版主题」里的平台 tab 和掘金主题卡
+ *
+ * 只补新类名，沿用 app.css 的变量、卡片和输入样式；掘金预览用主题自带的 CSS。
+ * 类名带 plat-theme- 前缀，避开推送面板已有的 .platform-head / .platform-desc。
+ */
+
+.theme-tabs {
+  margin: 0px 0px 20px;
+}
+.theme-tabs button {
+  height: 27px;
+  padding: 0px 14px;
+  font-size: 12px;
+}
+
+.plat-theme-card {
+  padding: 18px 20px 20px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.plat-theme-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.plat-theme-head .plat-slot {
+  margin-top: 3px;
+}
+.plat-theme-text {
+  min-width: 0px;
+}
+.plat-theme-title {
+  margin: 0px;
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--ink);
+}
+.plat-theme-desc {
+  margin: 5px 0px 0px;
+  font-size: 12.2px;
+  line-height: 1.8;
+  color: var(--sub);
+}
+
+.plat-theme-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 340px;
+  margin-top: 16px;
+}
+.plat-theme-field .te-input {
+  width: 100%;
+}
+
+.plat-theme-meta {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+}
+.plat-theme-meta-info {
+  min-width: 0px;
+}
+.plat-theme-meta-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.plat-theme-meta-note {
+  margin: 5px 0px 0px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--sub);
+}
+.plat-theme-meta-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+@media (max-width: 960px) {
+  .plat-theme-meta {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .plat-theme-meta-actions {
+    justify-content: flex-start;
+  }
+}
+
+.plat-theme-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    "preview code"
+    ". hint";
+  gap: 10px 24px;
+  align-items: stretch;
+  margin-top: 18px;
+}
+.plat-theme-preview {
+  grid-area: preview;
+  display: flex;
+  flex-direction: column;
+  min-width: 0px;
+}
+.plat-theme-code-col {
+  grid-area: code;
+  display: flex;
+  flex-direction: column;
+  min-width: 0px;
+}
+.plat-theme-paper {
+  flex: 1;
+  max-width: none;
+}
+.plat-theme-code-hint {
+  grid-area: hint;
+  margin: 2px 0px 0px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--meta);
+}
+.plat-theme-code-empty {
+  margin: 10px 0px 0px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--meta);
+}
+.plat-theme-code-empty[hidden] {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .plat-theme-split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "preview"
+      "code"
+      "hint";
+    gap: 16px;
+  }
+}
+
+.plat-theme-code {
+  flex: 1;
+  margin: 9px 0px 0px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.plat-theme-code[hidden] {
+  display: none;
+}

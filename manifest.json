@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "墨川",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "把长文和图文写进各大平台的草稿箱。只存草稿，绝不发布。",
   "minimum_chrome_version": "111",
   "permissions": [
@@ -11,7 +11,9 @@
     "unlimitedStorage",
     "alarms",
     "declarativeNetRequestWithHostAccess",
-    "cookies"
+    "cookies",
+    "downloads",
+    "offscreen"
   ],
   "host_permissions": [
     "https://mp.weixin.qq.com/*",
@@ -169,6 +171,26 @@
       ],
       "js": [
         "content/collect-bridge.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.instagram.com/*",
+        "https://*.instagram.com/*",
+        "https://www.xiaohongshu.com/*",
+        "https://*.xiaohongshu.com/*",
+        "https://x.com/*",
+        "https://*.x.com/*",
+        "https://twitter.com/*",
+        "https://*.twitter.com/*",
+        "https://www.facebook.com/*",
+        "https://*.facebook.com/*",
+        "https://m.facebook.com/*",
+        "https://web.facebook.com/*"
+      ],
+      "js": [
+        "content/inline-buttons.js"
       ],
       "run_at": "document_idle"
     }

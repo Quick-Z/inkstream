@@ -7,8 +7,15 @@
 
 import { labelFor, fractionFor, receiptFields } from "./shared/job.js";
 import { recordPushJob } from "./shared/push-history.js";
-import { collectUrl, collectableInfo } from "./shared/collect-core.js";
-import { clearMediaReferer } from "./shared/media-referer.js";
+import {
+  collectUrl,
+  collectableInfo,
+  mediaCandidates,
+  fetchBinary,
+  MAX_VIDEO_BYTES
+} from "./shared/collect-core.js";
+import { acquireMediaReferer, releaseMediaReferer, clearMediaReferer } from "./shared/media-referer.js";
+import { makeZip } from "./shared/zip.js";
 import { isFromExtensionPage, isFromContentScript, armPageAdapter, safeNavigateUrl, clampWaitMs, cleanProgressInfo } from "./shared/msg-guard.js";
 import { checkForUpdate, paintActionBadge } from "./shared/update-check.js";
 
@@ -873,6 +880,464 @@ async function checkCollectStale() {
 }
 
 /* ------------------------------------------------------------------ */
+/* 页面内按钮（Instagram）                                              */
+/* ------------------------------------------------------------------ */
+
+const INLINE_SETTINGS_KEY = "inkstream:inline-platforms";
+const INLINE_PLATFORMS = new Set(["instagram", "xhs", "x", "facebook"]);
+const INLINE_KEEPALIVE_MS = 20000;
+// 设置页打开开关后补注入脚本用的标签页匹配
+const INLINE_TAB_MATCHES = {
+  instagram: ["https://www.instagram.com/*", "https://*.instagram.com/*"],
+  xhs: ["https://www.xiaohongshu.com/*", "https://*.xiaohongshu.com/*"],
+  x: ["https://x.com/*", "https://*.x.com/*", "https://twitter.com/*", "https://*.twitter.com/*"],
+  facebook: [
+    "https://www.facebook.com/*",
+    "https://*.facebook.com/*",
+    "https://m.facebook.com/*",
+    "https://web.facebook.com/*"
+  ]
+};
+
+const inlineQueue = [];
+let inlineRunning = false;
+let inlineSeq = 0;
+let inlineKeepAlive = null;
+
+function startInlineKeepAlive() {
+  stopInlineKeepAlive();
+  inlineKeepAlive = setInterval(() => {
+    chrome.runtime.getPlatformInfo().catch(() => {});
+  }, INLINE_KEEPALIVE_MS);
+}
+
+function stopInlineKeepAlive() {
+  if (inlineKeepAlive) clearInterval(inlineKeepAlive);
+  inlineKeepAlive = null;
+}
+
+async function inlineEnabled(platform) {
+  try {
+    const stored = await chrome.storage.local.get(INLINE_SETTINGS_KEY);
+    const map = stored[INLINE_SETTINGS_KEY];
+    return !!(map && map[platform] === true);
+  } catch (e) {
+    return false;
+  }
+}
+
+/** 只收已经支持页面按钮的平台帖子地址，别的都当作伪造 */
+function safeInlineUrl(raw) {
+  let u = null;
+  try {
+    u = new URL(String(raw || ""));
+  } catch (e) {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.username || u.password) return null;
+  const info = collectableInfo(u.href);
+  if (!info.platform || !INLINE_PLATFORMS.has(info.platform.id) || !info.collectable) return null;
+  return {
+    url: u.href.split("#")[0],
+    platform: info.platform.id,
+    label: info.label || info.platform.label || "网页"
+  };
+}
+
+function safeSegment(text, fallback = "instagram") {
+  const clean = String(text || "")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\.+/, "")
+    .replace(/[. ]+$/g, "")
+    .slice(0, 40)
+    .trim();
+  return clean || fallback;
+}
+
+function shortcodeOf(url) {
+  const m = String(url || "").match(/\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/);
+  return m ? m[1] : "";
+}
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function extForBlob(blob, url, fallback = "jpg") {
+  const type = String((blob && blob.type) || "").toLowerCase();
+  if (/png/.test(type)) return "png";
+  if (/gif/.test(type)) return "gif";
+  if (/webp/.test(type)) return "webp";
+  if (/heic/.test(type)) return "heic";
+  if (/mp4/.test(type)) return "mp4";
+  if (/quicktime/.test(type)) return "mov";
+  if (/jpe?g/.test(type)) return "jpg";
+  try {
+    const ext = (new URL(url).pathname.match(/\.([a-z0-9]{2,5})$/i) || [])[1];
+    if (ext && !/^\d+$/.test(ext)) return ext.toLowerCase();
+  } catch (e) {
+    /* ignore */
+  }
+  return fallback;
+}
+
+function downloadFolderFor(label) {
+  return `墨川/${safeSegment(label || "网页", "网页")}`;
+}
+
+function inlineCaptionFile(record) {
+  const title = String(record.title || "").trim();
+  const text = String(record.text || "").trim();
+  const body = [];
+  if (title) body.push(title);
+  if (text && (!title || !text.startsWith(title))) body.push(text);
+  const meta = [];
+  if (record.author) meta.push(`作者：${record.author}`);
+  if (record.url) meta.push(`原帖：${record.url}`);
+  if (record.publishedAt) meta.push(`发布时间：${record.publishedAt}`);
+  meta.push(`保存时间：${new Date().toLocaleString("zh-CN")}`);
+  return [body.join("\n\n"), meta.join("\n")].filter(Boolean).join("\n\n");
+}
+
+function startDownload(url, filename) {
+  return new Promise((resolve, reject) => {
+    try {
+      chrome.downloads.download(
+        { url, filename, conflictAction: "uniquify", saveAs: false },
+        (id) => {
+          const err = chrome.runtime.lastError;
+          if (err) reject(new Error(err.message || String(err)));
+          else if (id == null) reject(new Error("下载没有启动"));
+          else resolve(id);
+        }
+      );
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* offscreen：把 zip Blob 变成下载地址                                  */
+/* ------------------------------------------------------------------ */
+
+const OFFSCREEN_PATH = "app/offscreen.html";
+const OFFSCREEN_CHANNEL = "inkstream-offscreen-download";
+let offscreenReady = false;
+let offscreenCreating = null;
+let zipUrlSeq = 0;
+
+async function hasOffscreenDocument() {
+  try {
+    if (!chrome.runtime.getContexts) return false;
+    const contexts = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
+    return (contexts || []).some((c) => c.documentUrl === chrome.runtime.getURL(OFFSCREEN_PATH));
+  } catch (e) {
+    return false;
+  }
+}
+
+async function pingOffscreen() {
+  try {
+    const pong = await chrome.runtime.sendMessage({ type: "inkstream:offscreen-ping" });
+    return !!(pong && pong.ok);
+  } catch (e) {
+    return false;
+  }
+}
+
+/** 确保 offscreen 页面在：MV3 的 service worker 里没有 URL.createObjectURL，只能借它生成 blob 地址 */
+async function ensureOffscreen() {
+  if (offscreenReady) return true;
+  if (!chrome.offscreen) return false;
+
+  if (!(await hasOffscreenDocument()) && !offscreenCreating) {
+    offscreenCreating = chrome.offscreen
+      .createDocument({
+        url: OFFSCREEN_PATH,
+        reasons: ["BLOBS"],
+        justification: "把页面按钮下载的内容打包成 zip，并生成临时下载地址"
+      })
+      .catch(() => {
+        /* 已经存在时创建会报错，下面继续 ping */
+      });
+  }
+  if (offscreenCreating) {
+    await offscreenCreating;
+    offscreenCreating = null;
+  }
+
+  for (let i = 0; i < 20; i += 1) {
+    if (await pingOffscreen()) {
+      offscreenReady = true;
+      return true;
+    }
+    await sleep(150);
+  }
+  return false;
+}
+
+/** zip Blob 通过 BroadcastChannel 交给 offscreen（结构化克隆，几 MB / 几十 MB 都不走字符串） */
+function publishZipBlob(blob) {
+  return new Promise((resolve, reject) => {
+    if (typeof BroadcastChannel !== "function") {
+      reject(new Error("当前浏览器不支持打包下载"));
+      return;
+    }
+    const id = `z${++zipUrlSeq}_${Date.now().toString(36)}`;
+    let channel = null;
+    let timer = null;
+    const finish = (err, url) => {
+      if (timer) clearTimeout(timer);
+      try {
+        if (channel) channel.close();
+      } catch (e) {
+        /* ignore */
+      }
+      if (err) reject(err);
+      else resolve(url);
+    };
+
+    try {
+      channel = new BroadcastChannel(OFFSCREEN_CHANNEL);
+      channel.addEventListener("message", (ev) => {
+        const msg = ev.data;
+        if (!msg || msg.id !== id) return;
+        if (msg.type === "zip-ready" && msg.url) finish(null, msg.url);
+        else if (msg.type === "zip-error") finish(new Error(msg.error || "生成下载地址失败"));
+      });
+      timer = setTimeout(() => finish(new Error("打包下载等待超时")), 60000);
+      channel.postMessage({ type: "zip", id, blob });
+    } catch (e) {
+      finish(e);
+    }
+  });
+}
+
+/** 用帖子标题做 zip 文件名 */
+function zipBaseName(record) {
+  const raw = String(record.title || "").trim();
+  const base = (raw || record.author || shortcodeOf(record.url || record.canonicalUrl) || "Instagram 帖子")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\.+/, "")
+    .replace(/[. ]+$/g, "")
+    .slice(0, 60)
+    .trim();
+  return base || "Instagram 帖子";
+}
+
+/** 「转存」：和弹窗 / 粘贴链接走同一套采集引擎，结果写进素材库 */
+async function runInlineSave(url) {
+  const res = await collectUrl(url, {});
+  if (!res || !res.ok) {
+    return {
+      ok: false,
+      error: (res && res.error) || "没读到内容",
+      needLogin: !!(res && res.needLogin)
+    };
+  }
+  const record = res.record || {};
+  return {
+    ok: true,
+    recordId: res.recordId || "",
+    title: record.title || "",
+    imageCount: record.imageCount || 0,
+    videoCount: record.videoCount || 0
+  };
+}
+
+/** 「下载」：读帖子、取原图原视频，打成一个 zip 下载；不写素材库 */
+async function runInlineDownload(task) {
+  const res = await collectUrl(task.url, { mode: "download" });
+  if (!res || !res.ok) {
+    return {
+      ok: false,
+      error: (res && res.error) || "没读到内容",
+      needLogin: !!(res && res.needLogin)
+    };
+  }
+
+  const record = res.record || {};
+  const media = res.media || {};
+  const platform = res.platform || task.platform || "instagram";
+  const images = Array.isArray(media.images) ? media.images : [];
+  const videos = Array.isArray(media.videos) ? media.videos : [];
+  const entries = [];
+  let failed = 0;
+
+  // 后台下载本身要带平台首页 Referer 的会话规则
+  await acquireMediaReferer();
+  try {
+    for (let i = 0; i < images.length; i += 1) {
+      const img = images[i];
+      const raw = img && img.url ? String(img.url) : "";
+      if (!raw) {
+        failed += 1;
+        continue;
+      }
+      try {
+        const hit = await fetchBinary(mediaCandidates(raw, platform), {
+          maxBytes: 20 * 1024 * 1024
+        });
+        if (!/^image\//i.test(hit.blob.type || "")) throw new Error("不是图片");
+        const ext = extForBlob(hit.blob, raw, "jpg");
+        entries.push({ name: `${pad2(i + 1)}.${ext}`, blob: hit.blob });
+      } catch (e) {
+        failed += 1;
+      }
+    }
+
+    for (let i = 0; i < videos.length; i += 1) {
+      const video = videos[i] || {};
+      const raw = video.url ? String(video.url) : "";
+      if (!raw) {
+        failed += 1;
+        continue;
+      }
+      try {
+        // 视频要真的拿到字节才能放进 zip；和素材库采集同一个 80MB 上限
+        const hit = await fetchBinary(mediaCandidates(raw, platform), {
+          maxBytes: MAX_VIDEO_BYTES,
+          cache: "no-store"
+        });
+        const ext = extForBlob(hit.blob, raw, "mp4");
+        entries.push({ name: `video-${i + 1}.${ext}`, blob: hit.blob });
+      } catch (e) {
+        failed += 1;
+      }
+    }
+  } finally {
+    releaseMediaReferer();
+  }
+
+  const caption = inlineCaptionFile(record);
+  if (caption) entries.push({ name: "caption.txt", data: "\ufeff" + caption });
+
+  if (!entries.length) {
+    return { ok: false, error: "这条帖子里没有找到可以下载的内容" };
+  }
+
+  let zipBlob = null;
+  try {
+    zipBlob = await makeZip(entries);
+  } catch (e) {
+    return {
+      ok: false,
+      error: String((e && e.message) || e) || "打包失败了，可能内容太大"
+    };
+  }
+
+  if (!(await ensureOffscreen())) {
+    return { ok: false, error: "下载组件没有启动，刷新扩展后再试" };
+  }
+
+  let zipUrl = "";
+  try {
+    zipUrl = await publishZipBlob(zipBlob);
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+
+  const base = zipBaseName(record);
+  const zipName = `${base}.zip`;
+  const folder = downloadFolderFor(task.label);
+  try {
+    await startDownload(zipUrl, `${folder}/${zipName}`);
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+
+  return {
+    ok: true,
+    zipName,
+    count: entries.length,
+    failed,
+    title: record.title || "",
+    folder
+  };
+}
+
+function sendInlineResult(task, result) {
+  if (!task || task.tabId == null) return;
+  chrome.tabs
+    .sendMessage(task.tabId, {
+      type: "inkstream:inline-result",
+      id: task.id,
+      mode: task.mode,
+      ...result
+    })
+    .catch(() => {});
+}
+
+function enqueueInline(url, mode, tabId, platform, label) {
+  const id = `i${++inlineSeq}_${Date.now().toString(36)}`;
+  const task = { id, url, mode, tabId, platform, label };
+  inlineQueue.push(task);
+  const ahead = inlineRunning ? inlineQueue.length : Math.max(0, inlineQueue.length - 1);
+  pumpInline();
+  return { ok: true, id, ahead };
+}
+
+async function pumpInline() {
+  if (inlineRunning) return;
+  const task = inlineQueue.shift();
+  if (!task) {
+    stopInlineKeepAlive();
+    return;
+  }
+  inlineRunning = true;
+  startInlineKeepAlive();
+  let result = null;
+  try {
+    result = task.mode === "download" ? await runInlineDownload(task) : await runInlineSave(task.url);
+  } catch (e) {
+    result = { ok: false, error: String((e && e.message) || e) };
+  }
+  inlineRunning = false;
+  sendInlineResult(task, result);
+  if (inlineQueue.length) pumpInline();
+  else stopInlineKeepAlive();
+}
+
+/** 设置页刚打开开关时，把脚本补注入已经开着、并且开关已打开的平台标签页，不用手动刷新 */
+async function refreshInlineContentScripts() {
+  let map = {};
+  try {
+    const stored = await chrome.storage.local.get(INLINE_SETTINGS_KEY);
+    map = stored[INLINE_SETTINGS_KEY] || {};
+  } catch (e) {
+    map = {};
+  }
+
+  const patterns = [];
+  for (const id of INLINE_PLATFORMS) {
+    if (map[id] === true && INLINE_TAB_MATCHES[id]) patterns.push(...INLINE_TAB_MATCHES[id]);
+  }
+  if (!patterns.length) return { ok: true, tabs: 0 };
+
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({ url: [...new Set(patterns)] });
+  } catch (e) {
+    return { ok: true, tabs: 0 };
+  }
+  let done = 0;
+  for (const tab of tabs) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/inline-buttons.js"] });
+      done += 1;
+    } catch (e) {
+      /* 受限标签页跳过 */
+    }
+  }
+  return { ok: true, tabs: done };
+}
+
+/* ------------------------------------------------------------------ */
 /* 消息                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -907,9 +1372,9 @@ async function forgetJobs(opts = {}) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== "object") return;
 
-  // S3：按来源分流。网页里的内容脚本（bridge）只许发 hello / progress；
+  // S3：按来源分流。网页里的内容脚本（bridge / 页面按钮）只许发 hello / progress / inline-task；
   // 开任务、取消、采集、读状态、开页面这些特权指令只收扩展自己的页面，内容脚本发来一律不理
-  if (msg.type === "inkstream:hello" || msg.type === "inkstream:progress") {
+  if (msg.type === "inkstream:hello" || msg.type === "inkstream:progress" || msg.type === "inkstream:inline-task") {
     if (!isFromContentScript(sender)) return false;
   } else if (!isFromExtensionPage(sender)) {
     return false;
@@ -991,6 +1456,31 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "inkstream:collect-cancel") {
     // cancelCollect 自己会先等 collectRestore（R14）
     cancelCollect()
+      .then((r) => sendResponse(r))
+      .catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  }
+
+  if (msg.type === "inkstream:inline-task") {
+    const tabId = sender.tab ? sender.tab.id : null;
+    const hit = safeInlineUrl(msg.url);
+    const mode = msg.mode === "download" ? "download" : msg.mode === "save" ? "save" : "";
+    if (!hit || !mode) {
+      sendResponse({ ok: false, error: "不是可以转存的平台帖子" });
+      return false;
+    }
+    inlineEnabled(hit.platform)
+      .then((on) => {
+        if (!on) return { ok: false, error: `${hit.label} 页面按钮没有打开，先去设置页打开` };
+        return enqueueInline(hit.url, mode, tabId, hit.platform, hit.label);
+      })
+      .then((r) => sendResponse(r))
+      .catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  }
+
+  if (msg.type === "inkstream:inline-refresh") {
+    refreshInlineContentScripts()
       .then((r) => sendResponse(r))
       .catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
     return true;
