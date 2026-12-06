@@ -15,6 +15,7 @@ import { RESIDUE_NOTES } from "./local-residue.js";
 import { toast } from "./delete-undo.js";
 import { bindBackdropClose, modalOpen } from "./push-dialog.js";
 import { formatWhen } from "../shared/text.js";
+import { scrollSettingsTop } from "./settings-scroll.js";
 
 const totalEl = document.getElementById("cleanup-total");
 const modal = document.getElementById("cleanup-modal");
@@ -168,7 +169,7 @@ function ensureExtras() {
     closeConfirm();
     // settings.js 监听 hashchange 切到「备份与恢复」
     location.hash = "backup";
-    window.scrollTo({ top: 0, behavior: "auto" });
+    scrollSettingsTop();
     setTimeout(() => {
       const btn = document.getElementById("btn-backup-export");
       if (btn) btn.focus({ preventScroll: true });

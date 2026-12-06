@@ -17,6 +17,7 @@ import {
 } from "./version.js";
 import { checkForUpdate, cachedUpdate, isRateLimited, RELEASES_URL } from "../shared/update-check.js";
 import { formatWhen } from "../shared/text.js";
+import { scrollSettingsTop } from "./settings-scroll.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -150,7 +151,7 @@ export function mountAbout() {
     btn.addEventListener("click", (e) => {
       e.preventDefault();
       location.hash = `#${btn.dataset.gotoPane}`;
-      window.scrollTo({ top: 0, behavior: "auto" });
+      scrollSettingsTop();
     });
   });
 }
