@@ -18,6 +18,7 @@ import { exportPhotoZip } from "./export.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { createPushPanel } from "./push-panel.js";
 import { initTitleAI } from "./title-ai.js";
+import { initTranslate } from "./translate.js";
 import { renderSourceBar, normalizeSource } from "./source-bar.js";
 import { ENTRY_ICONS, TRASH_ICON } from "./entries.js";
 import { ICON } from "./icons.js";
@@ -156,6 +157,7 @@ async function init() {
     "btn-cover",
     "btn-clear-images",
     "btn-download",
+    "btn-translate",
     "btn-push",
     "btn-settings",
     "btn-toggle-sidebar",
@@ -1107,6 +1109,24 @@ function bindEvents() {
   });
 
   els.btnDownload.addEventListener("click", downloadPhoto);
+  // 翻译：浏览器内置模型在本机翻（app/translate.js + shared/translate-core.js）
+  initTranslate({
+    mode: "photo",
+    button: els.btnTranslate,
+    getDoc: () => ({ title: state.title, text: state.body }),
+    // 直接派发 input，走页面自己的计数 / 预览 / 自动保存
+    applyDoc: (patch) => {
+      if (typeof patch.title === "string" && patch.title !== state.title) {
+        els.titleInput.value = patch.title;
+        els.titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      if (typeof patch.text === "string" && patch.text !== state.body) {
+        els.bodyInput.value = patch.text;
+        els.bodyInput.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    },
+    toast
+  });
   els.btnPush.addEventListener("click", () => pushPanel().open());
   // 推送面板的打开 / 关闭 / 全选 / 停止 / 悬浮按钮都收在 app/push-panel.js（P1-10）
   els.btnCloseModal.addEventListener("click", () => pushPanel().close());

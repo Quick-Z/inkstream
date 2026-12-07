@@ -87,6 +87,7 @@ import { initBlockMenu, closeBlockMenu } from "./block-menu.js";
 // AI 写作：长文里选中文字 / 块菜单「技能 → 提升写作」，交互照 Notion 的 Improve writing
 import { initAIWriter, improveSelection, isAIPreviewActive, cancelAIPreview, AI_SPARK_ICON, continueAtCaret } from "./ai-writer.js";
 import { initTitleAI } from "./title-ai.js";
+import { initTranslate } from "./translate.js";
 // P1-1 块选择态 / P1-3 浮条「转换成」下拉
 import {
   initBlockSelect,
@@ -175,6 +176,7 @@ async function init() {
     "btn-download",
     "btn-cover",
     "btn-split-cards",
+    "btn-translate",
     "btn-push",
     "theme-switch",
     "theme-trigger",
@@ -1753,6 +1755,36 @@ function bindEvents() {
   els.btnDownload.addEventListener("click", downloadArticle);
   els.btnCover.addEventListener("click", openArticleCover);
   els.btnSplitCards.addEventListener("click", openSplitCards);
+  // 翻译：浏览器内置模型在本机翻（app/translate.js + shared/translate-core.js）
+  initTranslate({
+    mode: "article",
+    button: els.btnTranslate,
+    guard: () => (isAIPreviewActive() ? "先点「接受」或「撤销」处理 AI 的改动，再翻译" : null),
+    getDoc: () => ({
+      title: state.title,
+      text: isRich() ? serializeRich() : els.mdInput.value
+    }),
+    applyDoc: (patch) => {
+      commitHistory();
+      if (typeof patch.title === "string") {
+        state.title = patch.title;
+        els.titleInput.value = patch.title;
+        els.previewTitle.textContent = patch.title;
+        els.previewTitle.classList.toggle("show", !!patch.title.trim());
+      }
+      if (typeof patch.text === "string") {
+        state.markdown = patch.text;
+        renderEditorSurface();
+        render();
+        autosave(true);
+      } else {
+        autosave();
+      }
+      commitHistory();
+      paintDocChrome();
+    },
+    toast
+  });
   els.btnPush.addEventListener("click", () => pushPanel().open());
   // 推送面板的打开 / 关闭 / 全选 / 停止 / 悬浮按钮都收在 app/push-panel.js（P1-10）
   els.btnCloseModal.addEventListener("click", () => pushPanel().close());

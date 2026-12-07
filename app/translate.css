@@ -1,0 +1,96 @@
+/* 墨川 — 翻译弹窗（app/translate.js）
+ * 弹窗外壳沿用 .push-dialog（app/push-options.css / app.css），这里只管里面的两栏选择、
+ * 状态行和进度条。颜色一律走主题变量，深色模式由 dark.css 改写那些变量。 */
+
+.tr-body {
+  display: block;
+  padding: 2px 0 0;
+}
+
+.tr-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.tr-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tr-label {
+  font-size: var(--fs-xs);
+  color: var(--meta);
+  letter-spacing: 0.2px;
+}
+
+.tr-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: var(--fs-sm);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.tr-check input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.tr-check input[type="checkbox"]:disabled {
+  cursor: default;
+}
+
+.tr-check:has(input:disabled) {
+  color: var(--meta);
+  cursor: default;
+}
+
+.tr-state {
+  margin: 14px 0 0;
+  min-height: 2.6em;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--meta);
+}
+
+.tr-state.is-warn {
+  color: var(--warn-ink);
+}
+
+.tr-state.is-danger {
+  color: var(--danger-ink);
+}
+
+.tr-progress {
+  margin-top: 6px;
+}
+
+.tr-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--tint-2);
+  overflow: hidden;
+}
+
+.tr-bar > span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.2s var(--ease);
+}
+
+@media (max-width: 520px) {
+  .tr-grid {
+    grid-template-columns: 1fr;
+  }
+}
