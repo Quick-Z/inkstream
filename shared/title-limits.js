@@ -26,7 +26,7 @@ export const TITLE_LIMITS = {
   xhs_article: 64, // 2026-11 实测：长文标题 textarea 上限 64（适配器 slice(0, 64)）
 
   /* ---- 图文 ---- */
-  wechat_photo: 64, // 取自适配器 slice(0, 64)
+  wechat_photo: 20, // 2026-12 实测：贴图标题框计数 n/20（适配器 slice 同值）
   xhs: 20, // 取自适配器 slice(0, 20)，与平台图文标题上限一致
   instagram: null, // 没有标题栏
   x: null, // 没有标题栏
@@ -38,7 +38,8 @@ export const NO_TITLE_FIELD = new Set(["instagram", "x", "facebook"]);
 
 /** 每个上限的出处，界面上 hover 时可以显示 */
 export const TITLE_LIMIT_SOURCE = {
-  xhs_article: "2026-11 实测"
+  xhs_article: "2026-11 实测",
+  wechat_photo: "2026-12 实测"
 };
 
 /** 平台标题上限；查不到或不限时返回 null */

@@ -65,9 +65,9 @@ try {
   syncChannel = null;
 }
 
-/** 小红书：标题 20 字、正文 1000 字、18 张图；公众号贴图：标题 64、描述 1000、20 张图 */
+/** 小红书和公众号贴图的标题上限都是 20 字（2026-12 实测贴图标题框 n/20）；正文 1000 字；小红书 18 张图 */
 const LIMIT = {
-  title: 64,
+  title: 20,
   xhsTitle: 20,
   body: 1000,
   images: 18,
@@ -1015,12 +1015,11 @@ function renderPreview() {
 }
 
 function updateCounts() {
-  // UI-76：标题超 20 / 64、正文超 1000 都是「推的时候截掉、仍能推」→ 一律琥珀（.over）；
-  // 超过最宽的公众号贴图 64 字再加粗（.danger 在 photo.css 里也是琥珀，只是更醒目）
+  // UI-76：标题超 20 字、正文超 1000 字都是「推的时候截掉、仍能推」→ 一律琥珀（.over）；
+  // 小红书和公众号贴图的标题上限都是 20 字，所以只留一档
   const titleLen = [...state.title].length;
   els.titleCount.textContent = `${titleLen} / ${LIMIT.xhsTitle}`;
   els.titleCount.classList.toggle("over", titleLen > LIMIT.xhsTitle);
-  els.titleCount.classList.toggle("danger", titleLen > LIMIT.title);
   updateTitleNote(titleLen);
 
   const bodyLen = [...state.body].length;
@@ -1036,17 +1035,15 @@ function updateCounts() {
   updateDocTitle();
 }
 
-/* 标题提示：超出小红书 / 公众号贴图上限时说明会被截断——仍能推，所以是琥珀色（UI-76） */
+/* 标题提示：超出 20 字上限时说明会被截断——仍能推，所以是琥珀色（UI-76） */
 function updateTitleNote(len) {
   if (!els.titleNote) return;
   if (len > LIMIT.title) {
-    els.titleNote.textContent = `标题超出公众号贴图 ${LIMIT.title} 字上限，推送时会截断。`;
-  } else if (len > LIMIT.xhsTitle) {
-    els.titleNote.textContent = `超过小红书 ${LIMIT.xhsTitle} 字上限，推到小红书时会截断到 ${LIMIT.xhsTitle} 字。`;
+    els.titleNote.textContent = `标题超出 ${LIMIT.title} 字上限（小红书、公众号贴图都是），推送时会截断。`;
   } else {
-    els.titleNote.textContent = `小红书最多 ${LIMIT.xhsTitle} 字，公众号贴图可到 ${LIMIT.title} 字；Instagram / X / Facebook 没有标题字段，标题会并进正文第一行。`;
+    els.titleNote.textContent = `小红书和公众号贴图最多 ${LIMIT.title} 字；Instagram / X / Facebook 没有标题字段，标题会并进正文第一行。`;
   }
-  els.titleNote.classList.toggle("is-over", len > LIMIT.xhsTitle);
+  els.titleNote.classList.toggle("is-over", len > LIMIT.title);
 }
 
 /**

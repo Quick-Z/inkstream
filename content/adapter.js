@@ -15,7 +15,7 @@
   // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
   const SRC_BRIDGE = "inkstream-run";
   const SRC_PAGE = "inkstream-result";
-  const ADAPTER_VERSION = 30;
+  const ADAPTER_VERSION = 31;
   const PROBE_EVENT = "inkstream:adapter-probe";
   const ARM_EVENT = "inkstream:adapter-arm";
 
@@ -518,6 +518,58 @@
       el = document.querySelector(selector) || el;
     }
     return valueNow() === wanted;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 公众号贴图的标题                                                     */
+  /*                                                                     */
+  /* 2026-12 实测：标题已经换成 ProseMirror 覆盖层                        */
+  /*   .title-editor-overlay > .title-editor__input > .ProseMirror        */
+  /* 老版的那个 #title textarea 还在 DOM 里，但被设成 visibility:hidden、 */
+  /* 高度 0——只是给旧的同步逻辑用的壳子。以前只往 #title 写 value，      */
+  /* 覆盖层一直是空的，所以「页面上没标题、存的草稿也没标题」。           */
+  /* 现在按「覆盖层 → 老输入框」的顺序写，写完都回读一次确认。            */
+  /* ------------------------------------------------------------------ */
+  const WX_PHOTO_TITLE_SEL = ".title-editor-overlay .ProseMirror";
+  const WX_PHOTO_TITLE_MAX = 20; // 标题框计数显示 n/20，超了平台会截
+
+  /** 按「字」截断（emoji、生僻字算一个），避免把代理对切一半 */
+  function sliceChars(text, max) {
+    const chars = [...String(text || "")];
+    return chars.length > max ? chars.slice(0, max).join("") : chars.join("");
+  }
+
+  /** 标题现在显示的是什么：覆盖层读 innerText，老输入框读 value */
+  function wxPhotoTitleNow() {
+    const el = document.querySelector(WX_PHOTO_TITLE_SEL) || document.querySelector("#title");
+    if (!el) return "";
+    const raw = isPlainField(el) ? el.value : el.innerText || "";
+    return raw.replace(/\s+/g, " ").trim();
+  }
+
+  /**
+   * 写公众号贴图标题。
+   * @returns {Promise<boolean>} 页面上最终是不是这个标题
+   */
+  async function writeWxPhotoTitle(title) {
+    const want = String(title || "").replace(/\s+/g, " ").trim();
+    if (!want) return true;
+    if (wxPhotoTitleNow() === want) return true;
+    // 先写覆盖层；老页面没有覆盖层，等不到再退到 #title 输入框
+    for (const sel of [WX_PHOTO_TITLE_SEL, "#title"]) {
+      const el = await waitFor(() => {
+        const node = document.querySelector(sel);
+        return node && isVisible(node) ? node : null;
+      }, { timeout: 6000 });
+      if (!el) continue;
+      for (let i = 0; i < 2; i += 1) {
+        await fillTitle(el, want);
+        await sleep(250);
+        if (wxPhotoTitleNow() === want) return true;
+        checkAborted();
+      }
+    }
+    return wxPhotoTitleNow() === want;
   }
 
   /** 按可见文字精确找可点击元素，自动排除危险动作 */
@@ -2178,13 +2230,22 @@
 
       const images = payload.images || [];
 
-      // 标题（选填，上限 64 字）
-      const titleEl = await waitFor(() => document.querySelector("#title"), { timeout: 20000 });
-      if (!titleEl) throw new Error("贴图编辑器没有加载出来");
-      if (payload.title) {
-        setNativeValue(titleEl, String(payload.title).slice(0, 64));
-        titleEl.blur();
+      // 页面就绪：标题区 / 上传区随便先到哪个都行（编辑器是慢挂载的）
+      const ready = await waitFor(
+        () =>
+          document.querySelector(WX_PHOTO_TITLE_SEL) ||
+          document.querySelector("#title") ||
+          document.querySelector(".image-selector"),
+        { timeout: 20000 }
+      );
+      if (!ready) throw new Error("贴图编辑器没有加载出来");
+
+      // 标题（选填，上限 20 字）：写 ProseMirror 覆盖层，别写被藏起来的 #title
+      const wantTitle = sliceChars(payload.title, WX_PHOTO_TITLE_MAX);
+      let titleOk = true;
+      if (wantTitle) {
         report({ stage: "title" });
+        titleOk = await writeWxPhotoTitle(wantTitle);
         await sleep(400);
       }
 
@@ -2257,14 +2318,20 @@
         return {
           ok: false,
           error: `内容已填入，但没有点保存：${warning || "没找到保存草稿按钮，已停止（没有点击任何按钮）"}`,
-          detail: { images: images.length, saved: false, warning }
+          detail: { images: images.length, saved: false, warning, titleOk }
         };
+      }
+
+      // 标题没写进去就直说，别让回执看着全绿、打开草稿才发现没标题
+      if (wantTitle && !titleOk) {
+        const miss = "标题没能填进去，保存前自己补一下";
+        warning = warning ? `${warning}；${miss}` : miss;
       }
 
       return {
         ok: true,
-        message: `已填入公众号贴图：${images.length} 张图片${payload.body ? "、描述" : ""}${saved ? "，已保存草稿" : ""}`,
-        detail: { images: images.length, saved, warning }
+        message: `已填入公众号贴图：${images.length} 张图片${wantTitle && titleOk ? "、标题" : ""}${payload.body ? "、描述" : ""}${saved ? "，已保存草稿" : ""}`,
+        detail: { images: images.length, saved, warning, titleOk }
       };
     },
 
