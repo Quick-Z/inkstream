@@ -2,15 +2,14 @@
  * 墨川 — 长文 / 图文的「翻译」
  *
  * 交互：
- *   1. 工具条点「翻译」→ 弹窗里选原文语言（默认自动识别）和目标语言；
- *   2. 点「开始翻译」：第一次某个语言对要先下语言包，弹窗里显示下载进度，然后逐段翻；
- *   3. 翻完直接覆盖当前这一篇（标题可选），下面 8 秒内可以点「撤销」退回原文。
+ *   1. 工具条点「翻译」→ 弹窗里选服务商、原文语言、目标语言、翻译范围（整篇 / 只翻标题 / 只翻正文）；
+ *   2. 点「开始翻译」：走接口逐段翻，进度在弹窗里走；随时可以取消，关掉弹窗就立刻停；
+ *   3. 翻完覆盖当前这一篇（按范围），8 秒内可以点「撤销」退回原文。
  *
+ * 服务商在 app/translate-api.js：Google 免费接口，或者「设置 → AI 配置」里那套。
  * 长文的正文是 markdown：只翻文字，代码块、图片行、链接地址、行内代码和强调符号原样保留，
  * 逻辑在 shared/translate-core.js（纯函数，node 里能直接跑）。
  * 图文的正文是纯文本：一行一段；`#话题` 不翻（推小红书要靠它选真话题）。
- *
- * 模型跑在本机（浏览器内置），正文不出网，也不需要配置 Key。
  */
 
 import { titleLimit } from "../shared/title-limits.js";
@@ -21,21 +20,42 @@ import {
   TRANSLATE_LANGS,
   guessLanguage,
   langName,
-  hasTranslator,
-  pairState,
   planLines,
   planMarkdown,
-  translateSlots,
   usesSpaces
 } from "../shared/translate-core.js";
+import { PROVIDERS, aiReady, primePermission, providerById, translateTexts } from "./translate-api.js";
 
 const UNDO_MS = 8000;
+const PREFS_KEY = "inkstream:translate";
+
+const SCOPES = [
+  { id: "all", label: "标题 + 正文" },
+  { id: "title", label: "只翻标题" },
+  { id: "body", label: "只翻正文" }
+];
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
   if (text != null) node.textContent = text;
   return node;
+}
+
+function loadPrefs() {
+  try {
+    return JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function savePrefs(patch) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...loadPrefs(), ...patch }));
+  } catch (e) {
+    /* 存不上不影响翻译 */
+  }
 }
 
 /** 英文标题翻过来偶尔会带句号 / 引号，去掉手上好看点 */
@@ -49,8 +69,7 @@ function cleanTitle(text) {
 
 function errorTextOf(err) {
   const name = (err && err.name) || "";
-  if (name === "NotAllowedError") return "浏览器要先拿到一次点击才肯下语言包，再点一次「开始翻译」。";
-  if (name === "NotSupportedError") return "这个语言对浏览器不支持，换一个目标语言试试。";
+  if (name === "AbortError") return "";
   const msg = (err && err.message) || String(err || "");
   return msg ? `翻译失败：${msg}` : "翻译失败，再试一次。";
 }
@@ -59,10 +78,20 @@ function errorTextOf(err) {
 /* 弹窗                                                                */
 /* ------------------------------------------------------------------ */
 
-function buildBody({ mode, guessed, hasTitle }) {
+function buildBody({ guessed, prefs }) {
   const body = el("div", "tr-body");
+  // 范围按钮在 settle 之前要能触发提示刷新；真正的实现由 openDialog 装进来
+  let refreshState = () => {};
 
-  const grid = el("div", "tr-grid");
+  const row1 = el("div", "tr-grid");
+  const provField = el("label", "tr-field");
+  provField.appendChild(el("span", "tr-label", "翻译服务"));
+  const provSel = el("select");
+  provSel.id = "tr-provider";
+  provSel.setAttribute("aria-label", "翻译服务");
+  PROVIDERS.forEach((p) => provSel.appendChild(new Option(`${p.name}${p.needKey ? "（要 Key）" : "（免费）"}`, p.id)));
+  provSel.value = prefs.provider && PROVIDERS.some((p) => p.id === prefs.provider) ? prefs.provider : "google";
+  provField.appendChild(provSel);
 
   const srcField = el("label", "tr-field");
   srcField.appendChild(el("span", "tr-label", "原文语言"));
@@ -73,30 +102,61 @@ function buildBody({ mode, guessed, hasTitle }) {
   TRANSLATE_LANGS.forEach((lang) => srcSel.appendChild(new Option(`${lang.name} · ${lang.native}`, lang.code)));
   srcSel.value = "auto";
   srcField.appendChild(srcSel);
+  row1.append(provField, srcField);
 
+  const row2 = el("div", "tr-grid");
   const dstField = el("label", "tr-field");
   dstField.appendChild(el("span", "tr-label", "翻成"));
   const dstSel = el("select");
   dstSel.id = "tr-dst";
   dstSel.setAttribute("aria-label", "目标语言");
   TRANSLATE_LANGS.forEach((lang) => dstSel.appendChild(new Option(`${lang.name} · ${lang.native}`, lang.code)));
-  // 中文的稿子默认翻成英文，别的语言默认翻成简体中文
-  dstSel.value = guessed === "zh" || guessed === "zh-Hant" ? "en" : "zh";
+  const guessTarget = guessed === "zh" || guessed === "zh-Hant" ? "en" : "zh";
+  dstSel.value = prefs.target && TRANSLATE_LANGS.some((l) => l.code === prefs.target) ? prefs.target : guessTarget;
   dstField.appendChild(dstSel);
 
-  grid.append(srcField, dstField);
-  body.appendChild(grid);
+  const scopeField = el("div", "tr-field");
+  scopeField.appendChild(el("span", "tr-label", "翻译范围"));
+  const seg = el("div", "tr-seg");
+  seg.setAttribute("role", "radiogroup");
+  seg.setAttribute("aria-label", "翻译范围");
+  let scope = SCOPES.some((s) => s.id === prefs.scope) ? prefs.scope : "all";
+  const setScope = (id) => {
+    scope = id;
+    segButtons.forEach((btn) => {
+      const on = btn.dataset.scope === id;
+      btn.classList.toggle("is-on", on);
+      btn.setAttribute("aria-checked", on ? "true" : "false");
+      btn.tabIndex = on ? 0 : -1;
+    });
+  };
+  const segButtons = SCOPES.map((item) => {
+    const btn = el("button", "tr-seg-btn", item.label);
+    btn.type = "button";
+    btn.dataset.scope = item.id;
+    btn.setAttribute("role", "radio");
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      setScope(item.id);
+      refreshState();
+    });
+    btn.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const at = SCOPES.findIndex((s) => s.id === scope);
+      const next = SCOPES[(at + (e.key === "ArrowRight" ? 1 : SCOPES.length - 1)) % SCOPES.length];
+      setScope(next.id);
+      segButtons.find((b) => b.dataset.scope === next.id).focus();
+      refreshState();
+    });
+    seg.appendChild(btn);
+    return btn;
+  });
+  setScope(scope);
+  scopeField.appendChild(seg);
+  row2.append(dstField, scopeField);
 
-  let titleToggle = null;
-  {
-    const row = el("label", "tr-check");
-    titleToggle = el("input");
-    titleToggle.type = "checkbox";
-    titleToggle.checked = hasTitle;
-    titleToggle.disabled = !hasTitle;
-    row.append(titleToggle, el("span", "", hasTitle ? "标题一起翻" : "还没有标题，只翻正文"));
-    body.appendChild(row);
-  }
+  body.append(row1, row2);
 
   const state = el("p", "tr-state", "");
   state.setAttribute("role", "status");
@@ -110,27 +170,41 @@ function buildBody({ mode, guessed, hasTitle }) {
   progress.appendChild(bar);
   body.appendChild(progress);
 
-  return { body, srcSel, dstSel, titleToggle, state, progress, fill };
+  return {
+    body,
+    srcSel,
+    dstSel,
+    provSel,
+    segButtons,
+    state,
+    progress,
+    fill,
+    getScope: () => scope,
+    setRefresh: (fn) => {
+      refreshState = fn;
+    }
+  };
 }
 
 /**
  * @param {{
  *   mode: "article"|"photo",
  *   getDoc: () => {title:string, text:string},
- *   applyDoc: (patch: {title?:string|null, text?:string}) => void,
+ *   applyDoc: (patch: {title?:string|null, text?:string|null}) => void,
  *   toast: (msg:string, opts?:object) => void
  * }} opts
  */
 async function openDialog({ mode, getDoc, applyDoc, toast }) {
+  const prefs = loadPrefs();
   const doc = getDoc();
   const text = String(doc.text || "");
   const title = String(doc.title || "").trim();
   const guessed = guessLanguage(`${title}\n${text.slice(0, 900)}`);
 
-  const ui = buildBody({ mode, guessed, hasTitle: !!title });
+  const ui = buildBody({ guessed, prefs });
   let running = false;
-  let cancelled = false;
   let pending = null;
+  let controller = null;
 
   const resolveSource = () => (ui.srcSel.value === "auto" ? guessed : ui.srcSel.value);
 
@@ -140,101 +214,175 @@ async function openDialog({ mode, getDoc, applyDoc, toast }) {
     ui.state.classList.toggle("is-danger", tone === "danger");
   };
 
-  async function refreshState() {
-    if (running) return;
-    const src = resolveSource();
-    const dst = ui.dstSel.value;
-    ui.progress.hidden = true;
-    if (src === dst) {
-      setState("原文和目标语言是同一个，换一个目标语言。", "warn");
-      return;
-    }
-    if (!hasTranslator()) {
-      setState("这个浏览器没有内置翻译：需要 Chrome 138 / Edge 148 以上的桌面版。", "danger");
-      return;
-    }
-    const st = await pairState(src, dst);
-    const head = ui.srcSel.value === "auto" ? `原文识别为${langName(src)}。` : "";
-    if (st === "available") setState(`${head}${langName(src)} → ${langName(dst)}，语言包已在本机，可以直接开始。`);
-    else if (st === "downloadable" || st === "downloading")
-      setState(`${head}${langName(src)} → ${langName(dst)} 第一次用要下载语言包（只需一次，点开始后显示进度）。`);
-    else if (st === "unsupported") setState("这个浏览器没有内置翻译：需要 Chrome 138 / Edge 148 以上的桌面版。", "danger");
-    else setState(`${head}${langName(src)} → ${langName(dst)} 在这台机器上不可用，换一个语言试试。`, "warn");
+  /** 现在的范围会翻多少段（只用来提示，真正跑的时候再算一遍） */
+  function scopeCounts() {
+    const scope = ui.getScope();
+    const wantTitle = scope !== "body" && !!title;
+    const wantBody = scope !== "title";
+    if (!wantBody) return { wantTitle, wantBody, bodySlots: 0 };
+    const plan = mode === "article" ? planMarkdown(text) : planLines(text, { hashtags: true });
+    return { wantTitle, wantBody, bodySlots: plan.slots.length };
   }
 
   function setProgress(done, total) {
     ui.progress.hidden = false;
     const ratio = total ? Math.min(1, done / total) : 0;
     ui.fill.style.width = `${Math.round(ratio * 100)}%`;
-    ui.fill.style.opacity = "1";
     setState(`正在翻译 ${done} / ${total} 段…`);
   }
 
+  function refreshState() {
+    if (running) return;
+    const provider = providerById(ui.provSel.value);
+    const src = resolveSource();
+    const dst = ui.dstSel.value;
+    const { wantTitle, wantBody, bodySlots } = scopeCounts();
+    ui.progress.hidden = true;
+    ui.fill.style.width = "0%";
+
+    if (src === dst) {
+      setState("原文和目标语言是同一个，换一个目标语言。", "warn");
+      return;
+    }
+    if (provider.needKey && !aiReady()) {
+      setState("还没配置 AI 服务商：去「设置 → AI 配置」填好接口、Key 和模型，或者换回 Google 翻译。", "danger");
+      return;
+    }
+    if (ui.getScope() === "title" && !title) {
+      setState("这篇还没有标题，选「只翻正文」或者先起个标题。", "warn");
+      return;
+    }
+    const parts = [];
+    if (wantTitle) parts.push("标题");
+    if (wantBody && bodySlots) parts.push(`${bodySlots} 段正文`);
+    const what = parts.filter(Boolean).join(" + ");
+    if (!what) {
+      setState("这一篇里没有能翻的文字。", "warn");
+      return;
+    }
+    setState(`${langName(src)} → ${langName(dst)}，将翻译 ${what}。${provider.hint}。`);
+  }
+  ui.setRefresh(refreshState);
+
+  /**
+   * 点「开始翻译」：校验 + 起跑，然后立刻把控制权还给弹窗。
+   * 关键：不要在这里 await 网络请求 —— 弹窗的 onClick 一进入 pending 状态，
+   * Esc / × / 取消就都被挡住了（openModal 防双击那条规则），看起来就像「卡住不能关」。
+   * 所以这里只负责开跑，真正等结果在下面 translateAndApply 里。
+   */
   async function run({ close }) {
     if (running) return false;
+    const providerId = ui.provSel.value;
+    const provider = providerById(providerId);
     const sourceLanguage = resolveSource();
     const targetLanguage = ui.dstSel.value;
+    const scope = ui.getScope();
+
     if (sourceLanguage === targetLanguage) {
       setState("原文和目标语言是同一个，换一个目标语言。", "warn");
       return false;
     }
-    if (!hasTranslator()) {
-      setState("这个浏览器没有内置翻译：需要 Chrome 138 / Edge 148 以上的桌面版。", "danger");
+    if (provider.needKey && !aiReady()) {
+      setState("还没配置 AI 服务商：去「设置 → AI 配置」填好接口、Key 和模型，或者换回 Google 翻译。", "danger");
+      return false;
+    }
+    if (scope === "title" && !title) {
+      setState("这篇还没有标题，选「只翻正文」或者先起个标题。", "warn");
       return false;
     }
 
-    const plan = mode === "article" ? planMarkdown(text) : planLines(text, { hashtags: true });
-    const wantTitle = !!ui.titleToggle && ui.titleToggle.checked && !!title;
-    if (!plan.slots.length && !wantTitle) {
-      setState("这篇里没有能翻的文字。", "warn");
-      return false;
-    }
+    // 权限申请要在点击里同步发起（不能先 await 别的）；没批也照样试
+    const permP = primePermission(providerId);
 
+    const wantTitle = scope !== "body" && !!title;
+    const wantBody = scope !== "title";
+    const plan = wantBody ? (mode === "article" ? planMarkdown(text) : planLines(text, { hashtags: true })) : null;
     const slots = [];
     if (wantTitle) slots.push({ text: title });
-    plan.slots.forEach((slot) => slots.push(slot));
+    if (wantBody && plan) plan.slots.forEach((slot) => slots.push(slot));
+    if (!slots.length) {
+      setState("这一篇里没有能翻的文字。", "warn");
+      return false;
+    }
 
     running = true;
+    controller = new AbortController();
+    const myController = controller;
     ui.srcSel.disabled = true;
     ui.dstSel.disabled = true;
-    if (ui.titleToggle) ui.titleToggle.disabled = true;
+    ui.provSel.disabled = true;
+    ui.segButtons.forEach((btn) => {
+      btn.disabled = true;
+    });
     setProgress(0, slots.length);
 
+    translateAndApply({
+      close,
+      controller: myController,
+      providerId,
+      sourceLanguage,
+      targetLanguage,
+      scope,
+      wantTitle,
+      wantBody,
+      plan,
+      slots,
+      permP
+    }).catch(() => {});
+    return false;
+  }
+
+  /** 真正等结果：成功就 close("go")，被取消就静默收工 */
+  async function translateAndApply(job) {
+    const { close, controller: ctl, providerId, sourceLanguage, targetLanguage, scope } = job;
+    const { wantTitle, wantBody, plan, slots, permP } = job;
     try {
-      const res = await translateSlots(slots, {
-        sourceLanguage,
-        targetLanguage,
-        onDownload: (ratio) => {
-          ui.progress.hidden = false;
-          ui.fill.style.width = `${Math.round(ratio * 100)}%`;
-          setState(`正在下载语言包 ${Math.round(ratio * 100)}%（只需要这一次）`);
-        },
-        onProgress: (done, total) => setProgress(done, total),
-        shouldStop: () => cancelled
-      });
-      if (cancelled || res.stopped) return false;
+      await permP.catch(() => false);
+      const res = await translateTexts(
+        slots.map((slot) => slot.text),
+        {
+          provider: providerId,
+          sourceLanguage,
+          targetLanguage,
+          signal: ctl.signal,
+          onProgress: (done, total) => setProgress(done, total)
+        }
+      );
+      if (ctl.signal.aborted) return;
 
       const titleOut = wantTitle ? cleanTitle(res.texts[0]) : null;
-      const built = plan.build(res.texts.slice(wantTitle ? 1 : 0), { spaced: usesSpaces(targetLanguage) });
+      const bodyTexts = wantBody && plan ? res.texts.slice(wantTitle ? 1 : 0) : [];
+      const built = plan ? plan.build(bodyTexts, { spaced: usesSpaces(targetLanguage) }) : null;
+
+      if (!res.texts.some((t) => t != null && String(t).trim())) {
+        throw new Error("接口没返回译文，换一个服务商试试");
+      }
+
       pending = {
-        title: titleOut && titleOut.trim() ? titleOut : null,
-        text: built.text,
-        skipped: built.skipped.length,
-        softened: built.softened || 0,
+        title: wantTitle ? titleOut || null : null,
+        text: wantBody && built ? built.text : null,
+        skipped: built ? built.skipped.length : 0,
+        softened: built ? built.softened || 0 : 0,
         failed: res.failed,
         lang: langName(targetLanguage),
         before: { title, text }
       };
+      savePrefs({ provider: providerId, target: targetLanguage, scope });
       close("go");
-      return false;
     } catch (err) {
+      if (ctl.signal.aborted || (err && err.name === "AbortError")) return;
+      ui.progress.hidden = true;
+      const msg = errorTextOf(err);
+      if (msg) setState(msg, "danger");
+    } finally {
       running = false;
+      if (controller === ctl) controller = null;
       ui.srcSel.disabled = false;
       ui.dstSel.disabled = false;
-      if (ui.titleToggle) ui.titleToggle.disabled = !title;
-      ui.progress.hidden = true;
-      setState(errorTextOf(err), "danger");
-      return false;
+      ui.provSel.disabled = false;
+      ui.segButtons.forEach((btn) => {
+        btn.disabled = false;
+      });
     }
   }
 
@@ -242,8 +390,8 @@ async function openDialog({ mode, getDoc, applyDoc, toast }) {
     title: mode === "article" ? "翻译这篇长文" : "翻译这篇图文",
     text:
       mode === "article"
-        ? "在浏览器本机翻成另一种语言，覆盖当前这一篇。代码块、图片和链接地址不动。"
-        : "在浏览器本机翻成另一种语言，覆盖当前的标题和正文。#话题 不翻。",
+        ? "整篇或只翻标题 / 正文都行，翻完覆盖当前这一篇。代码块、图片和链接地址不动。"
+        : "整篇或只翻标题 / 正文都行，翻完覆盖当前这一篇。#话题 不翻。",
     body: ui.body,
     size: "m",
     buttons: [
@@ -251,19 +399,21 @@ async function openDialog({ mode, getDoc, applyDoc, toast }) {
       { id: "go", label: "开始翻译", kind: "primary", onClick: run }
     ],
     initialFocus: "primary",
-    footNote: "翻译用的是浏览器内置模型，正文不会上传；第一次用某个语言要下载语言包。",
+    footNote: "译文来自翻译接口：Google 免费接口，或者你自己配的 AI 服务商。随时可以取消，关掉弹窗就停。",
     onOpen: ({ box }) => {
+      upgradeSelect(ui.provSel);
       upgradeSelect(ui.srcSel);
       upgradeSelect(ui.dstSel);
+      ui.provSel.addEventListener("change", refreshState);
       ui.srcSel.addEventListener("change", refreshState);
       ui.dstSel.addEventListener("change", refreshState);
       refreshState();
-      // 弹窗里把「开始翻译」设成默认焦点，别让下拉先抢
       const primary = box.querySelector('[data-id="go"]');
       if (primary) primary.focus({ preventScroll: true });
     },
     onClose: () => {
-      if (!pending) cancelled = true;
+      // 关窗即停：请求立刻 abort，不用等它跑完
+      if (controller) controller.abort();
     }
   });
 
@@ -280,17 +430,13 @@ async function openDialog({ mode, getDoc, applyDoc, toast }) {
   const titleLen = [...String(pending.title || pending.before.title || "")].length;
   if (limit && titleLen > limit) notes.push(`标题 ${titleLen} 字，超过 ${limit} 字上限，推送时会截断`);
   const msg = notes.join("，");
-  if (typeof showUndoToast === "function") {
-    showUndoToast(msg, {
-      duration: UNDO_MS,
-      onUndo: () => {
-        applyDoc(pending.before);
-        if (typeof toast === "function") toast("已退回翻译前的版本");
-      }
-    });
-  } else if (typeof toast === "function") {
-    toast(msg, { tone: "success" });
-  }
+  showUndoToast(msg, {
+    duration: UNDO_MS,
+    onUndo: () => {
+      applyDoc(pending.before);
+      if (typeof toast === "function") toast("已退回翻译前的版本");
+    }
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -302,7 +448,7 @@ async function openDialog({ mode, getDoc, applyDoc, toast }) {
  *   mode: "article"|"photo",
  *   button: HTMLElement|null,
  *   getDoc: () => {title:string, text:string},
- *   applyDoc: (patch: {title?:string|null, text?:string}) => void,
+ *   applyDoc: (patch: {title?:string|null, text?:string|null}) => void,
  *   guard?: () => string|null|undefined,
  *   toast?: (msg:string, opts?:object) => void
  * }} opts
@@ -333,7 +479,8 @@ export function initTranslate(opts = {}) {
     try {
       await openDialog(opts);
     } catch (err) {
-      say(errorTextOf(err));
+      const msg = errorTextOf(err);
+      if (msg) say(msg);
     } finally {
       busy = false;
     }

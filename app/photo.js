@@ -1109,7 +1109,7 @@ function bindEvents() {
   });
 
   els.btnDownload.addEventListener("click", downloadPhoto);
-  // 翻译：浏览器内置模型在本机翻（app/translate.js + shared/translate-core.js）
+  // 翻译：走接口（app/translate.js + app/translate-api.js），不在本机跑模型
   initTranslate({
     mode: "photo",
     button: els.btnTranslate,

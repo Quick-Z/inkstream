@@ -1755,14 +1755,15 @@ function bindEvents() {
   els.btnDownload.addEventListener("click", downloadArticle);
   els.btnCover.addEventListener("click", openArticleCover);
   els.btnSplitCards.addEventListener("click", openSplitCards);
-  // 翻译：浏览器内置模型在本机翻（app/translate.js + shared/translate-core.js）
+  // 翻译：走接口（app/translate.js + app/translate-api.js），不在本机跑模型
   initTranslate({
     mode: "article",
     button: els.btnTranslate,
     guard: () => (isAIPreviewActive() ? "先点「接受」或「撤销」处理 AI 的改动，再翻译" : null),
     getDoc: () => ({
       title: state.title,
-      text: isRich() ? serializeRich() : els.mdInput.value
+      // 富文本模式下以 DOM 为准；万一 DOM 还没跟上 state（刚渲染 / 刚切模式），退一步用 state
+      text: isRich() ? serializeRich() || state.markdown : els.mdInput.value
     }),
     applyDoc: (patch) => {
       commitHistory();

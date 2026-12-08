@@ -1,16 +1,7 @@
 /**
- * 墨川 — 本地翻译（浏览器内置 Translator API）
+ * 墨川 — 翻译的「翻什么、怎么拼回去」
  *
- * 为什么走浏览器：翻译只是把手上这篇稿子换个语言，正文不该出网。Chrome 138 起
- * 内置设备端翻译模型，扩展页面里直接能用，免费、离线、不花 Key。
- *
- * ⚠️ 限制（都来自官方文档，改之前先看一遍）：
- *   - Chrome 138+ / Edge 148+，只有桌面端；移动端、Firefox、Safari 都没有；
- *   - 不在 Worker / Service Worker 里，所以要放在 app 页面里跑，别引进 background.js；
- *   - 某个语言对第一次用要下语言包，下载必须由用户手势触发（点「开始翻译」）；
- *   - 语言对不保证齐全，必须先问 availability()，别硬来。
- *
- * 这个文件只管「翻什么、怎么拼回去」，不碰 DOM，方便 node 里直接跑。
+ * 纯函数，不碰 DOM、不发请求，node 里能直接跑；真正调接口在 app/translate-api.js。
  * 除了正文文字，别的都不动：代码块、图片行、分隔线、HTML、链接地址、行内代码、强调符号。
  * 强调符号用 {{n}} 占位符保住位置，翻完再放回去；占位符被模型吃掉就宁可这一小段不翻，
  * 也不吐出一段坏 markdown。
@@ -75,34 +66,6 @@ export function langName(code) {
   return hit ? hit.name : String(code || "");
 }
 
-/* ------------------------------------------------------------------ */
-/* 能力探测                                                             */
-/* ------------------------------------------------------------------ */
-
-/** 这个浏览器有没有内置翻译（只是「有接口」，不代表语言对可用） */
-export function hasTranslator() {
-  try {
-    return typeof self !== "undefined" && "Translator" in self && !!self.Translator;
-  } catch (e) {
-    return false;
-  }
-}
-
-/**
- * 语言对的状态：available / downloadable / downloading / unavailable。
- * 没有接口时返回 unsupported，调用方据此给不同的提示。
- */
-export async function pairState(sourceLanguage, targetLanguage) {
-  if (!hasTranslator()) return "unsupported";
-  try {
-    return await self.Translator.availability({ sourceLanguage, targetLanguage });
-  } catch (e) {
-    return "unavailable";
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* 语言识别                                                             */
 /* ------------------------------------------------------------------ */
 
 // 简体里几乎不会出现、繁体里很常见的字，用来区分 zh / zh-Hant
@@ -466,15 +429,15 @@ export function planLines(text, opts = {}) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 调模型                                                               */
+/* 工具                                                                */
 /* ------------------------------------------------------------------ */
 
-/** 长段落切成句子再翻，避免一次塞太长的文本（模型会掉内容） */
-function splitLong(text, max) {
+/** 长段落切成句子再发，避免一次塞太长的文本（接口也有长度上限） */
+export function splitLong(text, max) {
   const out = [];
   let rest = String(text || "");
   while (rest.length > max) {
-    let cut = Math.max(
+    let cutAt = Math.max(
       rest.lastIndexOf("。", max),
       rest.lastIndexOf("！", max),
       rest.lastIndexOf("？", max),
@@ -485,76 +448,11 @@ function splitLong(text, max) {
       rest.lastIndexOf("; ", max),
       rest.lastIndexOf("\n", max)
     );
-    if (cut < max * 0.4) cut = max;
-    else cut += 1;
-    out.push(rest.slice(0, cut));
-    rest = rest.slice(cut);
+    if (cutAt < max * 0.4) cutAt = max;
+    else cutAt += 1;
+    out.push(rest.slice(0, cutAt));
+    rest = rest.slice(cutAt);
   }
   if (rest) out.push(rest);
   return out;
-}
-
-async function translateOne(translator, text) {
-  const body = String(text == null ? "" : text);
-  if (body.length <= 900) return translator.translate(body);
-  let out = "";
-  for (const part of splitLong(body, 900)) out += await translator.translate(part);
-  return out;
-}
-
-/**
- * 逐段翻译。整篇共用一个 Translator 实例（官方要求串行，模型本来就是排队跑的）。
- *
- * @param {{text:string}[]} slots planMarkdown / planLines 给出的 slots
- * @param {{
- *   sourceLanguage: string,
- *   targetLanguage: string,
- *   onProgress?: (done:number, total:number)=>void,
- *   onDownload?: (ratio:number)=>void,
- *   shouldStop?: () => boolean
- * }} opts
- * @returns {Promise<{texts:(string|null)[], failed:number, stopped:boolean}>}
- */
-export async function translateSlots(slots, opts) {
-  const { sourceLanguage, targetLanguage, onProgress, onDownload, shouldStop } = opts || {};
-  const texts = new Array((slots || []).length).fill(null);
-  if (!slots || !slots.length) return { texts, failed: 0, stopped: false };
-  if (!hasTranslator()) throw new Error("这个浏览器没有内置翻译（需要 Chrome 138 以上的桌面版）");
-
-  const translator = await self.Translator.create({
-    sourceLanguage,
-    targetLanguage,
-    monitor(m) {
-      if (typeof onDownload !== "function") return;
-      m.addEventListener("downloadprogress", (e) => {
-        const ratio = Math.max(0, Math.min(1, Number(e.loaded) || 0));
-        onDownload(ratio);
-      });
-    }
-  });
-
-  let failed = 0;
-  let stopped = false;
-  try {
-    for (let i = 0; i < slots.length; i += 1) {
-      if (typeof shouldStop === "function" && shouldStop()) {
-        stopped = true;
-        break;
-      }
-      try {
-        texts[i] = await translateOne(translator, slots[i].text);
-      } catch (e) {
-        texts[i] = null;
-        failed += 1;
-      }
-      if (typeof onProgress === "function") onProgress(i + 1, slots.length);
-    }
-  } finally {
-    try {
-      if (translator && typeof translator.destroy === "function") translator.destroy();
-    } catch (e) {
-      /* 释放失败不影响结果 */
-    }
-  }
-  return { texts, failed, stopped };
 }

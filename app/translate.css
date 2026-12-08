@@ -1,6 +1,6 @@
 /* 墨川 — 翻译弹窗（app/translate.js）
- * 弹窗外壳沿用 .push-dialog（app/push-options.css / app.css），这里只管里面的两栏选择、
- * 状态行和进度条。颜色一律走主题变量，深色模式由 dark.css 改写那些变量。 */
+ * 弹窗外壳沿用 .push-dialog（app/push-options.css / app.css），这里管里面的两栏字段、
+ * 范围分段按钮、状态行和进度条。颜色一律走主题变量，深色模式由 dark.css 改写那些变量。 */
 
 .tr-body {
   display: block;
@@ -11,6 +11,10 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+
+.tr-grid + .tr-grid {
+  margin-top: 12px;
 }
 
 .tr-field {
@@ -26,31 +30,51 @@
   letter-spacing: 0.2px;
 }
 
-.tr-check {
+/* 范围：三选一的分段按钮，和工具条的编辑/源码切换一个手感 */
+.tr-seg {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  font-size: var(--fs-sm);
-  color: var(--ink);
-  cursor: pointer;
+  height: 31px;
+  padding: 2px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface-2);
+  gap: 2px;
 }
 
-.tr-check input[type="checkbox"] {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.tr-check input[type="checkbox"]:disabled {
-  cursor: default;
-}
-
-.tr-check:has(input:disabled) {
+.tr-seg-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: var(--meta);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s var(--ease), color 0.16s var(--ease);
+}
+
+.tr-seg-btn:hover:not(:disabled):not(.is-on) {
+  background: var(--tint-1);
+  color: var(--ink);
+}
+
+.tr-seg-btn.is-on {
+  background: var(--tint-3);
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.tr-seg-btn:disabled {
   cursor: default;
+  opacity: 0.55;
+}
+
+.tr-seg-btn:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .tr-state {
