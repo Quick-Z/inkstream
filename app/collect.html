@@ -68,7 +68,10 @@
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-    <div id="trash-modal" class="trash-modal hidden" role="dialog" aria-modal="true" aria-labelledby="trash-title">
+    <!-- 开合用 hidden 属性（collect.js 的 openTrash / closeTrash 也是改它）；
+         别再挂 .hidden 类：app.css 里 .hidden 是 display:none!important，
+         只摘属性摘不掉类，弹窗就永远打不开 -->
+    <div id="trash-modal" class="trash-modal" role="dialog" aria-modal="true" aria-labelledby="trash-title" hidden>
       <div class="trash-box">
         <div class="trash-head">
           <h2 id="trash-title">最近删除</h2>

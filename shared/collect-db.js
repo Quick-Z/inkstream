@@ -136,8 +136,21 @@ export function indexEntryOf(record) {
  */
 export async function reconcileCollectIndex() {
   const keys = await listDocKeys(recordKey(""));
-  const index = await readCollectIndex();
+  let index = await readCollectIndex();
   const out = { added: 0, removed: 0, deduped: 0 };
+
+  // 已经在「最近删除」里的记录，正文 / 图片本来就该留在库里（30 天内可恢复），
+  // 绝不能被当成「索引丢了」再补回索引——否则删完一刷新素材又回来了。
+  // 反过来也要收口：这些 id 不该出现在索引里（老数据可能两边都有），顺手清掉。
+  const trashed = new Set((await readCollectTrash()).map((it) => it && it.id).filter(Boolean));
+  if (trashed.size) {
+    const next = await updateDoc(INDEX_KEY, (current) => {
+      const arr = Array.isArray(current) ? current : [];
+      const kept = arr.filter((it) => !(it && trashed.has(it.id)));
+      return kept.length === arr.length ? undefined : kept;
+    });
+    index = Array.isArray(next) ? next : index;
+  }
 
   // 同一条帖子在索引里出现多次（导入、替换路径被打断都会留下）：
   // 采集本身是按链接替换的，所以这类重复一定是残留，留下最新的一条。
@@ -182,6 +195,8 @@ export async function reconcileCollectIndex() {
   for (const key of keys) {
     const id = key.slice(recordKey("").length);
     if (have.has(id)) continue;
+    // 在「最近删除」里的记录：正文留着是对的，别删也别补回索引
+    if (trashed.has(id)) continue;
     const rec = await getDoc(key).catch(() => null);
     if (!rec) continue;
     if (rec.url && byUrl.has(rec.url)) {
