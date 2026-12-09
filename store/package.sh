@@ -2,8 +2,8 @@
 # 墨川 inkstream — 打一个可以直接上传到商店 / GitHub Releases 的 zip
 #
 # 用法：
-#   bash store/package.sh            普通包（不带固定扩展 ID）
-#   FIXED_ID=1 bash store/package.sh 注入 store/manifest-key.txt 里的公钥，固定扩展 ID
+#   bash store/package.sh            普通包（注入固定扩展 ID 的公钥，更新不丢数据）
+#   FIXED_ID=0 bash store/package.sh 不带公钥的开发包（扩展 ID 跟解压路径走）
 #
 # 产物：
 #   store/build/inkstream-<version>.zip
@@ -39,8 +39,10 @@ done
 
 find "$STAGE" -name ".DS_Store" -delete
 
-# 固定扩展 ID：默认不加。先发一版带备份功能的包，再在之后的版本启用。
-if [ "${FIXED_ID:-0}" = "1" ]; then
+# 固定扩展 ID：默认注入 store/manifest-key.txt 里的公钥。
+# 不固定时，Chrome 按解压路径生成扩展 ID，换个文件夹更新就会变成「另一个扩展」，
+# IndexedDB / localStorage（文稿、素材、AI 配置）全都读不到；固定后更新到哪都不会换 ID。
+if [ "${FIXED_ID:-1}" != "0" ]; then
   if [ ! -f "store/manifest-key.txt" ]; then
     echo "缺少 store/manifest-key.txt，无法固定扩展 ID" >&2
     exit 1

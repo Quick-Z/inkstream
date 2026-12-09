@@ -118,9 +118,13 @@ Windows 用 `certutil -hashfile inkstream-x.y.z.zip SHA256`。对不上就不要
 
 ## 更新与备份
 
-**更新**：到 [Releases](https://github.com/Quick-Z/inkstream/releases)（或[百度网盘](https://pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA?pwd=lhsj)，提取码 `lhsj`）下载新的 `inkstream-x.y.z.zip`，解压后用里面的 `inkstream` 文件夹覆盖原来那个文件夹（位置别换），再到 `chrome://extensions` 的墨川卡片上点刷新 ↻。已经打开的平台页面也刷新一下，旧标签页里的页面脚本才能和新后台重新接上。
+**更新**：到 [Releases](https://github.com/Quick-Z/inkstream/releases)（或[百度网盘](https://pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA?pwd=lhsj)，提取码 `lhsj`）下载新的 `inkstream-x.y.z.zip`，解压后用里面的 `inkstream` 文件夹覆盖原来那个文件夹，再到 `chrome://extensions` 的墨川卡片上点刷新 ↻。已经打开的平台页面也刷新一下，旧标签页里的页面脚本才能和新后台重新接上。
 
-换文件夹位置、换电脑或重装浏览器，Chrome 会把墨川当成另一个扩展，旧文稿看起来就「不见了」。**要换位置，先备份，再在新扩展里导入。**
+从 1.5.1 起扩展 ID 已固定，解压到哪个目录、覆不覆盖旧目录都不影响数据，不用再担心换路径后文稿「不见了」。
+
+**从 1.5.0 及更早版本升级到 1.5.1** 是一次性迁移：旧版的扩展 ID 跟着文件夹路径走，新版换成了固定 ID，Chrome 会把旧数据留在旧 ID 下。升级前先到「设置 → 备份与恢复 → 导出备份」，更新后再导入；AI 配置（API Key）不在备份里，更新后需要重新填一次。之后继续更新就不会再丢。
+
+换电脑或重装浏览器之前，仍然先备份、再在新扩展里导入；浏览器自己的数据不会跟着扩展文件夹走。
 
 **备份**：设置 → 备份与恢复 → 导出备份。文章、图文、素材库、主题和设置会打成一个 `inkstream-backup-YYYYMMDD-HHmm.zip`。采集来的视频默认不打进去，需要的话勾上「包含采集来的视频」。恢复时先展示将导入的内容，确认后再合并：同一篇文稿两边都有时，保留修改时间较新的那份。
 
