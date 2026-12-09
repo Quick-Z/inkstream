@@ -402,23 +402,31 @@ export function mountAI() {
   function chooseProvider(id) {
     const preset = presetById(id);
     if (!preset) return;
+    const prevPreset = presetById(provider);
+    const prevBase = baseInput.value.trim();
+    const prevModel = modelInput.value.trim();
+    // 只替换没动过的字段：用户自己填的接口地址和模型，切服务商时原样留着
+    const baseUntouched = !prevBase || (prevPreset && prevBase === prevPreset.baseUrl);
+    const modelUntouched = !prevModel || (prevPreset && prevModel === prevPreset.model);
+    const isCustom = preset.id === "custom" || preset.id === "custom-anthropic";
     resetModelState({ silent: true });
     setProviderValue(id);
     closeMenu({ focusTrigger: true });
-    if (preset.id === "custom" || preset.id === "custom-anthropic") {
-      // 切到自定义：清掉上一组预设，免得把 OpenAI 的地址留给 Anthropic
-      baseInput.value = "";
-      modelInput.value = "";
-      syncProtocolFields();
-      setModelHint(defaultModelHint());
-      showStatus(preset.hint || "");
-      return;
+    // 自定义项没有默认地址和模型，直接保留当前内容，不清空
+    if (!isCustom) {
+      if (baseUntouched) baseInput.value = preset.baseUrl;
+      if (modelUntouched) modelInput.value = preset.model;
     }
-    baseInput.value = preset.baseUrl;
-    modelInput.value = preset.model;
     syncProtocolFields();
     setModelHint(defaultModelHint());
-    showStatus(preset.hint ? `${preset.name}：${preset.hint}` : "");
+    const kept = isCustom || !baseUntouched || !modelUntouched;
+    showStatus(
+      kept
+        ? `${preset.name}：接口地址和模型保持原样。`
+        : preset.hint
+          ? `${preset.name}：${preset.hint}`
+          : ""
+    );
   }
 
   function currentProtocol() {
