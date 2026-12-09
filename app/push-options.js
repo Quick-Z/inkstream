@@ -15,6 +15,7 @@
 import { themeStyles } from "./themes.js";
 import { titleLimit, titleLimitSource, titleLength, NO_TITLE_FIELD } from "../shared/title-limits.js";
 import { MARKDOWN_PLATFORM_IDS } from "../shared/md-syntax.js";
+import { AUTO_PUBLISH_KEY, loadAutoPublishMap, autoPublishOn } from "../shared/auto-publish.js";
 import { decorateLoginLine } from "./push-login.js";
 import { openModal } from "./push-dialog.js";
 import { toast } from "./delete-undo.js";
@@ -291,6 +292,23 @@ export function createPushOptions(ctx) {
   const pipe = ctx.pipeline || null;
   const isArticle = !!(ctx.getArticle && pipe && typeof pipe.buildSegments === "function");
   let scanSeq = 0;
+  // 自动发布开关：异步读，读到后重画一次；设置页里改了开关，这里也跟着更新
+  let autoPublishMap = {};
+  loadAutoPublishMap()
+    .then((map) => {
+      autoPublishMap = map || {};
+      sync();
+    })
+    .catch(() => {});
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !changes[AUTO_PUBLISH_KEY]) return;
+      autoPublishMap = changes[AUTO_PUBLISH_KEY].newValue || {};
+      sync();
+    });
+  } catch (e) {
+    /* 非扩展环境忽略 */
+  }
   // 长文页：公众号 / 头条号的导流自查默认扫正文（外链按可点击链接计数，不含各自站内链接）
   const scan = { ...(ctx.scan || {}) };
   if (isArticle && typeof pipe.inspectLinks === "function") {
@@ -334,6 +352,7 @@ export function createPushOptions(ctx) {
       }
       updateTitleLine(extra, id);
       updateLinkNotice(extra, id);
+      updateAutoPublishLine(extra, id);
       // U4：没登录的平台在勾选时就提示，并给「去登录」（app/push-login.js）
       decorateLoginLine(extra, id);
       if (isArticle) updateSyntaxNote(extra, id, syntaxUsed);
@@ -478,6 +497,21 @@ export function createPushOptions(ctx) {
     row.hidden = count === 0;
     const note = row.querySelector(".po-link-note");
     if (note) note.textContent = `外链 ${count} 个，推送时会在链接后加 [n] 并整理到文末参考链接`;
+  }
+
+  /** 这个平台开了自动发布：面板里提前说清楚，别让用户以为是普通草稿 */
+  function updateAutoPublishLine(extra, id) {
+    let line = extra.querySelector(".po-auto-publish");
+    const on = autoPublishOn(autoPublishMap, id);
+    if (!on) {
+      if (line) line.remove();
+      return;
+    }
+    if (!line) {
+      line = el("div", "po-auto-publish");
+      extra.appendChild(line);
+    }
+    line.textContent = `已开启自动发布：推送后会直接点${names[id] || "平台"}的发布按钮，内容会公开`;
   }
 
   /**

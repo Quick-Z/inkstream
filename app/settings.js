@@ -25,6 +25,7 @@ import { mountThemeCode, copyThemeCode } from "./settings-theme-code.js";
 import { mountJuejinTheme } from "./settings-juejin-theme.js";
 import { mountAbout } from "./settings-about.js";
 import { mountInlineButtons } from "./settings-inline.js";
+import { mountAutoPublish } from "./settings-publish.js";
 // 右侧面板才是这一页的滚动容器（页面不滚），切分栏后滚回顶部
 import { scrollSettingsTop } from "./settings-scroll.js";
 // 下拉选择器不用系统原生弹层：这页的 4 个 <select> 统一换成自绘下拉
@@ -707,6 +708,7 @@ function mountThemeTabs() {
 
 mountAccounts();
 mountInlineButtons();
+mountAutoPublish();
 mountAI();
 mountCleanup();
 mountBackup();

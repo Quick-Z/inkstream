@@ -142,6 +142,17 @@
   color: var(--meta);
 }
 
+/* 这个平台开了自动发布：红色小条，推送前就能看到 */
+.po-auto-publish {
+  margin-top: 2px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
 .po-linkmode {
   display: flex;
   flex-wrap: wrap;

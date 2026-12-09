@@ -142,6 +142,8 @@ async function init() {
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg && msg.type === "inkstream:job") {
       paintPushLine(msg.job || null);
+      // 弹窗开着的时候看着任务结束：结局已经露过面，角标直接清掉
+      markPushSeen(msg.job || null);
       return;
     }
     if (!msg || msg.type !== "inkstream:collect-job" || !msg.job) return;
@@ -561,6 +563,32 @@ async function initPushLine() {
     pj = (got && got[PUSH_JOB_KEY]) || null;
   }
   paintPushLine(pj);
+  markPushSeen(pj);
+}
+
+/**
+ * 打开弹窗就算看过这次推送的结局：让工具栏角标立刻让位，别让 ✓ / ! 一直压在图标上。
+ * 过期的结果也一起清（弹窗里不一定还显示），和编辑器推送面板的 markBadgeSeen 一个口径。
+ */
+function markPushSeen(pj) {
+  // 过期的结果也照样清：角标可能因为没再重画而一直挂着，弹窗一开就先把它撤掉
+  if (!pj || pj.status === "running" || pj.badgeSeen) return;
+  chrome.runtime
+    .sendMessage({ type: "inkstream:job-seen", jobId: pj.id })
+    .then((res) => {
+      if (res && res.ok) return;
+      return markSeenInStorage(pj);
+    })
+    .catch(() => markSeenInStorage(pj));
+}
+
+/** 后台没回（刚被回收、或调试页里）：直接写存储，下一次重画角标也不会把它抢回来 */
+async function markSeenInStorage(pj) {
+  const got = await chrome.storage.local.get(PUSH_JOB_KEY).catch(() => null);
+  const stored = got && got[PUSH_JOB_KEY];
+  if (!stored || String(stored.id) !== String(pj.id)) return;
+  stored.badgeSeen = true;
+  await chrome.storage.local.set({ [PUSH_JOB_KEY]: stored }).catch(() => {});
 }
 
 /** 和编辑器同一个口径（shared/job.js 的 isJobFresh）：在跑的、或结束 30 分钟以内的才算 */

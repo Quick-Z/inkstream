@@ -29,6 +29,7 @@ const PLATFORM_FIELDS = [
   "autoSaved",
   "waiting",
   "waitingStage",
+  "published",
   "warning",
   "carried",
   "aborted",

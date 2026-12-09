@@ -155,7 +155,7 @@ export async function openPushHistory({ docId = "" } = {}) {
 
   await openPushDialog({
     title: "推送记录",
-    text: "每次推送的结果和点击回执。墨川只存草稿，最后的发布永远由你在平台上按。",
+    text: "每次推送的结果和点击回执。默认只存草稿；只有你单独打开自动发布的平台才会直接发布。",
     body,
     className: "push-history-dialog",
     buttons: [{ id: "close", label: "关闭", focus: true }]

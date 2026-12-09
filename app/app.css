@@ -3957,6 +3957,39 @@ select.te-input {
   background: rgba(55, 53, 47, 0.06);
   color: var(--ink);
 }
+/* 单卡「检测 / 重新检测」：和右边 ↗ 同一套尺寸与显隐，平时压暗、悬停卡片才亮起来 */
+.account-recheck {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  opacity: 0.55;
+  cursor: pointer;
+  transition: background 0.14s var(--ease), color 0.14s var(--ease), opacity 0.14s var(--ease);
+}
+.account-recheck svg {
+  width: 13px;
+  height: 13px;
+}
+.account-card:hover .account-recheck {
+  opacity: 1;
+}
+.account-recheck:hover:not(:disabled) {
+  background: var(--tint-2);
+  color: var(--ink);
+}
+.account-recheck:disabled,
+.account-card:hover .account-recheck:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
 
 /* ------------------------------------------------------------------ */
 /* 设置页：清理                                                        */

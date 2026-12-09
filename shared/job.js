@@ -8,7 +8,8 @@ export const STAGE_LABEL = {
   image: "图片",
   topic: "话题",
   writing: "写入正文",
-  save: "保存草稿"
+  save: "保存草稿",
+  publish: "发布"
 };
 
 export function labelFor(info) {
@@ -28,6 +29,8 @@ export function labelFor(info) {
       return "写入正文";
     case "save":
       return "保存草稿";
+    case "publish":
+      return "发布";
     default:
       return info.text || "处理中";
   }
@@ -56,6 +59,8 @@ export function fractionFor(info) {
       return 0.9;
     case "save":
       return 0.96;
+    case "publish":
+      return 0.98;
     default:
       return 0.1;
   }
@@ -211,8 +216,11 @@ const BADGE = {
 export function summarizeJob(job, opts = {}) {
   const only = opts && Array.isArray(opts.ids) ? opts.ids : null;
   const all = (job && Array.isArray(job.platforms) ? job.platforms : []).filter((p) => p && (!only || only.includes(p.id)));
-  const ids = { done: [], waiting: [], error: [], stopped: [], pending: [], running: [] };
-  all.forEach((p) => ids[platformOutcome(p)].push(p.id));
+  const ids = { done: [], waiting: [], error: [], stopped: [], pending: [], running: [], published: [] };
+  all.forEach((p) => {
+    ids[platformOutcome(p)].push(p.id);
+    if (p.status === "done" && p.published) ids.published.push(p.id);
+  });
   const counts = {
     done: ids.done.length,
     waiting: ids.waiting.length,
@@ -220,6 +228,7 @@ export function summarizeJob(job, opts = {}) {
     stopped: ids.stopped.length,
     pending: ids.pending.length,
     running: ids.running.length,
+    published: ids.published.length,
     total: all.length
   };
   const status = job && job.status;
@@ -286,7 +295,11 @@ export function summarizeJob(job, opts = {}) {
   if (counts.pending) parts.push(`未开始 ${counts.pending} 个`);
   let long;
   if (tone === "ok") {
-    long = counts.done ? `推送完成：${counts.done} 个平台都已填入草稿` : "推送结束";
+    if (!counts.done) long = "推送结束";
+    else if (counts.published === counts.done) long = `推送完成：${counts.done} 个平台都已发布`;
+    else if (counts.published) {
+      long = `推送完成：${counts.done} 个平台，其中 ${counts.published} 个已发布，${counts.done - counts.published} 个已填入草稿`;
+    } else long = `推送完成：${counts.done} 个平台都已填入草稿`;
   } else {
     long = `${userStopped ? "已停止" : "推送结束"}：${parts.join("，") || "没有推任何平台"}`;
   }
@@ -341,6 +354,7 @@ export function receiptFields(res) {
     waiting: !!detail.waiting,
     // 停在哪一步："editor" = 内容已填进编辑页（博客园，算填好了）；null = 停在最终发布按钮前（IG / FB）
     waitingStage: detail.waitingStage === "editor" ? "editor" : null,
+    published: !!detail.published,
     adapterVersion: res && typeof res.adapterVersion === "number" ? res.adapterVersion : null,
     warning: detail.warning ? String(detail.warning).slice(0, 200) : null,
     // 适配器自己认出来「是被踢到登录页 / 卡在安全验证」：结果面板据此分组，
@@ -357,6 +371,9 @@ export function receiptText(p) {
   if (!p) return "";
   const clicked = Array.isArray(p.clicked) ? p.clicked : null;
   if (!clicked) return p.status === "done" ? "页面脚本为旧版，没有带回点击记录" : "";
+  if (p.published) {
+    return `已发布${clicked.length ? `（点了${clicked.map((t) => `「${t}」`).join("")}）` : ""}`;
+  }
   if (clicked.length) {
     const list = clicked.map((t) => `「${t}」`).join("");
     if (p.waiting) return `只点了${list}，停在发布前一步`;

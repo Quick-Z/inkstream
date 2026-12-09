@@ -475,12 +475,17 @@ export async function testAIConfig(config) {
   }
 }
 
+/** 所有 AI 写作提示共用：沿用原文语种，避免英文稿被翻成中文 */
+const KEEP_LANGUAGE_RULE =
+  "语言：沿用原文的语种和文字系统（英文就写英文、中文就写中文、日文就写日文），不要翻译，也不要混用不同语言。Keep the source language; do not translate.";
+
 /** 提升写作的系统提示：保意思、保事实，只改表达；结构留给原文 */
 export const IMPROVE_SYSTEM_PROMPT = [
-  "你是一位中文写作编辑。",
+  "你是一位写作编辑。",
   "请在不改变原意、事实、数字、专有名词和作者语气的前提下，改写用户给出的文字：",
   "更通顺、更清晰、更具体，删掉重复、空话和书面腔，让句子长短有变化。",
   "不要添加原文没有的信息，不要扩写成新的段落，不要改变段落顺序。",
+  KEEP_LANGUAGE_RULE,
   "只输出改写后的正文，不要解释，不要加引号，不要用 Markdown 代码块。",
   "如果原文已经足够好，可以原样返回。"
 ].join("\n");
@@ -488,19 +493,20 @@ export const IMPROVE_SYSTEM_PROMPT = [
 export function buildImproveMessages(text) {
   return [
     { role: "system", content: IMPROVE_SYSTEM_PROMPT },
-    { role: "user", content: `请改写下面这段文字：\n\n${text}` }
+    { role: "user", content: `请用原文的语言改写下面这段文字（不要翻译）：\n\n${text}` }
   ];
 }
 
 /** 续写的系统提示：顺着光标往下写，同时接住后文 */
 export const CONTINUE_SYSTEM_PROMPT = [
-  "你是一位中文写作助手。请在用户给出的【光标处】续写一段文字。",
+  "你是一位写作助手。请在用户给出的【光标处】续写一段文字。",
   "要求：",
   "- 顺着前文往下写；如果给了后文，续写的结尾要能自然接到后文开头。",
   "- 如果后文为空，就把这一段自然收束，不要写「总之」「综上所述」这类总结句。",
   "- 只输出续写的内容本身：不要重复前文，不要改写后文，不要解释，不要加引号，不要用 Markdown。",
-  "- 只写一段，不要换行、不要分段；长度跟着上下文走，大约 80–200 字。",
-  "- 保持原文的人称、语气、称呼和事实；不要编造原文没有的具体数据。"
+  "- 只写一段，不要换行、不要分段；长度跟着上下文走，大约 80–200 字（英文等语言按同等信息量）。",
+  "- 保持原文的人称、语气、称呼和事实；不要编造原文没有的具体数据。",
+  KEEP_LANGUAGE_RULE
 ].join("\n");
 
 export function buildContinueMessages({ before, after }) {
@@ -515,9 +521,10 @@ export function buildContinueMessages({ before, after }) {
 
 /** 短标题的系统提示：只发标题本身，不发正文 */
 export const SHORT_TITLE_SYSTEM_PROMPT = [
-  "你是一位中文新媒体编辑。",
+  "你是一位新媒体编辑。",
   "用户会给你一个标题和一个字数上限，请把它改短：保留原标题的核心信息和具体名词，",
   "去掉可有可无的修饰、铺陈和口号，不要换一个话题，不要用「震惊」「必看」这类夸张词。",
+  KEEP_LANGUAGE_RULE,
   "不要加书名号、引号或句末标点，不要解释。",
   "按用户要求的行数输出，一行一个标题。"
 ].join("\n");
@@ -530,8 +537,8 @@ export function buildShortTitleMessages(title, limit, count = 3, hint = "") {
       content:
         `原标题：${title}\n` +
         (hint ? `平台要求：${hint}\n` : "") +
-        `上限：${limit} 个字（标点也算一个字）。\n` +
-        `请给 ${count} 个不同角度的版本，每个都不超过 ${limit} 个字。\n` +
+        `上限：${limit} 个字符（汉字、字母、标点各算一个）。\n` +
+        `请给 ${count} 个不同角度的版本，每个都不超过 ${limit} 个字符。\n` +
         "只输出标题本身，一行一个；不要编号、不要引号、不要解释。"
     }
   ];
@@ -539,10 +546,11 @@ export function buildShortTitleMessages(title, limit, count = 3, hint = "") {
 
 /** 起标题的系统提示：只发正文节选（优化时再带原标题） */
 export const TITLE_SYSTEM_PROMPT = [
-  "你是一位中文编辑，擅长起标题。",
+  "你是一位编辑，擅长起标题。",
   "用户会给你一篇文章的正文节选，请根据内容拟标题：",
   "准确概括文章，不夸大、不做标题党；具体，优先保留正文里的关键名词、数字和结论；",
-  "长度一般在 8–28 个字，读起来顺口。",
+  "长度自然精炼：中文标题一般在 8–28 个字，英文等其他语言按同等信息量控制，不要过长。",
+  KEEP_LANGUAGE_RULE,
   "不要加书名号、引号、句末标点，也不要「标题：」这类前缀。",
   "只输出标题本身，一行一个，不要编号，不要解释。"
 ].join("\n");
@@ -550,9 +558,9 @@ export const TITLE_SYSTEM_PROMPT = [
 export function buildTitleMessages({ mode = "generate", title = "", content = "", count = 3, limit = null } = {}) {
   const base =
     mode === "optimize" && title
-      ? `原稿标题：${title}\n请在原稿基础上优化：保留原来的角度和关键信息，让表达更准确、更有吸引力，但不要夸大或改成标题党。`
-      : "请根据下面的正文起标题。";
-  const instruction = limit ? `${base}\n这次每个标题都不要超过 ${limit} 个字。` : base;
+      ? `原稿标题：${title}\n请在原稿基础上优化：保留原来的角度、关键信息和语言，让表达更准确、更有吸引力，但不要夸大或改成标题党。`
+      : "请根据下面的正文起标题（用正文的语言）。";
+  const instruction = limit ? `${base}\n这次每个标题都不要超过 ${limit} 个字符。` : base;
   return [
     { role: "system", content: TITLE_SYSTEM_PROMPT },
     {
@@ -570,7 +578,10 @@ export function cleanAIOutput(raw) {
     .replace(/^```[a-zA-Z0-9_-]*\s*\n?/, "")
     .replace(/\n?```$/, "")
     .trim();
-  text = text.replace(/^(改写后|优化后|润色后|修改后|提升后)(的?(版本|文本|内容|文字))?\s*[:：]\s*/i, "").trim();
+  text = text
+    .replace(/^(改写后|优化后|润色后|修改后|提升后)(的?(版本|文本|内容|文字))?\s*[:：]\s*/i, "")
+    .replace(/^(improved|rewritten|revised|optimized|polished)(\s+(version|text|copy))?\s*[:：]\s*/i, "")
+    .trim();
   if (text.length > 1) {
     const first = text[0];
     const last = text[text.length - 1];

@@ -390,6 +390,307 @@
     return { text: s.slice(0, max), cut: s.length - max };
   }
 
+  /* ---------------- 自动发布 ---------------- */
+
+  /**
+   * 每个平台的发布按钮和成功信号。只有在设置里单独打开了这个平台、
+   * 并且本次载荷 autoPublish === true 时才会走这里。
+   */
+  const PUBLISH_CONFIG = {
+    juejin: {
+      name: "稀土掘金",
+      editor: /\/editor\//,
+      primary: /^(发布|发布文章)$/,
+      confirm: /^(发布|发布文章|确认发布|确定发布)$/,
+      successText: /发布成功|已发布|审核中/
+    },
+    segmentfault: {
+      name: "思否",
+      editor: /\/write/,
+      primary: /^提交$/,
+      confirm: /^(提交|确定|确认|发布)$/,
+      successText: /提交成功|发布成功|已发布|审核中/
+    },
+    csdn: {
+      name: "CSDN",
+      editor: /editor\.csdn\.net/,
+      primary: /^(发布文章|发布)$/,
+      confirm: /^(发布文章|发布|确定|确认)$/,
+      successText: /发布成功|已发布|审核中/
+    },
+    cnblogs: {
+      name: "博客园",
+      editor: /i\.cnblogs\.com/,
+      primary: /^发布$/,
+      confirm: /^(发布|确定|确认)$/,
+      successText: /发布成功|已发布|审核中/
+    },
+    cto51: {
+      name: "51CTO",
+      editor: /blogger\/publish/,
+      primary: /^(发布|发布文章)$/,
+      confirm: /^(发布|发布文章|确定|确认)$/,
+      successText: /发布成功|已发布|审核中/
+    },
+    zhihu: {
+      name: "知乎",
+      editor: /zhuanlan\.zhihu\.com\/write/,
+      primary: /^发布$/,
+      confirm: /^(发布|确定|确认)$/,
+      successText: /发布成功|已发布|审核中/
+    },
+    toutiao: {
+      name: "头条号",
+      editor: /graphic\/publish/,
+      primary: /^(预览并发布|发布)$/,
+      confirm: /^(确认发布|发布|确定|确认)$/,
+      successText: /发布成功|已发布|审核中/,
+      secondary: /^(确认发布|发布)$/
+    },
+    smzdm: {
+      name: "什么值得买",
+      editor: /\/edit\//,
+      primary: /^(发布|发布文章)$/,
+      confirm: /^(发布|确定|确认)$/,
+      successText: /发布成功|已发布|审核中/
+    },
+    xhs_article: {
+      name: "小红书写长文",
+      editor: /publish\/publish/,
+      primary: /^发布$/,
+      confirm: /^(发布|确定|确认)$/,
+      successText: /发布成功|已发布|审核中/
+    },
+    xhs: {
+      name: "小红书",
+      editor: /publish\/publish/,
+      primary: /^发布$/,
+      confirm: /^(发布|确定|确认)$/,
+      successText: /发布成功|已发布|审核中/
+    },
+    instagram: {
+      name: "Instagram",
+      primary: /^(分享|Share)$/i,
+      confirm: /^(分享|Share)$/i,
+      dialogGone: true,
+      successText: /已分享|shared|post shared|发布成功/i
+    },
+    x: {
+      name: "X",
+      editor: /compose\/post/,
+      preferDialog: true,
+      selector: '[data-testid="tweetButtonInline"], [data-testid="tweetButton"]',
+      primary: /^(发帖|Post)$/i,
+      confirm: /^(发帖|Post)$/i,
+      successText: /已发送|已发布|your post was sent|posted|发布成功/i
+    },
+    facebook: {
+      name: "Facebook",
+      primary: /^(发布|Post)$/i,
+      confirm: /^(发布|Post)$/i,
+      dialogGone: true,
+      successText: /已发布|published|posted/i
+    },
+    reddit: {
+      name: "Reddit",
+      editor: /\/submit/,
+      host: "r-post-form-submit-button",
+      primary: /^(发帖|Post)$/i,
+      confirm: /^(发帖|Post)$/i,
+      successText: /帖子已发布|post submitted|published|已发布/i
+    }
+  };
+
+  function publishButtonText(el) {
+    return (el.innerText || el.value || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 40);
+  }
+
+  function visiblePublishDialogs() {
+    return deepAll(
+      document,
+      '[role="dialog"], faceplate-modal, rpl-modal, .modal, .ant-modal, .byte-modal, .el-dialog, .weui-desktop-dialog'
+    ).filter(isVisible);
+  }
+
+  function findPublishButton(re, { preferDialog = false, selector = "", host = "" } = {}) {
+    if (!re) return null;
+    const pool = [];
+    if (selector) pool.push(...deepAll(document, selector));
+    if (host) {
+      const box = document.querySelector(host);
+      if (box) pool.push(...deepAll(box, 'button, [role="button"], input[type="button"]'));
+    }
+    if (preferDialog) {
+      for (const dlg of visiblePublishDialogs().reverse()) {
+        pool.push(...deepAll(dlg, 'button, [role="button"], input[type="button"]'));
+      }
+    }
+    pool.push(...deepAll(document, 'button, [role="button"], input[type="button"]'));
+    return (
+      pool.find((el) => {
+        if (!isVisible(el) || el.disabled || el.getAttribute("aria-disabled") === "true") return false;
+        return re.test(publishButtonText(el));
+      }) || null
+    );
+  }
+
+  function findPublishConfirm(cfg) {
+    for (const dlg of visiblePublishDialogs().reverse()) {
+      const hit = deepAll(dlg, 'button, [role="button"], input[type="button"]').find(
+        (el) =>
+          isVisible(el) &&
+          !el.disabled &&
+          el.getAttribute("aria-disabled") !== "true" &&
+          cfg.confirm.test(publishButtonText(el))
+      );
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function publishClick(el, allow, note = "") {
+    if (!el) return { ok: false, label: "", error: "没找到要点的发布按钮" };
+    if (aborted) return { ok: false, label: "", error: abortError().message };
+    if (el.disabled || el.getAttribute("aria-disabled") === "true") {
+      return { ok: false, label: publishButtonText(el), error: "发布按钮还没启用，可能需要先补充分类、标签或封面" };
+    }
+    const label = buttonLabel(el);
+    if (!allow.test(label)) {
+      return { ok: false, label, error: `按钮文案“${label}”不在自动发布白名单里，墨川没有点它` };
+    }
+    clickLog.push(note ? `${label}（${note}）` : label);
+    LOG("点击", label, note || "");
+    el.click();
+    return { ok: true, label };
+  }
+
+  function publishPageError() {
+    const text = String((document.body && document.body.innerText) || "");
+    const hit = text.match(
+      /(已超出速率限制[^\n]{0,60}|请等待\s*\d+\s*分钟[^\n]{0,30}|rate limit[^\n]{0,60}|too many requests[^\n]{0,60}|请选择[^\n]{0,40}|必填[^\n]{0,40})/i
+    );
+    return hit ? hit[1].replace(/\s+/g, " ").trim() : "";
+  }
+
+  function publishSucceeded(cfg) {
+    if (cfg.successText && cfg.successText.test(String((document.body && document.body.innerText) || ""))) return true;
+    if (cfg.editor && !cfg.editor.test(location.pathname + location.search)) return true;
+    if (cfg.dialogGone) {
+      const stillThere = visiblePublishDialogs().some((dlg) =>
+        deepAll(dlg, 'button, [role="button"], input[type="button"]').some(
+          (el) => isVisible(el) && cfg.primary.test(publishButtonText(el))
+        )
+      );
+      if (!stillThere) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 在适配器把内容填好之后继续点发布。只在 autoPublish 为 true 时调用。
+   * 平台如果还要补分类 / 标签 / 封面，确认按钮通常是 disabled，这里不会硬点，
+   * 而是返回失败，让结果页提示用户手动完成。
+   */
+  async function publishAfterFill(platformId, report = sendProgress) {
+    const cfg = PUBLISH_CONFIG[platformId];
+    if (!cfg) return { ok: false, error: "这个平台还不支持自动发布" };
+    report({ stage: "publish" });
+
+    // 有些老平台用 window.confirm 做二次确认；只在点发布这一小段里自动确认，结束后恢复
+    const oldConfirm = window.confirm;
+    const oldAlert = window.alert;
+    window.confirm = () => true;
+    window.alert = () => {};
+    // 发布等待可能超过 service worker 的空闲回收时间：定时报一次进度，别让任务被标记成「已中断」
+    const keepAlive = setInterval(() => {
+      try {
+        report({ stage: "publish" });
+      } catch (e) {
+        /* ignore */
+      }
+    }, 6000);
+    try {
+      const primary = await waitFor(
+        () =>
+          findPublishButton(cfg.primary, {
+            preferDialog: !!(cfg.dialogGone || cfg.preferDialog),
+            selector: cfg.selector || "",
+            host: cfg.host || ""
+          }),
+        { timeout: 15000, interval: 300 }
+      );
+      if (!primary) {
+        return { ok: false, error: `没找到「${cfg.name}」的发布按钮；可能页面改版或还没登录` };
+      }
+
+      const first = publishClick(primary, cfg.primary, "自动发布");
+      if (!first.ok) return first;
+
+      const outcome = await waitFor(
+        () => {
+          if (publishSucceeded(cfg)) return "success";
+          const c = findPublishConfirm(cfg);
+          return c || null;
+        },
+        { timeout: 8000, interval: 300 }
+      ).catch(() => null);
+
+      let clickedConfirm = false;
+      if (outcome && outcome !== "success") {
+        const hit = publishClick(outcome, cfg.confirm, "确认发布");
+        if (!hit.ok) return hit;
+        clickedConfirm = true;
+      } else if (!outcome && cfg.secondary) {
+        // 头条这类：第一下是「预览并发布」，跳到预览页后再点一次「确认发布」
+        const second = findPublishButton(cfg.secondary, { selector: cfg.selector || "", host: cfg.host || "" });
+        if (second && second !== primary) {
+          const hit = publishClick(second, cfg.secondary, "确认发布");
+          if (!hit.ok) return hit;
+          clickedConfirm = true;
+        }
+      }
+
+      const ok = await waitFor(() => publishSucceeded(cfg), { timeout: 25000, interval: 400 });
+      if (!ok) {
+        const pageError = publishPageError();
+        return {
+          ok: false,
+          error:
+            (clickedConfirm || outcome
+              ? "点了发布，但没看到发布成功的提示；平台可能还在审核，或停在分类 / 标签 / 封面的发布设置里"
+              : "点了发布，但页面没有反应；可能按钮只是打开发布菜单，请到平台里手动完成") +
+            (pageError ? `。页面提示：${pageError}` : "")
+        };
+      }
+      return { ok: true, message: `已自动发布到${cfg.name}` };
+    } finally {
+      clearInterval(keepAlive);
+      window.confirm = oldConfirm;
+      window.alert = oldAlert;
+    }
+  }
+
+  /** 适配器填完后统一收口：开了自动发布就继续点发布，没开就按原逻辑返回 */
+  async function finishWithAutoPublish(platformId, res, payload, report) {
+    if (!res || !res.ok || !payload || payload.autoPublish !== true) return res;
+    if (!PUBLISH_CONFIG[platformId]) return res;
+    const pub = await publishAfterFill(platformId, report);
+    if (pub.ok) {
+      return {
+        ...res,
+        message: res.message ? `${res.message}；${pub.message}` : pub.message,
+        detail: { ...(res.detail || {}), published: true, saved: true, waiting: false, waitingStage: null }
+      };
+    }
+    return {
+      ...res,
+      ok: false,
+      error: `内容已填入，但自动发布没有完成：${pub.error}`,
+      detail: { ...(res.detail || {}), published: false, saved: true, autoPublishError: pub.error }
+    };
+  }
+
+
   /* ---------------- Reddit ---------------- */
 
   /** 从「test」「r/test」「https://www.reddit.com/r/test/」里取出社区名 */
@@ -1672,7 +1973,7 @@
       if (!titleOk || document.querySelector(TITLE_SEL)?.value !== wantTitle) {
         titleOk = await writeTitleInput(TITLE_SEL, wantTitle, { timeout: 4000 });
       }
-      return {
+      return await finishWithAutoPublish("juejin", {
         ok: true,
         message: `已填入掘金草稿：${payload.images.length} 张图片已上传；掘金会自动存草稿`,
         detail: {
@@ -1681,7 +1982,7 @@
           // 标题没写进去就直说，别让回执看着全绿、打开草稿才发现空着
           ...(titleOk ? {} : { warning: "标题没能填进去，保存前自己补一下" })
         }
-      };
+      }, payload, report);
     },
 
     /* 思否：CodeMirror 5 */
@@ -1764,7 +2065,7 @@
       cm.focus();
       const uploaded = payload.images.length - failed.length;
       const missingNames = failed.slice(0, 3).map((f) => f.image.filename).join("、");
-      return {
+      return await finishWithAutoPublish("segmentfault", {
         ok: true,
         message: `已填入思否草稿：${uploaded} 张图片已上传；思否会自动存草稿`,
         detail: {
@@ -1776,7 +2077,7 @@
               }
             : {})
         }
-      };
+      }, payload, report);
     },
 
     /* CSDN：cledit markdown 编辑器 */
@@ -1843,11 +2144,11 @@
           detail: { images: payload.images.length, saved: false, warning: saveInfo.warning || null }
         };
       }
-      return {
+      return await finishWithAutoPublish("csdn", {
         ok: true,
         message: `已填入 CSDN 草稿：${payload.images.length} 张图片已上传${saveInfo.clicked ? "，已点保存草稿" : ""}`,
         detail: { images: payload.images.length, saved: saveInfo.clicked, warning: saveInfo.warning || null }
-      };
+      }, payload, report);
     },
 
     /* 博客园「文章」：Markdown / Editor.md / TinyMCE / TextBox；填好停在编辑页，不点保存 */
@@ -1910,17 +2211,18 @@
 
       // 博客园不再自动点「存为草稿 / 发布」：填好标题、正文和图片后停在编辑页，由用户确认后自己提交。
       // waitingStage:"editor" 让结果面板把这一项算成「填好了」（绿色），和 IG / FB 的「停在发布前」（黄色）区分开。
-      const finish = (message) => ({
-        ok: true,
-        message,
-        detail: {
-          images: payload.images.length,
-          saved: false,
-          waiting: true,
-          waitingStage: "editor",
-          waitingLabel: "已填好内容"
-        }
-      });
+      const finish = (message) =>
+        finishWithAutoPublish("cnblogs", {
+          ok: true,
+          message,
+          detail: {
+            images: payload.images.length,
+            saved: false,
+            waiting: true,
+            waitingStage: "editor",
+            waitingLabel: "已填好内容"
+          }
+        }, payload, report);
 
       // 编辑器已出现，标题框一般也在了；再等几秒，避免只写正文不写标题
       const titleEl = await waitFor(
@@ -2191,15 +2493,15 @@
 
       // 平台会自动存草稿，等它把最后一次改动存上去
       await sleep(2000);
-      return {
+      return await finishWithAutoPublish("cto51", {
         ok: true,
         message: `已填入 51CTO 草稿：${sizeWords(charCount(payload.markdown))}、${payload.images.length} 张图片；51CTO 会自动存草稿`,
         detail: { images: payload.images.length, saved: true }
-      };
+      }, payload, report);
     },
 
     /* 知乎：Draft.js，段落之间需要空段落隔开 */
-    async zhihu(payload) {
+    async zhihu(payload, report = sendProgress) {
       const titleEl = document.querySelector("textarea[placeholder*='请输入标题'], textarea.Input, textarea");
       if (titleEl) {
         setNativeValue(titleEl, payload.title.slice(0, 100));
@@ -2216,11 +2518,11 @@
       );
       res.message = res.message + "；知乎会自动存草稿";
       res.detail.saved = true;
-      return res;
+      return await finishWithAutoPublish("zhihu", res, payload, report);
     },
 
     /* 头条号：ProseMirror */
-    async toutiao(payload) {
+    async toutiao(payload, report = sendProgress) {
       const titleEl = document.querySelector("textarea[placeholder*='请输入文章标题'], textarea");
       if (titleEl) {
         setNativeValue(titleEl, payload.title.slice(0, 30));
@@ -2237,11 +2539,11 @@
       );
       res.message = res.message + "；头条号会自动存草稿";
       res.detail.saved = true;
-      return res;
+      return await finishWithAutoPublish("toutiao", res, payload, report);
     },
 
     /* 什么值得买：ProseMirror */
-    async smzdm(payload) {
+    async smzdm(payload, report = sendProgress) {
       if (/\/tougao\/?$/.test(location.pathname)) {
         const know = findClickable(["我知道了", "知道了"]);
         if (know) {
@@ -2280,7 +2582,7 @@
         );
         res.message = res.message + "；什么值得买会自动存草稿";
         res.detail.saved = true;
-        return res;
+        return await finishWithAutoPublish("smzdm", res, payload, report);
       }
       return { ok: false, error: "不在什么值得买的投稿页面" };
     },
@@ -2523,7 +2825,7 @@
       report({ stage: "save" });
       await sleep(6000);
 
-      return {
+      return await finishWithAutoPublish("xhs", {
         ok: true,
         message:
           `已填入小红书图文：${images.length} 张图片${payload.title ? "、标题" : ""}${payload.body ? "、正文" : ""}` +
@@ -2531,7 +2833,7 @@
           (failedTopics.length ? `（${failedTopics.map((t) => "#" + t).join(" ")} 没匹配到话题，留作普通文字）` : "") +
           "；草稿已自动存进草稿箱",
         detail: { images: images.length, saved: true, topics: topicDone, failedTopics }
-      };
+      }, payload, report);
     },
 
     /* ------------------------------------------------------------------ */
@@ -2593,7 +2895,7 @@
       }
       if (!saved) await sleep(6000);
 
-      return {
+      return await finishWithAutoPublish("xhs_article", {
         ok: true,
         message:
           `已填入小红书写长文：${sizeWords(charCount(payload.markdown))}、${imgIdx} 张图片` +
@@ -2602,7 +2904,7 @@
         // 没点到「暂存离开」时靠编辑器自动保存
         autoSaved: !clickedSave,
         detail: { images: imgIdx, saved, failedImages }
-      };
+      }, payload, report);
     },
 
     /* ------------------------------------------------------------------ */
@@ -2676,15 +2978,15 @@
       }
 
       report({ stage: "save" });
-      return {
+      return await finishWithAutoPublish("instagram", {
         ok: true,
         message:
-          `Instagram 已填好 ${images.length} 张图${text ? "、配文" : ""}，停在「分享」前一步` +
+          `Instagram 已填好 ${images.length} 张图${text ? "、配文" : ""}` +
           (all.length > images.length ? `（一次最多 10 张，其余 ${all.length - images.length} 张没放）` : "") +
           (cut ? `（配文超 2200 字，截掉 ${cut} 字）` : "") +
-          "——网页版没有草稿箱，请确认后自己点分享",
+          "，停在「分享」前一步——网页版没有草稿箱，请确认后自己点分享",
         detail: { images: images.length, waiting: true, cut }
-      };
+      }, payload, report);
     },
 
     /* ------------------------------------------------------------------ */
@@ -2737,6 +3039,18 @@
         } else {
           failedImages.push(`全部 ${images.length} 张（没找到上传入口）`);
         }
+      }
+
+      if (payload.autoPublish === true) {
+        return await finishWithAutoPublish("x", {
+          ok: true,
+          message:
+            `已填入 X：文字${images.length ? ` + ${images.length} 张图` : ""}` +
+            (all.length > images.length ? `；X 一条最多 4 张图，其余 ${all.length - images.length} 张没放` : "") +
+            (cut ? `；原文超 280 字，截掉 ${cut} 字` : "") +
+            (failedImages.length ? `；${failedImages.join("、")} 没传上去` : ""),
+          detail: { images: images.length, saved: false, cut, failedImages }
+        }, payload, report);
       }
 
       // 保存草稿：点关闭 → 确认框里点「保存」
@@ -2909,6 +3223,16 @@
         }
       }
 
+      if (payload.autoPublish === true) {
+        return await finishWithAutoPublish("facebook", {
+          ok: true,
+          message:
+            `Facebook 已填好${text ? "文字" : ""}${images.length ? `${text ? " + " : ""}${images.length} 张图` : ""}` +
+            (failedImages.length ? `；${failedImages.join("、")} 没传上去` : ""),
+          detail: { images: images.length, saved: false, failedImages }
+        }, payload, report);
+      }
+
       // 存草稿。FB 的「存为草稿」不在编辑器里，而在点关闭之后的确认框上
       // （「将帖子存为草稿？… 存为草稿 / 删除草稿」）。当场没有「保存草稿」时才走这条路。
       // 注意：「删除草稿」= 丢弃，任何情况下都不点。
@@ -3057,6 +3381,17 @@
           typed += 1;
           report({ stage: "text", current: typed, total: parts.length });
         }
+      }
+
+      const skippedCount = (payload.images || []).length;
+      if (payload.autoPublish === true) {
+        return await finishWithAutoPublish("reddit", {
+          ok: true,
+          message:
+            `Reddit 已填好标题${parts.length ? "和正文" : ""}（r/${sub}）` +
+            (skippedCount ? `；${skippedCount} 张图没传上去——Reddit 草稿不保存图片，发布前在草稿里自己补图` : ""),
+          detail: { images: 0, saved: false, skippedImages: skippedCount, cut, titleCut, subreddit: sub }
+        }, payload, report);
       }
 
       report({ stage: "save" });

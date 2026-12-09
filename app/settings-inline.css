@@ -128,3 +128,21 @@
 .inline-switch.is-disabled input {
   cursor: default;
 }
+
+/* 设置页「自动发布」：红色警示条 + 复用上面的平台行 / 开关样式 */
+.auto-publish-warn {
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.auto-publish-note {
+  color: var(--danger-ink);
+}
+.option-badge.is-danger {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}

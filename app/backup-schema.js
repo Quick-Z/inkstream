@@ -15,6 +15,7 @@
 
 import { makeDraftTheme, DEFAULT_THEMES } from "./themes.js";
 import { JUEJIN_THEME_IDS } from "../shared/juejin-themes.js";
+import { AUTO_PUBLISH_KEY, AUTO_PUBLISH_PLATFORMS } from "../shared/auto-publish.js";
 import { TITLE_OVERRIDE_PREFIX, TEXT_OVERRIDE_PREFIX } from "./local-residue.js";
 
 export { TITLE_OVERRIDE_PREFIX, TEXT_OVERRIDE_PREFIX };
@@ -226,6 +227,17 @@ export const CS_RULES = {
       if (!isPlainObject(value)) return null;
       const out = {};
       for (const id of ["instagram", "xhs", "x", "facebook", "reddit"]) {
+        if (typeof value[id] === "boolean") out[id] = value[id];
+      }
+      return Object.keys(out).length ? out : null;
+    }
+  },
+  [AUTO_PUBLISH_KEY]: {
+    label: "自动发布开关",
+    validate(value) {
+      if (!isPlainObject(value)) return null;
+      const out = {};
+      for (const { id } of AUTO_PUBLISH_PLATFORMS) {
         if (typeof value[id] === "boolean") out[id] = value[id];
       }
       return Object.keys(out).length ? out : null;

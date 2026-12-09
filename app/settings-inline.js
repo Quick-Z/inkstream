@@ -108,12 +108,53 @@ export async function mountInlineButtons() {
   const list = document.getElementById("inline-platform-list");
   if (!list) return;
 
+  const toggleAllBtn = document.getElementById("btn-inline-toggle-all");
+
   let stored = {};
   try {
     const got = await chrome.storage.local.get(KEY);
     stored = got && got[KEY] && typeof got[KEY] === "object" ? got[KEY] : {};
   } catch (e) {
     stored = {};
+  }
+
+  const allOn = () => PLATFORMS.every((def) => !def.ready || stored[def.id] === true);
+
+  const syncToggleAll = () => {
+    if (!toggleAllBtn) return;
+    const on = allOn();
+    toggleAllBtn.textContent = on ? "全部关闭" : "全部开启";
+    toggleAllBtn.title = on ? "关闭所有平台的页面按钮" : "打开所有平台的页面按钮";
+  };
+
+  const saveAll = async (on) => {
+    const prev = stored;
+    const next = { ...stored };
+    PLATFORMS.forEach((def) => {
+      if (def.ready) next[def.id] = on;
+    });
+    stored = next;
+    try {
+      await chrome.storage.local.set({ [KEY]: stored });
+    } catch (e) {
+      stored = prev;
+      toast("设置没存上，再试一次");
+      return;
+    }
+    paint();
+    if (on) {
+      toast("已打开所有平台的页面按钮", { tone: "success" });
+      chrome.runtime.sendMessage({ type: "inkstream:inline-refresh" }).catch(() => {});
+    } else {
+      toast("已关闭所有平台的页面按钮");
+    }
+  };
+
+  if (toggleAllBtn) {
+    toggleAllBtn.addEventListener("click", () => {
+      // 没全开时一键开全，已经全开时一键关掉
+      saveAll(!allOn());
+    });
   }
 
   const paint = () => {
@@ -128,6 +169,7 @@ export async function mountInlineButtons() {
             toast("设置没存上，再试一次");
             return;
           }
+          syncToggleAll();
           if (on) {
             toast(`已打开 ${def.name} 页面按钮`, { tone: "success" });
             // 已经开着的 Instagram 标签页马上补上按钮，不用手动刷新
@@ -138,6 +180,7 @@ export async function mountInlineButtons() {
         })
       );
     });
+    syncToggleAll();
   };
 
   paint();

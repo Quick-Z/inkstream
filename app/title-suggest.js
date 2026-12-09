@@ -27,7 +27,7 @@ export function parseTitles(raw, { limit = null, max = MAX_CANDIDATES } = {}) {
     let text = line.trim();
     if (!text) continue;
     text = text.replace(/^[-*•·]\s*/, "").replace(/^\d+[.、)）]\s*/, "");
-    text = text.replace(/^(标题|版本\s*\d*)[:：]\s*/, "");
+    text = text.replace(/^(标题|题目|版本\s*\d*|title|option\s*\d*|version\s*\d*)\s*[:：]\s*/i, "");
     text = text.replace(/^[“”"'‘’《》「」]+/, "").replace(/[“”"'‘’《》「」]+$/, "").trim();
     if (!text) continue;
     if (limit != null && [...text].length > limit) continue;

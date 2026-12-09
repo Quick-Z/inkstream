@@ -5,7 +5,7 @@
  * 编辑器页面刷新、关掉再打开，任务都还在，进度也能接着看。
  */
 
-import { labelFor, fractionFor, receiptFields } from "./shared/job.js";
+import { labelFor, fractionFor, receiptFields, JOB_FRESH_MS } from "./shared/job.js";
 import { recordPushJob } from "./shared/push-history.js";
 import {
   collectUrl,
@@ -18,12 +18,15 @@ import { acquireMediaReferer, releaseMediaReferer, clearMediaReferer } from "./s
 import { makeZip } from "./shared/zip.js";
 import { isFromExtensionPage, isFromContentScript, armPageAdapter, safeNavigateUrl, clampWaitMs, cleanProgressInfo } from "./shared/msg-guard.js";
 import { checkForUpdate, paintActionBadge } from "./shared/update-check.js";
+import { loadAutoPublishMap, autoPublishOn } from "./shared/auto-publish.js";
 
 const JOB_KEY = "inkstream:job";
 const PAYLOAD_KEY = "inkstream:job-payload";
 const ALARM = "inkstream-job";
 // 加载式安装的扩展不会自动升级，只能自己每天问一次 GitHub 的版本号（结果缓存在 storage）
 const UPDATE_ALARM = "inkstream-update-check";
+// 推送结果角标到 isJobFresh 过期（30 分钟）时自己撤掉，不用等下一次检查更新
+const BADGE_ALARM = "inkstream-badge-expire";
 // 3：bridge ↔ 适配器改成带一次性密钥的通道（S1），和 content/bridge.js 的 PROTOCOL 一致
 const PROTOCOL = 3;
 
@@ -138,11 +141,28 @@ function noteJobState(j) {
     // 工具栏角标只由 paintActionBadge 画（P1-2）：推送结果优先，没结果时恢复更新红点。
     // 新任务开始时角标先清掉，让更新红点回来；结束时换成本次结果。
     paintActionBadge().catch(() => {});
-    if (j.status === "running") return;
+    if (j.status === "running") {
+      chrome.alarms.clear(BADGE_ALARM);
+      return;
+    }
     if (!j.finishedAt) return;
+    scheduleBadgeExpiry(j);
     recordPushJob(j).catch(() => {});
   } catch (e) {
     /* 角标 / 记录失败不影响推送 */
+  }
+}
+
+/**
+ * 结果角标只该挂到 isJobFresh 过期为止。没有新事件时角标不会自己重画，
+ * 这里排一个一次性闹钟，到点把 ✓ / ! 撤掉（有新版就换回更新红点）。
+ */
+function scheduleBadgeExpiry(j) {
+  try {
+    const leftMs = j.finishedAt + JOB_FRESH_MS - Date.now();
+    chrome.alarms.create(BADGE_ALARM, { delayInMinutes: Math.max(0.5, leftMs / 60000 + 0.5) });
+  } catch (e) {
+    /* alarm 排不上就等下一次 paintActionBadge */
   }
 }
 
@@ -367,6 +387,9 @@ async function runJob() {
       return;
     }
 
+    // 自动发布开关在任务开始时读一次：每个平台单独判断，关着就永远只存草稿
+    const autoPublishMap = await loadAutoPublishMap();
+
     while (live() && current.index < current.platforms.length) {
       const p = current.platforms[current.index];
       // 已经有结果的（含 U7 重试时带过来的 carried）直接跳过
@@ -402,6 +425,8 @@ async function runJob() {
       // 分平台变体（公众号外链改写、各平台短标题）：先合并再去掉 variants，内容脚本只看到普通 payload
       const per = { ...payload, ...((payload.variants && payload.variants[p.id]) || {}) };
       delete per.variants;
+      // 自动发布只由本机设置决定，不信任页面载荷里的同名字段
+      per.autoPublish = autoPublishOn(autoPublishMap, p.id);
 
       const ctl = createPushControl(current.id, p.id);
       activePush = ctl;
@@ -430,9 +455,11 @@ async function runJob() {
       // Instagram / Facebook 没有草稿箱，博客园改成停在编辑页，都别报「已填入草稿」误导人
       p.label =
         res && res.ok
-          ? res.detail && res.detail.waiting
-            ? res.detail.waitingLabel || "已填好待分享"
-            : "已填入草稿"
+          ? res.detail && res.detail.published
+            ? "已发布"
+            : res.detail && res.detail.waiting
+              ? res.detail.waitingLabel || "已填好待分享"
+              : "已填入草稿"
           : "失败";
       p.message = res && res.ok ? res.message || "" : (res && (res.error || res.message)) || "写入失败";
       if (res && res.aborted) p.aborted = true;
@@ -536,6 +563,10 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
   if (!platform) return { ok: false, error: "未知平台：" + platformId };
 
   const tab = await chrome.tabs.create({ url: platform.start, active: true });
+  // 自动发布要靠页面里的按钮走完最后一步：把窗口也带到前台，避免后台标签页被节流 / 按钮不响应
+  if (payload.autoPublish && tab.windowId != null) {
+    chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  }
   // R3：记下这个平台用的标签页，SW 重启后取消也能找到它
   if (ctl) {
     ctl.tabId = tab.id;
@@ -1547,6 +1578,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     return;
   }
   if (alarm.name === COLLECT_ALARM) checkCollectStale();
+  if (alarm.name === BADGE_ALARM) paintActionBadge().catch(() => {});
   if (alarm.name === UPDATE_ALARM) checkForUpdate({ force: true }).catch(() => {});
 });
 
