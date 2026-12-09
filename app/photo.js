@@ -18,6 +18,7 @@ import { exportPhotoZip } from "./export.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { createPushPanel } from "./push-panel.js";
 import { initTitleAI } from "./title-ai.js";
+import { initTitleClear } from "./title-clear.js";
 import { initTranslate } from "./translate.js";
 import { renderSourceBar, normalizeSource } from "./source-bar.js";
 import { ENTRY_ICONS, TRASH_ICON } from "./entries.js";
@@ -145,6 +146,7 @@ async function init() {
   [
     "title-input",
     "btn-title-ai",
+    "btn-title-clear",
     "body-input",
     "title-count",
     "body-count",
@@ -203,6 +205,7 @@ async function init() {
   restoreSelection();
   renderPlatformList();
   bindEvents();
+  initTitleClear({ button: els.btnTitleClear, input: els.titleInput });
   initTitleAI({
     button: els.btnTitleAi,
     input: els.titleInput,

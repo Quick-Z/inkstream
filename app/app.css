@@ -4259,7 +4259,8 @@ select.te-input {
   min-width: 0;
 }
 
-.title-ai-btn {
+.title-ai-btn,
+.title-clear-btn {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -4272,27 +4273,40 @@ select.te-input {
   background: transparent;
   color: var(--sub);
   cursor: pointer;
-  transition: color 0.15s var(--ease), background 0.15s var(--ease);
+  transition: color 0.15s var(--ease), background 0.15s var(--ease), opacity 0.15s var(--ease);
 }
-.doc-title-wrap .title-ai-btn {
+.doc-title-wrap .title-ai-btn,
+.doc-title-wrap .title-clear-btn {
   margin-right: 4px;
 }
-.title-input-wrap .title-ai-btn {
+.doc-title-wrap .title-clear-btn {
+  margin-right: 4px;
+}
+.title-input-wrap .title-ai-btn,
+.title-input-wrap .title-clear-btn {
   width: 32px;
   height: 32px;
 }
-.title-ai-btn svg {
+.title-ai-btn svg,
+.title-clear-btn svg {
   width: 15px;
   height: 15px;
 }
-.title-ai-btn:hover {
+.title-ai-btn:hover,
+.title-clear-btn:hover {
   color: var(--ink);
   background: var(--tint-2);
 }
-.title-ai-btn:focus-visible {
+.title-ai-btn:focus-visible,
+.title-clear-btn:focus-visible {
   outline: none;
   color: var(--ink);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+/* 标题空着时 × 淡出但仍占位：输入第一个字时输入框宽度不跳，也不会被读成「禁用」 */
+.title-clear-btn.is-empty {
+  opacity: 0;
+  pointer-events: none;
 }
 .title-ai-btn.is-busy {
   cursor: progress;

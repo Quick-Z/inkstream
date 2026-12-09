@@ -87,6 +87,7 @@ import { initBlockMenu, closeBlockMenu } from "./block-menu.js";
 // AI 写作：长文里选中文字 / 块菜单「技能 → 提升写作」，交互照 Notion 的 Improve writing
 import { initAIWriter, improveSelection, isAIPreviewActive, cancelAIPreview, AI_SPARK_ICON, continueAtCaret } from "./ai-writer.js";
 import { initTitleAI } from "./title-ai.js";
+import { initTitleClear } from "./title-clear.js";
 import { initTranslate } from "./translate.js";
 // P1-1 块选择态 / P1-3 浮条「转换成」下拉
 import {
@@ -162,6 +163,7 @@ async function init() {
   [
     "title-input",
     "btn-title-ai",
+    "btn-title-clear",
     "md-input",
     "wysiwyg",
     "mode-switch",
@@ -228,6 +230,7 @@ async function init() {
   renderThemeSwitch();
   renderPlatformList();
   bindEvents();
+  initTitleClear({ button: els.btnTitleClear, input: els.titleInput });
   initTitleAI({
     button: els.btnTitleAi,
     input: els.titleInput,
