@@ -423,7 +423,7 @@ async function openDetail(id, { scroll = true } = {}) {
       </p>
       <div class="detail-actions">
         <div class="detail-editor-group" role="group" aria-label="转成文稿">
-          <button class="btn primary" data-act="article" title="用这条素材新建一篇长文，在新标签页打开">${ENTRY_ICONS.long}转成长文</button>
+          <button class="btn" data-act="article" title="用这条素材新建一篇长文，在新标签页打开">${ENTRY_ICONS.long}转成长文</button>
           <button class="btn" data-act="photo" title="用这条素材新建一篇图文（最多 ${PHOTO_LIMIT} 张图），在新标签页打开">${ENTRY_ICONS.photo}转成图文</button>
         </div>
         ${hasMedia ? `<button class="btn" data-act="download" title="原图、原视频和正文打包成一个 zip">${ICON.download}${downloadLabel}</button>` : ""}

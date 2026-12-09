@@ -556,16 +556,6 @@
   .detail-actions .btn:active {
     background: var(--tint-3);
   }
-  .detail-actions .btn.primary {
-    background: var(--tint-2);
-    color: var(--ink);
-  }
-  .detail-actions .btn.primary:hover {
-    background: var(--tint-3);
-  }
-  .detail-actions .btn.primary:active {
-    background: var(--tint-3);
-  }
   /* 编辑器按钮组：深色下不铺底色，靠描边和分隔线成组 */
   .detail-actions .detail-editor-group {
     background: transparent;
@@ -573,7 +563,7 @@
   .detail-actions .detail-editor-group .btn {
     background: transparent;
     border-color: var(--hairline);
-    color: var(--sub);
+    color: var(--ink);
   }
   .detail-actions .detail-editor-group .btn:hover {
     background: var(--tint-2);
@@ -581,18 +571,6 @@
     color: var(--ink);
   }
   .detail-actions .detail-editor-group .btn:active {
-    background: var(--tint-3);
-  }
-  /* 默认那枚（转成长文）和浅色一样只压深字色，不铺底色，否则像分段控件的选中项（UI-87） */
-  .detail-actions .detail-editor-group .btn.primary {
-    background: transparent;
-    border-color: var(--hairline);
-    color: var(--ink);
-  }
-  .detail-actions .detail-editor-group .btn.primary:hover {
-    background: var(--tint-3);
-  }
-  .detail-actions .detail-editor-group .btn.primary:active {
     background: var(--tint-3);
   }
   .detail-actions .btn.btn-danger {

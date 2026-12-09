@@ -735,20 +735,6 @@ body.collect-body {
   background: rgba(55, 53, 47, 0.08);
   transform: none;
 }
-/* 主操作不再用整块深色，只留一层很浅的中性底 */
-.detail-actions .btn.primary {
-  background: rgba(55, 53, 47, 0.055);
-  border-color: transparent;
-  color: var(--ink);
-  box-shadow: none;
-}
-.detail-actions .btn.primary:hover {
-  background: rgba(55, 53, 47, 0.085);
-  color: var(--ink);
-}
-.detail-actions .btn.primary:active {
-  background: rgba(55, 53, 47, 0.11);
-}
 /* 两个编辑器是一组按钮：共用一圈描边、中间一条分隔线，各自都有自己的按钮面。
    不套浅色轨道 + 浮白块的写法——那会被读成「二选一」的分段选择器。 */
 .detail-actions .detail-editor-group {
@@ -758,13 +744,16 @@ body.collect-body {
   border-radius: 7px;
   background: transparent;
 }
+/* 两枚完全同款（字色、字重一致）：以前长文那枚挂 primary（600 + --ink），
+   图文那枚是 400 + --sub，看上去就像被禁用的灰按钮。 */
 .detail-actions .detail-editor-group .btn {
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--hairline);
   border-radius: 0;
   background: rgb(255, 255, 255);
-  color: var(--sub);
+  color: var(--ink);
+  font-weight: 600;
   box-shadow: none;
   transform: none;
 }
@@ -786,20 +775,6 @@ body.collect-body {
 .detail-actions .detail-editor-group .btn:active {
   background: rgba(55, 53, 47, 0.08);
   transform: none;
-}
-/* 默认那枚（长文）只把字色压深，按钮面与同伴一致：不留任何「选中」暗示 */
-.detail-actions .detail-editor-group .btn.primary {
-  background: rgb(255, 255, 255);
-  border-color: var(--hairline);
-  color: var(--ink);
-  box-shadow: none;
-}
-.detail-actions .detail-editor-group .btn.primary:hover {
-  background: rgba(55, 53, 47, 0.045);
-  color: var(--ink);
-}
-.detail-actions .detail-editor-group .btn.primary:active {
-  background: rgba(55, 53, 47, 0.08);
 }
 /* 分隔线已撤：按钮组自己有描边，再插一条竖线只会显得碎 */
 /* 只剩图标的按钮（删除）宽度和高度对齐同排文字按钮 */
