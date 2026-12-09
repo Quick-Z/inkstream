@@ -8,7 +8,7 @@
  * 不写任何东西回页面，不点关注、不点赞；只有 Instagram 多图会点「下一张」把图翻完。
  */
 (() => {
-  const VERSION = 7;
+  const VERSION = 9;
   // S5 / S6：版本号和 teardown 不再挂在 window 上（页面可写、可零成本识别），也不再替换全局 postMessage。
   // 改成私有探测事件：已有实例在捕获阶段回 { version, teardown } 并拦下事件。
   // 版本一样或更新就跳过；旧的先摘掉监听再装新的，老标签页不用刷新也能用上新采集器（后台按版本号补注入）。
@@ -390,6 +390,7 @@
     if (host.endsWith("instagram.com")) return "instagram";
     if (host === "x.com" || host.endsWith("twitter.com")) return "x";
     if (host.endsWith("facebook.com")) return "facebook";
+    if (host === "reddit.com" || host.endsWith(".reddit.com")) return "reddit";
     return "generic";
   }
 
@@ -405,6 +406,8 @@
         return collectX();
       case "facebook":
         return collectFacebook();
+      case "reddit":
+        return collectReddit(url);
       default:
         return collectGeneric();
     }
@@ -1008,6 +1011,238 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Reddit                                                              */
+  /* ------------------------------------------------------------------ */
+
+  /** Reddit 的 JSON 会把 &amp; 这类实体原样带回来（raw_json=1 也不保证），统一解一次 */
+  function decodeEntities(value) {
+    const s = String(value || "");
+    if (s.indexOf("&") < 0) return s;
+    const box = document.createElement("textarea");
+    box.innerHTML = s;
+    return box.value;
+  }
+
+  function redditExt(mime) {
+    const m = String(mime || "").toLowerCase();
+    if (m.includes("jpeg") || m.includes("jpg")) return "jpeg";
+    if (m.includes("png")) return "png";
+    if (m.includes("gif")) return "gif";
+    if (m.includes("webp")) return "webp";
+    return "";
+  }
+
+  function redditVideos(p) {
+    const media = p.media || p.secure_media || null;
+    const rv = media && media.reddit_video;
+    if (!rv) return [];
+    const url = decodeEntities(rv.fallback_url || "");
+    if (!/^https?:\/\//i.test(url)) return [];
+    const poster = decodeEntities(
+      (p.preview && p.preview.images && p.preview.images[0] && p.preview.images[0].source && p.preview.images[0].source.url) || ""
+    );
+    return [
+      {
+        url,
+        kind: "video",
+        poster,
+        // v.redd.it 的 fallback mp4 通常只有画面，声音在 DASH / HLS 里
+        note: rv.has_audio ? "Reddit 的直链 mp4 只有画面，带声音的版本要回原帖看" : ""
+      }
+    ];
+  }
+
+  function redditFromJsonPost(p) {
+    const title = decodeEntities(p.title || "").trim();
+    let text = decodeEntities(p.selftext || "").trim();
+    const images = [];
+    const seen = new Set();
+    const addImage = (raw, alt) => {
+      const url = decodeEntities(raw || "");
+      if (!/^https?:\/\//i.test(url) || seen.has(url)) return;
+      seen.add(url);
+      images.push({ url, alt: alt || "" });
+    };
+
+    const meta = p.media_metadata || {};
+    const items = (p.gallery_data && p.gallery_data.items) || [];
+    const videos = [];
+    if (p.is_gallery && items.length) {
+      // 轮播图：media_metadata 的 id 直接对应 i.redd.it 原图，按 gallery_data 的顺序取
+      for (const item of items) {
+        const mm = meta[item.media_id];
+        if (!mm || mm.status === "failed") continue;
+        const mime = String(mm.m || "");
+        if (mm.e === "AnimatedImage" || /^video\//i.test(mime)) {
+          const mp4 = decodeEntities((mm.s && mm.s.mp4) || "");
+          if (mp4) {
+            videos.push({
+              url: mp4,
+              kind: "video",
+              poster: decodeEntities((mm.p && mm.p[0] && mm.p[0].u) || ""),
+              note: "轮播里的视频只拿到 Reddit 的 mp4 直链，声音可能要回原帖看"
+            });
+          }
+          continue;
+        }
+        let url = "";
+        if (mm.s && mm.s.gif) url = mm.s.gif;
+        else {
+          const ext = redditExt(mime);
+          if (ext) url = `https://i.redd.it/${item.media_id}.${ext}`;
+        }
+        if (!url && mm.s && mm.s.u) url = mm.s.u;
+        addImage(url, "");
+      }
+    } else {
+      const direct = decodeEntities(p.url || "");
+      if (!p.is_self && /^https?:\/\/i\.redd\.it\//i.test(direct)) addImage(direct, "");
+    }
+
+    videos.push(...redditVideos(p));
+
+    // 外链帖 / 视频帖：把目标链接补进正文，别只剩一个标题
+    if (!p.is_self) {
+      const link = decodeEntities(p.url_overridden_by_dest || p.url || "");
+      const isMedia = images.some((img) => img.url === link) || videos.some((v) => v.url === link);
+      if (
+        /^https?:\/\//i.test(link) &&
+        !/\/comments\//i.test(link) &&
+        !/^https?:\/\/(v\.redd\.it|www\.reddit\.com\/gallery|reddit\.com\/gallery)/i.test(link) &&
+        !isMedia &&
+        !text.includes(link)
+      ) {
+        text = [text, link].filter(Boolean).join("\n\n");
+      }
+    }
+
+    const mdParts = [text];
+    if (images.length) mdParts.push(images.map((img) => `![](${img.url})`).join("\n\n"));
+    const markdown = cleanMarkdown(mdParts.filter(Boolean).join("\n\n"));
+
+    return {
+      kind: videos.length ? "video" : images.length > 1 ? "gallery" : "post",
+      title: title || text.split("\n")[0].slice(0, 120) || "未命名采集",
+      author: p.author || "",
+      authorUrl: p.author && p.author !== "[deleted]" ? `https://www.reddit.com/user/${p.author}/` : "",
+      publishedAt: p.created_utc ? new Date(p.created_utc * 1000).toISOString() : "",
+      canonicalUrl: p.permalink
+        ? /^https?:/i.test(p.permalink)
+          ? p.permalink
+          : `https://www.reddit.com${p.permalink}`
+        : "",
+      text,
+      markdown,
+      videos,
+      extras: { subreddit: p.subreddit || "", score: p.score, comments: p.num_comments },
+      loggedOut: false
+    };
+  }
+
+  /** 页面同源读 /comments/<id>.json：正文、轮播图、视频直链都在里面，比读 DOM 稳 */
+  async function redditJson(url) {
+    let path = "";
+    try {
+      path = new URL(url || location.href).pathname;
+    } catch (e) {
+      path = location.pathname;
+    }
+    const m = path.match(/\/comments\/([a-z0-9]+)/i) || location.pathname.match(/\/comments\/([a-z0-9]+)/i);
+    if (!m) return null;
+    try {
+      const res = await fetch(`${location.origin}/comments/${m[1]}.json?raw_json=1&limit=1`, {
+        credentials: "include"
+      });
+      if (!res.ok) return null;
+      const j = await res.json();
+      const p = j && j[0] && j[0].data && j[0].data.children && j[0].data.children[0] && j[0].data.children[0].data;
+      return p && p.title ? redditFromJsonPost(p) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** 接口读不到时的兜底：只读 shreddit-post 上的属性和正文，顺手剥掉沉浸式翻译插进去的节点 */
+  function redditDom() {
+    const post = document.querySelector("shreddit-post");
+    const title = post ? decodeEntities(post.getAttribute("post-title") || "") : meta("og:title");
+    let markdown = "";
+    let text = "";
+    if (post) {
+      const box = post.querySelector('[slot="text-body"] .md, .md[property="schema:articleBody"]');
+      if (box) {
+        const clone = box.cloneNode(true);
+        clone
+          .querySelectorAll(
+            "font.notranslate, .immersive-translate-target-wrapper, [data-immersive-translate-translation-element-mark]"
+          )
+          .forEach((node) => node.remove());
+        markdown = cleanMarkdown(blockMd(clone));
+        text = textFromMarkdown(markdown);
+      }
+    }
+
+    const images = [];
+    const addImage = (raw) => {
+      const url = abs(decodeEntities(raw || ""));
+      if (!url || !/redd\.it/i.test(hostOf(url)) || images.some((img) => img.url === url)) return;
+      images.push({ url, alt: "" });
+    };
+    if (post) {
+      const type = post.getAttribute("post-type") || "";
+      const content = post.getAttribute("content-href") || "";
+      if (type === "image" || type === "gallery" || type === "multi_media") addImage(content);
+      post.querySelectorAll('[slot="post-media-container"] img').forEach((img) => {
+        addImage(img.currentSrc || img.getAttribute("src"));
+      });
+    }
+
+    const videos = [];
+    if (post) {
+      const v = post.querySelector('[slot="post-media-container"] video');
+      const src = v ? decodeEntities(v.getAttribute("src") || "") : "";
+      if (/^https?:\/\//i.test(src) && /\.mp4(\?|$)/i.test(src)) {
+        videos.push({
+          url: src,
+          kind: "video",
+          poster: v ? abs(decodeEntities(v.getAttribute("poster") || "")) : "",
+          note: "页面里只拿到了 mp4 直链，声音可能在原帖里"
+        });
+      }
+    }
+
+    const body = text || textFromMarkdown(markdown);
+    const md = cleanMarkdown(
+      [body, images.map((img) => `![](${img.url})`).join("\n\n")].filter(Boolean).join("\n\n")
+    );
+    return {
+      kind: videos.length ? "video" : images.length > 1 ? "gallery" : "post",
+      title: title || (md.split("\n")[0] || "").slice(0, 120) || "未命名采集",
+      author: post ? post.getAttribute("author") || "" : "",
+      authorUrl:
+        post && post.getAttribute("author") && post.getAttribute("author") !== "[deleted]"
+          ? `https://www.reddit.com/user/${post.getAttribute("author")}/`
+          : "",
+      publishedAt: post ? post.getAttribute("created-timestamp") || "" : meta("article:published_time") || "",
+      text: body,
+      markdown: md,
+      videos,
+      loggedOut: !post
+    };
+  }
+
+  async function collectReddit(url) {
+    // Reddit 的帖子数据在同源 JSON 里：不管当前标签页是帖子页、首页还是社区页，
+    // 只要还在 reddit.com 上，就能直接读目标帖子的 JSON，不用为采集再开一个页面。
+    const json = await redditJson(url || location.href);
+    if (json) return json;
+    await waitFor(() => document.querySelector("shreddit-post") || meta("og:description"), 12000);
+    const dom = redditDom();
+    if (dom.markdown || dom.title) return dom;
+    return { ...dom, loggedOut: true };
+  }
+
+  /* ------------------------------------------------------------------ */
   /* 通用网页                                                            */
   /* ------------------------------------------------------------------ */
 
@@ -1081,7 +1316,7 @@
       platform,
       kind: data.kind || "article",
       url: url.split("#")[0],
-      canonicalUrl: abs(meta("og:url")) || url.split("#")[0],
+      canonicalUrl: abs(data.canonicalUrl) || abs(meta("og:url")) || url.split("#")[0],
       title: String(data.title || "").trim() || text.slice(0, 40) || "未命名采集",
       author: String(data.author || "").trim(),
       authorUrl: data.authorUrl || "",

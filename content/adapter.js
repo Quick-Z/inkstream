@@ -15,7 +15,7 @@
   // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
   const SRC_BRIDGE = "inkstream-run";
   const SRC_PAGE = "inkstream-result";
-  const ADAPTER_VERSION = 31;
+  const ADAPTER_VERSION = 32;
   const PROBE_EVENT = "inkstream:adapter-probe";
   const ARM_EVENT = "inkstream:adapter-arm";
 
@@ -165,6 +165,24 @@
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
     return r.width > 1 && r.height > 1 && s.visibility !== "hidden" && s.display !== "none";
+  }
+
+  /** Reddit 把标题框 / 保存按钮放进自定义元素的 shadow root，普通 querySelector 看不到 */
+  function deepAll(root, selector, out = []) {
+    if (!root || !root.querySelectorAll) return out;
+    try {
+      root.querySelectorAll(selector).forEach((el) => out.push(el));
+    } catch (e) {
+      /* 选择器不合法就算了 */
+    }
+    try {
+      root.querySelectorAll("*").forEach((el) => {
+        if (el.shadowRoot) deepAll(el.shadowRoot, selector, out);
+      });
+    } catch (e) {
+      /* 页面太大 / 被改写：能拿到多少算多少 */
+    }
+    return out;
   }
 
   function htmlToText(html) {
@@ -356,7 +374,7 @@
     el.dispatchEvent(ev);
   }
 
-  /* ---------------- 海外三站共用的小工具 ---------------- */
+  /* ---------------- 海外四站共用的小工具 ---------------- */
 
   /** 标题 + 正文拼成一条帖子的文字（IG / X / FB 没有单独的标题字段） */
   function composeText(payload) {
@@ -370,6 +388,63 @@
     const s = String(text || "");
     if (s.length <= max) return { text: s, cut: 0 };
     return { text: s.slice(0, max), cut: s.length - max };
+  }
+
+  /* ---------------- Reddit ---------------- */
+
+  /** 从「test」「r/test」「https://www.reddit.com/r/test/」里取出社区名 */
+  function redditSubreddit(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    const hit =
+      s.match(/\/r\/([A-Za-z0-9_]{2,21})/i) ||
+      s.match(/^r\/([A-Za-z0-9_]{2,21})$/i) ||
+      s.match(/^([A-Za-z0-9_]{2,21})$/);
+    return hit ? hit[1] : "";
+  }
+
+  /**
+   * Reddit 正文：长文用 segments（保留 HTML 排版），图文用 body。
+   * 图片段整段跳过（草稿不保存图片），正文超 40000 字的尾部截掉。
+   */
+  function redditBodyParts(payload) {
+    const LIMIT = 40000;
+    const parts = [];
+    let used = 0;
+    let cut = 0;
+    const segs = Array.isArray(payload.segments) ? payload.segments : [];
+    if (segs.length) {
+      for (const seg of segs) {
+        if (!seg || seg.type !== "html") continue;
+        const text = String(seg.text || htmlToText(seg.html || "")).trim();
+        if (!text) continue;
+        const remain = LIMIT - used;
+        if (remain <= 0) {
+          cut += [...text].length;
+          continue;
+        }
+        if (text.length > remain) {
+          const kept = [...text].slice(0, remain).join("");
+          parts.push({ html: textToHtml(kept), text: kept });
+          cut += [...text].length - [...kept].length;
+          used = LIMIT;
+        } else {
+          parts.push({ html: seg.html || textToHtml(text), text });
+          used += [...text].length;
+        }
+      }
+      return { parts, cut };
+    }
+    let raw = String(payload.body || "").trim();
+    if (!raw && payload.markdown) {
+      // 长文正常都会带 segments；万一只拿到 Markdown，至少把图片占位行去掉
+      raw = String(payload.markdown)
+        .replace(/!\[[^\]]*\]\(inkstream-img:[^)]*\)\n?/g, "")
+        .trim();
+    }
+    const clipped = clipText(raw, LIMIT);
+    if (clipped.text) parts.push({ html: textToHtml(clipped.text), text: clipped.text });
+    return { parts, cut: clipped.cut };
   }
 
   /**
@@ -2882,6 +2957,207 @@
           (saved ? "，已存进草稿（首页「创建帖子」框里能继续编辑）" : "，停在「发布」前一步，请确认后自己发"),
         detail: { images: images.length, saved, failedImages, waiting: !saved, warning }
       };
+    },
+
+    /* ------------------------------------------------------------------ */
+    /* 图文：Reddit                                                         */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Reddit 的发帖页必须先选社区（subreddit），标题上限 300 字，正文上限 40000 字。
+     * 草稿能存文字，但不保存图片和视频（平台自己的确认框写着「草稿不保存图像和视频」），
+     * 所以这里只填标题和正文，图片不上传，回执里明确告诉用户发布前自己补图。
+     */
+    async reddit(payload, report = sendProgress) {
+      const sub = redditSubreddit(payload.subreddit);
+      if (!sub) {
+        return {
+          ok: false,
+          error: "Reddit 要先选一个社区：在推送面板的 Reddit 一栏填 subreddit 名（例如 test），再推一次"
+        };
+      }
+
+      const blockedText = () => String((document.body && document.body.innerText) || "");
+      if (/blocked by network security|network policy/i.test(blockedText())) {
+        return {
+          ok: false,
+          error: "Reddit 把这次访问拦下了（网络 / IP 风控）。先在这个浏览器里打开 reddit.com 确认能正常浏览，再推一次"
+        };
+      }
+
+      // 直接打开 /r/<sub>/submit/ 比操作「选择社区」弹窗稳：社区已选好，保存按钮才会亮
+      const onSub = (() => {
+        const m = location.pathname.match(/^\/r\/([^/]+)\/submit\/?$/i);
+        return m ? m[1] : "";
+      })();
+      if (onSub.toLowerCase() !== sub.toLowerCase()) {
+        report({ stage: "open" });
+        return { navigate: `https://www.reddit.com/r/${encodeURIComponent(sub)}/submit/` };
+      }
+
+      const titleField = () => {
+        const host = document.querySelector("post-composer-title");
+        if (host) {
+          const root = host.shadowRoot || host;
+          const hit = root.querySelector('textarea[name="title"], textarea');
+          if (hit) return hit;
+        }
+        return deepAll(document, 'textarea[name="title"]').find((el) => isVisible(el)) || null;
+      };
+      const titleEl = await waitFor(() => {
+        const el = titleField();
+        return el && isVisible(el) ? el : null;
+      }, { timeout: 30000, interval: 500 });
+      if (!titleEl) {
+        return {
+          ok: false,
+          error: `没找到 Reddit 的发帖标题栏：r/${sub} 可能不存在、不允许发帖，或者这个浏览器里没登录 Reddit`
+        };
+      }
+
+      const titleRaw = String(payload.title || "").trim();
+      if (!titleRaw) return { ok: false, error: "Reddit 需要标题才能存草稿" };
+      const titleChars = [...titleRaw];
+      const title = titleChars.slice(0, 300).join("");
+      const titleCut = Math.max(0, titleChars.length - 300);
+
+      report({ stage: "title" });
+      setNativeValue(titleEl, title);
+      await waitFor(() => titleField() && titleField().value === title, { timeout: 5000, interval: 200 }).catch(() => null);
+
+      const bodyEl = () =>
+        [...document.querySelectorAll('[contenteditable="true"][data-lexical-editor="true"], [contenteditable="true"][role="textbox"]')].find(
+          (el) => isVisible(el) && !el.closest("post-composer-title")
+        );
+      const body = await waitFor(() => bodyEl() || null, { timeout: 15000, interval: 400 });
+      if (!body) return { ok: false, error: "没找到 Reddit 的正文编辑区，页面可能改版了" };
+
+      const { parts, cut } = redditBodyParts(payload);
+      let typed = 0;
+      if (parts.length) {
+        report({ stage: "text", current: 0, total: parts.length });
+        for (const part of parts) {
+          checkAborted();
+          const live = bodyEl() || body;
+          const marker = squashText(part.text).slice(0, 12);
+          const before = marker ? squashText(live.innerText).split(marker).length - 1 : 0;
+          live.focus({ preventScroll: true });
+          caretToEnd(live);
+          await sleep(120);
+          await pasteInto(live, { html: part.html, text: part.text });
+          await sleep(500);
+          const after = marker ? squashText(live.innerText).split(marker).length - 1 : 0;
+          // HTML 粘贴没被接住：退回在光标处直接输入纯文字，别清空已经写好的段落
+          if (marker && after <= before) {
+            live.focus({ preventScroll: true });
+            caretToEnd(live);
+            document.execCommand("insertText", false, part.text);
+            await sleep(300);
+          }
+          typed += 1;
+          report({ stage: "text", current: typed, total: parts.length });
+        }
+      }
+
+      report({ stage: "save" });
+      const saveButton = () =>
+        deepAll(document, "button").find(
+          (b) => isVisible(b) && /^(保存草稿|save draft)$/i.test((b.innerText || "").trim())
+        );
+      const saveBtn = await waitFor(
+        () => {
+          const b = saveButton();
+          return b && !b.disabled ? b : null;
+        },
+        { timeout: 20000, interval: 400 }
+      );
+      if (!saveBtn) {
+        return {
+          ok: false,
+          error: "标题和正文已填好，但「保存草稿」一直没亮起来，没能存进草稿箱。请检查这个社区是否允许发帖，或手动点一次保存草稿"
+        };
+      }
+
+      const hit = safeClick(saveBtn, { allow: /^(保存草稿|save draft)$/i });
+      if (!hit.ok) {
+        return {
+          ok: false,
+          error: `内容已填入 r/${sub}，但没有点成保存：${hit.error}`,
+          detail: { images: 0, saved: false, typing: true }
+        };
+      }
+
+      // 正文里如果带了图片 / 视频，Reddit 会先弹「草稿不保存图像和视频？是，保存 / 取消」
+      // 这里只认「是，保存 / Save」，取消和删除一律不点。
+      const confirmButton = () => {
+        const inDialog = deepAll(document, '[role="dialog"], faceplate-modal, rpl-modal');
+        for (let i = inDialog.length - 1; i >= 0; i -= 1) {
+          const box = inDialog[i];
+          if (!isVisible(box)) continue;
+          const hit = deepAll(box, 'button, [role="button"]').find(
+            (b) => isVisible(b) && /^(是，保存|是，save)$/i.test((b.innerText || "").trim())
+          );
+          if (hit) return hit;
+        }
+        // 兜底只认「是，保存」这种确认文案，避免误点页面上其它「保存」
+        return deepAll(document, 'button, [role="button"]').find(
+          (b) => isVisible(b) && /^(是，保存|是，save)$/i.test((b.innerText || "").trim())
+        );
+      };
+      const savedNow = () =>
+        deepAll(document, "button").some(
+          (b) => isVisible(b) && /^(更新草稿|update draft)$/i.test((b.innerText || "").trim())
+        ) || /草稿已保存|draft saved/i.test(blockedText());
+
+      const outcome = await waitFor(
+        () => {
+          if (savedNow()) return "saved";
+          const c = confirmButton();
+          return c ? c : null;
+        },
+        { timeout: 8000, interval: 300 }
+      ).catch(() => null);
+      if (outcome && outcome !== "saved") {
+        const ok = safeClick(outcome, { allow: /^(是，保存|保存|是，save|save)$/i });
+        if (!ok.ok) {
+          return {
+            ok: false,
+            error: `内容已填入 r/${sub}，但平台的「保存草稿？」确认框没点成：${ok.error}`,
+            detail: { images: 0, saved: false }
+          };
+        }
+      }
+
+      // 只认「更新草稿」按钮或平台自己的「草稿已保存」提示：地址栏出现 ?draft= 是前端先跳的，
+      // 这时保存请求可能还没落库，提前报成功会让用户关掉标签页，草稿就没了。
+      const saved = outcome === "saved" || (await waitFor(savedNow, { timeout: 30000, interval: 500 }));
+      if (!saved) {
+        return {
+          ok: false,
+          error: `内容已填入 r/${sub}，但等了 30 秒没确认到草稿保存成功。去 Reddit 的「草稿」列表看一眼，确认没存上再重推`
+        };
+      }
+
+      const skipped = (payload.images || []).length;
+      const textChars = parts.reduce((n, p) => n + charCount(p.text), 0);
+      const notes = [
+        `已存进 Reddit 草稿（r/${sub}）：标题${textChars ? `、正文约 ${sizeWords(textChars)}` : ""}`,
+        skipped ? `${skipped} 张图没传上去——Reddit 草稿不保存图片，发布前在草稿里自己补图` : "",
+        titleCut ? `标题超过 300 字，截掉 ${titleCut} 字` : "",
+        cut ? `正文超过 40000 字，截掉 ${cut} 字` : ""
+      ].filter(Boolean);
+      return {
+        ok: true,
+        message: notes.join("；") + "。最后一步「发帖」留给你自己点",
+        detail: {
+          images: 0,
+          saved: true,
+          skippedImages: skipped,
+          cut,
+          titleCut,
+          subreddit: sub
+        }
+      };
     }
   };
 
@@ -2942,7 +3218,8 @@
     smzdm: "什么值得买",
     instagram: "Instagram",
     x: "X",
-    facebook: "Facebook"
+    facebook: "Facebook",
+    reddit: "Reddit"
   };
 
   function loginWallError(platformId, kind) {

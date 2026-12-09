@@ -5,7 +5,7 @@
  *   - 「取自适配器」= content/adapter.js 里填标题时的 slice 值（2026-11 逐个核对）；
  *     适配器的 slice 保留作兜底，这里只负责在推送前提醒和让用户填短标题。
  *   - 「2026-11 实测」= 在平台编辑器里实际试过。
- * null = 没有标题栏或不限（Instagram / X / Facebook 的标题会并进正文第一行）。
+ * null = 没有标题栏或不限（Instagram / X / Facebook 的标题会并进正文第一行；Reddit 有独立的标题栏）。
  *
  * 平台改了上限时，这里和 adapter.js 对应的 slice 一起改。
  */
@@ -30,7 +30,8 @@ export const TITLE_LIMITS = {
   xhs: 20, // 取自适配器 slice(0, 20)，与平台图文标题上限一致
   instagram: null, // 没有标题栏
   x: null, // 没有标题栏
-  facebook: null // 没有标题栏
+  facebook: null, // 没有标题栏
+  reddit: 300 // 2026-12 实测：标题框 maxlength=300
 };
 
 /** 没有标题栏的平台：标题会并进正文第一行 */
@@ -39,7 +40,8 @@ export const NO_TITLE_FIELD = new Set(["instagram", "x", "facebook"]);
 /** 每个上限的出处，界面上 hover 时可以显示 */
 export const TITLE_LIMIT_SOURCE = {
   xhs_article: "2026-11 实测",
-  wechat_photo: "2026-12 实测"
+  wechat_photo: "2026-12 实测",
+  reddit: "2026-12 实测"
 };
 
 /** 平台标题上限；查不到或不限时返回 null */

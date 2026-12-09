@@ -81,7 +81,8 @@ const PLATFORMS = [
   { id: "xhs", name: "小红书", desc: "图文笔记，填好后自动存进草稿箱" },
   { id: "instagram", name: "Instagram", desc: "填好图片和配文，停在分享前（网页版没有草稿箱）" },
   { id: "x", name: "X", desc: "标题和正文 + 最多 4 张图，存进 Unsent posts 草稿" },
-  { id: "facebook", name: "Facebook", desc: "填好正文和图片，能存草稿就存，否则停在发布前" }
+  { id: "facebook", name: "Facebook", desc: "填好正文和图片，能存草稿就存，否则停在发布前" },
+  { id: "reddit", name: "Reddit", desc: "填好标题和正文，存进 Reddit 草稿（草稿不保存图片）" }
 ];
 
 const PLATFORM_TINT = {
@@ -89,7 +90,8 @@ const PLATFORM_TINT = {
   xhs: { bg: "rgba(255, 36, 66, 0.12)", ink: "#b3112c", text: "红" },
   instagram: { bg: "rgba(225, 48, 108, 0.12)", ink: "#a82a58", text: "IG" },
   x: { bg: "rgba(15, 20, 25, 0.08)", ink: "#0f1419", text: "X" },
-  facebook: { bg: "rgba(24, 119, 242, 0.12)", ink: "#0f5bbd", text: "f" }
+  facebook: { bg: "rgba(24, 119, 242, 0.12)", ink: "#0f5bbd", text: "f" },
+  reddit: { bg: "rgba(255, 69, 0, 0.12)", ink: "#b23a00", text: "R" }
 };
 
 const els = {};
@@ -1046,7 +1048,7 @@ function updateTitleNote(len) {
   if (len > LIMIT.title) {
     els.titleNote.textContent = `标题超出 ${LIMIT.title} 字上限（小红书、公众号贴图都是），推送时会截断。`;
   } else {
-    els.titleNote.textContent = `小红书和公众号贴图最多 ${LIMIT.title} 字；Instagram / X / Facebook 没有标题字段，标题会并进正文第一行。`;
+    els.titleNote.textContent = `小红书和公众号贴图最多 ${LIMIT.title} 字；Instagram / X / Facebook 没有标题字段，标题会并进正文第一行；Reddit 的标题上限是 300 字。`;
   }
   els.titleNote.classList.toggle("is-over", len > LIMIT.title);
 }

@@ -30,6 +30,7 @@
     if (host.endsWith("xiaohongshu.com")) return "xhs";
     if (host === "x.com" || host.endsWith(".x.com") || host.endsWith("twitter.com")) return "x";
     if (host.endsWith("facebook.com")) return "facebook";
+    if (host === "reddit.com" || host.endsWith(".reddit.com")) return "reddit";
     return "";
   }
 
@@ -260,6 +261,48 @@
     return "";
   }
 
+  /** shreddit-post 自己带着 permalink，不用在 shadow DOM 里找标题链接 */
+  function redditPostUrl(node) {
+    const permalink = node.getAttribute("permalink") || "";
+    if (permalink) {
+      try {
+        return new URL(permalink, location.origin).href.split("#")[0];
+      } catch (e) {
+        /* 继续找内部的链接 */
+      }
+    }
+    for (const a of node.querySelectorAll('a[href*="/comments/"]')) {
+      const u = absoluteAnchor(a, node, /(^|\.)reddit\.com$/, /\/comments\/[a-z0-9]+/i);
+      if (u) return u.href.split("#")[0];
+    }
+    return "";
+  }
+
+  /**
+   * Reddit 的按钮要压在正文媒体（图片 / 视频 / 轮播）的右上角，
+   * 不要盖住标题；纯文字帖就贴在正文顶部，没有正文时落在标题下方。
+   */
+  function redditButtonAt(article) {
+    const pr = article.getBoundingClientRect();
+    const media = article.querySelector('[slot="post-media-container"]');
+    if (media) {
+      const r = media.getBoundingClientRect();
+      if (r.width > 40 && r.height > 40) {
+        return {
+          top: Math.max(8, r.top - pr.top + 12),
+          right: Math.max(10, pr.right - r.right + 10)
+        };
+      }
+    }
+    const body = article.querySelector('[slot="text-body"]');
+    const br = body && body.getBoundingClientRect();
+    if (br && br.width > 40) return { top: Math.max(8, br.top - pr.top + 8), right: 18 };
+    const title = article.querySelector('[slot="title"]');
+    const tr = title && title.getBoundingClientRect();
+    if (tr && tr.height > 1) return { top: Math.max(8, tr.top - pr.top + 8), right: 18 };
+    return { top: 56, right: 18 };
+  }
+
   /** 同一个容器可能有嵌套（例如 FB 的评论也在 role=article 里），只给最外层加按钮 */
   function outermost(nodes) {
     const list = [...nodes];
@@ -310,6 +353,12 @@
       top: 58,
       containers: () => outermost(document.querySelectorAll('div[role="article"]')),
       postUrlOf: facebookPostUrl
+    },
+    reddit: {
+      top: 56,
+      at: redditButtonAt,
+      containers: () => outermost(document.querySelectorAll("shreddit-post")),
+      postUrlOf: redditPostUrl
     }
   }[PLATFORM];
 
@@ -348,10 +397,17 @@
 
   /** 鼠标进入帖子才显示按钮组，移开就收起来；键盘把焦点移进来时也显示 */
   function bindHover(host, article) {
-    const show = () => host.classList.add("is-visible");
-    const hide = () => {
-      if (!host.matches(":focus-within")) host.classList.remove("is-visible");
+    const show = () => {
+      if (typeof host.__inkstreamPlace === "function") {
+        try {
+          host.__inkstreamPlace();
+        } catch (e) {
+          /* ignore */
+        }
+      }
+      host.classList.add("is-visible");
     };
+    const hide = () => hideIfIdle(host);
     const onFocusIn = () => host.classList.add("is-visible");
     const onFocusOut = () => {
       if (!article.matches(":hover")) hide();
@@ -367,6 +423,15 @@
       host.removeEventListener("focusout", onFocusOut);
     };
     if (article.matches(":hover")) show();
+  }
+
+  /** 任务进行中（或刚结束还在展示结果）时按钮一直留在原处，别因为鼠标移开就消失 */
+  function hideIfIdle(host) {
+    if (!host || host.__inkstreamHold || panelBusy(host)) return;
+    if (host.matches(":focus-within")) return;
+    const article = host.parentElement;
+    if (article && article.matches(":hover")) return;
+    host.classList.remove("is-visible");
   }
 
   function disposeHost(host) {
@@ -408,6 +473,19 @@
     if (box) box.classList.remove("show");
   }
 
+  /** 每个平台可以给一个函数，按帖子当前的布局算按钮位置；没给就用固定的 top / 右边距 10 */
+  function placeHost(host, article) {
+    // Reddit 的 shreddit-post 会在水合后把 position 改回 static：每次定位都确认它是包含块，
+    // 否则 absolute 的按钮会以 BODY 为参照，跑到页面右边去。
+    ensurePositioned(article);
+    const at = typeof CONFIG.at === "function" ? CONFIG.at(article) : { top: CONFIG.top, right: 10 };
+    const top = Number(at && at.top);
+    const right = Number(at && at.right);
+    host.style.setProperty("top", `${Number.isFinite(top) ? Math.max(0, Math.round(top)) : 56}px`);
+    host.style.setProperty("right", `${Number.isFinite(right) ? Math.max(0, Math.round(right)) : 10}px`);
+    host.__inkstreamPlace = () => placeHost(host, article);
+  }
+
   function decorate(article) {
     if (!enabled || !article) return;
     const url = CONFIG.postUrlOf(article);
@@ -420,7 +498,11 @@
         existing.dataset.url = url;
         hideNotice(existing);
         resetButtons(existing);
+        existing.__inkstreamHold = false;
+        hideIfIdle(existing);
       }
+      // 图片是懒加载的，媒体位置可能在按钮建好后才变：每次扫描 / 悬停都重新算一次
+      if (url && existing.dataset.url === url) placeHost(existing, article);
       return;
     }
     if (!url) return;
@@ -431,10 +513,9 @@
     host.setAttribute(HOST_ATTR, "");
     host.dataset.url = url;
     host.style.setProperty("position", "absolute");
-    host.style.setProperty("top", `${CONFIG.top}px`);
-    host.style.setProperty("right", "10px");
     host.style.setProperty("z-index", "2147483000");
     host.style.setProperty("pointer-events", "none");
+    placeHost(host, article);
 
     const shadow = host.attachShadow({ mode: "open" });
     applyShadowStyles(shadow, PANEL_CSS);
@@ -528,18 +609,24 @@
     }
 
     setBusy(host, mode, mode === "save" ? "转存中…" : "下载中…");
+    // 从点下这一刻就锁住按钮：即使任务还没登记、鼠标已经移开，也不收起
+    host.__inkstreamHold = true;
 
     let res = null;
     try {
       res = await chrome.runtime.sendMessage({ type: "inkstream:inline-task", url, mode });
     } catch (e) {
+      host.__inkstreamHold = false;
       resetButtons(host);
+      hideIfIdle(host);
       showToast("扩展连接断开了，刷新页面再试", "error");
       return;
     }
 
     if (!res || !res.ok) {
+      host.__inkstreamHold = false;
       resetButtons(host);
+      hideIfIdle(host);
       showToast((res && res.error) || "没有开始，再试一次", "error");
       return;
     }
@@ -551,7 +638,9 @@
       const row = tasks.get(res.id);
       if (!row) return;
       tasks.delete(res.id);
+      row.panel.__inkstreamHold = false;
       resetButtons(row.panel);
+      hideIfIdle(row.panel);
       showToast("这次等太久了，先停在这里；需要的话再点一次", "error");
     }, 5 * 60 * 1000);
 
@@ -564,6 +653,13 @@
     tasks.delete(id);
     clearTimeout(row.timer);
     const btn = buttonOf(row.panel, row.mode);
+    // 结果（已转存 / 已下载 / 失败）至少露个脸：通知和按钮一起停 2.6 秒，
+    // 之后才交还给悬停逻辑；鼠标还停在帖子上就继续显示。
+    setTimeout(() => {
+      if (!row.panel || panelBusy(row.panel)) return;
+      row.panel.__inkstreamHold = false;
+      hideIfIdle(row.panel);
+    }, 2600);
 
     if (msg.ok) {
       if (row.mode === "save") {
@@ -580,7 +676,7 @@
         );
       }
       setTimeout(() => {
-        if (panelBusy(row.panel)) return;
+        if (!row.panel || panelBusy(row.panel)) return;
         resetButtons(row.panel);
       }, 4200);
       return;
@@ -589,7 +685,7 @@
     setLabel(btn, msg.needLogin ? "需登录" : "失败", "error");
     showToast(msg.needLogin ? "还没登录，先在这个浏览器里登录再试" : msg.error || "这次没成功", "error");
     setTimeout(() => {
-      if (panelBusy(row.panel)) return;
+      if (!row.panel || panelBusy(row.panel)) return;
       resetButtons(row.panel);
     }, 3600);
   }

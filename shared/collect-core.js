@@ -31,7 +31,8 @@ const POST_PATTERNS = {
   xhs: [/\/explore\/[0-9a-z]+/i, /\/discovery\/item\//i, /xhslink\.com\//i],
   instagram: [/\/(p|reel|tv)\/[A-Za-z0-9_-]+/],
   x: [/\/status\/\d+/],
-  facebook: [/\/posts\//, /permalink\.php/, /story_fbid=/, /\/photo/, /\/videos\//, /\/reel\//, /\/watch\/?\?v=/]
+  facebook: [/\/posts\//, /permalink\.php/, /story_fbid=/, /\/photo/, /\/videos\//, /\/reel\//, /\/watch\/?\?v=/],
+  reddit: [/\/comments\/[a-z0-9]+/i, /\/r\/[^/]+\/s\/[a-z0-9_-]+/i]
 };
 
 export function collectableInfo(url) {
@@ -88,13 +89,73 @@ async function settleTab(tabId) {
   return tab;
 }
 
-async function resolveTab(url, tabId) {
+/** 同一个帖子：主机名和路径一致就行，查询串 / 锚点 / 末尾斜杠不算不同页面 */
+function samePage(a, b) {
+  try {
+    const ua = new URL(String(a || ""));
+    const ub = new URL(String(b || ""));
+    const path = (value) => (value.replace(/\/+$/, "") || "/").toLowerCase();
+    if (ua.hostname.toLowerCase() !== ub.hostname.toLowerCase()) return false;
+    if (path(ua.pathname) !== path(ub.pathname)) return false;
+    // Facebook 的帖子 id 在查询串里（story_fbid / fbid / v），这些必须一致；
+    // utm / 分享参数不影响是不是同一条帖子，忽略。
+    for (const key of ["story_fbid", "fbid", "v", "id"]) {
+      const va = ua.searchParams.get(key);
+      const vb = ub.searchParams.get(key);
+      if ((va || vb) && va !== vb) return false;
+    }
+    return true;
+  } catch (e) {
+    return String(a || "") === String(b || "");
+  }
+}
+
+/** 同一个站点：Reddit 的 www / old / new 子域共用一套登录态和 JSON 接口，可以互相代读 */
+function siteKey(host) {
+  const h = String(host || "").toLowerCase();
+  if (h === "reddit.com" || /^(www|old|new|sh|m)\.reddit\.com$/.test(h)) return "reddit.com";
+  return h;
+}
+
+/**
+ * 有些平台不需要停在帖子页也能读到目标帖子：Reddit 的采集器直接请求同源
+ * /comments/<id>.json，所以首页、社区页、搜索页的标签页都能代读。
+ * 返回 true 时 resolveTab 会复用这个标签页，不再为采集单开一个页面。
+ */
+function canReadFromTab(tabUrl, target, info) {
+  const platform = info && info.platform ? info.platform.id : "";
+  if (platform !== "reddit") return false;
+  try {
+    const a = new URL(String(tabUrl || ""));
+    const b = new URL(String(target || ""));
+    if (!/^https?:$/.test(a.protocol) || !/^https?:$/.test(b.protocol)) return false;
+    if (siteKey(a.hostname) !== siteKey(b.hostname)) return false;
+    return /\/comments\/[a-z0-9]+/i.test(b.pathname);
+  } catch (e) {
+    return false;
+  }
+}
+
+async function resolveTab(url, tabId, info) {
+  const target = String(url || "").split("#")[0];
+  // 调用方给了标签页：只有它真的停在这条帖子上（或能代读）才复用，别把信息流 / 别页当成帖子读
   if (tabId) {
     const tab = await chrome.tabs.get(tabId).catch(() => null);
-    if (tab) return { tab, owned: false };
+    if (tab && tab.url && (samePage(tab.url, target) || canReadFromTab(tab.url, target, info))) {
+      return { tab, owned: false };
+    }
   }
-  const hit = await chrome.tabs.query({ url: String(url).split("#")[0] }).catch(() => []);
+  const hit = await chrome.tabs.query({ url: target }).catch(() => []);
   if (hit && hit.length) return { tab: hit[0], owned: false };
+  // 已经开着同一条帖子、只是地址带了 utm / 锚点 / 末尾斜杠：别再开一个新标签页
+  const all = await chrome.tabs.query({}).catch(() => []);
+  const near = (all || []).find(
+    (tab) =>
+      tab &&
+      /^https?:\/\//i.test(tab.url || "") &&
+      (samePage(tab.url, target) || canReadFromTab(tab.url, target, info))
+  );
+  if (near) return { tab: near, owned: false };
   const tab = await chrome.tabs.create({ url, active: false });
   return { tab, owned: true };
 }
@@ -103,7 +164,7 @@ async function resolveTab(url, tabId) {
 /* 页面脚本                                                            */
 /* ------------------------------------------------------------------ */
 
-const COLLECTOR_VERSION = 7; // 与 content/collector.js 里的 VERSION 保持一致
+const COLLECTOR_VERSION = 9; // 与 content/collector.js 里的 VERSION 保持一致
 // content/collect-bridge.js 的 BRIDGE_PROTOCOL：4 起请求 / 回包都带一次性密钥（S5）
 const BRIDGE_PROTOCOL = 4;
 
@@ -821,7 +882,7 @@ export async function collectUrl(url, options = {}) {
 
   try {
     onProgress({ step: "open", label: "打开页面", ratio: 0.04 });
-    const resolved = await resolveTab(url, tabId);
+    const resolved = await resolveTab(url, tabId, info);
     tab = resolved.tab;
     owned = resolved.owned;
 
@@ -830,7 +891,10 @@ export async function collectUrl(url, options = {}) {
     if (shouldStop()) throw new Error("已停止");
 
     onProgress({ step: "read", label: "读取页面内容", ratio: 0.2 });
-    let res = await readPage(tab.id, ready.url || url);
+    // 复用「能代读」的标签页（Reddit 首页 / 社区页）时，必须把目标帖子地址交给采集器；
+    // 用标签页自己的地址会读成当前信息流。正常打开 / 跳转过的页面仍用落点地址，保留短链跳转后的 canonical。
+    const readUrl = canReadFromTab(ready.url, url, info) ? url : ready.url || url;
+    let res = await readPage(tab.id, readUrl);
     if (!res || !res.ok) {
       const error = new Error((res && res.error) || "没读到内容");
       error.needLogin = !!(res && res.needLogin);

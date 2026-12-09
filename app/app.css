@@ -1568,7 +1568,7 @@ textarea.input {
 /* 官方图标自己带底色和圆角，外面那层方块就不要再画了 */
 .platform-avatar.has-ico {
   background: transparent;
-  border-color: transparent;
+  border: 0;
   border-radius: 0;
   overflow: hidden;
 }

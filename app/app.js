@@ -118,7 +118,8 @@ const PLATFORMS = [
   { id: "zhihu", name: "知乎", desc: "富文本编辑器，自动存草稿" },
   { id: "toutiao", name: "头条号", desc: "富文本编辑器，自动存草稿" },
   { id: "smzdm", name: "什么值得买", desc: "点「发布新文章」入口仅打开编辑器，之后自动存草稿" },
-  { id: "xhs_article", name: "小红书写长文", desc: "长文编辑器，填完暂存到草稿箱" }
+  { id: "xhs_article", name: "小红书写长文", desc: "长文编辑器，填完暂存到草稿箱" },
+  { id: "reddit", name: "Reddit", desc: "填好标题和正文，存进 Reddit 草稿（草稿不保存图片）" }
 ];
 
 const PLATFORM_TINT = {
@@ -131,7 +132,8 @@ const PLATFORM_TINT = {
   zhihu: { bg: "rgba(0, 102, 255, 0.14)", ink: "#0b4fa8", text: "知" },
   toutiao: { bg: "rgba(240, 58, 58, 0.14)", ink: "#a52a2a", text: "头" },
   smzdm: { bg: "rgba(255, 64, 64, 0.14)", ink: "#a52a2a", text: "什" },
-  xhs_article: { bg: "rgba(255, 36, 66, 0.12)", ink: "#b3172f", text: "小" }
+  xhs_article: { bg: "rgba(255, 36, 66, 0.12)", ink: "#b3172f", text: "小" },
+  reddit: { bg: "rgba(255, 69, 0, 0.12)", ink: "#b23a00", text: "R" }
 };
 
 const els = {};

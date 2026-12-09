@@ -75,7 +75,8 @@ const LOGIN_URL = {
   xhs: "https://www.xiaohongshu.com/explore",
   instagram: "https://www.instagram.com/accounts/login/",
   x: "https://x.com/login",
-  facebook: "https://www.facebook.com/login/"
+  facebook: "https://www.facebook.com/login/",
+  reddit: "https://www.reddit.com/login/"
 };
 
 /** UI-29：窄屏下列表收起的状态 */

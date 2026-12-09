@@ -163,6 +163,16 @@ export const ACCOUNT_PLATFORMS = [
     openUrl: "https://www.facebook.com/",
     probeUrl: "https://www.facebook.com/",
     cookies: ["c_user", "xs"]
+  },
+  {
+    id: "reddit",
+    label: "Reddit",
+    short: "Reddit",
+    uses: ["推草稿", "采集"],
+    tone: { bg: "rgba(255, 69, 0, 0.12)", ink: "#b23a00", text: "R" },
+    openUrl: "https://www.reddit.com/",
+    probeUrl: "https://www.reddit.com/",
+    cookies: ["reddit_session", "token_v2"]
   }
 ];
 

@@ -140,7 +140,8 @@ const NAV_DOMAINS = {
   xhs_article: ["xiaohongshu.com"],
   instagram: ["instagram.com"],
   x: ["x.com", "twitter.com"],
-  facebook: ["facebook.com"]
+  facebook: ["facebook.com"],
+  reddit: ["reddit.com"]
 };
 
 /** 页面要求跳转的地址：合法就返回规范化后的地址，否则返回空串（不跟随） */

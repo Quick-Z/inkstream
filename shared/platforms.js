@@ -35,6 +35,13 @@ export const PLATFORMS = {
     full: "Facebook",
     tone: { bg: "rgba(24, 119, 242, 0.12)", ink: "#0f5bbd", text: "f" },
     hosts: ["www.facebook.com", "facebook.com", "m.facebook.com", "web.facebook.com"]
+  },
+  reddit: {
+    id: "reddit",
+    label: "Reddit",
+    full: "Reddit",
+    tone: { bg: "rgba(255, 69, 0, 0.12)", ink: "#b23a00", text: "R" },
+    hosts: ["reddit.com", "www.reddit.com", "old.reddit.com"]
   }
 };
 
@@ -52,7 +59,7 @@ export function extractUrl(input) {
   const hit = raw.match(/https?:\/\/[^\s"'<>（）【】[\]，。；：！？、…]+/i);
   if (hit) return trimUrlTail(hit[0]);
   // 没有协议头时补一个，例如 www.xiaohongshu.com/explore/xxx
-  const bare = raw.match(/(?:^|\s)((?:www\.)?(?:mp\.weixin\.qq\.com|xiaohongshu\.com|xhslink\.com|instagram\.com|twitter\.com|x\.com|facebook\.com)\/[^\s"'<>（）【】[\]，。；：！？、…]+)/i);
+  const bare = raw.match(/(?:^|\s)((?:www\.)?(?:mp\.weixin\.qq\.com|xiaohongshu\.com|xhslink\.com|instagram\.com|twitter\.com|x\.com|facebook\.com|reddit\.com)\/[^\s"'<>（）【】[\]，。；：！？、…]+)/i);
   return bare ? trimUrlTail("https://" + bare[1]) : "";
 }
 

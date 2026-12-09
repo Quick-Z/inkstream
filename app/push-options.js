@@ -33,6 +33,7 @@ const SPARK_ICON =
 
 const LINK_MODE_KEY = "inkstream:wechat-link-mode";
 const OVERRIDE_PREFIX = "inkstream:title-overrides:";
+const REDDIT_SUB_KEY = "inkstream:reddit-subreddit";
 
 /** 平台站内链接：这些域名原样保留，其他外链转成文末引用 */
 export const PLATFORM_LINK_HOSTS = {
@@ -73,6 +74,45 @@ export function setWechatLinkMode(mode) {
 
 // 还没保存过的新文稿没有 id：短标题先记在内存里
 const memoryOverrides = {};
+
+/* ------------------------------------------------------------------ */
+/* Reddit：发到哪个社区                                                */
+/* ------------------------------------------------------------------ */
+
+/** 「test」「r/test」「https://www.reddit.com/r/test/」→ test；认不出返回空串 */
+export function normalizeRedditSubreddit(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const hit =
+    s.match(/\/r\/([A-Za-z0-9_]{2,21})/i) ||
+    s.match(/^r\/([A-Za-z0-9_]{2,21})$/i) ||
+    s.match(/^([A-Za-z0-9_]{2,21})$/);
+  return hit ? hit[1] : "";
+}
+
+/** 输入框里保存的原文（可能是 r/test 这种写法） */
+export function redditSubredditRaw() {
+  try {
+    return String(localStorage.getItem(REDDIT_SUB_KEY) || "");
+  } catch (e) {
+    return "";
+  }
+}
+
+/** 真正要发到的社区名；没填 / 认不出时返回空串（推送前会拦一道） */
+export function redditSubreddit() {
+  return normalizeRedditSubreddit(redditSubredditRaw());
+}
+
+export function setRedditSubreddit(value) {
+  try {
+    const raw = String(value || "").trim();
+    if (raw) localStorage.setItem(REDDIT_SUB_KEY, raw);
+    else localStorage.removeItem(REDDIT_SUB_KEY);
+  } catch (e) {
+    /* ignore */
+  }
+}
 
 export function loadTitleOverrides(docId) {
   if (!docId) return { ...memoryOverrides };
@@ -185,6 +225,11 @@ export function syntaxDegradeVariant(article, platformId) {
  */
 export function buildPushVariants({ selected, title, docId, article }) {
   const variants = titleVariants(selected, title, docId);
+  // Reddit：目标社区跟着这次勾选走；填了才带，适配器没收到会直接报「先选社区」
+  const redditSub = redditSubreddit();
+  if (redditSub && (selected || []).includes("reddit")) {
+    variants.reddit = { ...(variants.reddit || {}), subreddit: redditSub };
+  }
   if (article) {
     for (const platformId of EXTERNAL_LINK_PLATFORMS) {
       if (!(selected || []).includes(platformId)) continue;
@@ -361,9 +406,55 @@ export function createPushOptions(ctx) {
       extra.appendChild(wrap);
     }
 
+    if (id === "reddit") extra.appendChild(buildRedditExtra());
+
     if (isArticle && EXTERNAL_LINK_PLATFORMS.includes(id)) extra.appendChild(buildLinkNotice(id));
     if (scan[id]) extra.appendChild(el("div", "po-drain"));
     return extra;
+  }
+
+  /**
+   * Reddit 必须先选社区才能存草稿；这里让用户填一次，记在 localStorage，
+   * 下次推别的文稿不用再填。草稿不保存图片，也在同一行说明白。
+   */
+  function buildRedditExtra() {
+    const box = el("div", "po-reddit");
+    const row = el("div", "po-subreddit");
+    const label = el("span", "po-subreddit-label", "社区");
+    const input = el("input", "po-short-input po-subreddit-input");
+    input.type = "text";
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.placeholder = "社区名，例如 test";
+    input.value = redditSubredditRaw();
+    input.setAttribute("aria-label", "Reddit 社区名（r/ 后面的那一段）");
+    const note = el("div", "po-reddit-note");
+
+    const refresh = () => {
+      const name = normalizeRedditSubreddit(input.value);
+      const typed = !!input.value.trim();
+      input.classList.toggle("is-invalid", typed && !name);
+      note.textContent = name
+        ? `发布到 r/${name}；Reddit 草稿不保存图片，发布前自己补图`
+        : "必填：Reddit 必须有社区才能存草稿；草稿不保存图片";
+    };
+    input.addEventListener("input", () => {
+      setRedditSubreddit(input.value);
+      refresh();
+    });
+    input.addEventListener("blur", () => {
+      const name = normalizeRedditSubreddit(input.value);
+      if (name) {
+        input.value = name;
+        setRedditSubreddit(name);
+      }
+      refresh();
+    });
+    input.addEventListener("click", (e) => e.stopPropagation());
+    row.append(label, input);
+    box.append(row, note);
+    refresh();
+    return box;
   }
 
   /** 稿件里实际的外链数（平台站内链接不算）；没有外链时整行说明不显示（P1-3） */

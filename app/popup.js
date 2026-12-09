@@ -327,6 +327,13 @@ function notCollectableReason(rawUrl, found) {
     case "facebook":
       if (path === "/" || path === "/home.php") return `这是 Facebook 首页动态，${tail}。`;
       break;
+    case "reddit":
+      if (path === "/" || path === "/home") return `这是 Reddit 首页，${tail}。`;
+      if (/^\/r\/[^/]+$/i.test(path) || /^\/r\/[^/]+\/(hot|new|top|rising)$/i.test(path)) {
+        return `这是 Reddit 社区列表页，${tail}。`;
+      }
+      if (/^\/(user|u)\/[^/]+/i.test(path)) return `这是 Reddit 用户主页，${tail}。`;
+      break;
     default:
       break;
   }
@@ -466,7 +473,7 @@ async function onCollectUrl() {
   urlJob = { status: "running", url, ratio: 0.02, label: "打开页面…" };
   applyUrlJob();
 
-  const res = await chrome.runtime.sendMessage({ type: "inkstream:collect-start", url }).catch((e) => ({
+  const res = await chrome.runtime.sendMessage({ type: "inkstream:collect-start", url, tabId: tab ? tab.id : null }).catch((e) => ({
     ok: false,
     error: String((e && e.message) || e)
   }));

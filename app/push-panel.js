@@ -29,6 +29,7 @@ import { openPushDialog, trapTab, overlayOpen, announce, bindBackdropClose } fro
 import { openPushHistory, renderLastPush } from "./push-history-ui.js";
 import { renderPushResult, platformStatusView } from "./push-result.js";
 import { checkTitlesBeforePush } from "./push-title-check.js";
+import { redditSubreddit } from "./push-options.js";
 import { paintActionBadge } from "../shared/update-check.js";
 import { titleOr } from "../shared/text.js";
 
@@ -610,6 +611,20 @@ export function createPushPanel(cfg) {
         dialogBusy = false;
       }
       if (!ok) return null;
+    }
+    // Reddit 没有社区就存不了草稿：在开标签页之前拦住，别让用户白等
+    if (ids.includes("reddit") && !redditSubreddit()) {
+      cfg.toast("Reddit 要先填社区名（例如 test），再开始推送", { tone: "error" });
+      const input = document.querySelector('#platform-list li[data-id="reddit"] .po-subreddit-input');
+      if (input) {
+        input.focus();
+        try {
+          input.scrollIntoView({ block: "nearest" });
+        } catch (e) {
+          /* ignore */
+        }
+      }
+      return null;
     }
     let statuses;
     try {

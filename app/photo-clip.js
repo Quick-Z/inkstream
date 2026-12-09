@@ -7,6 +7,7 @@
  *   - photo.js 的 buildPayload 先把正文统一截到 1000 字（小红书 / 公众号贴图的上限）；
  *   - 适配器里 X 截 4 张图、280 字，Instagram / Facebook 截 10 张图，Instagram 配文 2200 字
  *     （content/adapter.js 的 x / instagram / facebook；X、IG、FB 没有标题栏，标题并进正文第一行）。
+ *   - Reddit 有标题栏，但草稿不保存图片，适配器只带标题 + 文字（正文上限 40000，图文先截 1000）。
  * 平台改了上限时，这里和 adapter.js 对应的 slice 一起改。
  *
  * X 可以单独填一段「短文案」：只有全文超过 280 字、并且填了短文案时才生效，
@@ -25,7 +26,9 @@ export const PHOTO_CLIP_LIMITS = {
   xhs: { images: 18, body: 1000 },
   instagram: { images: 10, text: 2200 },
   x: { images: 4, text: 280 },
-  facebook: { images: 10 }
+  facebook: { images: 10 },
+  // Reddit 草稿不保存图片，适配器只带文字；正文仍先按 photo.js 的统一上限截到 1000
+  reddit: { body: 1000 }
 };
 
 /** 能填「短文案」的平台 */

@@ -170,7 +170,14 @@ export const LS_RULES = {
   "inkstream:focus-typewriter": { label: "打字机滚动", validate: enumOf("0", "1") },
   "inkstream:focus-dim": { label: "非当前段落变淡", validate: enumOf("0", "1") },
   "inkstream:cover-series:v1": { label: "系列封面模板", validate: cleanCoverSeries },
-  "inkstream:card-prefs": { label: "卡片偏好", validate: cleanCardPrefs }
+  "inkstream:card-prefs": { label: "卡片偏好", validate: cleanCardPrefs },
+  "inkstream:reddit-subreddit": {
+    label: "Reddit 社区",
+    validate: (raw) => {
+      const m = String(raw || "").match(/\/r\/([A-Za-z0-9_]{2,21})|^r\/([A-Za-z0-9_]{2,21})$|^([A-Za-z0-9_]{2,21})$/i);
+      return m ? m[1] || m[2] || m[3] : null;
+    }
+  }
 };
 
 const TITLE_OVERRIDE_RULE = { label: "各平台短标题", validate: (raw) => cleanTitleOverridesRaw(raw, 200) };
@@ -218,7 +225,7 @@ export const CS_RULES = {
     validate(value) {
       if (!isPlainObject(value)) return null;
       const out = {};
-      for (const id of ["instagram", "xhs", "x", "facebook"]) {
+      for (const id of ["instagram", "xhs", "x", "facebook", "reddit"]) {
         if (typeof value[id] === "boolean") out[id] = value[id];
       }
       return Object.keys(out).length ? out : null;

@@ -37,6 +37,12 @@ const PLATFORMS = [
     name: "Facebook",
     desc: "动态流和单条帖子里的按钮。",
     ready: true
+  },
+  {
+    id: "reddit",
+    name: "Reddit",
+    desc: "首页、社区和时间线里的每条帖子，右上角出现「转存」「下载」。",
+    ready: true
   }
 ];
 

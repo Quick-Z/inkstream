@@ -113,13 +113,41 @@
   color: var(--warn-ink);
 }
 
+/* Reddit：目标社区（必填）+ 草稿不保存图片的说明 */
+.po-reddit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.po-subreddit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.po-subreddit-label {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--sub);
+}
+.po-subreddit-input.is-invalid {
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+}
+.po-subreddit-input.is-invalid:focus {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.po-reddit-note {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--meta);
+}
+
 .po-linkmode {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
-}
-.po-linkmode[hidden] {
+}.po-linkmode[hidden] {
   display: none;
 }
 .po-linkmode.is-note {

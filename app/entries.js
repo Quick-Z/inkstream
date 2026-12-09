@@ -36,7 +36,7 @@ export const ENTRIES = [
     key: "collect",
     label: "素材库",
     note: "贴链接采集",
-    plats: ["wechat", "xhs", "instagram", "x", "facebook"],
+    plats: ["wechat", "xhs", "instagram", "x", "facebook", "reddit"],
     href: "collect.html",
     fresh: false
   },
@@ -55,7 +55,8 @@ export const ENTRIES = [
       "zhihu",
       "toutiao",
       "smzdm",
-      "xhs"
+      "xhs",
+      "reddit"
     ],
     href: "editor.html",
     fresh: true,
@@ -65,7 +66,7 @@ export const ENTRIES = [
     key: "photo",
     label: "图文",
     note: "图配文",
-    plats: ["xhs", "wechat", "instagram", "x", "facebook"],
+    plats: ["xhs", "wechat", "instagram", "x", "facebook", "reddit"],
     href: "photo.html",
     fresh: true,
     freshLabel: "发图文"

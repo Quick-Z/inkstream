@@ -50,10 +50,11 @@ const PLATFORMS = {
     name: "小红书写长文",
     start: "https://creator.xiaohongshu.com/publish/publish?target=article"
   },
-  // 海外三站：Instagram 没有草稿箱，只填到分享前；X 存 Unsent posts；Facebook 交给它自己的草稿提示
+  // 海外四站：Instagram 没有草稿箱，只填到分享前；X 存 Unsent posts；Facebook 交给它自己的草稿提示；Reddit 存草稿（草稿不带图片）
   instagram: { name: "Instagram", start: "https://www.instagram.com/" },
   x: { name: "X", start: "https://x.com/compose/post" },
-  facebook: { name: "Facebook", start: "https://www.facebook.com/" }
+  facebook: { name: "Facebook", start: "https://www.facebook.com/" },
+  reddit: { name: "Reddit", start: "https://www.reddit.com/submit" }
 };
 
 let job = null;
@@ -884,7 +885,7 @@ async function checkCollectStale() {
 /* ------------------------------------------------------------------ */
 
 const INLINE_SETTINGS_KEY = "inkstream:inline-platforms";
-const INLINE_PLATFORMS = new Set(["instagram", "xhs", "x", "facebook"]);
+const INLINE_PLATFORMS = new Set(["instagram", "xhs", "x", "facebook", "reddit"]);
 const INLINE_KEEPALIVE_MS = 20000;
 // 设置页打开开关后补注入脚本用的标签页匹配
 const INLINE_TAB_MATCHES = {
@@ -896,7 +897,8 @@ const INLINE_TAB_MATCHES = {
     "https://*.facebook.com/*",
     "https://m.facebook.com/*",
     "https://web.facebook.com/*"
-  ]
+  ],
+  reddit: ["https://www.reddit.com/*", "https://*.reddit.com/*", "https://reddit.com/*"]
 };
 
 const inlineQueue = [];
@@ -1131,8 +1133,8 @@ function zipBaseName(record) {
 }
 
 /** 「转存」：和弹窗 / 粘贴链接走同一套采集引擎，结果写进素材库 */
-async function runInlineSave(url) {
-  const res = await collectUrl(url, {});
+async function runInlineSave(url, tabId = null) {
+  const res = await collectUrl(url, { tabId });
   if (!res || !res.ok) {
     return {
       ok: false,
@@ -1152,7 +1154,7 @@ async function runInlineSave(url) {
 
 /** 「下载」：读帖子、取原图原视频，打成一个 zip 下载；不写素材库 */
 async function runInlineDownload(task) {
-  const res = await collectUrl(task.url, { mode: "download" });
+  const res = await collectUrl(task.url, { mode: "download", tabId: task.tabId });
   if (!res || !res.ok) {
     return {
       ok: false,
@@ -1293,7 +1295,7 @@ async function pumpInline() {
   startInlineKeepAlive();
   let result = null;
   try {
-    result = task.mode === "download" ? await runInlineDownload(task) : await runInlineSave(task.url);
+    result = task.mode === "download" ? await runInlineDownload(task) : await runInlineSave(task.url, task.tabId);
   } catch (e) {
     result = { ok: false, error: String((e && e.message) || e) };
   }

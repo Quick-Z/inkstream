@@ -14,7 +14,7 @@ import { extractUrl } from "../shared/platforms.js";
 import { collectableInfo } from "../shared/collect-core.js";
 
 /** 墨川能采哪些（UI-91：弹窗在不支持的网站上也用这一句说明原因） */
-export const SUPPORTED_SITES_TEXT = "墨川能采公众号、小红书，以及 Instagram / X / Facebook 的单条帖子";
+export const SUPPORTED_SITES_TEXT = "墨川能采公众号、小红书，以及 Instagram / X / Facebook / Reddit 的单条帖子";
 
 /** 工具栏弹窗：当前网站不支持时，「采集本页」下面的那一句 */
 export const UNSUPPORTED_SITE_HINT = `${SUPPORTED_SITES_TEXT}；别的网站可以把链接粘到下面试试。`;
