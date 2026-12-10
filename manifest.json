@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "墨川",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "把长文和图文写进各大平台的草稿箱。默认只存草稿，可在设置里为单个平台开启自动发布。",
   "minimum_chrome_version": "111",
   "permissions": [
