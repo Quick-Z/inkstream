@@ -262,7 +262,7 @@ function isTextField(node) {
  * @param {string} [opts.className]     .modal 上的额外类名
  * @param {string} [opts.maskClassName] .modal-mask 上的额外类名
  * @param {() => boolean} [opts.dirty]  有没保存的改动：true 时点遮罩不关，Esc / × / 取消先 confirmDiscard()
- * @param {string} [opts.discardText]   放弃确认里的说明
+ * @param {string|(() => string)} [opts.discardText]   放弃确认里的说明；给函数就在要问的时候再取（内容随状态变）
  * @param {"primary"|"cancel"|string|HTMLElement} [opts.initialFocus]
  *        打开时聚焦谁：主按钮 / 取消 / 选择器 / 元素。默认：标了 focus 的按钮 → 有危险按钮时「取消」→ 主按钮 → 第一个次要按钮
  * @param {string|Node} [opts.footNote] 页脚左边的说明（可空）
@@ -395,7 +395,7 @@ export function openModal({
       if (isDirty()) {
         if (via === "backdrop") return;
         asking = true;
-        const discard = await confirmDiscard({ text: discardText });
+        const discard = await confirmDiscard({ text: typeof discardText === "function" ? discardText() : discardText });
         asking = false;
         if (!discard || closed) return;
       }

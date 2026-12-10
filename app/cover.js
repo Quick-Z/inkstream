@@ -29,6 +29,7 @@ import { scanSignature } from "../shared/drainage.js";
 import { pageToast } from "./delete-undo.js";
 import { openModal } from "./push-dialog.js";
 import { escapeHtml } from "../shared/text.js";
+import { createPhotoCoverPanel } from "./cover-photo.js";
 
 const STORE_KEY = "inkstream:cover-series:v1";
 
@@ -334,6 +335,8 @@ let openDialog = null;
  * @param {(img:{dataUrl:string,filename:string,width:number,height:number})=>boolean|Promise<boolean>} [args.onInsert]
  *        图文页插入第一张；返回 false 表示放不下（满 18 张）。不给（或 context 为 article）就没有这个按钮
  * @param {(text:string, opts?:object)=>void} [args.toast]
+ * @param {Array<{id?:string,dataUrl:string,filename?:string}>} [args.images]
+ *        图文页当前的图：「图片海报」里可以直接点选加入（只有图文页有「图片海报」）
  * @returns {{ mask: HTMLElement, close: () => void }}
  */
 export function openCoverDialog(args = {}) {
@@ -367,6 +370,13 @@ export function openCoverDialog(args = {}) {
   let closed = false;
   let lastRendered = false;
   let ctl = null;
+  // 图文页才有「图片海报」（上传照片做单图 / 拼图）；长文页只有纯文字，界面和以前完全一样。
+  // 图文页没有默认类型：打开先选「纯文字」还是「图片海报」（mode 为 null 时是选择这一步），每次打开都重新选
+  const photoAllowed = canInsert;
+  let mode = photoAllowed ? null : "text";
+  let textNote = "正在排版…";
+  let photoNote = "";
+  let photo = null;
 
   const segButtons = (group, items) =>
     items
@@ -530,26 +540,90 @@ export function openCoverDialog(args = {}) {
       ];
   let actionButtons = [];
 
+  const TEXT_DESC = article
+    ? "给这篇长文做公众号头图（900×383），下载后到公众号后台上传；也可以顺手出一张 3:4 封面。图片里不会出现作者信息或墨川标识。"
+    : "固定栏目只填这一期的标题和期号，同时出小红书 3:4 封面和公众号头图。图片里不会出现作者信息或墨川标识。";
+  const PHOTO_DESC = "上传 1 张做单图（可以加边框），上传多张自动拼图；都可以加标题文字。出 3:4 1080×1440。";
+  const CHOOSE_DESC = "先选这张封面怎么做。图片里不会出现作者信息或墨川标识。";
+  const TEXT_DISCARD = "这一期的标题、副标题还没出图，关掉就没了；栏目名、版式、配色、署名这些模板设置已经自动存好。";
+  const PHOTO_DISCARD = "选好的照片和取景还没出图，关掉就没了；版式、间距、文字这些设置已经自动存好。";
+
+  /* ---------- 图文页：先选类型（纯文字 / 图片海报），再进对应的面板 ---------- */
+  let root = body;
+  let chooser = null;
+  let backBar = null;
+  if (photoAllowed) {
+    photo = createPhotoCoverPanel({
+      docImages: Array.isArray(args.images) ? args.images : [],
+      onState: () => syncButtons(),
+      setNote: (text) => setPhotoNote(text)
+    });
+    root = document.createElement("div");
+    root.className = "cover-root";
+    chooser = document.createElement("div");
+    chooser.className = "cover-choose";
+    chooser.setAttribute("role", "group");
+    chooser.setAttribute("aria-label", "封面类型");
+    chooser.innerHTML = `
+      <button type="button" class="cover-choice" data-mode="text">
+        <span class="cover-choice-art is-text" aria-hidden="true"><i></i><i></i><i></i><b>01</b></span>
+        <span class="cover-choice-title">纯文字</span>
+        <span class="cover-choice-note">栏目名 + 这一期标题 + 期号，适合系列栏目。同时出 3:4 封面和公众号头图。</span>
+      </button>
+      <button type="button" class="cover-choice" data-mode="photo">
+        <span class="cover-choice-art is-photo" aria-hidden="true"><i></i><i></i><i></i><b>雷猴</b></span>
+        <span class="cover-choice-title">图片海报</span>
+        <span class="cover-choice-note">上传 1 张做单图、可以加边框；上传多张自动拼图。都能加标题文字和阴影。出 3:4 封面。</span>
+      </button>`;
+    backBar = document.createElement("div");
+    backBar.className = "cover-back";
+    backBar.innerHTML = `<button type="button" class="cover-back-btn" data-back>← 重新选类型</button><span class="cover-back-label" data-mode-label></span>`;
+    root.append(chooser, backBar, body, photo.el);
+  }
+
   openModal({
     title: "做封面",
-    text: article
-      ? "给这篇长文做公众号头图（900×383），下载后到公众号后台上传；也可以顺手出一张 3:4 封面。图片里不会出现作者信息或墨川标识。"
-      : "固定栏目只填这一期的标题和期号，同时出小红书 3:4 封面和公众号头图。图片里不会出现作者信息或墨川标识。",
-    body,
+    text: mode == null ? CHOOSE_DESC : TEXT_DESC,
+    body: root,
     footNote,
     buttons,
     size: "l",
     className: `cover-modal${article ? " is-article" : ""}`,
     maskClassName: "cover-mask",
-    dirty: isDirty,
-    discardText: "这一期的标题、副标题还没出图，关掉就没了；栏目名、版式、配色、署名这些模板设置已经自动存好。",
-    initialFocus: fields.title,
+    dirty: () => isDirty() || (photo ? photo.isDirty() : false),
+    discardText: () => (photo && photo.isDirty() && !isDirty() ? PHOTO_DISCARD : TEXT_DISCARD),
+    initialFocus: mode == null && chooser ? chooser.querySelector(".cover-choice") : fields.title,
     onOpen: (c) => {
       ctl = c;
       actionButtons = [...c.box.querySelectorAll(".modal-actions .btn")];
     },
     onClose: cleanup
   });
+
+  /** next：null = 选类型这一步；"text" / "photo" = 对应面板。切回选择这一步不丢已经填的、选的 */
+  function applyMode(next, { focus = false } = {}) {
+    if (!photoAllowed) return;
+    mode = next === "photo" || next === "text" ? next : null;
+    chooser.hidden = mode != null;
+    backBar.hidden = mode == null;
+    backBar.querySelector("[data-mode-label]").textContent = mode === "photo" ? "图片海报" : "纯文字";
+    body.hidden = mode !== "text";
+    photo.el.hidden = mode !== "photo";
+    const desc = ctl && ctl.box.querySelector(".modal-head p");
+    if (desc) desc.textContent = mode == null ? CHOOSE_DESC : mode === "photo" ? PHOTO_DESC : TEXT_DESC;
+    // 选类型这一步不出图，按钮都收起来；图片海报只出 3:4，没有公众号头图。
+    // .btn 的 display 会盖过 hidden 属性，直接写行内样式
+    actionButtons.forEach((b) => {
+      const hide = mode == null || (mode === "photo" && b.dataset.id === "download-head");
+      b.style.display = hide ? "none" : "";
+    });
+    footNote.textContent = mode == null ? "" : mode === "photo" ? photoNote : textNote;
+    syncButtons();
+    if (focus) {
+      const target = mode == null ? chooser.querySelector(`.cover-choice[data-mode="${next === null ? "text" : next}"]`) || chooser.querySelector(".cover-choice") : mode === "photo" ? photo.focusTarget() : fields.title;
+      if (target) target.focus();
+    }
+  }
 
   function syncSegs() {
     body.querySelectorAll(".seg[data-group]").forEach((seg) => {
@@ -624,15 +698,27 @@ export function openCoverDialog(args = {}) {
 
   /** 出图按钮能不能点：排出预览之前都不行。进行中由 openModal 标 aria-busy / aria-disabled，这里不碰，免得焦点掉到 body */
   function syncButtons() {
+    const ok = mode == null ? false : mode === "photo" && photo ? photo.ready() : lastRendered;
     actionButtons.forEach((b) => {
-      b.disabled = !lastRendered;
+      b.disabled = !ok;
     });
+  }
+
+  /** 页脚说明分两份：纯文字的预览在后台照常排版，它的说明不能冲掉「图片海报」那边的 */
+  function setTextNote(text) {
+    textNote = text;
+    if (mode === "text") footNote.textContent = text;
+  }
+
+  function setPhotoNote(text) {
+    photoNote = text;
+    if (mode === "photo") footNote.textContent = text;
   }
 
   function setBusy(on, label) {
     busy = on;
     syncButtons();
-    if (on && label) footNote.textContent = label;
+    if (on && label) (mode === "photo" ? setPhotoNote : setTextNote)(label);
   }
 
   function revokePreviews() {
@@ -703,7 +789,7 @@ export function openCoverDialog(args = {}) {
       if (!busy) {
         setBusy(false);
         // 只在第一次排好（或出错后恢复）时换回默认说明，别把「已下载」这类结果冲掉
-        if (first) footNote.textContent = FOOT_NOTE;
+        if (first) setTextNote(FOOT_NOTE);
       }
       renderDrainage();
     } catch (err) {
@@ -767,6 +853,8 @@ export function openCoverDialog(args = {}) {
 
   /** 下载后弹窗留着（返回 false 给 openModal：不关） */
   async function download(kind) {
+    if (mode == null) return false;
+    if (mode === "photo") return photoDownload();
     if (busy || !lastRendered) return false;
     setBusy(true, "正在出图…");
     try {
@@ -779,9 +867,9 @@ export function openCoverDialog(args = {}) {
         downloadBlob(out.headBlob, `${fileBase()}${ep}-头图900x383.png`);
       }
       commitIssue(out.tplNow);
-      footNote.textContent = shown ? "已下载。下次打开会从下一期开始，期号可以手动改。" : "已下载。";
+      setTextNote(shown ? "已下载。下次打开会从下一期开始，期号可以手动改。" : "已下载。");
     } catch (err) {
-      footNote.textContent = "出图失败：" + (err && err.message ? err.message : String(err));
+      setTextNote("出图失败：" + (err && err.message ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -790,6 +878,8 @@ export function openCoverDialog(args = {}) {
 
   /** 插入成功就关（返回 true）；放不下或失败时留着并说明（返回 false） */
   async function insert() {
+    if (mode == null) return false;
+    if (mode === "photo") return photoInsert();
     if (busy || !lastRendered || !canInsert) return false;
     setBusy(true, "正在出图并插入…");
     try {
@@ -803,7 +893,7 @@ export function openCoverDialog(args = {}) {
       };
       const ok = await args.onInsert(img);
       if (!ok) {
-        footNote.textContent = "当前图文已经放满 18 张，先删掉一张再插入。";
+        setTextNote("当前图文已经放满 18 张，先删掉一张再插入。");
         setBusy(false);
         return false;
       }
@@ -812,7 +902,51 @@ export function openCoverDialog(args = {}) {
       toast("封面已插入为第一张", { tone: "success" });
       return true;
     } catch (err) {
-      footNote.textContent = "插入失败：" + (err && err.message ? err.message : String(err));
+      setTextNote("插入失败：" + (err && err.message ? err.message : String(err)));
+      setBusy(false);
+      return false;
+    }
+  }
+
+  /* ---------- 图片海报：出图 ---------- */
+  function photoFileBase() {
+    return safeFileName(photo.fileBase(), "封面");
+  }
+
+  async function photoDownload() {
+    if (busy || !photo || !photo.ready()) return false;
+    setBusy(true, "正在出图…");
+    try {
+      const blob = await photo.exportBlob();
+      downloadBlob(blob, `${photoFileBase()}-3x4.jpg`);
+      photo.markExported();
+      setPhotoNote("已下载。");
+    } catch (err) {
+      setPhotoNote("出图失败：" + (err && err.message ? err.message : String(err)));
+    } finally {
+      setBusy(false);
+    }
+    return false;
+  }
+
+  async function photoInsert() {
+    if (busy || !photo || !photo.ready() || !canInsert) return false;
+    setBusy(true, "正在出图并插入…");
+    try {
+      const blob = await photo.exportBlob();
+      const dataUrl = await blobToDataUrl(blob);
+      const ok = await args.onInsert({ dataUrl, filename: `${photoFileBase()}.jpg`, width: 1080, height: 1440 });
+      if (!ok) {
+        setPhotoNote("当前图文已经放满 18 张，先删掉一张再插入。");
+        setBusy(false);
+        return false;
+      }
+      photo.markExported();
+      busy = false;
+      toast("封面已插入为第一张", { tone: "success" });
+      return true;
+    } catch (err) {
+      setPhotoNote("插入失败：" + (err && err.message ? err.message : String(err)));
       setBusy(false);
       return false;
     }
@@ -822,6 +956,7 @@ export function openCoverDialog(args = {}) {
   function cleanup() {
     if (closed) return;
     closed = true;
+    if (photo) photo.destroy();
     clearTimeout(renderTimer);
     renderSeq += 1;
     flushTemplateSave();
@@ -863,10 +998,27 @@ export function openCoverDialog(args = {}) {
     if (input.tagName === "SELECT" || input.type === "color" || input.type === "checkbox") input.addEventListener("change", onEdit);
   });
 
+  if (chooser) {
+    chooser.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-mode]");
+      if (!b || busy) return;
+      applyMode(b.dataset.mode, { focus: true });
+    });
+    backBar.querySelector("[data-back]").addEventListener("click", () => {
+      if (busy) return;
+      const from = mode;
+      applyMode(null);
+      // 焦点回到刚才那个类型上，键盘用户不用重新找
+      const card = chooser.querySelector(`.cover-choice[data-mode="${from}"]`);
+      if (card) card.focus();
+    });
+  }
+
   syncSegs();
   renderDrainage();
   setBusy(false);
-  footNote.textContent = "正在排版…";
+  setTextNote("正在排版…");
+  applyMode(mode);
   scheduleRender();
 
   const mask = ctl ? ctl.mask : body.closest(".modal-mask");

@@ -1088,6 +1088,7 @@ function bindEvents() {
       .then((mod) =>
         mod.openCoverDialog({
           currentTitle: state.title,
+          images: state.images,
           onInsert: insertCoverImage,
           toast
         })
