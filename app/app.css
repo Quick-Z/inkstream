@@ -1040,21 +1040,25 @@ textarea.input {
 .article-item:has(> .article-hist) {
   --row-fade: linear-gradient(to left, transparent 44px, #000 58px);
 }
+/* 按钮放在最后一行（时间那行）的右端，只让时间那行渐隐：
+ * 以前按钮垂直居中、整块文字渐隐，两行标题会在第一行中间被抹掉（「周末去哪儿：城 / 指南」）。 */
 .article-item > .article-del {
   position: absolute;
-  top: 50%;
+  top: auto;
+  /* 一行标题和两行标题时时间行高低差 4px，取中间，两种都只差 2px 以内 */
+  bottom: 9px;
   right: 9px;
-  margin: -11px 0 0;
+  margin: 0;
 }
 .article-item > .article-hist {
   right: 31px;
 }
-.article-item:is(:hover, .active, :focus-visible, :has(:focus-visible)) .article-item-text {
+.article-item:is(:hover, .active, :focus-visible, :has(:focus-visible)) .article-item-meta {
   -webkit-mask-image: var(--row-fade);
   mask-image: var(--row-fade);
 }
 @media (hover: none) {
-  .article-item .article-item-text {
+  .article-item .article-item-meta {
     -webkit-mask-image: var(--row-fade);
     mask-image: var(--row-fade);
   }
@@ -1649,6 +1653,10 @@ textarea.input {
   font-size: 11.5px;
   line-height: 1.6;
   color: var(--sub);
+}
+/* 勾选里有没登录的平台：用和行内「没检测到登录」同一个提醒色 */
+.push-summary.is-warn {
+  color: var(--warn-ink);
 }
 /* UI-14：按钮组永远靠右（页脚只有按钮时，space-between 会把它挤到左下角）；次要在左、主要在最右 */
 .modal-actions {
@@ -4359,4 +4367,73 @@ select.te-input {
   position: fixed;
   z-index: 60;
   min-width: 220px;
+}
+
+/* ---------------- 窄屏：顶栏按钮收成图标（长文、图文共用） ----------------
+ * 文字按钮一多，≤960px 时顶栏会顶出右边，「推送到草稿」和设置被挤出屏幕。
+ * 次要按钮先只留图标，文字仍在（视觉隐藏，读屏照读，鼠标悬停有 title）；
+ * ≤680px 顶栏允许换行，按钮整行放在下面；≤480px「推送到草稿」也只留图标。 */
+@media (max-width: 960px) {
+  .topbar .top-actions {
+    gap: 6px;
+    min-width: 0;
+  }
+  .topbar .top-actions .btn:not(.primary) {
+    position: relative;
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .topbar .top-actions .btn:not(.primary) > span,
+  .topbar .top-actions .btn:not(.primary) > .caret {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .topbar .doc-meta {
+    min-width: 0;
+    overflow: hidden;
+  }
+}
+@media (max-width: 680px) {
+  .topbar {
+    height: auto;
+    min-height: 58px;
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .topbar .doc-meta {
+    display: none;
+  }
+  .topbar .top-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    row-gap: 6px;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+  .topbar .top-actions .photo-view-switch {
+    margin-right: auto;
+  }
+}
+@media (max-width: 480px) {
+  .topbar .top-actions .btn.primary {
+    position: relative;
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .topbar .top-actions .btn.primary > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }

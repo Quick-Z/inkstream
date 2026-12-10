@@ -99,6 +99,7 @@ import {
   mountBubbleTurn
 } from "./block-select.js";
 // P1-6 代码块增强 / P1-7 表格增强
+import { pushSummaryText, LOGIN_EVENT } from "./push-login.js";
 import { initCodeTools, codeEnter, codeTab, codeSelectAll, hideCodeTools } from "./code-tools.js";
 import { initTableTools, tableEnter, tableTab, tableRowMoveKey, hideHandles as hideTableHandles } from "./table-tools.js";
 
@@ -2557,11 +2558,21 @@ async function downloadArticle() {
 /* 推送                                                                */
 /* ------------------------------------------------------------------ */
 
+/** 页脚「已选 n 个平台」；有没登录的平台时说出来并标成提醒色（push-login.js） */
+function renderPushSummary() {
+  const { text, warn } = pushSummaryText(PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id));
+  els.pushSummary.textContent = text;
+  els.pushSummary.classList.toggle("is-warn", warn);
+}
+document.addEventListener(LOGIN_EVENT, () => {
+  if (!(state.job && isJobFresh(state.job) && !state.running)) renderPushSummary();
+});
+
 function updateSummary() {
   const count = PLATFORMS.filter((p) => state.selection[p.id]).length;
   // P1-5：结束后改勾选只更新主按钮，不覆盖结束文案（「完成 2 个…」）
   if (!(state.job && isJobFresh(state.job) && !state.running)) {
-    els.pushSummary.textContent = count ? `已选 ${count} 个平台` : "至少选一个平台";
+    renderPushSummary();
   }
   pushOptionsUi().sync();
   if (pushPanelCtl) pushPanelCtl.refreshSelection();

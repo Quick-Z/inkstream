@@ -42,6 +42,7 @@ import { initLeaveGuards } from "./leave-guard.js";
 import { initSidebarDrawer } from "./sidebar-drawer.js";
 import { openAppPage } from "./nav.js";
 import { platformKey, isModKey, isMac } from "./keys.js";
+import { pushSummaryText, LOGIN_EVENT } from "./push-login.js";
 import { platformLimitsHtml } from "./photo-docs.js";
 import { untitledLabel, escapeHtmlText as escapeHtml } from "../shared/text.js";
 import {
@@ -1715,11 +1716,21 @@ function renderPlatformList() {
   updateSummary();
 }
 
+/** 页脚「已选 n 个平台」；有没登录的平台时说出来并标成提醒色（push-login.js） */
+function renderPushSummary() {
+  const { text, warn } = pushSummaryText(PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id));
+  els.pushSummary.textContent = text;
+  els.pushSummary.classList.toggle("is-warn", warn);
+}
+document.addEventListener(LOGIN_EVENT, () => {
+  if (!(state.job && isJobFresh(state.job) && !state.running)) renderPushSummary();
+});
+
 function updateSummary() {
   const count = PLATFORMS.filter((p) => state.selection[p.id]).length;
   // P1-5：结束后改勾选只更新主按钮，不覆盖结束文案
   if (!(state.job && isJobFresh(state.job) && !state.running)) {
-    els.pushSummary.textContent = count ? `已选 ${count} 个平台` : "至少选一个平台";
+    renderPushSummary();
   }
   pushOptionsUi().sync();
   if (pushPanelCtl) pushPanelCtl.refreshSelection();

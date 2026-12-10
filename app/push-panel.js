@@ -477,7 +477,10 @@ export function createPushPanel(cfg) {
         els.btnStartPush.textContent = "推送中…";
         els.btnStartPush.disabled = true;
       }
-      if (els.pushSummary) els.pushSummary.textContent = `第 ${Math.min(done + 1, total)} / ${total} 个`;
+      if (els.pushSummary) {
+        els.pushSummary.classList.remove("is-warn");
+        els.pushSummary.textContent = `第 ${Math.min(done + 1, total)} / ${total} 个`;
+      }
       if (!jobTicker) {
         jobTicker = setInterval(() => {
           if (current && current.status === "running") render(current);
@@ -515,7 +518,10 @@ export function createPushPanel(cfg) {
           againBtn.hidden = true;
         }
       }
-      if (els.pushSummary) els.pushSummary.textContent = finishedSummary(job);
+      if (els.pushSummary) {
+        els.pushSummary.classList.remove("is-warn");
+        els.pushSummary.textContent = finishedSummary(job);
+      }
       flagFinished(job, sum);
       clearBadgeIfSeen();
       // 结束后把结果区滚进视野（UI-73）：只在这次从进行中变成结束时滚，重画旧结果不抢滚动

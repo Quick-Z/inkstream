@@ -5,7 +5,8 @@
  *   - 遇到二级标题或 `---` 强制分页
  *   - 用 measureHtmlHeight 按块排版，放不下就移到下一页
  *   - 代码块 / 列表按行或按项续页
- *   - 单段比一页还长时：先排完、把超长的块都记下来，再用墨川自己的弹窗问一次「截断继续 / 取消拆卡」（UI-15）
+ *   - 段落、引用比一页还长时按句子续页（句子太长再按逗号、字数）；代码块 / 列表 / 表格按行、按项续页
+ *   - 还拆不开的（单张图、标题等）：先排完、把超长的块都记下来，再用墨川自己的弹窗问一次「截断继续 / 取消拆卡」（UI-15）
  *   - 能调三样（UI-94，表单和出卡片同一套）：封面标题（默认取文稿标题，没有就取第一个一级标题）、署名、底色
  *   - 预览逐页做导流扫描：只在有命中的卡片下面提示，可以一键把本页网址替换成「（链接见原文）」；
  *     全部没问题时页脚汇总一句（UI-82）
@@ -184,6 +185,107 @@ function tableChunk(table, rows, headHtml) {
   return el.outerHTML;
 }
 
+/* 段落 / 引用：按句子续页 ------------------------------------------ */
+
+/** 句末：。！？!?；; …… 和英文后面跟空格的句点，连同后面的右引号、右括号 */
+const SENTENCE_END = /(?:[。！？!?；;…]+|\.(?=\s|$))[”’」』）)\]】"'》]*|\n+/g;
+/** 句子还是太长时退一步：逗号、顿号、冒号 */
+const CLAUSE_END = /[，,、：:]+[”’」』）)"']*/g;
+/** 连逗号都没有的超长句：按这么多字一刀 */
+const HARD_CHUNK = 24;
+
+function cutsAfter(text, re, from, to) {
+  const out = [];
+  re.lastIndex = from;
+  let m;
+  while ((m = re.exec(text)) && m.index < to) {
+    const end = m.index + m[0].length;
+    if (end > from && end < to) out.push(end);
+  }
+  return out;
+}
+
+/** [from, to) 按切点切成小段 */
+function spans(from, to, cuts) {
+  const out = [];
+  let a = from;
+  for (const c of cuts) {
+    if (c > a) out.push([a, c]);
+    a = c;
+  }
+  if (to > a) out.push([a, to]);
+  return out;
+}
+
+/** 文字偏移 → (文本节点, 节点内偏移) */
+function textPoint(el, offset) {
+  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let left = offset;
+  let last = null;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const len = n.nodeValue.length;
+    if (left <= len) return { node: n, offset: left };
+    left -= len;
+    last = n;
+  }
+  return last ? { node: last, offset: last.nodeValue.length } : { node: el, offset: el.childNodes.length };
+}
+
+/**
+ * 段落里 [from, to) 这段文字连同它外面的加粗、链接等行内标签，包成和原块同样的标签。
+ * Range.cloneContents 会把跨边界的行内标签补齐，所以 <strong> 切成两半也各自闭合。
+ */
+function textChunk(el, from, to) {
+  const range = el.ownerDocument.createRange();
+  const a = textPoint(el, from);
+  const b = textPoint(el, to);
+  range.setStart(a.node, a.offset);
+  range.setEnd(b.node, b.offset);
+  const box = el.cloneNode(false);
+  box.appendChild(range.cloneContents());
+  return box.outerHTML;
+}
+
+/**
+ * 把段落 / 引用的文字切成「一段放得进空白页」的小段：先按句子，句子太长再按逗号，最后按字数。
+ * @returns {Array<[number, number]>}
+ */
+function textSpans(el, theme) {
+  const text = el.textContent || "";
+  const fitsAlone = ([a, b]) => fits([{ html: textChunk(el, a, b) }], theme);
+  const out = [];
+  for (const sentence of spans(0, text.length, cutsAfter(text, SENTENCE_END, 0, text.length))) {
+    if (fitsAlone(sentence)) {
+      out.push(sentence);
+      continue;
+    }
+    for (const clause of spans(sentence[0], sentence[1], cutsAfter(text, CLAUSE_END, sentence[0], sentence[1]))) {
+      if (fitsAlone(clause)) {
+        out.push(clause);
+        continue;
+      }
+      // 按字数切；英文尽量退到前面的空格，不把单词切成两半
+      const hard = [];
+      let at = clause[0];
+      while (at + HARD_CHUNK < clause[1]) {
+        let cut = at + HARD_CHUNK;
+        const space = text.lastIndexOf(" ", cut);
+        if (space > at + HARD_CHUNK / 2) cut = space + 1;
+        hard.push(cut);
+        at = cut;
+      }
+      out.push(...spans(clause[0], clause[1], hard));
+    }
+  }
+  // 续页的开头别是空白
+  return out
+    .map(([a, b]) => {
+      while (a < b && /\s/.test(text[a])) a += 1;
+      return [a, b];
+    })
+    .filter(([a, b]) => b > a);
+}
+
 /**
  * 把一个放不进整页的块拆成若干块；拆不了且用户不同意截断时返回 null。
  * @param {{html:string, tag:string}} block
@@ -333,6 +435,10 @@ function paginate(blocks, theme, askTooLong) {
       items = [...el.querySelectorAll("tbody > tr")];
       const headHtml = head ? head.outerHTML : "";
       makePart = (slice) => tableChunk(el, slice, headHtml);
+    } else if (block.tag === "p" || block.tag === "blockquote") {
+      // 长段落按句子续到下一页，不再整段截断（以前会弹「截断继续」）
+      items = textSpans(el, theme);
+      makePart = (slice) => textChunk(el, slice[0][0], slice[slice.length - 1][1]);
     } else {
       return false;
     }
@@ -380,6 +486,10 @@ function paginate(blocks, theme, askTooLong) {
       return true;
     }
     if (block.tag === "pre" || block.tag === "ul" || block.tag === "ol" || block.tag === "table") {
+      if (appendSplittable(block)) return true;
+    }
+    // 段落 / 引用：整段能放进一张新卡片就照旧整段换页；连一整页都放不下才按句子续页
+    if ((block.tag === "p" || block.tag === "blockquote") && !fits([block], theme)) {
       if (appendSplittable(block)) return true;
     }
     if (current.length) {
