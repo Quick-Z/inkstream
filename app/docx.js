@@ -366,7 +366,6 @@ function runFormat(rPr, ctx) {
 /* 行内内容                                                            */
 /* ------------------------------------------------------------------ */
 
-const CHECK_OFF = "☐□▢";
 const CHECK_ON = "☑☒✅";
 
 /** Wingdings 里的勾选框字符（Word「插入符号」常用） */

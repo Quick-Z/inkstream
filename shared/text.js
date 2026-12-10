@@ -216,3 +216,29 @@ export function joinCjk(str) {
   out += spaceSegment(s.slice(last));
   return out;
 }
+
+/* ------------------------------------------------------------------ */
+/* HTML 转义（拼 innerHTML 用；以前散在各页面里各写一份）                 */
+/* ------------------------------------------------------------------ */
+
+/** 转义 & < > "：可以放进文本，也可以放进双引号属性。null / undefined 当空串 */
+export function escapeHtml(text) {
+  return String(text == null ? "" : text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** 在 escapeHtml 的基础上再转单引号：单引号属性也安全 */
+export function escapeAttr(text) {
+  return escapeHtml(text).replace(/'/g, "&#39;");
+}
+
+/**
+ * 只转 & < >：只能放进文本节点，不能放进属性。
+ * 和原来各页面里的写法逐字一致（null 会变成字符串 "null"），所以没有并进 escapeHtml。
+ */
+export function escapeHtmlText(text) {
+  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}

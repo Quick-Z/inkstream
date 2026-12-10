@@ -47,7 +47,7 @@ import { initSidebarDrawer } from "./sidebar-drawer.js";
 import { openAppPage } from "./nav.js";
 import { runBusy } from "./busy.js";
 import { keyFor } from "./keys.js";
-import { formatWhen, untitledLabel, titleOr } from "../shared/text.js";
+import { formatWhen, untitledLabel, titleOr, escapeHtmlText as escapeHtml } from "../shared/text.js";
 import {
   initBlockOps,
   captureCaret,
@@ -356,10 +356,6 @@ function serializeRich() {
 }
 
 let syncTimer = null;
-function scheduleSyncFromRich() {
-  clearTimeout(syncTimer);
-  syncTimer = setTimeout(syncFromRich, 80);
-}
 
 function syncFromRich() {
   if (!isRich()) return;
@@ -3871,13 +3867,6 @@ function bindScrollSync() {
 /* ------------------------------------------------------------------ */
 /* 富文本编辑：命令与结构化回车                                        */
 /* ------------------------------------------------------------------ */
-
-function escapeHtml(text) {
-  return String(text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
 
 function replaceBlockTag(el, tag) {
   const next = document.createElement(tag);

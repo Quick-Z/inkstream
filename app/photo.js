@@ -43,7 +43,7 @@ import { initSidebarDrawer } from "./sidebar-drawer.js";
 import { openAppPage } from "./nav.js";
 import { platformKey, isModKey, isMac } from "./keys.js";
 import { platformLimitsHtml } from "./photo-docs.js";
-import { untitledLabel } from "../shared/text.js";
+import { untitledLabel, escapeHtmlText as escapeHtml } from "../shared/text.js";
 import {
   movePhotoToTrash,
   restorePhotoFromTrash,
@@ -981,10 +981,6 @@ function bindGridDrag() {
 /* ------------------------------------------------------------------ */
 /* 预览与计数                                                          */
 /* ------------------------------------------------------------------ */
-
-function escapeHtml(text) {
-  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 
 function renderPreview() {
   const cover = state.images[0];

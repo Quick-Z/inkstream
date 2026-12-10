@@ -516,11 +516,6 @@ function linkStyle(cfg) {
   return `color:${cfg.accent};text-decoration:none;border-bottom:1px solid ${withAlpha(cfg.accent, 0.35)};`;
 }
 
-function horizontalRule(cfg) {
-  const color = cfg.structure === "plain" ? "#e6e2d9" : cfg.structure === "magazine" ? "#e8e2d7" : "#e9e9e7";
-  return `border:none;border-top:1px solid ${color};margin:${cfg.structure === "ink" ? 30 : 28}px 0;`;
-}
-
 /** 各骨架的间距/字重细节：默认值刻意和原来手写的三套保持一致 */
 const STRUCT_SPEC = {
   ink: {

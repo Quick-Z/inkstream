@@ -139,6 +139,20 @@ Windows 用 `certutil -hashfile inkstream-x.y.z.zip SHA256`。对不上就不要
 - **翻译走接口**：默认 Google 免费接口，需要能连上 `translate.googleapis.com`（第一次用会申请一次这个域名的访问权限）；想更顺就换成设置里的 AI 服务商。正文会发给选中的服务商，接口那边出问题会直说哪几段没翻成功。
 - **水印只保证「不取平台加水印的那一版」**，作者压进画面的字和 logo 去不掉。
 
+## 开发与检查
+
+扩展本身不需要构建，直接加载项目目录即可。下面的工具只在本地和 CI 里用，不会进扩展包（`store/package.sh` 只打 `manifest.json`、`background.js`、`app/`、`content/`、`shared/`、`rules/`、`assets/`）。
+
+```bash
+npm install      # 只装开发依赖：ESLint、jsdom
+npm run lint     # 只查「几乎一定是 bug」的问题：未定义变量、重复键、不可达代码……
+npm test         # Node 自带测试：Markdown 流水线 / 富文本互转快照、消息鉴权、AI 配置、备份清洗、zip、import 一致性、manifest
+npm run check    # 两个一起跑
+```
+
+- `test/__snapshots__/` 记录的是推送到平台的 HTML 和降级后的 Markdown。改了流水线、主题后快照对不上，先确认是有意的变化，再用 `node --test --test-update-snapshots "test/**/*.test.js"` 更新。
+- 每次 push 到 main 和每个 PR，GitHub Actions（`.github/workflows/check.yml`）会跑 lint、测试，再试打一次包。
+
 ## 版本号
 
 - 语义化版本 `主.次.修`，唯一来源是 `manifest.json` 的 `version`，`store/package.sh` 从它读，别在别处手写版本号。

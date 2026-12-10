@@ -1242,13 +1242,6 @@
     return out;
   }
 
-  function segmentsToHtml(segments, { spacer = false } = {}) {
-    return segments
-      .filter((s) => s.type === "html")
-      .map((s, idx, arr) => (spacer && idx < arr.length - 1 ? s.html + "<p><br></p>" : s.html))
-      .join("");
-  }
-
   /**
    * 整篇 HTML，图片直接内嵌成 data: 的 <img>，交给编辑器自己转存图床。
    * 给「一次粘贴整篇」的编辑器用（什么值得买），段落和图的位置都由它按 HTML 顺序解析。

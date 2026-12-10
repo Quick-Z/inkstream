@@ -1,0 +1,204 @@
+exports[`buildSegments 输出不变：主题 ink 1`] = `
+{
+  "segments": [
+    {
+      "type": "html",
+      "html": "<h1 style=\\"font-size:22px;font-weight:700;color:#1d1d1b;margin:34px 0 18px;line-height:1.5;letter-spacing:.2px;\\">墨川测试稿</h1>\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;\\">正文 <strong style=\\"font-weight:700;color:#1d1d1b;\\">加粗</strong>、<em style=\\"font-style:italic;color:#5f5e5b;\\">斜体</em>、<s style=\\"color:#9b9a97;\\">删除</s>、<code style=\\"background:rgba(135, 131, 120, 0.15);color:#eb5757;padding:2px 5px;border-radius:3px;font-size:13px;font-family:'SFMono-Regular',Consolas,Menlo,monospace;\\">行内代码</code>、<u>下划线</u>、<span style=\\"background-color:#d3e6f9;color:inherit;padding:0 2px;border-radius:2px;\\">高亮</span>。</p>\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;\\">链接：<a href=\\"https://github.com/Quick-Z/inkstream\\" style=\\"color:#2383e2;text-decoration:none;border-bottom:1px solid rgba(35, 131, 226, 0.35);\\">墨川</a> 和 <a href=\\"https://mp.weixin.qq.com/s/abc\\" style=\\"color:#2383e2;text-decoration:none;border-bottom:1px solid rgba(35, 131, 226, 0.35);\\">站内</a>，裸链接 <a href=\\"https://example.com/path\\" style=\\"color:#2383e2;text-decoration:none;border-bottom:1px solid rgba(35, 131, 226, 0.35);\\">https://example.com/path</a> 。</p>\\n<h2 style=\\"font-size:19px;font-weight:700;color:#1d1d1b;margin:32px 0 16px;padding-left:11px;border-left:4px solid #1d1d1b;line-height:1.5;\\">列表</h2>\\n<ul style=\\"margin:0 0 18px;padding-left:1.45em;\\">\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;\\">一</li>\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;\\">二\\n<ul style=\\"margin:0 0 18px;padding-left:1.45em;\\">\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;\\">二点一</li>\\n</ul>\\n</li>\\n</ul>\\n<ol style=\\"margin:0 0 18px;padding-left:1.45em;\\">\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;\\">第一</li>\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;\\">第二</li>\\n</ol>\\n<ul style=\\"margin:0 0 18px;padding-left:1.45em;\\">\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;list-style:none;\\">☐ 待办</li>\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;list-style:none;color:#9b9a97;text-decoration:line-through;\\">☑ 已完成</li>\\n</ul>\\n<blockquote style=\\"margin:0 0 20px;padding:14px 16px;background:#f7f7f5;border-left:3px solid #d9d9d6;color:#6b6b6b;font-size:14px;line-height:1.85;\\">\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;\\">普通引用</p>\\n</blockquote>\\n<blockquote style=\\"margin:0 0 20px;padding:14px 18px;border:none;border-radius:6px;color:#37352f;font-size:14.5px;line-height:1.9;background:#edf7f0;\\"><p style=\\"margin:0 0 6px;font-size:14.5px;line-height:1.9;color:#1d1d1b;\\"><strong style=\\"font-weight:700;color:#1d1d1b;\\">💡 划重点</strong></p>\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;margin-bottom:0;\\">提示框正文</p>\\n</blockquote>\\n<blockquote style=\\"margin:0 0 20px;padding:14px 18px;border:none;border-radius:6px;color:#37352f;font-size:14.5px;line-height:1.9;background:#fdf5e6;\\"><p style=\\"margin:0 0 6px;font-size:14.5px;line-height:1.9;color:#1d1d1b;\\"><strong style=\\"font-weight:700;color:#1d1d1b;\\">⚠️ 注意</strong></p>\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;margin-bottom:0;\\">注意事项</p>\\n</blockquote>\\n",
+      "text": "墨川测试稿 正文 加粗 、 斜体 、 删除 、 行内代码 、 下划线 、 高亮 。 链接： 墨川 和 站内 ，裸链接 https://example.com/path 。 列表 一 二 二点一 第一 第二 ☐ 待办 ☑ 已完成 普通引用 💡 划重点 提示框正文 ⚠️ 注意 注意事项"
+    },
+    {
+      "type": "image",
+      "image": {
+        "id": "img1",
+        "filename": "a.png",
+        "path": "images/a.png",
+        "dataUrl": "data:image/png;base64,AAAA"
+      },
+      "alt": "本地图"
+    },
+    {
+      "type": "html",
+      "html": "<p style=\\"margin:0 0 18px;text-align:center;font-size:13px;line-height:1.6;color:#888888;\\">这是图注</p>",
+      "text": "这是图注"
+    },
+    {
+      "type": "html",
+      "html": "<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;\\"><img src=\\"https://example.com/b.jpg\\" alt=\\"远程图\\" style=\\"display:block;max-width:100%;height:auto;margin:24px auto;border-radius:4px;\\"></p>\\n<table style=\\"width:100%;border-collapse:collapse;margin:0 0 22px;font-size:13.5px;\\">\\n<thead>\\n<tr>\\n<th style=\\"border:1px solid #e9e9e7;background:#f7f7f5;padding:8px 10px;text-align:left;font-weight:600;\\">列一</th>\\n<th style=\\"border:1px solid #e9e9e7;background:#f7f7f5;padding:8px 10px;text-align:left;font-weight:600;text-align:center\\">列二</th>\\n</tr>\\n</thead>\\n<tbody>\\n<tr>\\n<td style=\\"border:1px solid #e9e9e7;padding:8px 10px;\\">a</td>\\n<td style=\\"border:1px solid #e9e9e7;padding:8px 10px;text-align:center\\">b</td>\\n</tr>\\n</tbody>\\n</table>\\n<pre style=\\"margin:0 0 22px;padding:16px 18px;background:#1e2126;color:#e6edf3;border-radius:6px;overflow-x:auto;font-size:13px;line-height:1.7;\\"><code class=\\"language-js\\" style=\\"background:none;color:#e6edf3;padding:0;font-size:13px;line-height:1.7;font-family:'SFMono-Regular',Consolas,Menlo,monospace;white-space:pre-wrap;word-break:break-word;\\">const a = 1;\\nconsole.log(\`&lt;b&gt;\${a}&lt;/b&gt;\`);\\n</code></pre>\\n<hr style=\\"border:none;border-top:1px solid #e9e9e7;margin:30px 0;\\">\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;\\">最后一段 &lt;script&gt;alert(1)&lt;/script&gt; 不应被当成 HTML。</p>\\n",
+      "text": "列一 列二 a b const a = 1; console.log(\`&lt;b&gt;\${a}&lt;/b&gt;\`); 最后一段 &lt;script&gt;alert(1)&lt;/script&gt; 不应被当成 HTML。"
+    }
+  ],
+  "resolvedMarkdown": "# 墨川测试稿\\n\\n正文 **加粗**、*斜体*、~~删除~~、\`行内代码\`、++下划线++、==高亮==。\\n\\n链接：[墨川](https://github.com/Quick-Z/inkstream) 和 [站内](https://mp.weixin.qq.com/s/abc)，裸链接 https://example.com/path 。\\n\\n## 列表\\n\\n- 一\\n- 二\\n  - 二点一\\n1. 第一\\n2. 第二\\n\\n- [ ] 待办\\n- [x] 已完成\\n\\n> 普通引用\\n\\n> [!TIP] 划重点\\n> 提示框正文\\n\\n> [!WARNING]\\n> 注意事项\\n\\n![本地图](inkstream-img:img1 \\"这是图注\\")\\n\\n![远程图](https://example.com/b.jpg)\\n\\n| 列一 | 列二 |\\n| --- | :-: |\\n| a | b |\\n\\n\`\`\`js\\nconst a = 1;\\nconsole.log(\`<b>\${a}</b>\`);\\n\`\`\`\\n\\n---\\n\\n最后一段 <script>alert(1)</script> 不应被当成 HTML。\\n",
+  "usedImages": [
+    {
+      "id": "img1",
+      "filename": "a.png",
+      "path": "images/a.png",
+      "dataUrl": "data:image/png;base64,AAAA"
+    }
+  ],
+  "links": []
+}
+`;
+
+exports[`buildSegments 输出不变：主题 magazine 1`] = `
+{
+  "segments": [
+    {
+      "type": "html",
+      "html": "<h1 style=\\"font-size:24px;font-weight:800;color:#111111;margin:36px 0 22px;text-align:center;line-height:1.4;letter-spacing:1px;\\">墨川测试稿</h1>\\n<p style=\\"margin:0 0 20px;font-size:15.5px;line-height:1.95;color:#2c2a27;\\">正文 <strong style=\\"font-weight:800;color:#111111;\\">加粗</strong>、<em style=\\"font-style:italic;\\">斜体</em>、<s style=\\"color:#9a948a;\\">删除</s>、<code style=\\"background:rgba(135, 131, 120, 0.15);color:#eb5757;padding:2px 6px;border-radius:3px;font-size:13px;font-family:'SFMono-Regular',Consolas,Menlo,monospace;\\">行内代码</code>、<u>下划线</u>、<span style=\\"background-color:#dedede;color:inherit;padding:0 2px;border-radius:2px;\\">高亮</span>。</p>\\n<p style=\\"margin:0 0 20px;font-size:15.5px;line-height:1.95;color:#2c2a27;\\">链接：<a href=\\"https://github.com/Quick-Z/inkstream\\" style=\\"color:#111111;text-decoration:none;border-bottom:1px solid #111111;\\">墨川</a> 和 <a href=\\"https://mp.weixin.qq.com/s/abc\\" style=\\"color:#111111;text-decoration:none;border-bottom:1px solid #111111;\\">站内</a>，裸链接 <a href=\\"https://example.com/path\\" style=\\"color:#111111;text-decoration:none;border-bottom:1px solid #111111;\\">https://example.com/path</a> 。</p>\\n<h2 style=\\"font-size:20px;font-weight:800;color:#111111;margin:34px 0 18px;text-align:center;line-height:1.5;\\">列表</h2>\\n<ul style=\\"margin:0 0 20px;padding-left:1.5em;\\">\\n<li style=\\"margin:6px 0;font-size:15.5px;line-height:1.9;color:#2c2a27;\\">一</li>\\n<li style=\\"margin:6px 0;font-size:15.5px;line-height:1.9;color:#2c2a27;\\">二\\n<ul style=\\"margin:0 0 20px;padding-left:1.5em;\\">\\n<li style=\\"margin:6px 0;font-size:15.5px;line-height:1.9;color:#2c2a27;\\">二点一</li>\\n</ul>\\n</li>\\n</ul>\\n<ol style=\\"margin:0 0 20px;padding-left:1.5em;\\">\\n<li style=\\"margin:6px 0;font-size:15.5px;line-height:1.9;color:#2c2a27;\\">第一</li>\\n<li style=\\"margin:6px 0;font-size:15.5px;line-height:1.9;color:#2c2a27;\\">第二</li>\\n</ol>\\n<ul style=\\"margin:0 0 20px;padding-left:1.5em;\\">\\n<li style=\\"margin:6px 0;font-size:15.5px;line-height:1.9;color:#2c2a27;list-style:none;\\">☐ 待办</li>\\n<li style=\\"margin:6px 0;font-size:15.5px;line-height:1.9;color:#2c2a27;list-style:none;color:#9b9a97;text-decoration:line-through;\\">☑ 已完成</li>\\n</ul>\\n<blockquote style=\\"margin:0 0 22px;padding:18px 20px;background:#faf8f4;border-radius:6px;color:#5f594f;font-size:14.5px;line-height:1.9;\\">\\n<p style=\\"margin:0 0 20px;font-size:15.5px;line-height:1.95;color:#2c2a27;\\">普通引用</p>\\n</blockquote>\\n<blockquote style=\\"margin:0 0 20px;padding:14px 18px;border:none;border-radius:10px;color:#2c2a27;font-size:15px;line-height:1.9;background:#edf7f0;\\"><p style=\\"margin:0 0 6px;font-size:15px;line-height:1.9;color:#111111;\\"><strong style=\\"font-weight:800;color:#111111;\\">💡 划重点</strong></p>\\n<p style=\\"margin:0 0 20px;font-size:15.5px;line-height:1.95;color:#2c2a27;margin-bottom:0;\\">提示框正文</p>\\n</blockquote>\\n<blockquote style=\\"margin:0 0 20px;padding:14px 18px;border:none;border-radius:10px;color:#2c2a27;font-size:15px;line-height:1.9;background:#fdf5e6;\\"><p style=\\"margin:0 0 6px;font-size:15px;line-height:1.9;color:#111111;\\"><strong style=\\"font-weight:800;color:#111111;\\">⚠️ 注意</strong></p>\\n<p style=\\"margin:0 0 20px;font-size:15.5px;line-height:1.95;color:#2c2a27;margin-bottom:0;\\">注意事项</p>\\n</blockquote>\\n",
+      "text": "墨川测试稿 正文 加粗 、 斜体 、 删除 、 行内代码 、 下划线 、 高亮 。 链接： 墨川 和 站内 ，裸链接 https://example.com/path 。 列表 一 二 二点一 第一 第二 ☐ 待办 ☑ 已完成 普通引用 💡 划重点 提示框正文 ⚠️ 注意 注意事项"
+    },
+    {
+      "type": "image",
+      "image": {
+        "id": "img1",
+        "filename": "a.png",
+        "path": "images/a.png",
+        "dataUrl": "data:image/png;base64,AAAA"
+      },
+      "alt": "本地图"
+    },
+    {
+      "type": "html",
+      "html": "<p style=\\"margin:0 0 20px;text-align:center;font-size:13px;line-height:1.6;color:#888888;\\">这是图注</p>",
+      "text": "这是图注"
+    },
+    {
+      "type": "html",
+      "html": "<p style=\\"margin:0 0 20px;font-size:15.5px;line-height:1.95;color:#2c2a27;\\"><img src=\\"https://example.com/b.jpg\\" alt=\\"远程图\\" style=\\"display:block;max-width:100%;height:auto;margin:26px auto;border-radius:10px;\\"></p>\\n<table style=\\"width:100%;border-collapse:collapse;margin:0 0 24px;font-size:13.5px;\\">\\n<thead>\\n<tr>\\n<th style=\\"border-bottom:2px solid #111111;padding:8px 10px;text-align:left;font-weight:700;\\">列一</th>\\n<th style=\\"border-bottom:2px solid #111111;padding:8px 10px;text-align:left;font-weight:700;text-align:center\\">列二</th>\\n</tr>\\n</thead>\\n<tbody>\\n<tr>\\n<td style=\\"border-bottom:1px solid #eae5da;padding:8px 10px;\\">a</td>\\n<td style=\\"border-bottom:1px solid #eae5da;padding:8px 10px;text-align:center\\">b</td>\\n</tr>\\n</tbody>\\n</table>\\n<pre style=\\"margin:0 0 24px;padding:18px 20px;background:#16181c;color:#e6edf3;border-radius:10px;overflow-x:auto;font-size:13px;line-height:1.7;\\"><code class=\\"language-js\\" style=\\"background:none;color:#e6edf3;padding:0;font-size:13px;line-height:1.7;font-family:'SFMono-Regular',Consolas,Menlo,monospace;white-space:pre-wrap;word-break:break-word;\\">const a = 1;\\nconsole.log(\`&lt;b&gt;\${a}&lt;/b&gt;\`);\\n</code></pre>\\n<hr style=\\"border:none;border-top:1px solid #e8e2d7;margin:32px 0;\\">\\n<p style=\\"margin:0 0 20px;font-size:15.5px;line-height:1.95;color:#2c2a27;\\">最后一段 &lt;script&gt;alert(1)&lt;/script&gt; 不应被当成 HTML。</p>\\n",
+      "text": "列一 列二 a b const a = 1; console.log(\`&lt;b&gt;\${a}&lt;/b&gt;\`); 最后一段 &lt;script&gt;alert(1)&lt;/script&gt; 不应被当成 HTML。"
+    }
+  ],
+  "resolvedMarkdown": "# 墨川测试稿\\n\\n正文 **加粗**、*斜体*、~~删除~~、\`行内代码\`、++下划线++、==高亮==。\\n\\n链接：[墨川](https://github.com/Quick-Z/inkstream) 和 [站内](https://mp.weixin.qq.com/s/abc)，裸链接 https://example.com/path 。\\n\\n## 列表\\n\\n- 一\\n- 二\\n  - 二点一\\n1. 第一\\n2. 第二\\n\\n- [ ] 待办\\n- [x] 已完成\\n\\n> 普通引用\\n\\n> [!TIP] 划重点\\n> 提示框正文\\n\\n> [!WARNING]\\n> 注意事项\\n\\n![本地图](inkstream-img:img1 \\"这是图注\\")\\n\\n![远程图](https://example.com/b.jpg)\\n\\n| 列一 | 列二 |\\n| --- | :-: |\\n| a | b |\\n\\n\`\`\`js\\nconst a = 1;\\nconsole.log(\`<b>\${a}</b>\`);\\n\`\`\`\\n\\n---\\n\\n最后一段 <script>alert(1)</script> 不应被当成 HTML。\\n",
+  "usedImages": [
+    {
+      "id": "img1",
+      "filename": "a.png",
+      "path": "images/a.png",
+      "dataUrl": "data:image/png;base64,AAAA"
+    }
+  ],
+  "links": []
+}
+`;
+
+exports[`buildSegments 输出不变：主题 plain 1`] = `
+{
+  "segments": [
+    {
+      "type": "html",
+      "html": "<h1 style=\\"font-size:21px;font-weight:600;color:#111111;margin:30px 0 16px;line-height:1.5;\\">墨川测试稿</h1>\\n<p style=\\"margin:0 0 16px;font-size:15px;line-height:1.85;color:#2f2f2f;\\">正文 <strong style=\\"font-weight:700;color:#111111;\\">加粗</strong>、<em style=\\"font-style:italic;\\">斜体</em>、<s style=\\"color:#999999;\\">删除</s>、<code style=\\"background:#f4f3f0;color:#444;padding:1px 4px;border-radius:2px;font-size:12.5px;font-family:'SFMono-Regular',Consolas,Menlo,monospace;\\">行内代码</code>、<u>下划线</u>、<span style=\\"background-color:#d5dfe8;color:inherit;padding:0 2px;border-radius:2px;\\">高亮</span>。</p>\\n<p style=\\"margin:0 0 16px;font-size:15px;line-height:1.85;color:#2f2f2f;\\">链接：<a href=\\"https://github.com/Quick-Z/inkstream\\" style=\\"color:#2b5d8a;text-decoration:underline;\\">墨川</a> 和 <a href=\\"https://mp.weixin.qq.com/s/abc\\" style=\\"color:#2b5d8a;text-decoration:underline;\\">站内</a>，裸链接 <a href=\\"https://example.com/path\\" style=\\"color:#2b5d8a;text-decoration:underline;\\">https://example.com/path</a> 。</p>\\n<h2 style=\\"font-size:18px;font-weight:600;color:#111111;margin:28px 0 14px;line-height:1.5;\\">列表</h2>\\n<ul style=\\"margin:0 0 16px;padding-left:1.4em;\\">\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.8;color:#2f2f2f;\\">一</li>\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.8;color:#2f2f2f;\\">二\\n<ul style=\\"margin:0 0 16px;padding-left:1.4em;\\">\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.8;color:#2f2f2f;\\">二点一</li>\\n</ul>\\n</li>\\n</ul>\\n<ol style=\\"margin:0 0 16px;padding-left:1.4em;\\">\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.8;color:#2f2f2f;\\">第一</li>\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.8;color:#2f2f2f;\\">第二</li>\\n</ol>\\n<ul style=\\"margin:0 0 16px;padding-left:1.4em;\\">\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.8;color:#2f2f2f;list-style:none;\\">☐ 待办</li>\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.8;color:#2f2f2f;list-style:none;color:#999999;text-decoration:line-through;\\">☑ 已完成</li>\\n</ul>\\n<blockquote style=\\"margin:0 0 18px;padding:2px 0 2px 14px;border-left:2px solid #d8d3c8;color:#6f6a60;font-size:14px;line-height:1.8;\\">\\n<p style=\\"margin:0 0 16px;font-size:15px;line-height:1.85;color:#2f2f2f;\\">普通引用</p>\\n</blockquote>\\n<blockquote style=\\"margin:0 0 20px;padding:14px 18px;border:none;border-radius:6px;color:#2f2f2f;font-size:14.5px;line-height:1.8;background:#edf7f0;\\"><p style=\\"margin:0 0 6px;font-size:14.5px;line-height:1.8;color:#111111;\\"><strong style=\\"font-weight:700;color:#111111;\\">💡 划重点</strong></p>\\n<p style=\\"margin:0 0 16px;font-size:15px;line-height:1.85;color:#2f2f2f;margin-bottom:0;\\">提示框正文</p>\\n</blockquote>\\n<blockquote style=\\"margin:0 0 20px;padding:14px 18px;border:none;border-radius:6px;color:#2f2f2f;font-size:14.5px;line-height:1.8;background:#fdf5e6;\\"><p style=\\"margin:0 0 6px;font-size:14.5px;line-height:1.8;color:#111111;\\"><strong style=\\"font-weight:700;color:#111111;\\">⚠️ 注意</strong></p>\\n<p style=\\"margin:0 0 16px;font-size:15px;line-height:1.85;color:#2f2f2f;margin-bottom:0;\\">注意事项</p>\\n</blockquote>\\n",
+      "text": "墨川测试稿 正文 加粗 、 斜体 、 删除 、 行内代码 、 下划线 、 高亮 。 链接： 墨川 和 站内 ，裸链接 https://example.com/path 。 列表 一 二 二点一 第一 第二 ☐ 待办 ☑ 已完成 普通引用 💡 划重点 提示框正文 ⚠️ 注意 注意事项"
+    },
+    {
+      "type": "image",
+      "image": {
+        "id": "img1",
+        "filename": "a.png",
+        "path": "images/a.png",
+        "dataUrl": "data:image/png;base64,AAAA"
+      },
+      "alt": "本地图"
+    },
+    {
+      "type": "html",
+      "html": "<p style=\\"margin:0 0 16px;text-align:center;font-size:13px;line-height:1.6;color:#888888;\\">这是图注</p>",
+      "text": "这是图注"
+    },
+    {
+      "type": "html",
+      "html": "<p style=\\"margin:0 0 16px;font-size:15px;line-height:1.85;color:#2f2f2f;\\"><img src=\\"https://example.com/b.jpg\\" alt=\\"远程图\\" style=\\"display:block;max-width:100%;height:auto;margin:20px auto;\\"></p>\\n<table style=\\"width:100%;border-collapse:collapse;margin:0 0 20px;font-size:13.5px;\\">\\n<thead>\\n<tr>\\n<th style=\\"border:1px solid #e6e2d9;padding:7px 9px;text-align:left;font-weight:600;background:#faf9f6;\\">列一</th>\\n<th style=\\"border:1px solid #e6e2d9;padding:7px 9px;text-align:left;font-weight:600;background:#faf9f6;text-align:center\\">列二</th>\\n</tr>\\n</thead>\\n<tbody>\\n<tr>\\n<td style=\\"border:1px solid #e6e2d9;padding:7px 9px;\\">a</td>\\n<td style=\\"border:1px solid #e6e2d9;padding:7px 9px;text-align:center\\">b</td>\\n</tr>\\n</tbody>\\n</table>\\n<pre style=\\"margin:0 0 20px;padding:14px 16px;background:#f7f6f3;color:#333;border-radius:4px;overflow-x:auto;font-size:13px;line-height:1.7;\\"><code class=\\"language-js\\" style=\\"background:none;color:#333;padding:0;font-size:13px;line-height:1.7;font-family:'SFMono-Regular',Consolas,Menlo,monospace;white-space:pre-wrap;word-break:break-word;\\">const a = 1;\\nconsole.log(\`&lt;b&gt;\${a}&lt;/b&gt;\`);\\n</code></pre>\\n<hr style=\\"border:none;border-top:1px solid #e6e2d9;margin:26px 0;\\">\\n<p style=\\"margin:0 0 16px;font-size:15px;line-height:1.85;color:#2f2f2f;\\">最后一段 &lt;script&gt;alert(1)&lt;/script&gt; 不应被当成 HTML。</p>\\n",
+      "text": "列一 列二 a b const a = 1; console.log(\`&lt;b&gt;\${a}&lt;/b&gt;\`); 最后一段 &lt;script&gt;alert(1)&lt;/script&gt; 不应被当成 HTML。"
+    }
+  ],
+  "resolvedMarkdown": "# 墨川测试稿\\n\\n正文 **加粗**、*斜体*、~~删除~~、\`行内代码\`、++下划线++、==高亮==。\\n\\n链接：[墨川](https://github.com/Quick-Z/inkstream) 和 [站内](https://mp.weixin.qq.com/s/abc)，裸链接 https://example.com/path 。\\n\\n## 列表\\n\\n- 一\\n- 二\\n  - 二点一\\n1. 第一\\n2. 第二\\n\\n- [ ] 待办\\n- [x] 已完成\\n\\n> 普通引用\\n\\n> [!TIP] 划重点\\n> 提示框正文\\n\\n> [!WARNING]\\n> 注意事项\\n\\n![本地图](inkstream-img:img1 \\"这是图注\\")\\n\\n![远程图](https://example.com/b.jpg)\\n\\n| 列一 | 列二 |\\n| --- | :-: |\\n| a | b |\\n\\n\`\`\`js\\nconst a = 1;\\nconsole.log(\`<b>\${a}</b>\`);\\n\`\`\`\\n\\n---\\n\\n最后一段 <script>alert(1)</script> 不应被当成 HTML。\\n",
+  "usedImages": [
+    {
+      "id": "img1",
+      "filename": "a.png",
+      "path": "images/a.png",
+      "dataUrl": "data:image/png;base64,AAAA"
+    }
+  ],
+  "links": []
+}
+`;
+
+exports[`portableMarkdown 降级结果不变（推到 Markdown 平台用） 1`] = `
+"# 墨川测试稿\\n\\n正文 **加粗**、*斜体*、~~删除~~、\`行内代码\`、下划线、**高亮**。\\n\\n链接：[墨川](https://github.com/Quick-Z/inkstream) 和 [站内](https://mp.weixin.qq.com/s/abc)，裸链接 https://example.com/path 。\\n\\n## 列表\\n\\n- 一\\n- 二\\n  - 二点一\\n1. 第一\\n2. 第二\\n\\n- [ ] 待办\\n- [x] 已完成\\n\\n> 普通引用\\n\\n> 💡 **划重点**\\n>\\n> 提示框正文\\n\\n> ⚠️ **注意**\\n>\\n> 注意事项\\n\\n![本地图](images/a.png \\"这是图注\\")\\n\\n这是图注\\n\\n![远程图](https://example.com/b.jpg)\\n\\n| 列一 | 列二 |\\n| --- | :-: |\\n| a | b |\\n\\n\`\`\`js\\nconst a = 1;\\nconsole.log(\`<b>\${a}</b>\`);\\n\`\`\`\\n\\n---\\n\\n最后一段 <script>alert(1)</script> 不应被当成 HTML。\\n"
+`;
+
+exports[`portableSyntaxUsage 列出会被降级的语法 1`] = `
+[
+  {
+    "id": "underline",
+    "label": "下划线",
+    "note": "只留文字"
+  },
+  {
+    "id": "highlight",
+    "label": "高亮",
+    "note": "转成加粗"
+  },
+  {
+    "id": "callout",
+    "label": "提示框",
+    "note": "转成带图标的加粗首行 + 普通引用"
+  },
+  {
+    "id": "caption",
+    "label": "图注",
+    "note": "图片下面另起一段文字"
+  }
+]
+`;
+
+exports[`previewHtml 输出不变 1`] = `
+"<h1 style=\\"font-size:22px;font-weight:700;color:#1d1d1b;margin:34px 0 18px;line-height:1.5;letter-spacing:.2px;\\">墨川测试稿</h1>\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;\\">正文 <strong style=\\"font-weight:700;color:#1d1d1b;\\">加粗</strong>、<em style=\\"font-style:italic;color:#5f5e5b;\\">斜体</em>、<s style=\\"color:#9b9a97;\\">删除</s>、<code style=\\"background:rgba(135, 131, 120, 0.15);color:#eb5757;padding:2px 5px;border-radius:3px;font-size:13px;font-family:'SFMono-Regular',Consolas,Menlo,monospace;\\">行内代码</code>、<u>下划线</u>、<span style=\\"background-color:#d3e6f9;color:inherit;padding:0 2px;border-radius:2px;\\">高亮</span>。</p>\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;\\">链接：<a href=\\"https://github.com/Quick-Z/inkstream\\" style=\\"color:#2383e2;text-decoration:none;border-bottom:1px solid rgba(35, 131, 226, 0.35);\\">墨川</a> 和 <a href=\\"https://mp.weixin.qq.com/s/abc\\" style=\\"color:#2383e2;text-decoration:none;border-bottom:1px solid rgba(35, 131, 226, 0.35);\\">站内</a>，裸链接 <a href=\\"https://example.com/path\\" style=\\"color:#2383e2;text-decoration:none;border-bottom:1px solid rgba(35, 131, 226, 0.35);\\">https://example.com/path</a> 。</p>\\n<h2 style=\\"font-size:19px;font-weight:700;color:#1d1d1b;margin:32px 0 16px;padding-left:11px;border-left:4px solid #1d1d1b;line-height:1.5;\\">列表</h2>\\n<ul style=\\"margin:0 0 18px;padding-left:1.45em;\\">\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;\\">一</li>\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;\\">二\\n<ul style=\\"margin:0 0 18px;padding-left:1.45em;\\">\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;\\">二点一</li>\\n</ul>\\n</li>\\n</ul>\\n<ol style=\\"margin:0 0 18px;padding-left:1.45em;\\">\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;\\">第一</li>\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;\\">第二</li>\\n</ol>\\n<ul style=\\"margin:0 0 18px;padding-left:1.45em;\\">\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;list-style:none;\\">☐ 待办</li>\\n<li style=\\"margin:6px 0;font-size:15px;line-height:1.9;color:#37352f;list-style:none;color:#9b9a97;text-decoration:line-through;\\">☑ 已完成</li>\\n</ul>\\n<blockquote style=\\"margin:0 0 20px;padding:14px 16px;background:#f7f7f5;border-left:3px solid #d9d9d6;color:#6b6b6b;font-size:14px;line-height:1.85;\\">\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;\\">普通引用</p>\\n</blockquote>\\n<blockquote style=\\"margin:0 0 20px;padding:14px 18px;border:none;border-radius:6px;color:#37352f;font-size:14.5px;line-height:1.9;background:#edf7f0;\\"><p style=\\"margin:0 0 6px;font-size:14.5px;line-height:1.9;color:#1d1d1b;\\"><strong style=\\"font-weight:700;color:#1d1d1b;\\">💡 划重点</strong></p>\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;margin-bottom:0;\\">提示框正文</p>\\n</blockquote>\\n<blockquote style=\\"margin:0 0 20px;padding:14px 18px;border:none;border-radius:6px;color:#37352f;font-size:14.5px;line-height:1.9;background:#fdf5e6;\\"><p style=\\"margin:0 0 6px;font-size:14.5px;line-height:1.9;color:#1d1d1b;\\"><strong style=\\"font-weight:700;color:#1d1d1b;\\">⚠️ 注意</strong></p>\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;margin-bottom:0;\\">注意事项</p>\\n</blockquote>\\n\\n<img src=\\"data:image/png;base64,AAAA\\" alt=\\"本地图\\" style=\\"display:block;max-width:100%;height:auto;margin:24px auto;border-radius:4px;\\">\\n<p style=\\"margin:0 0 18px;text-align:center;font-size:13px;line-height:1.6;color:#888888;\\">这是图注</p>\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;\\"><img src=\\"https://example.com/b.jpg\\" alt=\\"远程图\\" style=\\"display:block;max-width:100%;height:auto;margin:24px auto;border-radius:4px;\\"></p>\\n<table style=\\"width:100%;border-collapse:collapse;margin:0 0 22px;font-size:13.5px;\\">\\n<thead>\\n<tr>\\n<th style=\\"border:1px solid #e9e9e7;background:#f7f7f5;padding:8px 10px;text-align:left;font-weight:600;\\">列一</th>\\n<th style=\\"border:1px solid #e9e9e7;background:#f7f7f5;padding:8px 10px;text-align:left;font-weight:600;text-align:center\\">列二</th>\\n</tr>\\n</thead>\\n<tbody>\\n<tr>\\n<td style=\\"border:1px solid #e9e9e7;padding:8px 10px;\\">a</td>\\n<td style=\\"border:1px solid #e9e9e7;padding:8px 10px;text-align:center\\">b</td>\\n</tr>\\n</tbody>\\n</table>\\n<pre style=\\"margin:0 0 22px;padding:16px 18px;background:#1e2126;color:#e6edf3;border-radius:6px;overflow-x:auto;font-size:13px;line-height:1.7;\\"><code class=\\"language-js\\" style=\\"background:none;color:#e6edf3;padding:0;font-size:13px;line-height:1.7;font-family:'SFMono-Regular',Consolas,Menlo,monospace;white-space:pre-wrap;word-break:break-word;\\">const a = 1;\\nconsole.log(\`&lt;b&gt;\${a}&lt;/b&gt;\`);\\n</code></pre>\\n<hr style=\\"border:none;border-top:1px solid #e9e9e7;margin:30px 0;\\">\\n<p style=\\"margin:0 0 18px;font-size:15px;line-height:1.9;color:#37352f;letter-spacing:.4px;\\">最后一段 &lt;script&gt;alert(1)&lt;/script&gt; 不应被当成 HTML。</p>\\n"
+`;
+
+exports[`rewriteImageRefs 各模式输出不变 1`] = `
+{
+  "internal": {
+    "markdown": "# 墨川测试稿\\n\\n正文 **加粗**、*斜体*、~~删除~~、\`行内代码\`、++下划线++、==高亮==。\\n\\n链接：[墨川](https://github.com/Quick-Z/inkstream) 和 [站内](https://mp.weixin.qq.com/s/abc)，裸链接 https://example.com/path 。\\n\\n## 列表\\n\\n- 一\\n- 二\\n  - 二点一\\n1. 第一\\n2. 第二\\n\\n- [ ] 待办\\n- [x] 已完成\\n\\n> 普通引用\\n\\n> [!TIP] 划重点\\n> 提示框正文\\n\\n> [!WARNING]\\n> 注意事项\\n\\n![本地图](inkstream-img:img1 \\"这是图注\\")\\n\\n![远程图](https://example.com/b.jpg)\\n\\n| 列一 | 列二 |\\n| --- | :-: |\\n| a | b |\\n\\n\`\`\`js\\nconst a = 1;\\nconsole.log(\`<b>\${a}</b>\`);\\n\`\`\`\\n\\n---\\n\\n最后一段 <script>alert(1)</script> 不应被当成 HTML。\\n",
+    "changed": 1,
+    "matched": 1
+  },
+  "placeholder": {
+    "markdown": "# 墨川测试稿\\n\\n正文 **加粗**、*斜体*、~~删除~~、\`行内代码\`、++下划线++、==高亮==。\\n\\n链接：[墨川](https://github.com/Quick-Z/inkstream) 和 [站内](https://mp.weixin.qq.com/s/abc)，裸链接 https://example.com/path 。\\n\\n## 列表\\n\\n- 一\\n- 二\\n  - 二点一\\n1. 第一\\n2. 第二\\n\\n- [ ] 待办\\n- [x] 已完成\\n\\n> 普通引用\\n\\n> [!TIP] 划重点\\n> 提示框正文\\n\\n> [!WARNING]\\n> 注意事项\\n\\n![本地图](inkstream-img:img1 \\"这是图注\\")\\n\\n![远程图](https://example.com/b.jpg)\\n\\n| 列一 | 列二 |\\n| --- | :-: |\\n| a | b |\\n\\n\`\`\`js\\nconst a = 1;\\nconsole.log(\`<b>\${a}</b>\`);\\n\`\`\`\\n\\n---\\n\\n最后一段 <script>alert(1)</script> 不应被当成 HTML。\\n",
+    "changed": 1,
+    "matched": 1
+  }
+}
+`;
+
+exports[`scanImages / inspectLinks 输出不变 1`] = `
+{
+  "images": {
+    "markdown": "# 墨川测试稿\\n\\n正文 **加粗**、*斜体*、~~删除~~、\`行内代码\`、++下划线++、==高亮==。\\n\\n链接：[墨川](https://github.com/Quick-Z/inkstream) 和 [站内](https://mp.weixin.qq.com/s/abc)，裸链接 https://example.com/path 。\\n\\n## 列表\\n\\n- 一\\n- 二\\n  - 二点一\\n1. 第一\\n2. 第二\\n\\n- [ ] 待办\\n- [x] 已完成\\n\\n> 普通引用\\n\\n> [!TIP] 划重点\\n> 提示框正文\\n\\n> [!WARNING]\\n> 注意事项\\n\\n![本地图](inkstream-img:img1 \\"这是图注\\")\\n\\n![远程图](https://example.com/b.jpg)\\n\\n| 列一 | 列二 |\\n| --- | :-: |\\n| a | b |\\n\\n\`\`\`js\\nconst a = 1;\\nconsole.log(\`<b>\${a}</b>\`);\\n\`\`\`\\n\\n---\\n\\n最后一段 <script>alert(1)</script> 不应被当成 HTML。\\n",
+    "usedImages": [
+      {
+        "id": "img1",
+        "filename": "a.png",
+        "path": "images/a.png",
+        "dataUrl": "data:image/png;base64,AAAA"
+      }
+    ]
+  },
+  "links": {
+    "links": [
+      {
+        "href": "https://github.com/Quick-Z/inkstream",
+        "text": "墨川",
+        "bare": false
+      },
+      {
+        "href": "https://example.com/path",
+        "text": "https://example.com/path",
+        "bare": true
+      }
+    ],
+    "text": "墨川测试稿\\n正文 加粗、斜体、删除、行内代码、下划线、高亮。\\n链接：墨川 和 站内，裸链接 https://example.com/path 。\\n列表\\n一\\n二\\n二点一\\n第一\\n第二\\n待办\\n已完成\\n普通引用\\n提示框正文\\n注意事项\\n本地图\\n远程图\\n列一\\n列二\\na\\nb\\nconst a = 1;\\nconsole.log(\`<b>\${a}</b>\`);\\n\\n最后一段 <script>alert(1)</script> 不应被当成 HTML。"
+  }
+}
+`;

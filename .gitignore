@@ -29,3 +29,6 @@ store/assets/
 
 # 公众号发布文章与配图，只在本机保留，不入库
 publish/
+
+# 开发依赖（npm install 生成，不进扩展包）
+node_modules/

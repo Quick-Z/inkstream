@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "墨川",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "把长文和图文写进各大平台的草稿箱。默认只存草稿，可在设置里为单个平台开启自动发布。",
   "minimum_chrome_version": "111",
   "permissions": [
@@ -16,17 +16,6 @@
     "offscreen"
   ],
   "host_permissions": [
-    "https://mp.weixin.qq.com/*",
-    "https://juejin.cn/*",
-    "https://segmentfault.com/*",
-    "https://editor.csdn.net/*",
-    "https://blog.csdn.net/*",
-    "https://i.cnblogs.com/*",
-    "https://blog.51cto.com/*",
-    "https://zhuanlan.zhihu.com/*",
-    "https://mp.toutiao.com/*",
-    "https://post.smzdm.com/*",
-    "https://creator.xiaohongshu.com/*",
     "https://*.weixin.qq.com/*",
     "https://*.juejin.cn/*",
     "http://*.juejin.cn/*",
@@ -47,23 +36,13 @@
     "https://*.x.com/*",
     "https://*.twitter.com/*",
     "https://*.facebook.com/*",
-    "https://www.xiaohongshu.com/*",
-    "https://www.instagram.com/*",
-    "https://x.com/*",
-    "https://twitter.com/*",
-    "https://www.facebook.com/*",
-    "https://m.facebook.com/*",
-    "https://web.facebook.com/*",
-    "https://reddit.com/*",
-    "https://www.reddit.com/*",
     "https://*.reddit.com/*",
     "https://*.redd.it/*",
     "https://*.qpic.cn/*",
     "https://*.xhscdn.com/*",
     "https://*.cdninstagram.com/*",
     "https://*.fbcdn.net/*",
-    "https://*.twimg.com/*",
-    "https://cdn.syndication.twimg.com/*"
+    "https://*.twimg.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -105,8 +84,6 @@
         "https://x.com/*",
         "https://twitter.com/*",
         "https://www.facebook.com/*",
-        "https://reddit.com/*",
-        "https://www.reddit.com/*",
         "https://*.reddit.com/*"
       ],
       "js": [
@@ -132,8 +109,6 @@
         "https://x.com/*",
         "https://twitter.com/*",
         "https://www.facebook.com/*",
-        "https://reddit.com/*",
-        "https://www.reddit.com/*",
         "https://*.reddit.com/*"
       ],
       "js": [
@@ -144,21 +119,12 @@
     {
       "matches": [
         "https://mp.weixin.qq.com/*",
-        "https://www.xiaohongshu.com/*",
         "https://*.xiaohongshu.com/*",
-        "https://www.instagram.com/*",
         "https://*.instagram.com/*",
-        "https://x.com/*",
         "https://*.x.com/*",
-        "https://twitter.com/*",
         "https://*.twitter.com/*",
-        "https://www.facebook.com/*",
-        "https://reddit.com/*",
-        "https://www.reddit.com/*",
         "https://*.reddit.com/*",
-        "https://*.facebook.com/*",
-        "https://m.facebook.com/*",
-        "https://web.facebook.com/*"
+        "https://*.facebook.com/*"
       ],
       "js": [
         "content/collector.js"
@@ -169,21 +135,12 @@
     {
       "matches": [
         "https://mp.weixin.qq.com/*",
-        "https://www.xiaohongshu.com/*",
         "https://*.xiaohongshu.com/*",
-        "https://www.instagram.com/*",
         "https://*.instagram.com/*",
-        "https://x.com/*",
         "https://*.x.com/*",
-        "https://twitter.com/*",
         "https://*.twitter.com/*",
-        "https://www.facebook.com/*",
-        "https://reddit.com/*",
-        "https://www.reddit.com/*",
         "https://*.reddit.com/*",
-        "https://*.facebook.com/*",
-        "https://m.facebook.com/*",
-        "https://web.facebook.com/*"
+        "https://*.facebook.com/*"
       ],
       "js": [
         "content/collect-bridge.js"
@@ -192,21 +149,12 @@
     },
     {
       "matches": [
-        "https://www.instagram.com/*",
         "https://*.instagram.com/*",
-        "https://www.xiaohongshu.com/*",
         "https://*.xiaohongshu.com/*",
-        "https://x.com/*",
         "https://*.x.com/*",
-        "https://twitter.com/*",
         "https://*.twitter.com/*",
-        "https://www.facebook.com/*",
-        "https://reddit.com/*",
-        "https://www.reddit.com/*",
         "https://*.reddit.com/*",
-        "https://*.facebook.com/*",
-        "https://m.facebook.com/*",
-        "https://web.facebook.com/*"
+        "https://*.facebook.com/*"
       ],
       "js": [
         "content/inline-buttons.js"

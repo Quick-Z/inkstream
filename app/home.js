@@ -344,6 +344,8 @@ const CHECK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 function readOnboard() {
   try {
     const raw = JSON.parse(localStorage.getItem(ONBOARD_KEY) || "null");
+    // 第一个 marks 是默认值，第二个故意覆盖它（拷一份 raw.marks），不是重复键
+    // eslint-disable-next-line no-dupe-keys
     return raw && typeof raw === "object" ? { marks: {}, ...raw, marks: { ...(raw.marks || {}) } } : { marks: {} };
   } catch (e) {
     return { marks: {} };

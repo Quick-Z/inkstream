@@ -10,11 +10,9 @@
 import { saveDoc, updateDoc } from "./store.js";
 import { PLATFORM_LIST, PLATFORMS, extractUrl } from "../shared/platforms.js";
 import { platformIcon } from "../shared/brand-icons.js";
-// collectImagesKey / collectVideosKey / COLLECT_INDEX_KEY：U16 删除后撤销时写回
 import {
   readCollectIndex,
   loadCollection,
-  deleteCollection,
   reconcileCollectIndex,
   moveCollectionToTrash,
   restoreCollectionFromTrash,
@@ -22,16 +20,11 @@ import {
   purgeCollectTrash,
   readCollectTrash,
   COLLECT_TRASH_DAYS,
-  listDocKeys,
-  indexEntryOf,
   putDoc,
-  recordKey,
-  imagesKey as collectImagesKey,
-  videosKey as collectVideosKey,
-  INDEX_KEY as COLLECT_INDEX_KEY
+  recordKey
 } from "../shared/collect-db.js";
 import { useInkstreamSyntax } from "../shared/md-syntax.js";
-import { normalizeXhsTags, formatWhen, untitledLabel, titleOr } from "../shared/text.js";
+import { normalizeXhsTags, formatWhen, untitledLabel, titleOr, escapeHtml, escapeAttr } from "../shared/text.js";
 import { makeZip } from "../shared/zip.js";
 // 形态口径和首页「最近」共用一份，别在这里另写一套
 import { kindOf } from "../shared/kinds.js";
@@ -1657,14 +1650,3 @@ function formatPublished(value) {
   return raw;
 }
 
-function escapeHtml(text) {
-  return String(text == null ? "" : text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function escapeAttr(text) {
-  return escapeHtml(text).replace(/'/g, "&#39;");
-}

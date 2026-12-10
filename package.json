@@ -1,0 +1,16 @@
+{
+  "name": "inkstream-dev",
+  "private": true,
+  "description": "墨川开发工具：只用于本地测试和检查，不进扩展包（打包见 store/package.sh）",
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-reporter=spec \"test/**/*.test.js\"",
+    "lint": "eslint .",
+    "check": "npm run lint && npm test"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.1",
+    "globals": "^16.5.0",
+    "jsdom": "^27.2.0"
+  }
+}

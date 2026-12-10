@@ -28,6 +28,7 @@ import { safeFileName } from "./export.js";
 import { scanSignature } from "../shared/drainage.js";
 import { pageToast } from "./delete-undo.js";
 import { openModal } from "./push-dialog.js";
+import { escapeHtml } from "../shared/text.js";
 
 const STORE_KEY = "inkstream:cover-series:v1";
 
@@ -84,14 +85,6 @@ function writeTemplate(t) {
   } catch (e) {
     /* 写不进去就下次回到默认 */
   }
-}
-
-function escapeHtml(text) {
-  return String(text == null ? "" : text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 /** 期号：1 → 01；三位以上原样 */

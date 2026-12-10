@@ -21,13 +21,10 @@ import {
 } from "./ai-config.js";
 import { confirmDialog, toast } from "./delete-undo.js";
 import { attachMenuKeys } from "./menu-keys.js";
+import { escapeHtmlText as escapeHtml } from "../shared/text.js";
 
 const CHECK_SVG =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
-
-function escapeHtml(value) {
-  return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 
 function escapeAttr(value) {
   return escapeHtml(value).replace(/"/g, "&quot;").replace(/'/g, "&#39;");

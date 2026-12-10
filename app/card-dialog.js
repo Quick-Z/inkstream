@@ -32,6 +32,7 @@ import { createPhotoDoc, openPhotoDoc } from "./photo-docs.js";
 import { scanDrainage, scanSignature, DRAINAGE_LABEL, LINK_PLACEHOLDER } from "../shared/drainage.js";
 import { pageToast } from "./delete-undo.js";
 import { openModal } from "./push-dialog.js";
+import { escapeHtml } from "../shared/text.js";
 
 const RATIOS = {
   "3:4": { w: 360, h: 480, label: "3:4", file: "3x4" },
@@ -77,14 +78,6 @@ const SOURCE_NOTE = "这篇来自采集，卡片只用于你自己写的内容�
 /* ------------------------------------------------------------------ */
 /* 小工具                                                              */
 /* ------------------------------------------------------------------ */
-
-function escapeHtml(text) {
-  return String(text == null ? "" : text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function readPrefs() {
   try {

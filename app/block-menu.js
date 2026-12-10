@@ -39,6 +39,7 @@ import {
   runBlockCommand,
   withBlockHistory
 } from "./block-ops.js";
+import { escapeHtmlText as escapeHtml } from "../shared/text.js";
 
 const svg = (body) =>
   `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
@@ -571,10 +572,6 @@ function position(anchor) {
   top = Math.max(margin, top);
   el.style.left = `${Math.round(left)}px`;
   el.style.top = `${Math.round(top)}px`;
-}
-
-function escapeHtml(text) {
-  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 /* ------------------------------------------------------------------ */

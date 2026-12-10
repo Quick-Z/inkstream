@@ -33,7 +33,7 @@ import { safeFileName } from "./export.js";
 import { pageToast } from "./delete-undo.js";
 import { openModal } from "./push-dialog.js";
 import { CARD_BACKGROUNDS, cardSegButtons } from "./card-dialog.js";
-import { untitledLabel } from "../shared/text.js";
+import { untitledLabel, escapeHtml } from "../shared/text.js";
 
 const PAGE = { w: 360, h: 480, padX: 28, padTop: 30, padBottom: 36, footer: 18 };
 const CONTENT_W = PAGE.w - PAGE.padX * 2;
@@ -81,14 +81,6 @@ function writePrefs(prefs) {
 
 function bgColor(id) {
   return (CARD_BACKGROUNDS.find((b) => b.id === id) || CARD_BACKGROUNDS[0]).color;
-}
-
-function escapeHtml(text) {
-  return String(text == null ? "" : text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function pad(n, width = 2) {

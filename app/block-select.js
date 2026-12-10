@@ -65,6 +65,7 @@ import { KIND_LABEL } from "./block-labels.js";
 import { isMac, keyFor, keyLabel, platformKeysIn } from "./keys.js";
 // P2-2：↑↓ / ⇧↑↓ 跳过折叠起来的块；删除已折叠的标题先问要不要连同折叠内容（和块菜单、拖动一致）
 import { isFoldHidden, withFoldedUnits } from "./fold.js";
+import { escapeHtmlText as escapeHtml } from "../shared/text.js";
 
 const SEL_ATTR = "data-blocksel";
 const DRAG_THRESHOLD = 4;
@@ -1019,10 +1020,6 @@ let turnKeyUp = null;
 
 const CARET_SVG =
   '<svg class="bubble-turn-caret" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 4.75 3 3 3-3"/></svg>';
-
-function escapeHtml(text) {
-  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 
 function currentTextRange() {
   const sel = window.getSelection();

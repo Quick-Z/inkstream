@@ -14,14 +14,13 @@
  *   renderJob 交给 pushPanel().render(job)；面板打开 / 关闭 / 全选 / 悬浮按钮也在 pushPanel() 里
  */
 
-import { startPushJob, cancelPushJob } from "../shared/push-client.js";
+import { cancelPushJob } from "../shared/push-client.js";
 import {
   jobIsForDoc,
   platformName,
   jobFraction,
   summarizeJob,
   isJobFresh,
-  isUserStopped,
   createFractionTracker
 } from "../shared/job.js";
 import { probePushLogins, loginUrlForPush, loginNameForPush } from "../shared/account-probe.js";

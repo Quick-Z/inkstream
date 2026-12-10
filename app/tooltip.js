@@ -10,7 +10,6 @@
  */
 (() => {
   const SHOW_DELAY = 120;
-  const HIDE_DELAY = 60;
   const GAP = 8;
   const EDGE = 8;
   const MAX_WIDTH = 280;
