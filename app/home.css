@@ -32,7 +32,7 @@ body.home-body {
 
 .entries {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
 .entry {
@@ -143,6 +143,16 @@ body.home-body {
 .entry:hover .entry-plat .plat-ico,
 .entry:focus-visible .entry-plat .plat-ico {
   filter: none;
+}
+/* 没有官方图标的平台：文字小方块（抖 / TT / YT 这类） */
+.entry-plat .plat-txt {
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  letter-spacing: -0.02em;
+  overflow: hidden;
 }
 
 /* ---------------- 最近 ---------------- */
@@ -491,6 +501,9 @@ body.home-body {
     grid-template-columns: minmax(0, 1fr);
   }
   .onboard-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .entries {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

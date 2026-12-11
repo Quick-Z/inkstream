@@ -96,6 +96,9 @@ const PLAIN = {
 const ID_ALIASES = {
   xhs_article: "xhs",
   wechat_photo: "wechat",
+  xhs_video: "xhs",
+  wechat_video: "wechat",
+  instagram_video: "instagram",
   twitter: "x"
 };
 

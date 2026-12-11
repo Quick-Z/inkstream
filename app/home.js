@@ -6,11 +6,11 @@
  */
 
 import { loadDoc } from "./store.js";
-import { platformById } from "../shared/platforms.js";
+import { platformById, PLATFORMS as COLLECT_PLATFORMS } from "../shared/platforms.js";
 import { accountById } from "../shared/accounts.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { kindOf } from "../shared/kinds.js";
-import { formatWhen, untitledLabel } from "../shared/text.js";
+import { formatWhen, untitledLabel, escapeHtmlText as escapeAttr } from "../shared/text.js";
 import { loadPushHistory } from "../shared/push-history.js";
 import { ENTRIES, ENTRY_ICONS, arrowIcon } from "./entries.js";
 import { renderVersionFooter } from "./version.js";
@@ -116,10 +116,18 @@ function renderEntries() {
     // 这里只负责排；缺名字的平台退化成 id，别让整块空掉
     const plats = (e.plats || []).map((id) => ({
       id,
-      name: accountById(id)?.short || id
+      name: accountById(id)?.short || (COLLECT_PLATFORMS[id] && COLLECT_PLATFORMS[id].label) || id
     }));
     const names = plats.map((p) => p.name).join("、");
-    const icons = plats.map((p) => platformIcon(p.id, 17)).join("");
+    // 没有官方图标的平台（抖音 / TikTok / YouTube）画成文字小方块
+    const icons = plats
+      .map((p) => {
+        const ico = platformIcon(p.id, 17);
+        if (ico) return ico;
+        const tone = (COLLECT_PLATFORMS[p.id] && COLLECT_PLATFORMS[p.id].tone) || {};
+        return `<span class="plat-ico plat-txt" style="background:${tone.bg || "rgba(55,53,47,.08)"};color:${tone.ink || "inherit"}">${escapeAttr(tone.text || p.name.slice(0, 1))}</span>`;
+      })
+      .join("");
     return `
       <a class="entry" href="${e.href}" title="${e.label} · ${names}">
         <span class="entry-head">

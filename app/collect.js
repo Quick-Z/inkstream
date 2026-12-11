@@ -36,6 +36,7 @@ import { openAppPage } from "./nav.js";
 import { bindBackdropClose } from "./push-dialog.js";
 import { attachMenuKeys } from "./menu-keys.js";
 import { isBusy } from "./busy.js";
+import { loadVideoDraft, saveVideoDraftFile, saveVideoDraftMeta, videoMimeFor } from "../shared/video-draft.js";
 // UI-36：粘贴校验和工具栏弹窗共用一份
 import { pasteIssue, keepUrlOnPaste, setLiveNote, COLLECTING_LABEL, STOPPED_TEXT } from "./paste-check.js";
 import { getDefaultThemeId } from "./themes.js";
@@ -431,6 +432,7 @@ async function openDetail(id, { scroll = true } = {}) {
         <div class="detail-editor-group" role="group" aria-label="转成文稿">
           <button class="btn" data-act="article" title="用这条素材新建一篇长文，在新标签页打开">${ENTRY_ICONS.long}转成长文</button>
           <button class="btn" data-act="photo" title="用这条素材新建一篇图文（最多 ${PHOTO_LIMIT} 张图），在新标签页打开">${ENTRY_ICONS.photo}转成图文</button>
+          ${hasVideos ? `<button class="btn" data-act="video" title="把这条视频和文案带进视频页，推到小红书、抖音、YouTube 等平台">${ENTRY_ICONS.video}发视频</button>` : ""}
         </div>
         ${hasMedia ? `<button class="btn" data-act="download" title="原图、原视频和正文打包成一个 zip">${ICON.download}${downloadLabel}</button>` : ""}
         <span class="spacer"></span>
@@ -825,6 +827,12 @@ async function onAction(act, record, images, videos) {
   // U12：进行中按钮改成「正在…」并禁用，重复点直接忽略；失败 toast 说原因
   const btn = els.detail.querySelector(`.detail-actions [data-act="${act}"]`);
 
+  if (act === "video") {
+    if (isBusy("video")) return;
+    await runBusy("video", btn, "正在准备…", () => toVideoDraft(record, videos), toast);
+    return;
+  }
+
   if (act === "download") {
     await runBusy("download", btn, "正在打包…", () => downloadZip(record, images, videos), toast);
     return;
@@ -858,6 +866,41 @@ async function onAction(act, record, images, videos) {
       toast
     );
   }
+}
+
+/**
+ * 发视频：把这条素材的第一个视频和文案写进视频页的草稿（只有一份），再打开视频页。
+ * 视频页里已经有别的视频时先问一句，免得把正在准备的那条覆盖掉。
+ */
+async function toVideoDraft(record, videos) {
+  const video = (videos || []).find((v) => v && v.blob && v.blob.size);
+  if (!video) {
+    toast("这条素材没有存下视频文件，发不了", { tone: "error" });
+    return;
+  }
+  const current = await loadVideoDraft().catch(() => null);
+  if (current && current.file && !(current.source && current.source.collectId === record.id)) {
+    const ok = await confirmDialog({
+      title: "替换视频页里的视频？",
+      text: `视频页里现在是「${current.file.name}」${current.title ? `（${current.title}）` : ""}。换成这条素材的视频和文案后，原来那条不会保留。`,
+      confirmLabel: "替换",
+      danger: false
+    });
+    if (!ok) return;
+  }
+  const title = String(record.title || "").trim();
+  const body = String(record.text || "").trim();
+  const ext = (String(video.mime || video.blob.type || "").split("/")[1] || "mp4").replace("quicktime", "mov");
+  const name = `${(title || "视频").replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 40)}.${ext}`;
+  const blob = video.blob.type ? video.blob : new Blob([video.blob], { type: videoMimeFor(name) });
+  await saveVideoDraftFile(blob, name);
+  await saveVideoDraftMeta({
+    title: title.slice(0, 100),
+    body: body.slice(0, 5000),
+    source: { collectId: record.id, url: safeHttpUrl(record.url), platform: record.platform || "", author: record.author || "" }
+  });
+  await openAppPage("video.html", { reuse: true });
+  toast(videos.filter((v) => v && v.blob).length > 1 ? "已带进视频页（这条有多个视频，用的是第一个）" : "已带进视频页", { tone: "success" });
 }
 
 async function toArticle(record, images) {

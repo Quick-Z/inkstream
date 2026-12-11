@@ -95,7 +95,49 @@
     }
   }
 
+  /**
+   * 视频发布：后台把视频切块发过来（base64），这里拼回文件，推送指令到了再随载荷交给主世界。
+   * 只留一份（新 token 来了就丢掉旧的），页面关掉自然就没了。
+   */
+  let video = null; // { token, name, mime, total, parts: [], file }
+  function b64ToBytes(b64) {
+    const s = atob(b64);
+    const out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
+  function onVideoChunk(msg) {
+    const token = String(msg.token || "");
+    const index = Number(msg.index);
+    const total = Number(msg.total);
+    if (!token || !Number.isInteger(index) || !Number.isInteger(total) || total < 1 || index < 0 || index >= total) {
+      return { ok: false, error: "视频分块参数不对" };
+    }
+    if (!video || video.token !== token || index === 0) {
+      video = { token, name: String(msg.name || "video.mp4"), mime: String(msg.mime || "video/mp4"), total, parts: [], file: null };
+    }
+    if (index !== video.parts.length) return { ok: false, error: "视频分块顺序乱了" };
+    video.parts.push(new Blob([b64ToBytes(String(msg.data || ""))]));
+    if (video.parts.length === video.total) {
+      video.file = new File(video.parts, video.name, { type: video.mime });
+      video.parts = [];
+    }
+    return { ok: true, received: index + 1 };
+  }
+
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg && msg.type === "inkstream:video-has") {
+      sendResponse({ ok: true, has: !!(video && video.token === msg.token && video.file) });
+      return false;
+    }
+    if (msg && msg.type === "inkstream:video-chunk") {
+      try {
+        sendResponse(onVideoChunk(msg));
+      } catch (e) {
+        sendResponse({ ok: false, error: "页面里拼视频失败：" + String((e && e.message) || e) });
+      }
+      return false;
+    }
     if (msg && msg.type === "inkstream:ping") {
       sendResponse({ ok: true, protocol: PROTOCOL });
       return false;
@@ -158,13 +200,19 @@
 
     pending.set(id, entry);
 
+    // 视频随载荷交给主世界（postMessage 能直接带 File）
+    let payload = msg.payload;
+    if (payload && payload.kind === "video" && payload.video && video && video.file && video.token === payload.video.token) {
+      payload = { ...payload, videoFile: video.file };
+    }
+
     window.postMessage(
       {
         source: SRC_BRIDGE,
         id,
         key: keys.req,
         platformId: msg.platformId,
-        payload: msg.payload
+        payload
       },
       "*"
     );

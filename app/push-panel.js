@@ -75,7 +75,7 @@ function withTimeout(promise, ms) {
  */
 export function createPushPanel(cfg) {
   const { els } = cfg;
-  const kind = cfg.page === "photo" ? "photo" : "article";
+  const kind = cfg.page === "photo" ? "photo" : cfg.page === "video" ? "video" : "article";
   const pageIds = () => cfg.platforms.map((p) => p.id);
 
   let mode = "start"; // start | running | foreign | retry | again

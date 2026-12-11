@@ -21,6 +21,7 @@ import { makeZip } from "./shared/zip.js";
 import { isFromExtensionPage, isFromContentScript, armPageAdapter, safeNavigateUrl, clampWaitMs, cleanProgressInfo } from "./shared/msg-guard.js";
 import { checkForUpdate, paintActionBadge } from "./shared/update-check.js";
 import { loadAutoPublishMap, autoPublishOn } from "./shared/auto-publish.js";
+import { loadVideoDraftFile, chunkRanges, bytesToBase64, VIDEO_MAX_BYTES } from "./shared/video-draft.js";
 
 const JOB_KEY = "inkstream:job";
 const PAYLOAD_KEY = "inkstream:job-payload";
@@ -59,7 +60,16 @@ const PLATFORMS = {
   instagram: { name: "Instagram", start: "https://www.instagram.com/" },
   x: { name: "X", start: "https://x.com/compose/post" },
   facebook: { name: "Facebook", start: "https://www.facebook.com/" },
-  reddit: { name: "Reddit", start: "https://www.reddit.com/submit" }
+  reddit: { name: "Reddit", start: "https://www.reddit.com/submit" },
+  // 视频发布（kind: "video"）：视频文件不放在载荷里，推之前分块送进页面（见 sendVideoToTab）
+  xhs_video: { name: "小红书视频", start: "https://creator.xiaohongshu.com/publish/publish?from=menu&target=video", video: true },
+  // 公众号视频消息：和贴图一样先落在首页拿 token，再由适配器跳到视频消息编辑器
+  wechat_video: { name: "公众号视频", start: "https://mp.weixin.qq.com/", video: true },
+  douyin_video: { name: "抖音", start: "https://creator.douyin.com/creator-micro/content/upload", video: true },
+  tiktok_video: { name: "TikTok", start: "https://www.tiktok.com/tiktokstudio/upload?from=webapp", video: true },
+  instagram_video: { name: "Instagram Reels", start: "https://www.instagram.com/", video: true },
+  // youtube.com/upload 会跳到工作室并直接打开上传框
+  youtube_video: { name: "YouTube", start: "https://www.youtube.com/upload", video: true }
 };
 
 let job = null;
@@ -186,7 +196,7 @@ function jobDocMeta(doc, payload) {
   const title = String(src.title || (payload && payload.title) || "").slice(0, 120);
   return {
     id: src.id != null ? String(src.id).slice(0, 80) : "",
-    kind: src.kind === "photo" || src.kind === "article" ? src.kind : "",
+    kind: src.kind === "photo" || src.kind === "article" || src.kind === "video" ? src.kind : "",
     title
   };
 }
@@ -602,6 +612,11 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
   while (attempts < 5) {
     attempts += 1;
     if (ctl && ctl.cancelled) return { ok: false, aborted: true, error: ctl.cancelled };
+    // 视频：每次进新页面（跳转后中继是新的）都要先把文件送进去
+    if (payload.kind === "video" && platform.video) {
+      const sent = await sendVideoToTab(tab.id, { ...payload, platformId }, onInfo, ctl);
+      if (!sent.ok) return { ok: false, aborted: !!sent.aborted, loginRequired: !!sent.loginRequired, error: sent.error };
+    }
     const res = withClicks(await sendToTabWithRetry(tab.id, { type: "inkstream:run", platformId, payload }, ctl));
     if (!res) return { ok: false, error: "页面脚本没有响应，可能是页面还没加载好" };
     if (res.ok || res.error) return res;
@@ -622,6 +637,73 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
     return res;
   }
   return { ok: false, error: "页面流程超过重试次数" };
+}
+
+/**
+ * 把视频草稿分块送进标签页里的中继（content/bridge.js 拼回文件）。
+ * 中继已经有这一份（同一页面重试）就不再送。token 每个任务一个，载荷里只带 token 和文件信息。
+ */
+async function sendVideoToTab(tabId, payload, onInfo, ctl) {
+  const info = payload.video || {};
+  const token = String(info.token || "");
+  if (!token) return { ok: false, error: "推送内容里没有视频" };
+  const ask = async (msg, timeout = 20000) => {
+    try {
+      return await Promise.race([chrome.tabs.sendMessage(tabId, msg), sleep(timeout).then(() => null)]);
+    } catch (e) {
+      return null;
+    }
+  };
+  // 中继可能还没起来：等一会儿
+  let has = null;
+  for (let i = 0; i < 20 && !has; i++) {
+    if (ctl && ctl.cancelled) return { ok: false, aborted: true, error: ctl.cancelled };
+    has = await ask({ type: "inkstream:video-has", token }, 3000);
+    if (!has) {
+      if (i === 3) await ensurePageScripts(tabId);
+      await sleep(700);
+    }
+  }
+  if (!has) {
+    // 没登录时常被带到登录页（YouTube 去 accounts.google.com，那里没有墨川的脚本）
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    const url = String((tab && tab.url) || "");
+    if (/accounts\.google\.com|\/login\b|\/signin\b|passport\./i.test(url)) {
+      const name = (PLATFORMS[payload.platformId] || {}).name || "这个平台";
+      return { ok: false, loginRequired: true, error: `${name} 还没登录，请先在这个浏览器里登录，再回来重推` };
+    }
+    return { ok: false, error: "页面里的中继脚本没有响应，视频没送进去" };
+  }
+  if (has.has) return { ok: true };
+
+  let blob = null;
+  try {
+    blob = await loadVideoDraftFile();
+  } catch (e) {
+    return { ok: false, error: "读不出本地保存的视频：" + String((e && e.message) || e) };
+  }
+  if (!blob) return { ok: false, error: "本地没有找到要发布的视频，回到视频页重新选一下" };
+  if (blob.size > VIDEO_MAX_BYTES) return { ok: false, error: "视频超过 2GB，墨川一次推不了这么大的文件" };
+  const ranges = chunkRanges(blob.size);
+  for (const r of ranges) {
+    if (ctl && ctl.cancelled) return { ok: false, aborted: true, error: ctl.cancelled };
+    const bytes = new Uint8Array(await blob.slice(r.start, r.end).arrayBuffer());
+    const res = await ask({
+      type: "inkstream:video-chunk",
+      token,
+      index: r.index,
+      total: ranges.length,
+      name: info.name || "video.mp4",
+      mime: info.type || blob.type || "video/mp4",
+      data: bytesToBase64(bytes)
+    }, 60000);
+    if (!res || !res.ok) return { ok: false, error: (res && res.error) || "视频送进页面时断了，请重试" };
+    if (onInfo) {
+      const pct = Math.round(((r.index + 1) / ranges.length) * 100);
+      onInfo({ label: `把视频交给页面 ${pct}%`, fraction: 0.02 + 0.08 * ((r.index + 1) / ranges.length) });
+    }
+  }
+  return { ok: true };
 }
 
 /**

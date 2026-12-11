@@ -15,7 +15,7 @@
   // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
   const SRC_BRIDGE = "inkstream-run";
   const SRC_PAGE = "inkstream-result";
-  const ADAPTER_VERSION = 32;
+  const ADAPTER_VERSION = 33;
   const PROBE_EVENT = "inkstream:adapter-probe";
   const ARM_EVENT = "inkstream:adapter-arm";
 
@@ -2022,6 +2022,83 @@
     };
   }
 
+  /* ---------------- 视频发布用的小工具 ---------------- */
+
+  const VIDEO_MISSING = "视频没有送到页面里（墨川的页面脚本可能是旧版），刷新插件后重推";
+
+  function videoFileOf(payload) {
+    const f = payload && payload.videoFile;
+    return f instanceof Blob && f.size ? f : null;
+  }
+
+  function pageText() {
+    return (document.body && document.body.innerText) || "";
+  }
+
+  /** 页面上「上传中 xx%」这类文字里的百分比（找不到返回 null） */
+  function percentNear(re) {
+    const text = pageText();
+    const lines = text.split(/\n/).filter((l) => re.test(l) || /\d{1,3}(\.\d+)?\s*%/.test(l));
+    for (const l of lines) {
+      const m = l.match(/(\d{1,3})(?:\.\d+)?\s*%/);
+      if (m && Number(m[1]) <= 100) return Number(m[1]);
+    }
+    return null;
+  }
+
+  /**
+   * 等视频传完：done() 为真就算完，failed() 返回非空文字就算失败。
+   * 每 2 秒报一次进度（bridge 靠它续命，不会把慢上传判成卡死）。最多等 60 分钟。
+   */
+  async function waitVideoUpload({ report, done, failed, percent, timeout = 60 * 60 * 1000 }) {
+    const deadline = Date.now() + timeout;
+    let sawPercent = false;
+    while (Date.now() < deadline) {
+      checkAborted();
+      const bad = failed && failed();
+      if (bad) return { ok: false, error: `平台提示：${bad}` };
+      const pct = percent ? percent() : null;
+      if (pct != null) sawPercent = true;
+      if (done()) return { ok: true };
+      // 显示过百分比、现在到 100 且不再显示「上传中」也算完
+      if (sawPercent && pct === 100) {
+        await sleep(2000);
+        if (done() || (percent && percent() == null)) return { ok: true };
+      }
+      report({ stage: "video", ratio: pct != null ? Math.min(0.99, pct / 100) * 0.7 : -1, text: pct != null ? "" : "上传视频" });
+      await sleep(2000);
+    }
+    return { ok: false, error: "视频上传超过 60 分钟还没完成，墨川先停手了；页面里的上传可能还在继续" };
+  }
+
+  /** 小红书正文：带 #话题 时按原顺序交替写文字和话题（图文、视频笔记共用） */
+  async function xhsWriteBody(bodyEl, body, report) {
+    const out = { done: 0, total: 0, failed: [] };
+    if (!body) return out;
+    const { parts, total } = splitTopics(body);
+    out.total = total || 0;
+    report({ stage: "text" });
+    if (!parts) {
+      bodyEl.focus({ preventScroll: true });
+      await sleep(150);
+      await pasteInto(bodyEl, { html: textToHtml(body), text: body });
+      await sleep(900);
+      return out;
+    }
+    for (const part of parts) {
+      if (part.type === "text") {
+        await xhsInsertText(bodyEl, part.text);
+        continue;
+      }
+      report({ stage: "topic", current: out.done + out.failed.length, total: out.total });
+      const res = await xhsInsertTopic(bodyEl, part.tag);
+      if (res.ok) out.done += 1;
+      else out.failed.push(part.tag);
+      await sleep(400);
+    }
+    return out;
+  }
+
   const adapters = {
     /* 微信公众号 */
     async wechat(payload, report = sendProgress) {
@@ -3620,6 +3697,441 @@
           subreddit: sub
         }
       };
+    },
+
+    /* ------------------------------------------------------------------ */
+    /* 视频发布（kind: "video"）                                            */
+    /*                                                                     */
+    /* 视频文件由 bridge 随载荷交过来（payload.videoFile，File 对象），     */
+    /* 和图片一样塞进平台自己的上传框。上传要几分钟，期间一直报进度，       */
+    /* bridge 的「5 分钟没动静」才不会误判卡死。                            */
+    /* ------------------------------------------------------------------ */
+
+    async xhs_video(payload, report = sendProgress) {
+      const file = videoFileOf(payload);
+      if (!file) return { ok: false, error: VIDEO_MISSING };
+      const findInput = () =>
+        [...document.querySelectorAll("input.upload-input, input[type=file]")].find((i) => /mp4|mov|video/i.test(i.accept || ""));
+      const clickVideoTab = () => {
+        const tab = [...document.querySelectorAll(".creator-tab")].find((t) => /上传视频/.test(t.innerText || ""));
+        if (tab) tab.click();
+      };
+      const input = await waitFor(
+        () => {
+          const hit = findInput();
+          if (!hit) clickVideoTab();
+          return hit;
+        },
+        { timeout: 30000, interval: 1200 }
+      );
+      if (!input) return { ok: false, error: "小红书的「上传视频」入口没有出现，页面可能改版了" };
+      await sleep(600);
+      const guide = findClickable(["我知道了"]);
+      if (guide) guide.click();
+
+      report({ stage: "video", ratio: 0 });
+      setFiles(input, [file]);
+      const up = await waitVideoUpload({
+        report,
+        done: () => /上传成功|重新上传|替换视频/.test(pageText()) && !/上传中/.test(pageText()),
+        failed: () => (/上传失败|格式不支持|文件过大/.exec(pageText()) || [])[0] || "",
+        percent: () => percentNear(/上传中/)
+      });
+      if (!up.ok) return { ok: false, error: up.error };
+
+      // 标题（20 字）、正文（1000 字）+ 话题：和图文笔记同一个编辑器
+      const titleEl = await waitFor(() => document.querySelector('input.d-text[placeholder*="填写标题"], input[placeholder*="标题"]'), {
+        timeout: 20000
+      });
+      const title = sliceChars(payload.title, 20);
+      if (titleEl && title) {
+        report({ stage: "title" });
+        titleEl.focus();
+        setNativeValue(titleEl, title);
+        titleEl.blur();
+        await sleep(400);
+      }
+      const bodyEl = await waitFor(() => document.querySelector(".tiptap.ProseMirror, .ql-editor, #post-textarea"), { timeout: 20000 });
+      const topics = bodyEl ? await xhsWriteBody(bodyEl, sliceChars(payload.body, 1000), report) : { done: 0, total: 0, failed: [] };
+
+      // 有「暂存离开」就点，没有就靠平台自动存草稿
+      report({ stage: "save" });
+      let clickedSave = false;
+      const saveBtn = [...document.querySelectorAll("button")].find((b) => /^暂存离开$/.test((b.innerText || "").trim()) && isVisible(b));
+      if (saveBtn && safeClick(saveBtn, { allow: /^暂存离开$/ }).ok) {
+        clickedSave = true;
+        await waitFor(() => /保存成功|已保存|暂存成功/.test(pageText()), { timeout: 20000, interval: 500 });
+      } else {
+        await sleep(6000);
+      }
+      return {
+        ok: true,
+        message:
+          `已填入小红书视频笔记：视频${title ? "、标题" : ""}${payload.body ? "、正文" : ""}` +
+          (topics.total ? `、${topics.done}/${topics.total} 个话题` : "") +
+          (topics.failed.length ? `（${topics.failed.map((t) => "#" + t).join(" ")} 没匹配到话题，留作普通文字）` : "") +
+          (!titleEl && title ? "；标题框没找到，标题没填" : "") +
+          (clickedSave ? "，已暂存到草稿箱" : "；草稿靠平台自动保存，去草稿箱确认一下"),
+        autoSaved: !clickedSave,
+        detail: { video: true, saved: true }
+      };
+    },
+
+    async wechat_video(payload, report = sendProgress) {
+      // 视频消息编辑器（type=15）：先从首页拿 token 跳过去
+      if (!/videomsg_edit|type=15/.test(location.search)) {
+        const token =
+          new URLSearchParams(location.search).get("token") ||
+          (window.wx && window.wx.commonData && window.wx.commonData.data && window.wx.commonData.data.t) ||
+          (window.wx && window.wx.commonData && window.wx.commonData.t);
+        if (!token) return { ok: false, error: "没拿到公众号 token，请确认这个浏览器里已经登录公众号后台" };
+        return {
+          navigate: `https://mp.weixin.qq.com/cgi-bin/appmsg?t=media/videomsg_edit&action=video_edit&type=15&isNew=1&token=${token}&lang=zh_CN`
+        };
+      }
+      const file = videoFileOf(payload);
+      if (!file) return { ok: false, error: VIDEO_MISSING };
+      const findInput = () =>
+        [...document.querySelectorAll("input[type=file]")].find((i) => /video|mp4|mov|\*/i.test(i.accept || "") || !i.accept);
+      // 上传入口：有的版本直接给上传框，有的要先点「上传视频」/「本地上传」
+      const input = await waitFor(
+        () => {
+          const hit = findInput();
+          if (hit) return hit;
+          const btn = findClickable(["上传视频", "本地上传", "选择视频", "上传新视频"]);
+          if (btn) btn.click();
+          return null;
+        },
+        { timeout: 30000, interval: 1500 }
+      );
+      if (!input) return { ok: false, error: "公众号视频消息页没有出现上传入口，页面可能改版了" };
+
+      report({ stage: "video", ratio: 0 });
+      setFiles(input, [file]);
+      const up = await waitVideoUpload({
+        report,
+        done: () => /上传成功|上传完成|转码中|转码完成|重新上传|更换视频/.test(pageText()) && !/上传中|正在上传/.test(pageText()),
+        failed: () => (/上传失败|格式不支持|超过.{0,6}大小|文件过大/.exec(pageText()) || [])[0] || "",
+        percent: () => percentNear(/上传中|正在上传|上传进度/)
+      });
+      if (!up.ok) return { ok: false, error: up.error };
+      // 上传后有的版本弹一个选择 / 确认框，只点「确定 / 完成」把视频放进编辑器
+      const confirm = findClickable(["确定", "完成"]);
+      if (confirm) {
+        safeClick(confirm, { allow: /^(确定|完成)$/, note: "把视频放进编辑器" });
+        await sleep(1500);
+      }
+
+      const titleEl = await waitFor(
+        () => [...document.querySelectorAll("input[type=text], input:not([type]), textarea")].find((el) => isVisible(el) && /标题/.test(el.placeholder || el.getAttribute("aria-label") || "")),
+        { timeout: 20000 }
+      );
+      const title = sliceChars(payload.title, 64);
+      if (titleEl && title) {
+        report({ stage: "title" });
+        titleEl.focus();
+        setNativeValue(titleEl, title);
+        titleEl.blur();
+        await sleep(300);
+      }
+      const descEl = [...document.querySelectorAll("textarea, [contenteditable=true]")].find(
+        (el) => el !== titleEl && isVisible(el) && /介绍|简介|描述|说明/.test(el.placeholder || el.getAttribute("data-placeholder") || el.getAttribute("aria-label") || "")
+      );
+      const desc = sliceChars(payload.body, 120);
+      if (descEl && desc) {
+        report({ stage: "text" });
+        await typeIntoRich(descEl, desc);
+      }
+
+      report({ stage: "save" });
+      const saveBtn = document.querySelector("#js_submit") || findClickable(["保存", "保存草稿", "保存为草稿"]);
+      if (!saveBtn) {
+        return { ok: false, error: "视频和文字已填入，但没找到「保存」按钮，没有保存；请在打开的页面里自己点保存" };
+      }
+      const hit = safeClick(saveBtn, { allow: /保存|存草稿|存为草稿/ });
+      if (!hit.ok) return { ok: false, error: `视频和文字已填入，但没有点保存：${hit.error}` };
+      await sleep(4000);
+      let warning = "";
+      const dialog = [...document.querySelectorAll(".weui-desktop-dialog, .weui-desktop-modal, [class*=dialog]")]
+        .filter(isVisible)
+        .find((m) => /保存|封面|确认|失败|错误|转码/.test(m.innerText || ""));
+      if (dialog) {
+        warning = "保存时出现提示：" + (dialog.innerText || "").replace(/\s+/g, " ").slice(0, 140);
+        dismissDialog(dialog);
+      }
+      return {
+        ok: true,
+        message:
+          `已填入公众号视频消息：视频${titleEl && title ? "、标题" : ""}${descEl && desc ? "、介绍" : ""}` +
+          (warning ? `；${warning}` : "，已保存草稿") +
+          (!titleEl && title ? "；标题框没找到，标题没填" : ""),
+        detail: { video: true, saved: !warning, warning }
+      };
+    },
+
+    async douyin_video(payload, report = sendProgress) {
+      const file = videoFileOf(payload);
+      if (!file) return { ok: false, error: VIDEO_MISSING };
+      const input = await waitFor(
+        () => [...document.querySelectorAll("input[type=file]")].find((i) => /video|mp4|mov/i.test(i.accept || "")),
+        { timeout: 30000, interval: 800 }
+      );
+      if (!input) {
+        if (/扫码登录|登录后|手机号登录|验证码登录/.test(pageText())) return { ok: false, loginRequired: true, error: "抖音创作者中心还没登录，请先在这个浏览器里登录，再回来重推" };
+        return { ok: false, error: "抖音的上传入口没有出现，页面可能改版了" };
+      }
+      report({ stage: "video", ratio: 0 });
+      setFiles(input, [file]);
+
+      // 上传后跳到发布页；标题 / 简介框出现时视频还在后台传
+      const titleEl = await waitFor(() => document.querySelector('input[placeholder*="作品标题"], input[placeholder*="标题"]'), { timeout: 60000, interval: 800 });
+      const descEl = await waitFor(
+        () =>
+          [...document.querySelectorAll('[contenteditable="true"]')].find(
+            (el) => isVisible(el) && /简介|描述|作品/.test(el.getAttribute("data-placeholder") || el.closest("[class]")?.innerText?.slice(0, 40) || "")
+          ) || document.querySelector('.zone-container[contenteditable="true"], [data-slate-editor="true"]'),
+        { timeout: titleEl ? 15000 : 60000, interval: 800 }
+      );
+      if (!titleEl && !descEl) return { ok: false, error: "抖音发布页的标题 / 简介框没有出现，页面可能改版了" };
+
+      const title = sliceChars(payload.title, 30);
+      if (titleEl && title) {
+        report({ stage: "title" });
+        titleEl.focus();
+        setNativeValue(titleEl, title);
+        titleEl.blur();
+        await sleep(300);
+      }
+      // 没有单独标题框的版本：标题写在简介第一行
+      const desc = sliceChars(titleEl ? payload.body : composeText(payload), 1000);
+      if (descEl && desc) {
+        report({ stage: "text" });
+        await typeIntoRich(descEl, desc);
+      }
+
+      const up = await waitVideoUpload({
+        report,
+        done: () => /重新上传|上传成功|更换视频/.test(pageText()) && !/上传中|正在上传/.test(pageText()),
+        failed: () => (/上传失败|格式不支持|文件过大/.exec(pageText()) || [])[0] || "",
+        percent: () => percentNear(/上传中|正在上传|已上传/)
+      });
+      if (!up.ok) return { ok: false, error: up.error };
+
+      report({ stage: "save" });
+      const draftBtn = findClickable(["暂存离开", "存草稿", "保存草稿"]);
+      if (draftBtn && safeClick(draftBtn, { allow: /^(暂存离开|存草稿|保存草稿)$/ }).ok) {
+        await sleep(3000);
+        return {
+          ok: true,
+          message: `已填入抖音：视频${titleEl && title ? "、标题" : ""}${desc ? "、简介" : ""}，已存草稿`,
+          detail: { video: true, saved: true }
+        };
+      }
+      return {
+        ok: true,
+        message: `抖音已上传视频${titleEl && title ? "、填好标题" : ""}${desc ? "、简介" : ""}，停在「发布」前一步——没找到暂存按钮，请确认封面等设置后自己点发布`,
+        detail: { video: true, waiting: true, waitingLabel: "已填好待发布" }
+      };
+    },
+
+    async tiktok_video(payload, report = sendProgress) {
+      const file = videoFileOf(payload);
+      if (!file) return { ok: false, error: VIDEO_MISSING };
+      // TikTok Studio 的上传框有时在 iframe 外层，有时要等几秒才挂上
+      const input = await waitFor(
+        () => [...document.querySelectorAll("input[type=file]")].find((i) => /video/i.test(i.accept || "")),
+        { timeout: 40000, interval: 800 }
+      );
+      if (!input) return { ok: false, error: "TikTok 的上传入口没有出现，可能这个浏览器里没登录 TikTok，或页面改版了" };
+      report({ stage: "video", ratio: 0 });
+      setFiles(input, [file]);
+
+      const captionEl = await waitFor(
+        () => document.querySelector('.public-DraftEditor-content[contenteditable="true"], [contenteditable="true"][role="combobox"], .caption-editor [contenteditable="true"]'),
+        { timeout: 90000, interval: 1000 }
+      );
+      if (!captionEl) return { ok: false, error: "TikTok 的描述框没有出现，视频可能没传上去，或页面改版了" };
+
+      const up = await waitVideoUpload({
+        report,
+        done: () => /Uploaded|上传完毕|已上传|上传成功/i.test(pageText()) && !/Uploading|上传中/i.test(pageText()),
+        failed: () => (/Upload failed|上传失败|Couldn't upload|无法上传/i.exec(pageText()) || [])[0] || "",
+        percent: () => percentNear(/Uploading|上传中/i)
+      });
+      if (!up.ok) return { ok: false, error: up.error };
+
+      // 描述框里默认是文件名：整段替换
+      const { text, cut } = clipText(composeText(payload), 4000);
+      if (text) {
+        report({ stage: "text" });
+        await typeIntoRich(captionEl, text);
+        await sleep(800);
+      }
+
+      report({ stage: "save" });
+      const draftBtn = [...document.querySelectorAll("button, [role=button]")].find(
+        (b) => /^(Save draft|保存草稿|存草稿)$/i.test(buttonLabel(b)) && isVisible(b)
+      );
+      if (draftBtn && safeClick(draftBtn, { allow: /^(Save draft|保存草稿|存草稿)$/i }).ok) {
+        await sleep(4000);
+        return {
+          ok: true,
+          message: `已存进 TikTok 草稿：视频${text ? "、描述" : ""}` + (cut ? `（描述超 4000 字，截掉 ${cut} 字）` : ""),
+          detail: { video: true, saved: true, cut }
+        };
+      }
+      return {
+        ok: true,
+        message: `TikTok 已上传视频${text ? "、填好描述" : ""}，停在「发布」前一步——没找到存草稿按钮，请确认后自己点发布`,
+        detail: { video: true, waiting: true, waitingLabel: "已填好待发布", cut }
+      };
+    },
+
+    async instagram_video(payload, report = sendProgress) {
+      const file = videoFileOf(payload);
+      if (!file) return { ok: false, error: VIDEO_MISSING };
+      report({ stage: "open" });
+      const openBtn = await waitFor(
+        () => {
+          const svg = [...document.querySelectorAll("svg[aria-label]")].find((s) =>
+            /^(新帖子|New post|创建|Create)$/.test(s.getAttribute("aria-label") || "")
+          );
+          return svg && svg.closest('a, button, div[role="button"]');
+        },
+        { timeout: 25000, interval: 600 }
+      );
+      if (!openBtn) return { ok: false, error: "没找到「新帖子」入口，可能这个浏览器里没登录 Instagram" };
+      openBtn.click();
+      await sleep(800);
+      // 新版「创建」先弹菜单：选「帖子 / Post」
+      const postItem = [...document.querySelectorAll('a, [role="button"], [role="menuitem"]')].find((el) => /^(帖子|Post)$/.test((el.innerText || "").trim()) && isVisible(el));
+      if (postItem) postItem.click();
+
+      const fileInput = await waitFor(
+        () => [...document.querySelectorAll('input[type="file"]')].find((i) => /video/.test(i.accept || "")),
+        { timeout: 20000, interval: 400 }
+      );
+      if (!fileInput) return { ok: false, error: "创建窗口没出现视频上传入口，页面可能改版了" };
+      report({ stage: "video", ratio: 0.1 });
+      setFiles(fileInput, [file]);
+
+      const captionBox = () =>
+        [...document.querySelectorAll('[role="dialog"] [contenteditable="true"], [role="dialog"] textarea')].find(
+          (el) => isVisible(el) && /配文|描述|caption/i.test((el.getAttribute("aria-label") || "") + (el.getAttribute("aria-placeholder") || ""))
+        );
+      const dialogButton = (re) =>
+        [...document.querySelectorAll('[role="dialog"] button, [role="dialog"] [role="button"]')].find((b) => re.test((b.innerText || "").trim()) && isVisible(b));
+
+      // 「视频帖现在以 Reels 分享」提示点「确定」；之后裁剪 → 编辑 → 配文页，一路只点「继续」
+      const arrived = await waitFor(
+        () => {
+          if (captionBox()) return true;
+          const ok = dialogButton(/^(确定|OK)$/);
+          if (ok) ok.click();
+          const next = dialogButton(/^(继续|Next)$/);
+          if (next) next.click();
+          report({ stage: "video", ratio: 0.5 });
+          return null;
+        },
+        { timeout: 300000, interval: 1800 }
+      );
+      if (!arrived) return { ok: false, error: "走不到配文页，视频可能还在处理或被平台拦下了" };
+
+      const { text, cut } = clipText(composeText(payload), 2200);
+      if (text) {
+        report({ stage: "text" });
+        await typeIntoRich(captionBox(), text);
+        await sleep(600);
+      }
+      report({ stage: "save" });
+      return {
+        ok: true,
+        message:
+          `Instagram 已填好 Reels 视频${text ? "、配文" : ""}` +
+          (cut ? `（配文超 2200 字，截掉 ${cut} 字）` : "") +
+          "，停在「分享」前一步——网页版没有草稿箱，请确认后自己点分享",
+        detail: { video: true, waiting: true, cut }
+      };
+    },
+
+    async youtube_video(payload, report = sendProgress) {
+      // youtube.com/upload 一般会跳到工作室；没跳（没有频道 / 老地址）就自己去工作室
+      if (!/(^|\.)studio\.youtube\.com$/.test(location.hostname)) {
+        if (/youtube\.com$/.test(location.hostname) && !/\/upload/.test(location.pathname)) return { navigate: "https://www.youtube.com/upload" };
+        return { navigate: "https://studio.youtube.com/" };
+      }
+      const file = videoFileOf(payload);
+      if (!file) return { ok: false, error: VIDEO_MISSING };
+      const findInput = () => document.querySelector('input[type=file][name="Filedata"]') || [...document.querySelectorAll("input[type=file]")].find((i) => /video/i.test(i.accept || ""));
+      const input = await waitFor(
+        () => {
+          const hit = findInput();
+          if (hit) return hit;
+          // 没自动打开上传框：点「创建」→「上传视频」，或直接点上传图标
+          const direct = document.querySelector("#upload-icon, ytcp-button#upload-button");
+          if (direct && isVisible(direct)) {
+            direct.click();
+            return null;
+          }
+          const create = document.querySelector("#create-icon");
+          if (create && isVisible(create)) {
+            create.click();
+            const item = document.querySelector("#text-item-0, tp-yt-paper-item#text-item-0");
+            if (item && isVisible(item)) item.click();
+          }
+          return null;
+        },
+        { timeout: 40000, interval: 1500 }
+      );
+      if (!input) {
+        if (/create a channel|创建频道/i.test(pageText())) return { ok: false, error: "这个 Google 账号还没有 YouTube 频道，先在 YouTube 上创建频道再推" };
+        return { ok: false, error: "YouTube 工作室没有出现上传入口，可能没登录或页面改版了" };
+      }
+      report({ stage: "video", ratio: 0 });
+      setFiles(input, [file]);
+
+      const titleBox = () => document.querySelector("#title-textarea #textbox, ytcp-social-suggestions-textbox#title-textarea #textbox");
+      const descBox = () => document.querySelector("#description-textarea #textbox, ytcp-social-suggestions-textbox#description-textarea #textbox");
+      const ready = await waitFor(() => titleBox(), { timeout: 90000, interval: 1000 });
+      if (!ready) return { ok: false, error: "YouTube 的详情页没有出现，视频可能没传上去，或页面改版了" };
+
+      const title = sliceChars(payload.title, 100);
+      if (title) {
+        report({ stage: "title" });
+        await typeIntoRich(titleBox(), title);
+        await sleep(500);
+      }
+      const desc = sliceChars(payload.body, 5000);
+      if (desc && descBox()) {
+        report({ stage: "text" });
+        await typeIntoRich(descBox(), desc);
+        await sleep(500);
+      }
+
+      // 等上传完：关掉窗口 / 标签页太早，YouTube 会中断上传
+      const progressText = () => {
+        const el = document.querySelector("ytcp-video-upload-progress .progress-label, ytcp-video-upload-progress");
+        return el ? (el.innerText || "").trim() : "";
+      };
+      const up = await waitVideoUpload({
+        report,
+        done: () => /Upload complete|Processing|Checks complete|上传完毕|已上传|正在处理|处理中|检查完毕|SD|HD/i.test(progressText()) && !/Uploading|上传中|正在上传/i.test(progressText()),
+        failed: () => (/Upload failed|上传失败|daily upload limit|每日上传/i.exec(progressText()) || [])[0] || "",
+        percent: () => {
+          const m = progressText().match(/(\d{1,3})\s*%/);
+          return m ? Number(m[1]) : null;
+        }
+      });
+      if (!up.ok) return { ok: false, error: up.error };
+
+      return {
+        ok: true,
+        message:
+          `已上传到 YouTube 工作室，填好标题${desc ? "和说明" : ""}，视频已作为草稿保存（不公开）。` +
+          "「是否为儿童制作」等设置需要你在打开的窗口里自己选，再决定发布",
+        autoSaved: true,
+        detail: { video: true, saved: true, waiting: true, waitingLabel: "已存为草稿" }
+      };
     }
   };
 
@@ -3681,7 +4193,13 @@
     instagram: "Instagram",
     x: "X",
     facebook: "Facebook",
-    reddit: "Reddit"
+    reddit: "Reddit",
+    xhs_video: "小红书",
+    wechat_video: "公众号",
+    douyin_video: "抖音创作者中心",
+    tiktok_video: "TikTok",
+    instagram_video: "Instagram",
+    youtube_video: "YouTube"
   };
 
   function loginWallError(platformId, kind) {

@@ -13,7 +13,10 @@ import { ACCOUNT_PLATFORMS, accountById } from "./accounts.js";
 /** 推送平台 id → 账号平台 id（同一个站点的不同入口共用一份登录态） */
 const PUSH_TO_ACCOUNT = {
   wechat_photo: "wechat",
-  xhs_article: "xhs"
+  xhs_article: "xhs",
+  wechat_video: "wechat",
+  xhs_video: "xhs",
+  instagram_video: "instagram"
 };
 
 export function accountIdForPush(pushId) {

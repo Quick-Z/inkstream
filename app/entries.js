@@ -19,7 +19,9 @@ export const ENTRY_ICONS = {
   // 长文：折角文稿加两行正文
   long: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 3.4h6.4l4.8 4.8v12.4H6.4z"/><path d="M12.8 3.4v4.8h4.8"/><path d="M9.2 12.6h5.6"/><path d="M9.2 16h5.6"/></svg>`,
   // 图文：画框里一张图
-  photo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="4.9" width="17.2" height="14.2" rx="2.4"/><circle cx="8.9" cy="9.9" r="1.7"/><path d="M4.4 17.5l4.1-3.8a1.7 1.7 0 0 1 2.2 0l3 2.8 1.9-1.7a1.7 1.7 0 0 1 2.2 0l2.1 2"/></svg>`
+  photo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="4.9" width="17.2" height="14.2" rx="2.4"/><circle cx="8.9" cy="9.9" r="1.7"/><path d="M4.4 17.5l4.1-3.8a1.7 1.7 0 0 1 2.2 0l3 2.8 1.9-1.7a1.7 1.7 0 0 1 2.2 0l2.1 2"/></svg>`,
+  // 视频：画框里一个播放三角
+  video: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="4.9" width="17.2" height="14.2" rx="2.4"/><path d="M10.2 9.2v5.6l4.6-2.8z"/></svg>`
 };
 
 /**
@@ -70,6 +72,16 @@ export const ENTRIES = [
     href: "photo.html",
     fresh: true,
     freshLabel: "发图文"
+  },
+  {
+    key: "video",
+    label: "视频",
+    note: "传视频",
+    // 抖音 / TikTok / YouTube 没有官方图标（品牌名只用文字），首页画成文字小方块
+    plats: ["xhs", "wechat", "douyin", "tiktok", "instagram", "youtube"],
+    href: "video.html",
+    fresh: false,
+    freshLabel: "发视频"
   }
 ];
 

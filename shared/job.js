@@ -6,6 +6,7 @@ export const STAGE_LABEL = {
   text: "正文",
   paste: "粘贴正文",
   image: "图片",
+  video: "视频",
   topic: "话题",
   writing: "写入正文",
   save: "保存草稿",
@@ -29,6 +30,8 @@ export function labelFor(info) {
       return "写入正文";
     case "tags":
       return "添加标签";
+    case "video":
+      return typeof info.ratio === "number" && info.ratio > 0 ? `上传视频 ${Math.round(Math.min(1, info.ratio) * 100)}%` : info.text || "上传视频";
     case "save":
       return "保存草稿";
     case "publish":
@@ -61,6 +64,8 @@ export function fractionFor(info) {
       return 0.9;
     case "tags":
       return 0.93;
+    case "video":
+      return 0.2;
     case "save":
       return 0.96;
     case "publish":

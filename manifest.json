@@ -121,7 +121,11 @@
         "https://x.com/*",
         "https://twitter.com/*",
         "https://www.facebook.com/*",
-        "https://*.reddit.com/*"
+        "https://*.reddit.com/*",
+        "https://creator.douyin.com/*",
+        "https://www.tiktok.com/*",
+        "https://studio.youtube.com/*",
+        "https://www.youtube.com/*"
       ],
       "js": [
         "content/adapter.js"
@@ -146,7 +150,11 @@
         "https://x.com/*",
         "https://twitter.com/*",
         "https://www.facebook.com/*",
-        "https://*.reddit.com/*"
+        "https://*.reddit.com/*",
+        "https://creator.douyin.com/*",
+        "https://www.tiktok.com/*",
+        "https://studio.youtube.com/*",
+        "https://www.youtube.com/*"
       ],
       "js": [
         "content/bridge.js"

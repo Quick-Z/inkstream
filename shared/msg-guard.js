@@ -141,7 +141,13 @@ const NAV_DOMAINS = {
   instagram: ["instagram.com"],
   x: ["x.com", "twitter.com"],
   facebook: ["facebook.com"],
-  reddit: ["reddit.com"]
+  reddit: ["reddit.com"],
+  xhs_video: ["xiaohongshu.com"],
+  wechat_video: ["mp.weixin.qq.com"],
+  douyin_video: ["douyin.com"],
+  tiktok_video: ["tiktok.com"],
+  instagram_video: ["instagram.com"],
+  youtube_video: ["youtube.com"]
 };
 
 /** 页面要求跳转的地址：合法就返回规范化后的地址，否则返回空串（不跟随） */

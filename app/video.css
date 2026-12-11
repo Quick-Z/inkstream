@@ -1,0 +1,123 @@
+/* 墨川 — 视频发布页（字段样式沿用 photo.css） */
+
+.video-workspace {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(340px, 1fr);
+  gap: 14px;
+  padding: 12px 16px;
+}
+.video-card,
+.video-fields {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.video-card {
+  padding: 16px;
+  gap: 12px;
+}
+.video-card .source-bar {
+  margin: 0;
+}
+
+.video-stage {
+  flex: 1 1 auto;
+  min-height: 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: rgba(55, 53, 47, 0.04);
+  border: 1.5px dashed transparent;
+  overflow: hidden;
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+.video-stage.is-drop {
+  border-color: var(--accent, #2f6feb);
+  background: rgba(47, 111, 235, 0.06);
+}
+.video-stage.has-video {
+  background: #111;
+}
+.video-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: calc(100vh - 260px);
+  object-fit: contain;
+  background: #111;
+}
+.video-empty {
+  max-width: 340px;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.video-empty svg {
+  width: 42px;
+  height: 42px;
+  color: var(--faint);
+}
+.video-empty p {
+  margin: 10px 0;
+}
+.video-empty-note {
+  font-size: 12px;
+  color: var(--faint);
+  line-height: 1.6;
+}
+
+.video-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  min-width: 0;
+}
+.video-info .spacer {
+  flex: 1 1 auto;
+}
+.video-name {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.video-facts {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.link-btn.danger {
+  color: var(--danger, #c0392b);
+}
+
+/* 各平台对这条视频的提醒（时长 / 大小 / 比例） */
+.video-checks {
+  margin: 0;
+  padding: 10px 12px;
+  list-style: none;
+  border-radius: 8px;
+  background: rgba(214, 140, 0, 0.08);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink);
+}
+.video-checks li::before {
+  content: "· ";
+  color: var(--muted);
+}
+
+.video-body-input {
+  min-height: 240px;
+}
+
+@media (max-width: 900px) {
+  .video-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .video-stage {
+    min-height: 220px;
+  }
+}

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>视频 · 墨川</title>
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="photo.css" />
+    <link rel="stylesheet" href="video.css" />
+    <link rel="stylesheet" href="push-result.css" />
+    <link rel="stylesheet" href="push-options.css" />
+    <link rel="stylesheet" href="progress.css" />
+    <link rel="stylesheet" href="a11y.css" />
+    <link rel="stylesheet" href="dark.css" />
+  </head>
+  <body class="photo-body video-body">
+    <header class="topbar">
+      <div class="brand">
+        <a class="brand-link" href="index.html" title="回到首页"><span class="brand-mark">墨川</span></a>
+        <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">视频</button>
+      </div>
+
+      <div class="doc-meta">
+        <span id="save-state">未保存</span>
+        <span class="meta-dot">·</span>
+        <span id="stat-video">还没有视频</span>
+      </div>
+
+      <div class="top-actions">
+        <button id="btn-pick-video" class="btn" title="从电脑里选一个视频">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M10.2 9.2v5.6l4.6-2.8z"/></svg>
+          <span>选视频</span>
+        </button>
+        <button id="btn-push" class="btn primary" title="推送到各平台">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5.5 11.5 6.5-6.5 6.5 6.5"/></svg>
+          <span>推送</span>
+        </button>
+        <button id="btn-settings" class="icon-btn" title="设置" aria-label="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="workspace" class="video-workspace">
+      <section class="card video-card">
+        <div id="source-bar" class="source-bar" hidden></div>
+        <div class="video-stage" id="video-stage">
+          <div id="video-empty" class="video-empty">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M10.2 9.2v5.6l4.6-2.8z"/></svg>
+            <p>把视频拖到这里，或者</p>
+            <button id="btn-pick-video-2" class="btn primary" type="button">选一个视频</button>
+            <p class="video-empty-note">也可以在素材库里点「发视频」，把采集来的视频带过来。支持 mp4、mov、webm，最大 2GB。</p>
+          </div>
+          <video id="video-preview" class="video-preview" controls playsinline preload="metadata" hidden></video>
+        </div>
+        <div id="video-info" class="video-info" hidden>
+          <span id="video-name" class="video-name"></span>
+          <span id="video-facts" class="video-facts"></span>
+          <span class="spacer"></span>
+          <button id="btn-replace-video" class="link-btn" type="button">换一个</button>
+          <button id="btn-clear-video" class="link-btn danger" type="button">清空</button>
+        </div>
+        <ul id="video-checks" class="video-checks" hidden></ul>
+      </section>
+
+      <section class="card video-fields">
+        <div class="photo-scroll">
+          <div class="fields-block">
+            <div class="field">
+              <div class="field-head">
+                <label for="title-input">标题</label>
+                <span id="title-count" class="field-count">0 / 100</span>
+              </div>
+              <input id="title-input" class="field-input" type="text" spellcheck="false" placeholder="一句话说清这条视频" />
+              <p id="title-note" class="field-note">小红书最多 20 字、抖音 30 字、公众号 64 字、YouTube 100 字，超出的部分推送时截掉；TikTok 和 Instagram 没有标题，会放在正文第一行。</p>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label for="body-input">正文 / 简介</label>
+                <span id="body-count" class="field-count">0</span>
+              </div>
+              <textarea id="body-input" class="field-textarea video-body-input" spellcheck="false" placeholder="写简介。#话题 推送到小红书时会选成真话题。"></textarea>
+              <p id="body-note" class="field-note">公众号视频介绍最多 120 字、小红书和抖音 1000 字、Instagram 2200 字、TikTok 4000 字、YouTube 5000 字。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="push-modal" class="modal-mask hidden">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="push-modal-title">
+        <div class="modal-head">
+          <div>
+            <h2 id="push-modal-title">推送到草稿</h2>
+            <p>墨川会打开平台的编辑器，上传视频、填好标题和正文；有草稿箱的平台直接存草稿，没有的停在发布前一步。视频上传要几分钟，期间别关那些标签页。</p>
+          </div>
+          <button id="btn-close-modal" class="icon-btn" aria-label="关闭"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+        <div id="push-progress" class="push-progress hidden">
+          <div class="ink-bar"><span id="push-bar-fill"></span></div>
+          <span id="push-progress-label" class="push-progress-label">0 / 2</span>
+        </div>
+        <div class="modal-body">
+          <div class="platform-head">
+            <span>选择平台</span>
+            <button id="btn-toggle-all" class="link-btn">全选</button>
+          </div>
+          <ul id="platform-list" class="platform-list"></ul>
+          <div id="push-result" class="push-result" hidden></div>
+        </div>
+        <div class="modal-foot">
+          <div id="push-summary" class="push-summary"></div>
+          <div class="modal-actions">
+            <button id="btn-cancel-push" class="btn">关闭</button>
+            <button id="btn-start-push" class="btn primary">开始推送</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="job-fab" class="job-fab hidden" role="group" aria-label="推送进度">
+      <button id="job-fab-open" class="job-fab-open" type="button" title="查看推送进度">
+        <span class="job-fab-dot"></span>
+        <span id="job-fab-text">推送中</span>
+      </button>
+      <button id="job-fab-stop" class="job-fab-stop-inline hidden" type="button" title="停止这次推送（已推好的草稿会保留）">停止</button>
+      <button id="job-fab-close" class="job-fab-close hidden" type="button" aria-label="收起推送进度" title="收起"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <input id="video-input" type="file" accept="video/*,.mp4,.mov,.m4v,.webm" hidden />
+    <script type="module" src="video.js"></script>
+    <script type="module" src="page-switch.js"></script>
+    <script type="module" src="a11y.js"></script>
+    <script type="module" src="tooltip.js"></script>
+  </body>
+</html>

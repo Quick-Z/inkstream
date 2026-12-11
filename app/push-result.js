@@ -300,7 +300,7 @@ function buildDiagnostics(job, failed, page) {
     `扩展版本：${extVersion() || "未知"}`,
     `时间：${fmtTime(job.finishedAt || Date.now())}`,
     `浏览器：${navigator.userAgent}`,
-    `入口：${page === "photo" ? "图文" : "长文"}`,
+    `入口：${page === "photo" ? "图文" : page === "video" ? "视频" : "长文"}`,
     ""
   ];
   failed.forEach((p) => {
