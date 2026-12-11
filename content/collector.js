@@ -8,7 +8,7 @@
  * 不写任何东西回页面，不点关注、不点赞；只有 Instagram 多图会点「下一张」把图翻完。
  */
 (() => {
-  const VERSION = 9;
+  const VERSION = 10;
   // S5 / S6：版本号和 teardown 不再挂在 window 上（页面可写、可零成本识别），也不再替换全局 postMessage。
   // 改成私有探测事件：已有实例在捕获阶段回 { version, teardown } 并拦下事件。
   // 版本一样或更新就跳过；旧的先摘掉监听再装新的，老标签页不用刷新也能用上新采集器（后台按版本号补注入）。
@@ -391,6 +391,7 @@
     if (host === "x.com" || host.endsWith("twitter.com")) return "x";
     if (host.endsWith("facebook.com")) return "facebook";
     if (host === "reddit.com" || host.endsWith(".reddit.com")) return "reddit";
+    if (host.endsWith("douyin.com") || host.endsWith("iesdouyin.com")) return "douyin";
     return "generic";
   }
 
@@ -408,6 +409,8 @@
         return collectFacebook();
       case "reddit":
         return collectReddit(url);
+      case "douyin":
+        return collectDouyin(url);
       default:
         return collectGeneric();
     }
@@ -1282,6 +1285,259 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* 抖音                                                                */
+  /* ------------------------------------------------------------------ */
+
+  /** 作品编号：/video/<id>、/note/<id>、?modal_id=<id>（精选 / 首页 / 主页弹窗）、iesdouyin 分享页 /share/video/<id> */
+  function dyAwemeId(url) {
+    const raw = String(url || location.href);
+    const m =
+      raw.match(/\/(?:video|note|slides)\/(\d{8,})/) ||
+      raw.match(/[?&](?:modal_id|vid|aweme_id)=(\d{8,})/) ||
+      raw.match(/\/share\/(?:video|note|slides)\/(\d{8,})/);
+    return m ? m[1] : "";
+  }
+
+  /** 抖音给的地址常是 //p3-pc.douyinpic.com/... 或 http，统一成 https 绝对地址 */
+  function dyUrl(u) {
+    const raw = String(u || "").trim();
+    if (!raw) return "";
+    const fixed = raw.startsWith("//") ? "https:" + raw : raw.replace(/^http:\/\//i, "https://");
+    return abs(fixed);
+  }
+
+  /** url_list / urlList / [{src}] / 字符串，取第一个能用的地址 */
+  function dyFirst(list) {
+    if (!list) return "";
+    if (typeof list === "string") return dyUrl(list);
+    if (Array.isArray(list)) {
+      for (const it of list) {
+        const u = typeof it === "string" ? it : it && (it.src || it.url);
+        const hit = dyUrl(u);
+        if (hit) return hit;
+      }
+      return "";
+    }
+    if (typeof list === "object") return dyFirst(list.url_list || list.urlList || list.src || list.url);
+    return "";
+  }
+
+  /** 在任意嵌套数据里找这条作品：有 aweme_id / awemeId，并且带 desc */
+  function dyFindItem(root, id) {
+    let fallback = null;
+    const seen = new Set();
+    const walk = (node, depth) => {
+      if (!node || typeof node !== "object" || depth > 14 || seen.has(node)) return null;
+      seen.add(node);
+      if (Array.isArray(node)) {
+        for (const n of node) {
+          const hit = walk(n, depth + 1);
+          if (hit) return hit;
+        }
+        return null;
+      }
+      const nodeId = String(node.aweme_id || node.awemeId || "");
+      if (nodeId && typeof node.desc === "string" && (node.video || node.images || node.author || node.authorInfo)) {
+        if (!id || nodeId === id) return node;
+        if (!fallback) fallback = node;
+      }
+      for (const k of Object.keys(node)) {
+        const hit = walk(node[k], depth + 1);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    return walk(root, 0) || (id ? null : fallback);
+  }
+
+  /** 页面里自带的数据：旧版 RENDER_DATA（URL 编码的 JSON）、分享页 _ROUTER_DATA、SSR 的 __INITIAL_STATE__ */
+  function dyEmbedded(id) {
+    const roots = [];
+    const render = document.getElementById("RENDER_DATA");
+    if (render && render.textContent) {
+      try {
+        roots.push(JSON.parse(decodeURIComponent(render.textContent)));
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    for (const key of ["_ROUTER_DATA", "__INITIAL_STATE__", "_SSR_HYDRATED_DATA", "SSR_RENDER_DATA"]) {
+      try {
+        if (window[key] && typeof window[key] === "object") roots.push(window[key]);
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    for (const root of roots) {
+      const hit = dyFindItem(root, id);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  /**
+   * 抖音网页自己用的作品详情接口。用页面里的 XMLHttpRequest 发：抖音的安全脚本会给同源请求自动补签名，
+   * 和页面自己发的请求完全一样；没签上或被拦就返回 null，退回页面数据。
+   */
+  function dyDetailApi(id) {
+    if (!id || !/(^|\.)douyin\.com$/i.test(location.hostname)) return Promise.resolve(null);
+    const qs = new URLSearchParams({
+      device_platform: "webapp",
+      aid: "6383",
+      channel: "channel_pc_web",
+      aweme_id: id,
+      pc_client_type: "1",
+      cookie_enabled: "true",
+      platform: "PC"
+    });
+    return new Promise((resolve) => {
+      try {
+        const xhr = new XMLHttpRequest();
+        xhr.open("GET", `/aweme/v1/web/aweme/detail/?${qs}`);
+        xhr.withCredentials = true;
+        xhr.timeout = 12000;
+        xhr.onload = () => {
+          try {
+            const json = JSON.parse(xhr.responseText || "null");
+            const item = json && json.aweme_detail;
+            resolve(item && String(item.aweme_id || "") === id ? item : null);
+          } catch (e) {
+            resolve(null);
+          }
+        };
+        xhr.onerror = () => resolve(null);
+        xhr.ontimeout = () => resolve(null);
+        xhr.send();
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  }
+
+  /** 视频地址：多档码率里挑 1080p 以内最清楚的一档（太大的下不下来），没有码率表就用默认播放地址 */
+  function dyVideo(v) {
+    if (!v || typeof v !== "object") return { url: "", poster: "" };
+    const rates = (Array.isArray(v.bit_rate) ? v.bit_rate : Array.isArray(v.bitRateList) ? v.bitRateList : [])
+      .map((b) => {
+        const addr = b.play_addr || b.playAddr || {};
+        const h = Number(addr.height || b.height || 0);
+        const w = Number(addr.width || b.width || 0);
+        return { url: dyFirst(addr.url_list || addr.urlList || b.playApi || addr), edge: Math.min(h || w, w || h) || 0, rate: Number(b.bit_rate || b.bitRate || 0) };
+      })
+      .filter((b) => b.url);
+    const fit = rates.filter((b) => !b.edge || b.edge <= 1080);
+    const pool = fit.length ? fit : rates;
+    pool.sort((a, b) => b.edge - a.edge || b.rate - a.rate);
+    const url =
+      (pool[0] && pool[0].url) ||
+      dyFirst(v.play_addr || v.playAddr) ||
+      dyFirst(v.download_addr || v.downloadAddr) ||
+      dyUrl(v.playApi);
+    const poster = dyFirst(v.origin_cover || v.originCover) || dyFirst(v.cover) || dyFirst(v.dynamic_cover || v.dynamicCover);
+    return { url, poster };
+  }
+
+  function dyFromItem(item, id) {
+    const desc = String(item.desc || "").trim();
+    const author = item.author || item.authorInfo || {};
+    const secUid = author.sec_uid || author.secUid || "";
+    const created = Number(item.create_time || item.createTime || 0);
+    const images = (Array.isArray(item.images) ? item.images : [])
+      .map((img) => ({
+        url: dyFirst(img.url_list || img.urlList || img.download_url_list || img.downloadUrlList || img),
+        w: img.width,
+        h: img.height
+      }))
+      .filter((img) => img.url);
+    const isGallery = images.length > 0;
+    const video = isGallery ? { url: "", poster: "" } : dyVideo(item.video);
+    const plain = desc.replace(/#\S+/g, " ").replace(/\s+/g, " ").trim();
+    const title = String(item.preview_title || item.item_title || item.itemTitle || "").trim() || plain.slice(0, 40) || desc.slice(0, 40);
+    const stats = item.statistics || item.stats || {};
+    const awemeId = String(item.aweme_id || item.awemeId || id || "");
+    return {
+      kind: isGallery ? "gallery" : "video",
+      permalink: awemeId ? `https://www.douyin.com/${isGallery ? "note" : "video"}/${awemeId}` : "",
+      title,
+      author: String(author.nickname || "").trim(),
+      authorUrl: secUid ? `https://www.douyin.com/user/${secUid}` : "",
+      publishedAt: created ? new Date(created * 1000).toISOString() : "",
+      text: desc,
+      markdown: cleanMarkdown([escapeLeadingHash(desc), imagesToMarkdown(images)].filter(Boolean).join("\n\n")),
+      videos: video.url || video.poster ? [{ url: video.url, kind: "video", poster: video.poster, title }] : [],
+      extras: {
+        awemeId,
+        likes: Number(stats.digg_count || stats.diggCount || 0) || 0,
+        comments: Number(stats.comment_count || stats.commentCount || 0) || 0,
+        collects: Number(stats.collect_count || stats.collectCount || 0) || 0,
+        shares: Number(stats.share_count || stats.shareCount || 0) || 0
+      }
+    };
+  }
+
+  /** 页面结构兜底：只能拿到文案、作者和当前在播的视频 / 图片 */
+  function dyFromDom(id) {
+    const desc =
+      textOf('[data-e2e="detail-video-info"] [data-e2e="video-desc"]') ||
+      textOf('[data-e2e="video-desc"]') ||
+      textOf('[data-e2e="detail-video-info"] h1') ||
+      meta("description") ||
+      meta("og:description");
+    const author =
+      textOf('[data-e2e="video-author-name"]') ||
+      textOf('[data-e2e="user-info"] [data-e2e="user-name"]') ||
+      textOf('[data-e2e="user-info"] a span');
+    const authorLink = $('[data-e2e="user-info"] a[href*="/user/"], a[href*="/user/MS4"]');
+    const videoEl = $("video");
+    const videoSrc = videoEl
+      ? dyUrl(videoEl.currentSrc && !/^blob:/.test(videoEl.currentSrc) ? videoEl.currentSrc : ($("source", videoEl) || {}).src || "")
+      : "";
+    const images = $$('[data-e2e="note-container"] img, .swiper-slide img, [class*="imageContainer"] img')
+      .map((img) => ({ url: dyUrl(imageSrc(img)), w: img.naturalWidth }))
+      .filter((img) => img.url && /douyinpic|douyincdn|byteimg/i.test(img.url) && !isJunkImage(img.url, img.w));
+    const uniq = [...new Map(images.map((i) => [i.url, i])).values()];
+    const isGallery = !videoSrc && uniq.length > 0;
+    const poster = dyUrl(videoEl && videoEl.getAttribute("poster")) || dyUrl(meta("og:image"));
+    const plain = desc.replace(/#\S+/g, " ").replace(/\s+/g, " ").trim();
+    return {
+      kind: isGallery ? "gallery" : "video",
+      permalink: id ? `https://www.douyin.com/${isGallery ? "note" : "video"}/${id}` : "",
+      title: plain.slice(0, 40) || meta("og:title") || document.title.replace(/\s*-\s*抖音\s*$/, ""),
+      author,
+      authorUrl: authorLink ? abs(authorLink.getAttribute("href")) : "",
+      publishedAt: "",
+      text: desc,
+      markdown: cleanMarkdown([escapeLeadingHash(desc), isGallery ? imagesToMarkdown(uniq) : ""].filter(Boolean).join("\n\n")),
+      videos: !isGallery && (videoSrc || poster) ? [{ url: videoSrc, kind: "video", poster, title: plain.slice(0, 40) }] : [],
+      extras: { awemeId: id }
+    };
+  }
+
+  /** 抖音弹出的登录框（没登录时网页版常常盖一层；能看到作品就不算没登录） */
+  function dyLoginWall() {
+    return !!$('[id^="login-pannel"], [class*="login-pannel"], [class*="loginContainer"], #login-panel-new');
+  }
+
+  async function collectDouyin(url) {
+    const id = dyAwemeId(url) || dyAwemeId(location.href);
+    await waitFor(
+      () => dyEmbedded(id) || $('[data-e2e="detail-video-info"]') || $('[data-e2e="video-desc"]') || $("video"),
+      15000
+    );
+
+    // 1) 抖音自己的详情接口（信息最全：无水印地址、多档码率、图文原图）
+    const fromApi = await dyDetailApi(id);
+    if (fromApi) return dyFromItem(fromApi, id);
+    // 2) 页面自带的数据
+    const embedded = dyEmbedded(id);
+    if (embedded) return dyFromItem(embedded, id);
+    // 3) 页面结构
+    const dom = dyFromDom(id);
+    if (!dom.text && !dom.videos.length && !/!\[/.test(dom.markdown)) dom.loggedOut = dyLoginWall();
+    return dom;
+  }
+
+  /* ------------------------------------------------------------------ */
   /* 收尾                                                                */
   /* ------------------------------------------------------------------ */
 
@@ -1315,8 +1571,9 @@
       ok: true,
       platform,
       kind: data.kind || "article",
-      url: url.split("#")[0],
-      canonicalUrl: abs(data.canonicalUrl) || abs(meta("og:url")) || url.split("#")[0],
+      // permalink：同一条作品有好几种地址（抖音的弹窗 ?modal_id= 和 /video/），统一成一个，素材库按它去重
+      url: abs(data.permalink) || url.split("#")[0],
+      canonicalUrl: abs(data.permalink) || abs(data.canonicalUrl) || abs(meta("og:url")) || url.split("#")[0],
       title: String(data.title || "").trim() || text.slice(0, 40) || "未命名采集",
       author: String(data.author || "").trim(),
       authorUrl: data.authorUrl || "",

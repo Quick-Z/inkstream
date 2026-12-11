@@ -32,7 +32,9 @@ const POST_PATTERNS = {
   instagram: [/\/(p|reel|tv)\/[A-Za-z0-9_-]+/],
   x: [/\/status\/\d+/],
   facebook: [/\/posts\//, /permalink\.php/, /story_fbid=/, /\/photo/, /\/videos\//, /\/reel\//, /\/watch\/?\?v=/],
-  reddit: [/\/comments\/[a-z0-9]+/i, /\/r\/[^/]+\/s\/[a-z0-9_-]+/i]
+  reddit: [/\/comments\/[a-z0-9]+/i, /\/r\/[^/]+\/s\/[a-z0-9_-]+/i],
+  // 作品页 /video/<id>、图文 /note/<id>；首页 / 精选 / 主页里点开的弹窗是 ?modal_id=<id>；App 分享短链 v.douyin.com/<码>
+  douyin: [/\/(video|note|slides)\/\d{8,}/, /[?&]modal_id=\d{8,}/, /v\.douyin\.com\/[A-Za-z0-9_-]+/i, /\/share\/(video|note|slides)\/\d{8,}/]
 };
 
 export function collectableInfo(url) {
@@ -99,7 +101,7 @@ function samePage(a, b) {
     if (path(ua.pathname) !== path(ub.pathname)) return false;
     // Facebook 的帖子 id 在查询串里（story_fbid / fbid / v），这些必须一致；
     // utm / 分享参数不影响是不是同一条帖子，忽略。
-    for (const key of ["story_fbid", "fbid", "v", "id"]) {
+    for (const key of ["story_fbid", "fbid", "v", "id", "modal_id"]) {
       const va = ua.searchParams.get(key);
       const vb = ub.searchParams.get(key);
       if ((va || vb) && va !== vb) return false;
@@ -165,7 +167,7 @@ async function resolveTab(url, tabId, info, windowId = null) {
 /* 页面脚本                                                            */
 /* ------------------------------------------------------------------ */
 
-const COLLECTOR_VERSION = 9; // 与 content/collector.js 里的 VERSION 保持一致
+const COLLECTOR_VERSION = 10; // 与 content/collector.js 里的 VERSION 保持一致
 // content/collect-bridge.js 的 BRIDGE_PROTOCOL：4 起请求 / 回包都带一次性密钥（S5）
 const BRIDGE_PROTOCOL = 4;
 
@@ -441,7 +443,7 @@ async function fetchOnce(url, credentials, { signal = null, maxBytes = 0, cache 
  * 只有 https、且在各平台媒体 CDN 白名单里的地址，omit 失败后才带凭据再试一次；
  * 其它 http(s) 地址只做不带 Cookie 的请求；非 http(s) 一律不拉。白名单和 DNR 补 Referer 的五个 CDN 一致，
  * 外加小红书原图服务 ci.xiaohongshu.com（xhsCandidates 会优先用它）。 */
-const MEDIA_CRED_HOSTS = ["qpic.cn", "xhscdn.com", "ci.xiaohongshu.com", "cdninstagram.com", "fbcdn.net", "twimg.com"];
+const MEDIA_CRED_HOSTS = ["qpic.cn", "xhscdn.com", "ci.xiaohongshu.com", "cdninstagram.com", "fbcdn.net", "twimg.com", "douyin.com"];
 
 export function credentialModesFor(url) {
   let u = null;
@@ -887,6 +889,8 @@ export async function collectUrl(url, options = {}) {
     const resolved = await resolveTab(url, tabId, info, windowId);
     tab = resolved.tab;
     owned = resolved.owned;
+    // 墨川自己开的后台标签页：抖音这类会自动播放的视频别突然出声
+    if (owned) chrome.tabs.update(tab.id, { muted: true }).catch(() => {});
 
     const ready = await settleTab(tab.id);
     if (!ready) throw new Error("页面一直没加载完，可能网络太慢或者链接打不开");

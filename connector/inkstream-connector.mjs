@@ -518,7 +518,7 @@ const TOOLS = [
   {
     name: "inkstream_collect_urls",
     description:
-      "Collect specific post URLs (小红书 / Instagram / X / Facebook / Reddit / 微信公众号 articles) into 墨川's material library. Returns a job_id immediately; poll with inkstream_job.",
+      "Collect specific post URLs (小红书 / 抖音 Douyin videos & image posts / Instagram / X / Facebook / Reddit / 微信公众号 articles) into 墨川's material library. Returns a job_id immediately; poll with inkstream_job.",
     inputSchema: {
       type: "object",
       properties: {

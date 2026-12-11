@@ -58,5 +58,53 @@
       "urlFilter": "||twimg.com/",
       "resourceTypes": ["xmlhttprequest", "media", "image", "other"]
     }
+  },
+  {
+    "id": 6,
+    "priority": 2,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [{ "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }]
+    },
+    "condition": {
+      "urlFilter": "||douyinpic.com/",
+      "resourceTypes": ["xmlhttprequest", "media", "image", "other"]
+    }
+  },
+  {
+    "id": 7,
+    "priority": 2,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [{ "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }]
+    },
+    "condition": {
+      "urlFilter": "||douyinvod.com/",
+      "resourceTypes": ["xmlhttprequest", "media", "image", "other"]
+    }
+  },
+  {
+    "id": 8,
+    "priority": 2,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [{ "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }]
+    },
+    "condition": {
+      "urlFilter": "||zjcdn.com/",
+      "resourceTypes": ["xmlhttprequest", "media", "image", "other"]
+    }
+  },
+  {
+    "id": 9,
+    "priority": 2,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [{ "header": "Referer", "operation": "set", "value": "https://www.douyin.com/" }]
+    },
+    "condition": {
+      "urlFilter": "||douyin.com/aweme/v1/play",
+      "resourceTypes": ["xmlhttprequest", "media", "image", "other"]
+    }
   }
 ]

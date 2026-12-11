@@ -42,6 +42,14 @@ export const PLATFORMS = {
     full: "Reddit",
     tone: { bg: "rgba(255, 69, 0, 0.12)", ink: "#b23a00", text: "R" },
     hosts: ["reddit.com", "www.reddit.com", "old.reddit.com"]
+  },
+  douyin: {
+    id: "douyin",
+    label: "抖音",
+    full: "抖音",
+    tone: { bg: "rgba(22, 24, 35, 0.08)", ink: "#161823", text: "抖" },
+    // v.douyin.com 是 App 分享出来的短链，打开后跳到 www.douyin.com/video/<id>；iesdouyin.com 是手机分享页
+    hosts: ["www.douyin.com", "douyin.com", "v.douyin.com", "www.iesdouyin.com", "iesdouyin.com"]
   }
 };
 
@@ -59,7 +67,7 @@ export function extractUrl(input) {
   const hit = raw.match(/https?:\/\/[^\s"'<>（）【】[\]，。；：！？、…]+/i);
   if (hit) return trimUrlTail(hit[0]);
   // 没有协议头时补一个，例如 www.xiaohongshu.com/explore/xxx
-  const bare = raw.match(/(?:^|\s)((?:www\.)?(?:mp\.weixin\.qq\.com|xiaohongshu\.com|xhslink\.com|instagram\.com|twitter\.com|x\.com|facebook\.com|reddit\.com)\/[^\s"'<>（）【】[\]，。；：！？、…]+)/i);
+  const bare = raw.match(/(?:^|\s)((?:www\.)?(?:mp\.weixin\.qq\.com|xiaohongshu\.com|xhslink\.com|instagram\.com|twitter\.com|x\.com|facebook\.com|reddit\.com|douyin\.com|v\.douyin\.com|iesdouyin\.com)\/[^\s"'<>（）【】[\]，。；：！？、…]+)/i);
   return bare ? trimUrlTail("https://" + bare[1]) : "";
 }
 

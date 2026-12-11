@@ -69,7 +69,8 @@ const LOGIN_URL = {
   instagram: "https://www.instagram.com/accounts/login/",
   x: "https://x.com/login",
   facebook: "https://www.facebook.com/login/",
-  reddit: "https://www.reddit.com/login/"
+  reddit: "https://www.reddit.com/login/",
+  douyin: "https://www.douyin.com/"
 };
 
 /** UI-29：窄屏下列表收起的状态 */

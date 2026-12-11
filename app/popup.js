@@ -303,7 +303,7 @@ function notCollectableReason(rawUrl, found) {
     /* 解析不了就按通用说法 */
   }
   const name = platform.label;
-  const post = platform.id === "xhs" ? "笔记" : platform.id === "wechat" ? "文章" : "帖子";
+  const post = platform.id === "xhs" ? "笔记" : platform.id === "wechat" ? "文章" : platform.id === "douyin" ? "作品" : "帖子";
   const tail = `点开一条${post}再采`;
 
   switch (platform.id) {
@@ -335,6 +335,11 @@ function notCollectableReason(rawUrl, found) {
         return `这是 Reddit 社区列表页，${tail}。`;
       }
       if (/^\/(user|u)\/[^/]+/i.test(path)) return `这是 Reddit 用户主页，${tail}。`;
+      break;
+    case "douyin":
+      if (path === "/" || /^\/(jingxuan|discover|follow|friend|recommend)/.test(path)) return `这是抖音首页，${tail}。`;
+      if (/^\/user\//.test(path)) return `这是抖音博主主页，${tail}。`;
+      if (/^\/(search|root\/search)\//.test(path)) return `这是抖音搜索页，${tail}。`;
       break;
     default:
       break;

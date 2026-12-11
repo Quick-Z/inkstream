@@ -42,7 +42,12 @@
     "https://*.xhscdn.com/*",
     "https://*.cdninstagram.com/*",
     "https://*.fbcdn.net/*",
-    "https://*.twimg.com/*"
+    "https://*.twimg.com/*",
+    "https://*.douyin.com/*",
+    "https://*.iesdouyin.com/*",
+    "https://*.douyinpic.com/*",
+    "https://*.douyinvod.com/*",
+    "https://*.zjcdn.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -124,7 +129,9 @@
         "https://*.x.com/*",
         "https://*.twitter.com/*",
         "https://*.reddit.com/*",
-        "https://*.facebook.com/*"
+        "https://*.facebook.com/*",
+        "https://*.douyin.com/*",
+        "https://*.iesdouyin.com/*"
       ],
       "js": [
         "content/collector.js"
@@ -140,7 +147,9 @@
         "https://*.x.com/*",
         "https://*.twitter.com/*",
         "https://*.reddit.com/*",
-        "https://*.facebook.com/*"
+        "https://*.facebook.com/*",
+        "https://*.douyin.com/*",
+        "https://*.iesdouyin.com/*"
       ],
       "js": [
         "content/collect-bridge.js"
