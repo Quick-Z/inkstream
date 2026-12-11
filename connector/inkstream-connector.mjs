@@ -518,7 +518,7 @@ const TOOLS = [
   {
     name: "inkstream_collect_urls",
     description:
-      "Collect specific post URLs (小红书 / 抖音 Douyin videos & image posts / Instagram / X / Facebook / Reddit / 微信公众号 articles) into 墨川's material library. Returns a job_id immediately; poll with inkstream_job.",
+      "Collect specific post URLs: 小红书, 抖音 Douyin, 快手 Kuaishou, 微博 Weibo, 知乎 Zhihu answers/articles, B站 Bilibili videos/opus, 今日头条 Toutiao, 豆瓣 Douban notes/reviews, 微信公众号 articles, Instagram, X, Facebook, Reddit, TikTok, Threads, Pinterest, YouTube (video up to 1080p within 80MB, title, description, cover), Bluesky into 墨川's material library. Returns a job_id immediately; poll with inkstream_job.",
     inputSchema: {
       type: "object",
       properties: {

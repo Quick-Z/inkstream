@@ -13,6 +13,7 @@ import { normalizeXhsTags } from "./text.js";
 import { putDoc, delDoc, updateDoc, INDEX_KEY, recordKey, imagesKey, videosKey } from "./collect-db.js";
 import { armMainWorld, probeMainWorld, COLLECTOR_ARM_EVENT, COLLECTOR_PROBE_EVENT } from "./msg-guard.js";
 import { acquireMediaReferer, releaseMediaReferer } from "./media-referer.js";
+import { muxAudioVideo } from "./mp4-mux.js";
 
 export const MAX_IMAGES = 30;
 export const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
@@ -34,7 +35,19 @@ const POST_PATTERNS = {
   facebook: [/\/posts\//, /permalink\.php/, /story_fbid=/, /\/photo/, /\/videos\//, /\/reel\//, /\/watch\/?\?v=/],
   reddit: [/\/comments\/[a-z0-9]+/i, /\/r\/[^/]+\/s\/[a-z0-9_-]+/i],
   // 作品页 /video/<id>、图文 /note/<id>；首页 / 精选 / 主页里点开的弹窗是 ?modal_id=<id>；App 分享短链 v.douyin.com/<码>
-  douyin: [/\/(video|note|slides)\/\d{8,}/, /[?&]modal_id=\d{8,}/, /v\.douyin\.com\/[A-Za-z0-9_-]+/i, /\/share\/(video|note|slides)\/\d{8,}/]
+  douyin: [/\/(video|note|slides)\/\d{8,}/, /[?&]modal_id=\d{8,}/, /v\.douyin\.com\/[A-Za-z0-9_-]+/i, /\/share\/(video|note|slides)\/\d{8,}/],
+  // /@用户/video/<id>、图文 /@用户/photo/<id>；分享短链 vm. / vt.tiktok.com/<码>、www.tiktok.com/t/<码>；老的 m.tiktok.com/v/<id>.html
+  weibo: [/weibo\.com\/\d+\/[A-Za-z0-9]{8,}/, /weibo\.com\/detail\/\d+/, /weibo\.cn\/(detail|status)\/[A-Za-z0-9]+/, /weibo\.cn\/\d+\/[A-Za-z0-9]{8,}/],
+  zhihu: [/\/question\/\d+\/answer\/\d+/, /zhihu\.com\/answer\/\d+/, /zhuanlan\.zhihu\.com\/p\/\d+/, /zhihu\.com\/pin\/\d+/],
+  kuaishou: [/\/short-video\/[A-Za-z0-9_-]+/, /v\.kuaishou\.com\/[A-Za-z0-9_-]+/, /kuaishou\.com\/f\/[A-Za-z0-9_-]+/, /\/photo\/\d+\/[A-Za-z0-9_-]+/],
+  bilibili: [/\/video\/(BV[0-9A-Za-z]{10}|av\d+)/i, /bilibili\.com\/opus\/\d+/, /\/read\/cv\d+/i, /t\.bilibili\.com\/\d+/, /b23\.tv\/[A-Za-z0-9]+/],
+  toutiao: [/toutiao\.com\/(?:article\/|w\/|group\/|item\/|a)\d+/, /m\.toutiao\.com\/is\/[A-Za-z0-9_-]+/],
+  douban: [/douban\.com\/note\/\d+/, /douban\.com\/review\/\d+/, /douban\.com\/(?:people\/[^/]+\/)?status\/\d+/],
+  threads: [/\/@[^/]+\/post\/[A-Za-z0-9_-]+/, /threads\.(?:net|com)\/t\/[A-Za-z0-9_-]+/],
+  pinterest: [/\/pin\/\d+/, /pin\.it\/[A-Za-z0-9]+/],
+  youtube: [/youtube\.com\/watch\?(?:.*&)?v=[A-Za-z0-9_-]{6,}/, /youtu\.be\/[A-Za-z0-9_-]{6,}/, /youtube\.com\/(?:shorts|live)\/[A-Za-z0-9_-]{6,}/],
+  bluesky: [/bsky\.app\/profile\/[^/]+\/post\/[A-Za-z0-9]+/],
+  tiktok: [/\/@[^/]+\/(video|photo)\/\d{8,}/, /\/\/(vm|vt)\.tiktok\.com\/[A-Za-z0-9_-]+/i, /tiktok\.com\/t\/[A-Za-z0-9_-]+/i, /\/v\/\d{8,}/, /\/embed\/(v2\/)?\d{8,}/]
 };
 
 export function collectableInfo(url) {
@@ -333,6 +346,11 @@ export function mediaCandidates(url, platform) {
     if (u && !out.includes(u)) out.push(u);
   };
   if (platform === "xhs") xhsCandidates(raw).forEach(push);
+  else if (platform === "pinterest") {
+    // 采集器给的是 /originals/ 原图；个别老图没有原图，退回 736 宽
+    push(raw);
+    push(raw.replace("/originals/", "/736x/"));
+  }
   else if (platform === "instagram") {
     // scontent 的参数是签名绑死的，动 stp 一律 403，采集器给什么就用什么
     push(raw);
@@ -443,7 +461,7 @@ async function fetchOnce(url, credentials, { signal = null, maxBytes = 0, cache 
  * 只有 https、且在各平台媒体 CDN 白名单里的地址，omit 失败后才带凭据再试一次；
  * 其它 http(s) 地址只做不带 Cookie 的请求；非 http(s) 一律不拉。白名单和 DNR 补 Referer 的五个 CDN 一致，
  * 外加小红书原图服务 ci.xiaohongshu.com（xhsCandidates 会优先用它）。 */
-const MEDIA_CRED_HOSTS = ["qpic.cn", "xhscdn.com", "ci.xiaohongshu.com", "cdninstagram.com", "fbcdn.net", "twimg.com", "douyin.com"];
+const MEDIA_CRED_HOSTS = ["qpic.cn", "xhscdn.com", "ci.xiaohongshu.com", "cdninstagram.com", "fbcdn.net", "twimg.com", "douyin.com", "tiktok.com"];
 
 export function credentialModesFor(url) {
   let u = null;
@@ -636,6 +654,85 @@ async function downloadImages(list, platform, onProgress, shouldStop, signal = n
   return out;
 }
 
+/**
+ * 按 Range 分块下载（YouTube 的 googlevideo 对一次拉整个文件会限速到接近播放速度，分块就快）。
+ * 每块最多重试 3 次；服务器不认 Range、直接给整份（200）时就用整份。
+ */
+async function fetchRanged(url, total, { signal = null, onBytes = null } = {}) {
+  const CHUNK = 8 * 1024 * 1024;
+  const parts = [];
+  let got = 0;
+  for (let start = 0; start < total; start += CHUNK) {
+    const end = Math.min(total, start + CHUNK) - 1;
+    let done = false;
+    let lastError = null;
+    for (let attempt = 0; attempt < 3 && !done; attempt += 1) {
+      if (signal && signal.aborted) throw abortedError();
+      const ctrl = new AbortController();
+      const onOuter = () => ctrl.abort();
+      if (signal) signal.addEventListener("abort", onOuter, { once: true });
+      const timer = setTimeout(() => ctrl.abort(), FETCH_IDLE_MS);
+      try {
+        const res = await fetch(url, {
+          headers: { Range: `bytes=${start}-${end}` },
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          cache: "no-store",
+          signal: ctrl.signal
+        });
+        if (res.status !== 206 && res.status !== 200) throw new Error(`HTTP ${res.status}`);
+        const buf = new Uint8Array(await res.arrayBuffer());
+        if (res.status === 200) {
+          if (onBytes) onBytes(buf.length, total);
+          return buf;
+        }
+        parts.push(buf);
+        got += buf.length;
+        done = true;
+        if (onBytes) onBytes(got, total);
+      } catch (e) {
+        if (signal && signal.aborted) throw abortedError();
+        lastError = e;
+        await sleep(800);
+      } finally {
+        clearTimeout(timer);
+        if (signal) signal.removeEventListener("abort", onOuter);
+      }
+    }
+    if (!done) throw lastError || new Error("分块下载失败");
+  }
+  const out = new Uint8Array(got);
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
+/**
+ * 画面、声音分开的视频（YouTube 720p 以上都是这样）：两份都下下来，在本地合成一个 mp4。
+ * 失败返回 null，调用方退回单文件地址。
+ */
+async function downloadMuxed(video, label, onProgress, signal) {
+  const vp = video.parts.video;
+  const ap = video.parts.audio;
+  const sum = (Number(vp.size) || 0) + (Number(ap.size) || 0);
+  if (!sum || sum > MAX_VIDEO_BYTES) return null;
+  let lastTick = 0;
+  const tick = (bytes) => {
+    const now = Date.now();
+    if (now - lastTick < 1000) return;
+    lastTick = now;
+    onProgress({ step: "videos", label: `${label} · ${(bytes / 1048576).toFixed(1)}MB / ${(sum / 1048576).toFixed(1)}MB`, ratio: 0.92 });
+  };
+  const vBytes = await fetchRanged(vp.url, Number(vp.size), { signal, onBytes: (b) => tick(b) });
+  const aBytes = await fetchRanged(ap.url, Number(ap.size), { signal, onBytes: (b) => tick(Number(vp.size) + b) });
+  onProgress({ step: "videos", label: `${label} · 合成画面和声音`, ratio: 0.95 });
+  const merged = muxAudioVideo(vBytes, aBytes, { durationSeconds: Number(video.duration) || 0 });
+  return new Blob([merged], { type: "video/mp4" });
+}
+
 async function downloadVideos(list, platform, onProgress, shouldStop, signal = null) {
   const out = [];
   const items = (list || []).slice(0, 4);
@@ -645,7 +742,8 @@ async function downloadVideos(list, platform, onProgress, shouldStop, signal = n
     onProgress({ step: "videos", label: `处理视频 ${i + 1} / ${items.length}`, ratio: 0.92 });
     const asset = {
       id: newId("cv"),
-      url: video.url || "",
+      // pageUrl：下载地址会过期的平台（YouTube），素材里记原视频页
+      url: video.pageUrl || video.url || "",
       kind: video.kind || "video",
       poster: "",
       note: video.note || "",
@@ -660,6 +758,21 @@ async function downloadVideos(list, platform, onProgress, shouldStop, signal = n
       } catch (e) {
         if (e && e.aborted) throw e;
         /* 封面拿不到就用正文第一张图 */
+      }
+    }
+    if (video.parts && video.parts.video && video.parts.audio) {
+      try {
+        const blob = await downloadMuxed(video, `下载视频 ${i + 1} / ${items.length}`, onProgress, signal);
+        if (blob) {
+          asset.blob = blob;
+          asset.mime = "video/mp4";
+          asset.size = blob.size;
+          out.push(asset);
+          continue;
+        }
+      } catch (e) {
+        if (e && e.aborted) throw e;
+        asset.note = video.url ? "高清版没合成成功，改存了低清版" : "高清版没合成成功，只存了封面和原链接";
       }
     }
     if (video.url && /^https?:/i.test(video.url)) {

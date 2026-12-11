@@ -303,7 +303,21 @@ function notCollectableReason(rawUrl, found) {
     /* 解析不了就按通用说法 */
   }
   const name = platform.label;
-  const post = platform.id === "xhs" ? "笔记" : platform.id === "wechat" ? "文章" : platform.id === "douyin" ? "作品" : "帖子";
+  const POST_WORD = {
+    xhs: "笔记",
+    wechat: "文章",
+    douyin: "作品",
+    tiktok: "作品",
+    kuaishou: "作品",
+    zhihu: "回答或文章",
+    bilibili: "视频或动态",
+    toutiao: "文章",
+    douban: "日记或评论",
+    youtube: "视频",
+    pinterest: "Pin",
+    weibo: "微博"
+  };
+  const post = POST_WORD[platform.id] || "帖子";
   const tail = `点开一条${post}再采`;
 
   switch (platform.id) {
@@ -340,6 +354,11 @@ function notCollectableReason(rawUrl, found) {
       if (path === "/" || /^\/(jingxuan|discover|follow|friend|recommend)/.test(path)) return `这是抖音首页，${tail}。`;
       if (/^\/user\//.test(path)) return `这是抖音博主主页，${tail}。`;
       if (/^\/(search|root\/search)\//.test(path)) return `这是抖音搜索页，${tail}。`;
+      break;
+    case "tiktok":
+      if (path === "/" || /^\/(foryou|explore|following|friends|live)(\/|$)/.test(path)) return `这是 TikTok 首页，${tail}。`;
+      if (/^\/@[^/]+$/.test(path)) return `这是 TikTok 个人主页，${tail}。`;
+      if (/^\/(search|tag|music)(\/|$)/.test(path)) return `这是 TikTok 搜索 / 话题页，${tail}。`;
       break;
     default:
       break;

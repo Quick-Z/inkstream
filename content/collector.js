@@ -392,6 +392,17 @@
     if (host.endsWith("facebook.com")) return "facebook";
     if (host === "reddit.com" || host.endsWith(".reddit.com")) return "reddit";
     if (host.endsWith("douyin.com") || host.endsWith("iesdouyin.com")) return "douyin";
+    if (host === "tiktok.com" || host.endsWith(".tiktok.com")) return "tiktok";
+    if (host.endsWith("weibo.com") || host.endsWith("weibo.cn")) return "weibo";
+    if (host.endsWith("zhihu.com")) return "zhihu";
+    if (host.endsWith("kuaishou.com")) return "kuaishou";
+    if (host.endsWith("bilibili.com") || host === "b23.tv") return "bilibili";
+    if (host.endsWith("toutiao.com")) return "toutiao";
+    if (host.endsWith("douban.com")) return "douban";
+    if (host.endsWith("threads.net") || host.endsWith("threads.com")) return "threads";
+    if (/(^|\.)pinterest\.[a-z.]+$/.test(host) || host === "pin.it") return "pinterest";
+    if (host.endsWith("youtube.com") || host === "youtu.be") return "youtube";
+    if (host === "bsky.app" || host.endsWith(".bsky.app")) return "bluesky";
     return "generic";
   }
 
@@ -411,6 +422,28 @@
         return collectReddit(url);
       case "douyin":
         return collectDouyin(url);
+      case "tiktok":
+        return collectTiktok(url);
+      case "weibo":
+        return collectWeibo(url);
+      case "zhihu":
+        return collectZhihu(url);
+      case "kuaishou":
+        return collectKuaishou(url);
+      case "bilibili":
+        return collectBilibili(url);
+      case "toutiao":
+        return collectToutiao(url);
+      case "douban":
+        return collectDouban(url);
+      case "threads":
+        return collectThreads(url);
+      case "pinterest":
+        return collectPinterest(url);
+      case "youtube":
+        return collectYoutube(url);
+      case "bluesky":
+        return collectBluesky(url);
       default:
         return collectGeneric();
     }
@@ -1535,6 +1568,1284 @@
     const dom = dyFromDom(id);
     if (!dom.text && !dom.videos.length && !/!\[/.test(dom.markdown)) dom.loggedOut = dyLoginWall();
     return dom;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* TikTok                                                              */
+  /* ------------------------------------------------------------------ */
+
+  /** 作品编号：/@user/video/<id>、/@user/photo/<id>、m.tiktok.com/v/<id>.html、/embed/v2/<id> */
+  function ttItemId(url) {
+    const raw = String(url || location.href);
+    const m =
+      raw.match(/\/(?:video|photo)\/(\d{8,})/) ||
+      raw.match(/\/v\/(\d{8,})(?:\.html)?/) ||
+      raw.match(/\/embed\/(?:v2\/)?(\d{8,})/) ||
+      raw.match(/[?&](?:item_id|share_item_id)=(\d{8,})/);
+    return m ? m[1] : "";
+  }
+
+  /** 在嵌套数据里找这条作品（itemStruct）：id 对得上，带 desc，并且有 video / imagePost / author */
+  function ttFindItem(root, id) {
+    const seen = new Set();
+    let fallback = null;
+    const walk = (node, depth) => {
+      if (!node || typeof node !== "object" || depth > 12 || seen.has(node)) return null;
+      seen.add(node);
+      if (Array.isArray(node)) {
+        for (const n of node) {
+          const hit = walk(n, depth + 1);
+          if (hit) return hit;
+        }
+        return null;
+      }
+      const nodeId = String(node.id || "");
+      if (/^\d{8,}$/.test(nodeId) && typeof node.desc === "string" && (node.video || node.imagePost || node.author)) {
+        if (!id || nodeId === id) return node;
+        if (!fallback) fallback = node;
+      }
+      for (const k of Object.keys(node)) {
+        const hit = walk(node[k], depth + 1);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    return walk(root, 0) || (id ? null : fallback);
+  }
+
+  /**
+   * 页面自带的数据。注意：TikTok 是单页应用，在站内点到别的视频时这份数据还是第一次打开的那条，
+   * 所以一定按编号找，对不上就不用。
+   */
+  function ttEmbedded(id) {
+    const roots = [];
+    for (const sel of ["#__UNIVERSAL_DATA_FOR_REHYDRATION__", "#SIGI_STATE", "#__NEXT_DATA__"]) {
+      const el = document.querySelector(sel);
+      if (!el || !el.textContent) continue;
+      try {
+        roots.push(JSON.parse(el.textContent));
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    for (const root of roots) {
+      const hit = ttFindItem(root, id);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  /** TikTok 网页自己用的作品详情接口；用页面的 XMLHttpRequest 发，签名由 TikTok 自己的脚本补上，拿不到就退回页面数据 */
+  function ttDetailApi(id) {
+    if (!id || !/(^|\.)tiktok\.com$/i.test(location.hostname)) return Promise.resolve(null);
+    const qs = new URLSearchParams({ aid: "1988", app_name: "tiktok_web", device_platform: "web_pc", itemId: id });
+    return new Promise((resolve) => {
+      try {
+        const xhr = new XMLHttpRequest();
+        xhr.open("GET", `/api/item/detail/?${qs}`);
+        xhr.withCredentials = true;
+        xhr.timeout = 12000;
+        xhr.onload = () => {
+          try {
+            const json = JSON.parse(xhr.responseText || "null");
+            const item = json && json.itemInfo && json.itemInfo.itemStruct;
+            resolve(item && String(item.id || "") === id ? item : null);
+          } catch (e) {
+            resolve(null);
+          }
+        };
+        xhr.onerror = () => resolve(null);
+        xhr.ontimeout = () => resolve(null);
+        xhr.send();
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  }
+
+  function ttUrlOf(v) {
+    if (!v) return "";
+    if (typeof v === "string") return dyUrl(v);
+    if (Array.isArray(v)) return dyFirst(v);
+    return dyFirst(v.UrlList || v.urlList || v.url_list);
+  }
+
+  /** 视频：多档码率里挑 1080p 以内最清楚的；没有就用 playAddr（网页版不带水印），最后才用 downloadAddr（带水印） */
+  function ttVideo(v) {
+    if (!v || typeof v !== "object") return { url: "", poster: "" };
+    const rates = (Array.isArray(v.bitrateInfo) ? v.bitrateInfo : [])
+      .map((b) => {
+        const addr = b.PlayAddr || b.playAddr || {};
+        const h = Number(addr.Height || addr.height || 0);
+        const w = Number(addr.Width || addr.width || 0);
+        return { url: ttUrlOf(addr), edge: Math.min(h || w, w || h) || 0, rate: Number(b.Bitrate || b.bitrate || 0) };
+      })
+      .filter((b) => b.url);
+    const fit = rates.filter((b) => !b.edge || b.edge <= 1080);
+    const pool = fit.length ? fit : rates;
+    pool.sort((a, b) => b.edge - a.edge || b.rate - a.rate);
+    const url = (pool[0] && pool[0].url) || ttUrlOf(v.playAddr) || ttUrlOf(v.downloadAddr);
+    const poster = ttUrlOf(v.originCover) || ttUrlOf(v.cover) || ttUrlOf(v.dynamicCover);
+    return { url, poster };
+  }
+
+  function ttFromItem(item, id) {
+    const desc = String(item.desc || "").trim();
+    const author = item.author && typeof item.author === "object" ? item.author : {};
+    const handle = String(author.uniqueId || (typeof item.author === "string" ? item.author : "") || "").trim();
+    const created = Number(item.createTime || 0);
+    const post = item.imagePost && Array.isArray(item.imagePost.images) ? item.imagePost.images : [];
+    const images = post
+      .map((img) => ({
+        url: ttUrlOf(img.imageURL || img.imageUrl || img.displayImage || img),
+        w: img.imageWidth,
+        h: img.imageHeight
+      }))
+      .filter((img) => img.url);
+    const isGallery = images.length > 0;
+    const video = isGallery ? { url: "", poster: "" } : ttVideo(item.video);
+    const plain = desc.replace(/#\S+/g, " ").replace(/\s+/g, " ").trim();
+    const title = plain.slice(0, 60) || desc.slice(0, 60);
+    const stats = item.statsV2 || item.stats || {};
+    const itemId = String(item.id || id || "");
+    return {
+      kind: isGallery ? "gallery" : "video",
+      permalink: itemId && handle ? `https://www.tiktok.com/@${handle}/${isGallery ? "photo" : "video"}/${itemId}` : "",
+      title,
+      author: String(author.nickname || handle || "").trim(),
+      authorUrl: handle ? `https://www.tiktok.com/@${handle}` : "",
+      publishedAt: created ? new Date(created * 1000).toISOString() : "",
+      text: desc,
+      markdown: cleanMarkdown([escapeLeadingHash(desc), imagesToMarkdown(images)].filter(Boolean).join("\n\n")),
+      videos: video.url || video.poster ? [{ url: video.url, kind: "video", poster: video.poster, title }] : [],
+      extras: {
+        itemId,
+        handle,
+        likes: Number(stats.diggCount || 0) || 0,
+        comments: Number(stats.commentCount || 0) || 0,
+        shares: Number(stats.shareCount || 0) || 0,
+        plays: Number(stats.playCount || 0) || 0,
+        collects: Number(stats.collectCount || 0) || 0
+      }
+    };
+  }
+
+  /** 页面结构兜底：文案、作者和当前视频 */
+  function ttFromDom(id) {
+    const desc =
+      textOf('[data-e2e="browse-video-desc"]') ||
+      textOf('[data-e2e="video-desc"]') ||
+      meta("og:description") ||
+      meta("description");
+    const handle = (
+      textOf('[data-e2e="browse-username"]') ||
+      textOf('[data-e2e="video-author-uniqueid"]') ||
+      (location.pathname.match(/^\/@([^/]+)/) || [])[1] ||
+      ""
+    ).replace(/^@/, "");
+    const nickname = textOf('[data-e2e="browse-user-nickname"]') || textOf('[data-e2e="video-author-nickname"]');
+    const videoEl = $("video");
+    const src = videoEl ? videoEl.currentSrc || ($("source", videoEl) || {}).src || "" : "";
+    const videoSrc = /^blob:/.test(src) ? "" : dyUrl(src);
+    const poster = dyUrl(videoEl && videoEl.getAttribute("poster")) || dyUrl(meta("og:image"));
+    const plain = desc.replace(/#\S+/g, " ").replace(/\s+/g, " ").trim();
+    const isPhoto = /\/photo\//.test(location.pathname);
+    const images = isPhoto
+      ? [...new Map($$('[class*="DivPhotoVideoContainer"] img, .swiper-slide img').map((img) => [dyUrl(imageSrc(img)), { url: dyUrl(imageSrc(img)), w: img.naturalWidth }])).values()].filter(
+          (img) => img.url && !isJunkImage(img.url, img.w)
+        )
+      : [];
+    return {
+      kind: images.length ? "gallery" : "video",
+      permalink: id && handle ? `https://www.tiktok.com/@${handle}/${images.length ? "photo" : "video"}/${id}` : "",
+      title: plain.slice(0, 60) || meta("og:title") || document.title.replace(/\s*\|\s*TikTok\s*$/i, ""),
+      author: nickname || handle,
+      authorUrl: handle ? `https://www.tiktok.com/@${handle}` : "",
+      publishedAt: "",
+      text: desc,
+      markdown: cleanMarkdown([escapeLeadingHash(desc), imagesToMarkdown(images)].filter(Boolean).join("\n\n")),
+      videos: !images.length && (videoSrc || poster) ? [{ url: videoSrc, kind: "video", poster, title: plain.slice(0, 60) }] : [],
+      extras: { itemId: id, handle }
+    };
+  }
+
+  async function collectTiktok(url) {
+    const id = ttItemId(url) || ttItemId(location.href);
+    await waitFor(
+      () => ttEmbedded(id) || $('[data-e2e="browse-video-desc"]') || $('[data-e2e="video-desc"]') || $("video"),
+      15000
+    );
+    // 1) TikTok 自己的详情接口 → 2) 页面自带数据 → 3) 页面结构
+    const fromApi = await ttDetailApi(id);
+    if (fromApi) return ttFromItem(fromApi, id);
+    const embedded = ttEmbedded(id);
+    if (embedded) return ttFromItem(embedded, id);
+    const dom = ttFromDom(id);
+    if (!dom.text && !dom.videos.length && !/!\[/.test(dom.markdown)) {
+      dom.loggedOut = !!$('[data-e2e="login-modal"], #loginContainer, [class*="LoginModal"]');
+    }
+    return dom;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 多平台共用的小工具                                                  */
+  /* ------------------------------------------------------------------ */
+
+  /** 在任意嵌套数据里找第一个满足 pred 的对象（层数和节点数都有上限，避免大页面卡住） */
+  function deepFind(root, pred, maxDepth = 16) {
+    const seen = new Set();
+    let budget = 400000;
+    const walk = (node, depth) => {
+      if (!node || typeof node !== "object" || depth > maxDepth || seen.has(node) || --budget < 0) return null;
+      seen.add(node);
+      if (!Array.isArray(node)) {
+        try {
+          if (pred(node)) return node;
+        } catch (e) {
+          /* ignore */
+        }
+      }
+      for (const v of Array.isArray(node) ? node : Object.values(node)) {
+        const hit = walk(v, depth + 1);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    return walk(root, 0);
+  }
+
+  /** 页面里所有 JSON 数据块（<script type="application/json"> / 指定 id 的脚本），解析失败的跳过 */
+  function jsonScripts(selector = 'script[type="application/json"]') {
+    const out = [];
+    for (const el of $$(selector)) {
+      const raw = String(el.textContent || "").trim();
+      if (!raw || (raw[0] !== "{" && raw[0] !== "[")) continue;
+      try {
+        out.push(JSON.parse(raw));
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    return out;
+  }
+
+  /** 一段 HTML 转成 Markdown（知乎、头条这类正文是 HTML 字符串） */
+  function htmlToMd(html) {
+    if (!html) return "";
+    const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
+    return cleanMarkdown(blockMd(doc.body.firstElementChild || doc.body));
+  }
+
+  /** 一段 HTML 只取纯文字（保留换行，表情图换成它的 alt，比如微博的 [笑]） */
+  function htmlToText(html) {
+    if (!html) return "";
+    const doc = new DOMParser().parseFromString(`<div>${String(html).replace(/<br\s*\/?>/gi, "\n")}</div>`, "text/html");
+    doc.querySelectorAll("img").forEach((img) => img.replaceWith(img.getAttribute("alt") || ""));
+    return String(doc.body.textContent || "").replace(/\u00a0/g, " ").replace(/[ \t]+\n/g, "\n").trim();
+  }
+
+  /** 同源 / 允许跨域的 JSON 接口；失败返回 null */
+  async function getJson(url, { credentials = "include", timeout = 12000, headers = {} } = {}) {
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), timeout);
+      const res = await fetch(url, { credentials, headers, signal: ctl.signal });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      return await res.json();
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** 标题：去掉 #话题 后的前 n 个字 */
+  function shortTitle(text, n = 40) {
+    const plain = String(text || "").replace(/#[^#\s]+#?/g, " ").replace(/\s+/g, " ").trim();
+    return plain.slice(0, n) || String(text || "").trim().slice(0, n);
+  }
+
+  function uniqImages(list) {
+    const seen = new Set();
+    return list.filter((img) => {
+      if (!img || !img.url || seen.has(img.url)) return false;
+      seen.add(img.url);
+      return true;
+    });
+  }
+
+  /** 什么都没读到时，看页面上有没有登录框 */
+  function looksLoggedOut(selectors) {
+    return !!$(selectors);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 微博                                                                */
+  /* ------------------------------------------------------------------ */
+
+  /** weibo.com/<uid>/<mblogid>、weibo.com/detail/<mid>、m.weibo.cn/detail|status/<id> */
+  function wbIds(url) {
+    const u = new URL(String(url || location.href), location.href);
+    const p = u.pathname;
+    let m = p.match(/^\/(?:detail|status)\/([A-Za-z0-9]+)/);
+    if (m) return { id: m[1], uid: "" };
+    m = p.match(/^\/(\d+)\/([A-Za-z0-9]{8,})/);
+    if (m) return { id: m[2], uid: m[1] };
+    return { id: u.searchParams.get("id") || "", uid: "" };
+  }
+
+  function wbPics(st) {
+    const out = [];
+    const infos = st.pic_infos || {};
+    const ids = Array.isArray(st.pic_ids) && st.pic_ids.length ? st.pic_ids : Object.keys(infos);
+    for (const pid of ids) {
+      const info = infos[pid];
+      if (!info) continue;
+      const u = (info.largest && info.largest.url) || (info.original && info.original.url) || (info.mw2000 && info.mw2000.url) || (info.large && info.large.url);
+      if (u) out.push({ url: dyUrl(u), w: (info.largest || {}).width, h: (info.largest || {}).height });
+    }
+    // m.weibo.cn 的格式
+    for (const pic of Array.isArray(st.pics) ? st.pics : []) {
+      const u = (pic.large && pic.large.url) || pic.url;
+      if (u) out.push({ url: dyUrl(u) });
+    }
+    // 图文混排（mix_media_info）
+    const items = (st.mix_media_info && st.mix_media_info.items) || [];
+    for (const it of items) {
+      if (it.type !== "pic" || !it.data) continue;
+      const d = it.data;
+      const u = (d.largest && d.largest.url) || (d.original && d.original.url) || (d.large && d.large.url);
+      if (u) out.push({ url: dyUrl(u) });
+    }
+    return uniqImages(out);
+  }
+
+  function wbVideo(st) {
+    const page = st.page_info || {};
+    const items = (st.mix_media_info && st.mix_media_info.items) || [];
+    const mixVideo = items.find((it) => it.type === "video" && it.data);
+    const media = page.media_info || (mixVideo && mixVideo.data && mixVideo.data.media_info);
+    if (!media) return null;
+    let url = "";
+    const list = Array.isArray(media.playback_list) ? media.playback_list : [];
+    const ranked = list
+      .map((p) => ({ url: p.play_info && p.play_info.url, h: Number((p.play_info && p.play_info.height) || 0) }))
+      .filter((p) => p.url && (!p.h || p.h <= 1080))
+      .sort((a, b) => b.h - a.h);
+    if (ranked.length) url = ranked[0].url;
+    url = url || media.mp4_720p_mp4 || media.mp4_hd_url || media.stream_url_hd || media.mp4_sd_url || media.stream_url || "";
+    const pic = page.page_pic;
+    const poster = (pic && (pic.url || pic)) || media.big_pic_info?.pic_big?.url || "";
+    return { url: dyUrl(url), poster: dyUrl(typeof poster === "string" ? poster : "") };
+  }
+
+  function wbText(st) {
+    // 长微博：网页版给 longTextContent / longText.longTextContent，手机版直接是完整 text（HTML）
+    if (st.longTextContent) return String(st.longTextContent).trim();
+    if (st.longText && st.longText.longTextContent) return htmlToText(st.longText.longTextContent);
+    if (st.text_raw) return String(st.text_raw).trim();
+    return htmlToText(st.text || "");
+  }
+
+  async function wbStatus(id) {
+    if (!id) return null;
+    if (/(^|\.)weibo\.com$/i.test(location.hostname)) {
+      const st = await getJson(`/ajax/statuses/show?id=${encodeURIComponent(id)}&locale=zh-CN&isGetLongText=true`);
+      if (st && (st.idstr || st.mblogid)) {
+        if (st.isLongText && !st.longTextContent && !(st.longText && st.longText.longTextContent)) {
+          const lt = await getJson(`/ajax/statuses/longtext?id=${encodeURIComponent(st.mblogid || id)}`);
+          if (lt && lt.data && lt.data.longTextContent) st.longTextContent = lt.data.longTextContent;
+        }
+        return st;
+      }
+    }
+    // 手机版：页面里自带 $render_data，没有就请求同源接口
+    try {
+      if (window.$render_data && window.$render_data.status) return window.$render_data.status;
+    } catch (e) {
+      /* ignore */
+    }
+    if (/(^|\.)weibo\.cn$/i.test(location.hostname)) {
+      const res = await getJson(`/statuses/show?id=${encodeURIComponent(id)}`);
+      if (res && res.data) return res.data;
+    }
+    return null;
+  }
+
+  async function collectWeibo(url) {
+    const { id, uid } = wbIds(url);
+    await waitFor(() => $("article") || $(".weibo-main") || $('[class*="detail_wbtext"]'), 12000);
+    const st = await wbStatus(id);
+    if (!st) {
+      const text = textOf('[class*="detail_wbtext"]') || textOf(".weibo-text");
+      const images = uniqImages($$('[class*="woo-picture-img"], .weibo-media img').map((img) => ({ url: dyUrl(imageSrc(img).replace(/\/(orj360|mw690|thumb150|wap180)\//, "/large/")) })));
+      return {
+        kind: images.length ? "gallery" : "article",
+        title: shortTitle(text),
+        author: textOf('[class*="head_name"]') || textOf(".m-text-cut"),
+        authorUrl: "",
+        publishedAt: "",
+        text,
+        markdown: cleanMarkdown([escapeLeadingHash(text), imagesToMarkdown(images)].filter(Boolean).join("\n\n")),
+        videos: [],
+        loggedOut: !text && looksLoggedOut('[class*="LoginCard"], .login-box, a[href*="passport.weibo"]')
+      };
+    }
+    let text = wbText(st);
+    let images = wbPics(st);
+    let video = wbVideo(st);
+    const rt = st.retweeted_status;
+    if (rt) {
+      const rtText = wbText(rt);
+      const who = rt.user ? `@${rt.user.screen_name}` : "原微博";
+      text = [text, `> 转发自 ${who}：${rtText.replace(/\n/g, "\n> ")}`].filter(Boolean).join("\n\n");
+      if (!images.length) images = wbPics(rt);
+      if (!video) video = wbVideo(rt);
+    }
+    const user = st.user || {};
+    const userId = user.idstr || user.id || uid;
+    const bid = st.mblogid || st.bid || id;
+    return {
+      kind: video ? "video" : images.length ? "gallery" : "article",
+      permalink: userId && bid ? `https://weibo.com/${userId}/${bid}` : "",
+      title: shortTitle(text),
+      author: user.screen_name || "",
+      authorUrl: userId ? `https://weibo.com/u/${userId}` : "",
+      publishedAt: st.created_at ? new Date(st.created_at).toISOString() : "",
+      text,
+      markdown: cleanMarkdown([escapeLeadingHash(text), imagesToMarkdown(images)].filter(Boolean).join("\n\n")),
+      videos: video && (video.url || video.poster) ? [{ url: video.url, kind: "video", poster: video.poster }] : [],
+      extras: {
+        reposts: Number(st.reposts_count || 0) || 0,
+        comments: Number(st.comments_count || 0) || 0,
+        likes: Number(st.attitudes_count || 0) || 0
+      }
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 知乎                                                                */
+  /* ------------------------------------------------------------------ */
+
+  function zhIds(url) {
+    const u = new URL(String(url || location.href), location.href);
+    let m = u.pathname.match(/\/answer\/(\d+)/);
+    if (m) return { type: "answer", id: m[1] };
+    m = u.pathname.match(/^\/p\/(\d+)/);
+    if (m && /zhuanlan\./.test(u.hostname)) return { type: "article", id: m[1] };
+    m = u.pathname.match(/^\/pin\/(\d+)/);
+    if (m) return { type: "pin", id: m[1] };
+    return { type: "", id: "" };
+  }
+
+  function zhEntities() {
+    const el = document.getElementById("js-initialData");
+    if (!el) return null;
+    try {
+      const data = JSON.parse(el.textContent);
+      return (data.initialState && data.initialState.entities) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function zhAuthor(a, users) {
+    const author = typeof a === "string" && users ? users[a] : a;
+    if (!author || typeof author !== "object") return { name: "", url: "" };
+    const token = author.urlToken || author.url_token || "";
+    return { name: author.name || "", url: token ? `https://www.zhihu.com/people/${token}` : "" };
+  }
+
+  async function collectZhihu(url) {
+    const { type, id } = zhIds(url);
+    await waitFor(() => zhEntities() || $(".RichText"), 12000);
+    const ent = zhEntities() || {};
+    let item = null;
+    if (type === "answer") item = ent.answers && ent.answers[id];
+    if (type === "article") item = ent.articles && ent.articles[id];
+    if (type === "pin") item = ent.pins && ent.pins[id];
+
+    if (item) {
+      const who = zhAuthor(item.author, ent.users);
+      let title = item.title || "";
+      let html = item.content || item.contentHtml || "";
+      if (type === "answer") {
+        const q = item.question && (typeof item.question === "object" ? item.question : ent.questions && ent.questions[item.question]);
+        title = (q && q.title) || title;
+      }
+      if (type === "pin" && Array.isArray(item.content)) {
+        html = item.content
+          .map((c) => (c.type === "text" ? c.content || c.ownText || "" : c.type === "image" ? `<p><img src="${c.originalUrl || c.url || ""}"></p>` : ""))
+          .join("");
+      }
+      const markdown = htmlToMd(html);
+      const text = textFromMarkdown(markdown);
+      const created = Number(item.createdTime || item.created || item.created_time || 0);
+      const permalink =
+        type === "answer"
+          ? `https://www.zhihu.com/question/${(item.question && (item.question.id || item.question)) || ""}/answer/${id}`.replace("/question//", "/")
+          : type === "article"
+            ? `https://zhuanlan.zhihu.com/p/${id}`
+            : `https://www.zhihu.com/pin/${id}`;
+      return {
+        kind: "article",
+        permalink,
+        title: title || shortTitle(text),
+        author: who.name,
+        authorUrl: who.url,
+        publishedAt: created ? new Date(created * 1000).toISOString() : "",
+        text,
+        markdown: title && type !== "pin" ? markdown : markdown,
+        videos: [],
+        extras: { likes: Number(item.voteupCount || item.likeCount || 0) || 0, comments: Number(item.commentCount || 0) || 0 }
+      };
+    }
+
+    // 页面结构兜底
+    const body = $(".Post-RichText") || $(".AnswerItem .RichText") || $(".RichContent-inner .RichText") || $(".RichText");
+    const markdown = body ? cleanMarkdown(blockMd(body)) : "";
+    return {
+      kind: "article",
+      title: textOf("h1.Post-Title") || textOf("h1.QuestionHeader-title") || meta("og:title") || document.title.replace(/\s*-\s*知乎\s*$/, ""),
+      author: textOf(".AuthorInfo-name") || meta("author"),
+      authorUrl: "",
+      publishedAt: "",
+      text: textFromMarkdown(markdown),
+      markdown,
+      videos: [],
+      loggedOut: !markdown && looksLoggedOut(".signFlowModal, .Modal-wrapper .SignContainer, .SignFlow")
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 快手                                                                */
+  /* ------------------------------------------------------------------ */
+
+  function ksPhotoId(url) {
+    const raw = String(url || location.href);
+    const m = raw.match(/\/short-video\/([A-Za-z0-9_-]+)/) || raw.match(/\/photo\/\d+\/([A-Za-z0-9_-]+)/) || raw.match(/[?&]photoId=([A-Za-z0-9_-]+)/);
+    return m ? m[1] : "";
+  }
+
+  function ksFromApollo(id) {
+    let state = null;
+    try {
+      state = window.__APOLLO_STATE__;
+    } catch (e) {
+      return null;
+    }
+    const client = state && (state.defaultClient || state);
+    if (!client || typeof client !== "object") return null;
+    let photo = null;
+    for (const [key, val] of Object.entries(client)) {
+      if (!val || typeof val !== "object") continue;
+      if (/Photo/i.test(key) && (val.caption !== undefined || val.photoUrl) && (!id || String(val.id || key).includes(id))) {
+        photo = val;
+        break;
+      }
+    }
+    if (!photo) return null;
+    let author = null;
+    for (const [key, val] of Object.entries(client)) {
+      if (/Author/i.test(key) && val && typeof val === "object" && val.name) {
+        author = val;
+        break;
+      }
+    }
+    return { photo, author };
+  }
+
+  async function collectKuaishou(url) {
+    const id = ksPhotoId(url) || ksPhotoId(location.href);
+    await waitFor(() => ksFromApollo(id) || $("video"), 15000);
+    const hit = ksFromApollo(id);
+    if (hit) {
+      const p = hit.photo;
+      const a = hit.author || {};
+      const caption = String(p.caption || "").trim();
+      let videoUrl = p.photoUrl || "";
+      // 新版把多档码率放在 manifest 里：挑 1080p 以内最高的一档
+      const reps = deepFind(p.manifest || p.manifestH265 || {}, (o) => Array.isArray(o.representation)) || {};
+      const ranked = (reps.representation || [])
+        .map((r) => ({ url: r.url || (r.backupUrl && r.backupUrl[0]) || "", h: Number(r.height || 0) }))
+        .filter((r) => r.url && (!r.h || r.h <= 1080))
+        .sort((x, y) => y.h - x.h);
+      if (ranked.length) videoUrl = ranked[0].url;
+      return {
+        kind: "video",
+        permalink: id ? `https://www.kuaishou.com/short-video/${id}` : "",
+        title: shortTitle(caption),
+        author: a.name || "",
+        authorUrl: a.id ? `https://www.kuaishou.com/profile/${a.id}` : "",
+        publishedAt: p.timestamp ? new Date(Number(p.timestamp)).toISOString() : "",
+        text: caption,
+        markdown: cleanMarkdown(escapeLeadingHash(caption)),
+        videos: [{ url: dyUrl(videoUrl), kind: "video", poster: dyUrl(p.coverUrl || "") }],
+        extras: { likes: Number(p.realLikeCount || p.likeCount || 0) || 0, views: Number(p.viewCount || 0) || 0 }
+      };
+    }
+    const caption = textOf(".video-info-title") || textOf('[class*="video-info-title"]') || meta("description");
+    const v = $("video");
+    const src = v ? v.currentSrc || v.getAttribute("src") || "" : "";
+    return {
+      kind: "video",
+      permalink: id ? `https://www.kuaishou.com/short-video/${id}` : "",
+      title: shortTitle(caption),
+      author: textOf(".profile-user-name-title") || textOf('[class*="profile-user-name"]'),
+      authorUrl: "",
+      publishedAt: "",
+      text: caption,
+      markdown: cleanMarkdown(escapeLeadingHash(caption)),
+      videos: src && !/^blob:/.test(src) ? [{ url: dyUrl(src), kind: "video", poster: dyUrl(v.getAttribute("poster")) }] : [],
+      loggedOut: !caption && looksLoggedOut('[class*="login"]')
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* B 站                                                                */
+  /* ------------------------------------------------------------------ */
+
+  /** hdslb 图片后面常带 @672w_378h.webp 这类缩略参数，去掉就是原图 */
+  function biliImg(u) {
+    return dyUrl(String(u || "").replace(/@[^/]*$/, ""));
+  }
+
+  function biliIds(url) {
+    const u = new URL(String(url || location.href), location.href);
+    let m = u.pathname.match(/\/video\/(BV[0-9A-Za-z]{10})/);
+    if (m) return { type: "video", bvid: m[1], page: Number(u.searchParams.get("p") || 1) };
+    m = u.pathname.match(/\/video\/av(\d+)/i);
+    if (m) return { type: "video", aid: m[1], page: Number(u.searchParams.get("p") || 1) };
+    m = u.pathname.match(/\/opus\/(\d+)/) || (/^t\.bilibili\.com$/i.test(u.hostname) && u.pathname.match(/^\/(\d+)/));
+    if (m) return { type: "opus", id: m[1] };
+    m = u.pathname.match(/\/read\/cv(\d+)/i);
+    if (m) return { type: "read", id: m[1] };
+    return { type: "" };
+  }
+
+  /** 单文件 mp4（html5 播放器用的那一路，画面和声音在一起）：登录了最高 1080p，没登录一般 480p / 720p */
+  async function biliMp4(bvid, cid) {
+    if (!bvid || !cid) return "";
+    const qs = new URLSearchParams({ bvid, cid: String(cid), qn: "80", fnval: "1", fnver: "0", fourk: "0", platform: "html5", high_quality: "1" });
+    const res = await getJson(`https://api.bilibili.com/x/player/playurl?${qs}`);
+    const durl = res && res.data && Array.isArray(res.data.durl) ? res.data.durl : [];
+    if (!durl.length || durl.length > 1) return ""; // 分段的老视频拼不起来，只存链接
+    const all = [durl[0].url, ...(durl[0].backup_url || [])].filter(Boolean);
+    // 优先 B 站自己的 CDN（扩展有权限、补了 Referer）
+    return dyUrl(all.find((u) => /bilivideo\.(com|cn)\//.test(u)) || all[0] || "");
+  }
+
+  async function collectBiliVideo(ids) {
+    let vd = null;
+    try {
+      vd = window.__INITIAL_STATE__ && window.__INITIAL_STATE__.videoData;
+    } catch (e) {
+      /* ignore */
+    }
+    // 站内点到别的视频后，页面里的数据可能还是上一条：对不上就请求接口
+    if (!vd || (ids.bvid && vd.bvid !== ids.bvid) || (ids.aid && String(vd.aid) !== ids.aid)) {
+      const q = ids.bvid ? `bvid=${ids.bvid}` : `aid=${ids.aid}`;
+      const res = await getJson(`https://api.bilibili.com/x/web-interface/view?${q}`);
+      vd = (res && res.data) || null;
+    }
+    if (!vd) return null;
+    const pages = Array.isArray(vd.pages) ? vd.pages : [];
+    const part = pages[(ids.page || 1) - 1] || pages[0] || {};
+    const cid = part.cid || vd.cid;
+    const mp4 = await biliMp4(vd.bvid, cid);
+    const desc = String(vd.desc || "").trim();
+    const stat = vd.stat || {};
+    const title = String(vd.title || "").trim() + (pages.length > 1 && part.part ? `（P${part.page || ids.page} ${part.part}）` : "");
+    return {
+      kind: "video",
+      permalink: `https://www.bilibili.com/video/${vd.bvid}/${pages.length > 1 && ids.page > 1 ? `?p=${ids.page}` : ""}`,
+      title,
+      author: (vd.owner && vd.owner.name) || "",
+      authorUrl: vd.owner && vd.owner.mid ? `https://space.bilibili.com/${vd.owner.mid}` : "",
+      publishedAt: vd.pubdate ? new Date(vd.pubdate * 1000).toISOString() : "",
+      text: desc,
+      markdown: cleanMarkdown(escapeLeadingHash(desc)),
+      videos: [
+        {
+          url: mp4,
+          kind: "video",
+          poster: biliImg(vd.pic),
+          note: mp4 ? "" : "这个视频拿不到单文件版本，只存了封面和原链接"
+        }
+      ],
+      extras: {
+        bvid: vd.bvid,
+        views: Number(stat.view || 0) || 0,
+        likes: Number(stat.like || 0) || 0,
+        coins: Number(stat.coin || 0) || 0,
+        favorites: Number(stat.favorite || 0) || 0,
+        comments: Number(stat.reply || 0) || 0
+      }
+    };
+  }
+
+  /** 动态 / 图文 / 专栏：页面结构比接口稳 */
+  function collectBiliOpus(ids) {
+    const content = $(".opus-module-content") || $("#read-article-holder") || $(".article-content") || $(".bili-rich-text");
+    const parts = [];
+    if (content) parts.push(blockMd(content));
+    const album = $$(".opus-module-top__album img, .bili-album img, .opus-module-content .bili-album__preview__picture img").map((img) => ({ url: biliImg(imageSrc(img)) }));
+    const markdown = cleanMarkdown(parts.join("\n\n").replace(/\]\((https?:\/\/[^)\s]*hdslb\.com[^)\s]*?)@[^)\s/]*\)/g, "]($1)"));
+    const images = uniqImages(album).filter((img) => !markdown.includes(img.url));
+    const full = cleanMarkdown([markdown, imagesToMarkdown(images)].filter(Boolean).join("\n\n"));
+    const text = textFromMarkdown(markdown);
+    const title = textOf(".opus-module-title") || textOf("h1.title") || textOf(".article-title") || shortTitle(text);
+    const authorLink = $(".opus-module-author__name") || $(".up-name") || $(".author-name");
+    return {
+      kind: images.length && text.length < 300 ? "gallery" : "article",
+      permalink: ids.type === "read" ? `https://www.bilibili.com/read/cv${ids.id}` : ids.id ? `https://www.bilibili.com/opus/${ids.id}` : "",
+      title,
+      author: authorLink ? textOf(authorLink) : "",
+      authorUrl: "",
+      publishedAt: textOf(".opus-module-author__pub__text").replace(/^编辑于\s*/, ""),
+      text,
+      markdown: full,
+      videos: []
+    };
+  }
+
+  async function collectBilibili(url) {
+    const ids = biliIds(url).type ? biliIds(url) : biliIds(location.href);
+    if (ids.type === "video") {
+      await waitFor(() => (window.__INITIAL_STATE__ && window.__INITIAL_STATE__.videoData) || $("h1.video-title"), 12000);
+      const res = await collectBiliVideo(ids);
+      if (res) return res;
+      return { kind: "video", title: textOf("h1.video-title") || meta("og:title"), text: textOf(".desc-info-text"), markdown: textOf(".desc-info-text"), videos: [] };
+    }
+    await waitFor(() => $(".opus-module-content") || $("#read-article-holder") || $(".article-content"), 12000);
+    return collectBiliOpus(ids);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 今日头条                                                            */
+  /* ------------------------------------------------------------------ */
+
+  async function collectToutiao(url) {
+    await waitFor(() => $(".article-content") || $("article") || $(".weitoutiao-html") || $('[class*="wtt-content"]'), 15000);
+    const isPost = /\/w\//.test(new URL(String(url || location.href), location.href).pathname);
+    const articleEl = $(".article-content article") || $("article.syl-article-base") || $(".article-content") || (!isPost && $("article"));
+    if (articleEl && !isPost) {
+      const markdown = cleanMarkdown(blockMd(articleEl).replace(/^# .*\n+/, ""));
+      const text = textFromMarkdown(markdown);
+      return {
+        kind: "article",
+        title: textOf(".article-content h1") || textOf("h1") || meta("og:title"),
+        author: textOf(".article-meta .name") || textOf(".author-info .name") || textOf('[class*="author"] [class*="name"]'),
+        authorUrl: (() => {
+          const a = $(".article-meta .name a, .author-info a[href*='/c/user/']");
+          return a ? abs(a.getAttribute("href")) : "";
+        })(),
+        publishedAt: (textOf(".article-meta").match(/\d{4}-\d{2}-\d{2}\s*\d{2}:\d{2}/) || [""])[0],
+        text,
+        markdown,
+        videos: []
+      };
+    }
+    // 微头条
+    const box = $(".weitoutiao-html") || $('[class*="wtt-content"]') || $("article") || $("main");
+    const text = box ? textOf(box) : meta("description");
+    const images = uniqImages($$(".image-list img, [class*='image-list'] img, article img").map((img) => ({ url: dyUrl(imageSrc(img)), w: img.naturalWidth })).filter((img) => !isJunkImage(img.url, img.w)));
+    return {
+      kind: images.length ? "gallery" : "article",
+      title: shortTitle(text),
+      author: textOf('[class*="author"] [class*="name"]') || textOf(".name"),
+      authorUrl: "",
+      publishedAt: "",
+      text,
+      markdown: cleanMarkdown([escapeLeadingHash(text), imagesToMarkdown(images)].filter(Boolean).join("\n\n")),
+      videos: []
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 豆瓣                                                                */
+  /* ------------------------------------------------------------------ */
+
+  async function collectDouban() {
+    await waitFor(() => $("#link-report") || $(".review-content") || $(".note") || $(".status-item"), 12000);
+    const path = location.pathname;
+    let title = "";
+    let body = null;
+    let author = "";
+    let authorUrl = "";
+    let publishedAt = "";
+    let extra = {};
+    if (/\/review\/\d+/.test(path)) {
+      title = textOf('h1 span[property="v:summary"]') || textOf(".article h1") || textOf("h1");
+      body = $(".review-content");
+      const who = $('.main-hd a[href*="/people/"]') || $('header a[href*="/people/"]');
+      author = textOf('span[property="v:reviewer"]') || (who ? textOf(who) : "");
+      authorUrl = who ? abs(who.getAttribute("href")) : "";
+      publishedAt = textOf(".main-meta") || textOf('span[property="v:dtreviewed"]');
+      const subject = $(".subject-title a") || $(".main-hd a[href*='/subject/']:not([href*='/people/'])");
+      if (subject) extra = { subject: textOf(subject).replace(/^[>\s]+/, ""), subjectUrl: abs(subject.getAttribute("href")) };
+    } else if (/\/status\/\d+/.test(path)) {
+      body = $(".status-item .status-saying") || $(".status-item .text") || $(".status-item");
+      const who = $('.status-item .hd a[href*="/people/"]') || $('.status-item a.lnk-people');
+      author = who ? textOf(who) : "";
+      authorUrl = who ? abs(who.getAttribute("href")) : "";
+      publishedAt = textOf(".status-item .created_at") || textOf(".status-item .pubtime");
+    } else {
+      title = textOf(".note-header h1") || textOf("h1");
+      body = $("#link-report .note") || $(".note-container .note") || $(".note");
+      const who = $(".note-header .note-author") || $('.note-header a[href*="/people/"]');
+      author = who ? textOf(who) : "";
+      authorUrl = who && who.getAttribute("href") ? abs(who.getAttribute("href")) : "";
+      publishedAt = textOf(".note-header .pub-date");
+    }
+    // 「2026-12-06 15:25:48 已编辑 上海」这类只留时间
+    publishedAt = (String(publishedAt).match(/\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2}(?::\d{2})?)?/) || [""])[0];
+    const markdown = body ? cleanMarkdown(blockMd(body)) : "";
+    const pics = /\/status\//.test(path) ? $$(".status-item .attachments-saying img, .status-item .pics-wrapper img").map((img) => ({ url: dyUrl(imageSrc(img).replace(/\/view\/status\/(m|s|median)\//, "/view/status/l/")) })) : [];
+    const text = textFromMarkdown(markdown);
+    return {
+      kind: pics.length ? "gallery" : "article",
+      title: title || shortTitle(text),
+      author,
+      authorUrl,
+      publishedAt,
+      text,
+      markdown: cleanMarkdown([markdown, imagesToMarkdown(uniqImages(pics).filter((p) => !markdown.includes(p.url)))].filter(Boolean).join("\n\n")),
+      videos: [],
+      extras: extra,
+      loggedOut: !markdown && looksLoggedOut(".account-form, #account, .login-wrap")
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Threads                                                             */
+  /* ------------------------------------------------------------------ */
+
+  function thCode(url) {
+    const m = String(url || location.href).match(/\/(?:post|t)\/([A-Za-z0-9_-]+)/);
+    return m ? m[1] : "";
+  }
+
+  function thBest(list) {
+    const arr = (Array.isArray(list) ? list : []).filter((c) => c && c.url);
+    arr.sort((a, b) => (b.width || 0) - (a.width || 0));
+    return arr[0] ? dyUrl(arr[0].url) : "";
+  }
+
+  async function collectThreads(url) {
+    const code = thCode(url) || thCode(location.href);
+    const find = () => {
+      for (const root of jsonScripts('script[type="application/json"][data-sjs], script[type="application/json"]')) {
+        const hit = deepFind(root, (o) => o.code === code && o.user && ("caption" in o || "image_versions2" in o), 40);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const post = await waitFor(find, 15000);
+    if (post) {
+      const text = String((post.caption && post.caption.text) || "").trim();
+      const media = Array.isArray(post.carousel_media) && post.carousel_media.length ? post.carousel_media : [post];
+      const images = [];
+      const videos = [];
+      for (const m of media) {
+        const v = m.video_versions && m.video_versions.length ? thBest(m.video_versions) : "";
+        const img = thBest(m.image_versions2 && m.image_versions2.candidates);
+        if (v) videos.push({ url: v, kind: "video", poster: img });
+        else if (img) images.push({ url: img, w: m.original_width, h: m.original_height });
+      }
+      const user = post.user || {};
+      return {
+        kind: videos.length ? "video" : images.length ? "gallery" : "article",
+        permalink: user.username ? `https://${location.host}/@${user.username}/post/${code}` : "",
+        title: shortTitle(text, 60),
+        author: user.full_name || user.username || "",
+        authorUrl: user.username ? `https://${location.host}/@${user.username}` : "",
+        publishedAt: post.taken_at ? new Date(post.taken_at * 1000).toISOString() : "",
+        text,
+        markdown: cleanMarkdown([escapeLeadingHash(text), imagesToMarkdown(images)].filter(Boolean).join("\n\n")),
+        videos,
+        extras: { likes: Number(post.like_count || 0) || 0 }
+      };
+    }
+    const text = meta("og:description") || meta("description");
+    const img = dyUrl(meta("og:image"));
+    return {
+      kind: img ? "gallery" : "article",
+      title: shortTitle(text, 60) || meta("og:title"),
+      author: (meta("og:title").match(/^(.*?)\s*\(@/) || [])[1] || "",
+      authorUrl: "",
+      publishedAt: "",
+      text,
+      markdown: cleanMarkdown([escapeLeadingHash(text), img ? `![](${img})` : ""].filter(Boolean).join("\n\n")),
+      videos: [],
+      loggedOut: !text
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Pinterest                                                           */
+  /* ------------------------------------------------------------------ */
+
+  function pinId(url) {
+    const m = String(url || location.href).match(/\/pin\/(\d+)/);
+    return m ? m[1] : "";
+  }
+
+  /** 缩略图地址 /236x/ /474x/ /736x/ 换成 /originals/ 就是原图（下载时原图拿不到会退回原地址） */
+  function pinOriginal(u) {
+    return dyUrl(String(u || "").replace(/\/(?:\d+x\d*|\d+x)\//, "/originals/"));
+  }
+
+  function pinVideo(videos) {
+    const list = videos && (videos.video_list || videos.videoList);
+    if (!list) return "";
+    const order = ["V_1080P", "v1080P", "V_720P", "v720P", "V_EXP7", "vEXP7", "V_480P", "v480P"];
+    for (const k of order) if (list[k] && list[k].url && /\.mp4/i.test(list[k].url)) return dyUrl(list[k].url);
+    const any = Object.values(list).find((v) => v && v.url && /\.mp4/i.test(v.url));
+    return any ? dyUrl(any.url) : "";
+  }
+
+  /**
+   * Pinterest 的作品数据有两处：老版本在 <script type="application/json">（__PWS_DATA__ 等），
+   * 新版本在 window.__PWS_RELAY_REGISTER_COMPLETED_REQUEST__("<查询>", {data...}) 这样的脚本里。
+   */
+  function pinDataRoots() {
+    const roots = jsonScripts('script[type="application/json"]');
+    const PREFIX = "window.__PWS_RELAY_REGISTER_COMPLETED_REQUEST__(";
+    for (const el of document.scripts) {
+      const t = el.textContent || "";
+      if (!t.startsWith(PREFIX)) continue;
+      const body = t.slice(t.indexOf('",') + 2, t.lastIndexOf(")"));
+      try {
+        roots.push(JSON.parse(body));
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    return roots;
+  }
+
+  /** 一张图的原图地址：images_orig / images.orig / imageSpec_orig，都没有就用 736 宽的图猜原图 */
+  function pinImageOf(o) {
+    if (!o || typeof o !== "object") return "";
+    const orig = o.images_orig || (o.images && o.images.orig) || o.imageSpec_orig;
+    if (orig && orig.url) return dyUrl(orig.url);
+    const big = o.images_736x || (o.images && o.images["736x"]) || o.imageSpec_736x;
+    if (big && big.url) return pinOriginal(big.url);
+    return o.imageLargeUrl ? dyUrl(o.imageLargeUrl) : "";
+  }
+
+  async function collectPinterest(url) {
+    const id = pinId(url) || pinId(location.href);
+    const isPin = (o) =>
+      String(o.entityId || o.id || "") === id &&
+      !!(o.images_orig || o.images || o.imageSpec_orig || o.imageLargeUrl || o.videos || o.storyPinData || o.story_pin_data);
+    const find = () => {
+      for (const root of pinDataRoots()) {
+        const hit = deepFind(root, isPin, 30);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const pin = await waitFor(find, 12000);
+    const images = [];
+    const videos = [];
+    let text = "";
+    let title = "";
+    let author = "";
+    let handle = "";
+    if (pin) {
+      title = String(pin.title || pin.gridTitle || pin.grid_title || pin.seoTitle || "").trim();
+      text = String(pin.description || pin.closeupUnifiedDescription || pin.closeup_unified_description || "").trim();
+      const pinner = pin.originPinner || pin.origin_pinner || pin.pinner || {};
+      const attribution = pin.closeupAttribution || pin.closeup_attribution || {};
+      author = attribution.fullName || attribution.full_name || pinner.fullName || pinner.full_name || pinner.username || "";
+      handle = pinner.username || "";
+      const cover = pinImageOf(pin);
+      const video = pinVideo(pin.videos);
+      // 想法 Pin（多页）：每页的图片 / 视频
+      const story = pin.storyPinData || pin.story_pin_data;
+      for (const page of (story && story.pages) || []) {
+        for (const b of page.blocks || []) {
+          const bi = b.image && b.image.images && (b.image.images.originals || b.image.images["736x"]);
+          if (bi && bi.url) images.push({ url: pinOriginal(bi.url) });
+          const bv = b.video && pinVideo(b.video);
+          if (bv) videos.push({ url: bv, kind: "video", poster: cover });
+        }
+      }
+      // 轮播 Pin：每一格一张图
+      const slots = (pin.carouselData && (pin.carouselData.carouselSlots || pin.carouselData.carousel_slots)) || (pin.carousel_data && pin.carousel_data.carousel_slots) || [];
+      for (const slot of slots) {
+        const u = pinImageOf(slot);
+        if (u) images.push({ url: u });
+      }
+      if (video) videos.push({ url: video, kind: "video", poster: cover });
+      else if (!images.length && cover) images.push({ url: cover });
+    } else {
+      title = meta("og:title");
+      const img = meta("og:image");
+      if (img && !/default_open_graph/.test(img)) images.push({ url: pinOriginal(img) });
+    }
+    // 没写描述的 Pin，平台会给一句「Discover (and save!) your own Pins」之类的套话，不要
+    if (/Discover \(and save!\)/i.test(text)) text = "";
+    const body = text;
+    return {
+      kind: videos.length ? "video" : "gallery",
+      permalink: id ? `https://www.pinterest.com/pin/${id}/` : "",
+      title: title || shortTitle(text, 60),
+      author,
+      authorUrl: handle ? `https://www.pinterest.com/${handle}/` : "",
+      publishedAt: pin && (pin.createdAt || pin.created_at) ? new Date(pin.createdAt || pin.created_at).toISOString() : "",
+      text: body || title,
+      markdown: cleanMarkdown([escapeLeadingHash(body), imagesToMarkdown(uniqImages(images))].filter(Boolean).join("\n\n")),
+      videos,
+      extras: pin && pin.link ? { link: pin.link } : {}
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* YouTube                                                             */
+  /* ------------------------------------------------------------------ */
+
+  function ytId(url) {
+    const u = new URL(String(url || location.href), location.href);
+    if (/youtu\.be$/i.test(u.hostname)) return u.pathname.slice(1).split("/")[0];
+    const m = u.pathname.match(/^\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{6,})/);
+    return m ? m[1] : u.searchParams.get("v") || "";
+  }
+
+  /** 从 HTML 里取出 ytInitialPlayerResponse 那一大段 JSON（按括号配对截取） */
+  function ytPlayerFromHtml(html) {
+    const i = html.indexOf("ytInitialPlayerResponse = ");
+    if (i < 0) return null;
+    const start = html.indexOf("{", i);
+    let depth = 0;
+    let inStr = false;
+    for (let j = start; j < html.length; j++) {
+      const c = html[j];
+      if (inStr) {
+        if (c === "\\") j++;
+        else if (c === '"') inStr = false;
+        continue;
+      }
+      if (c === '"') inStr = true;
+      else if (c === "{") depth++;
+      else if (c === "}" && --depth === 0) {
+        try {
+          return JSON.parse(html.slice(start, j + 1));
+        } catch (e) {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
+  async function ytPlayer(id) {
+    try {
+      const p = window.ytInitialPlayerResponse;
+      if (p && p.videoDetails && p.videoDetails.videoId === id) return p;
+    } catch (e) {
+      /* ignore */
+    }
+    // 站内点到别的视频后，全局变量还是第一个视频的：重新拉一次这个视频的页面
+    try {
+      const res = await fetch(`/watch?v=${encodeURIComponent(id)}`, { credentials: "include" });
+      const p = ytPlayerFromHtml(await res.text());
+      if (p && p.videoDetails && p.videoDetails.videoId === id) return p;
+    } catch (e) {
+      /* ignore */
+    }
+    return null;
+  }
+
+  /** 字幕：优先中文，其次英文，再其次第一条；YouTube 不给就算了 */
+  async function ytTranscript(player) {
+    const tracks = (player.captions && player.captions.playerCaptionsTracklistRenderer && player.captions.playerCaptionsTracklistRenderer.captionTracks) || [];
+    if (!tracks.length) return "";
+    const pick =
+      tracks.find((t) => /^zh(-Hans|-CN)?$/i.test(t.languageCode) && t.kind !== "asr") ||
+      tracks.find((t) => /^zh/i.test(t.languageCode)) ||
+      tracks.find((t) => /^en/i.test(t.languageCode) && t.kind !== "asr") ||
+      tracks.find((t) => /^en/i.test(t.languageCode)) ||
+      tracks[0];
+    try {
+      const res = await fetch(`${pick.baseUrl}&fmt=json3`, { credentials: "include" });
+      const json = await res.json();
+      const lines = (json.events || [])
+        .map((ev) => (ev.segs || []).map((s) => s.utf8 || "").join("").trim())
+        .filter((l) => l && l !== "\n");
+      return lines.join("\n").slice(0, 20000);
+    } catch (e) {
+      return "";
+    }
+  }
+
+  /**
+   * 下载地址：用 YouTube 的 Android VR 客户端身份请求播放信息。网页版的地址要解密、还要令牌，
+   * 这个客户端直接给能下载的地址。不带 Cookie（以游客身份），会员专享 / 年龄限制的视频拿不到。
+   */
+  async function ytStreams(id) {
+    const version = "1.62.27";
+    try {
+      const res = await fetch("/youtubei/v1/player?prettyPrint=false", {
+        method: "POST",
+        credentials: "omit",
+        headers: { "Content-Type": "application/json", "X-YouTube-Client-Name": "28", "X-YouTube-Client-Version": version },
+        body: JSON.stringify({
+          context: {
+            client: {
+              clientName: "ANDROID_VR",
+              clientVersion: version,
+              deviceMake: "Oculus",
+              deviceModel: "Quest 3",
+              androidSdkVersion: 32,
+              osName: "Android",
+              osVersion: "12L",
+              hl: "en",
+              gl: "US"
+            }
+          },
+          videoId: id,
+          contentCheckOk: true,
+          racyCheckOk: true
+        })
+      });
+      const json = await res.json();
+      const ok = json && json.playabilityStatus && json.playabilityStatus.status === "OK";
+      return ok ? json.streamingData || null : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /**
+   * 挑画质：80MB 以内最清楚的 H.264 画面（最高 1080p）+ 最好的 AAC 声音，下载后在本地合成；
+   * 放不下就用画面声音本来在一起的 360p；还放不下就只存链接。
+   */
+  function ytPickStreams(sd, lengthSeconds) {
+    const LIMIT = 78 * 1024 * 1024;
+    const adaptive = (sd.adaptiveFormats || []).filter((f) => f && f.url);
+    const size = (f) => Number(f.contentLength) || Math.round(((Number(f.approxDurationMs) || lengthSeconds * 1000) * (Number(f.bitrate) || 0)) / 8000);
+    const videos = adaptive
+      .filter((f) => /^video\/mp4/.test(f.mimeType) && /avc1/.test(f.mimeType) && (Number(f.height) || 0) <= 1080)
+      .sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0) || (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+    const audio = adaptive
+      .filter((f) => /^audio\/mp4/.test(f.mimeType))
+      .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0))[0];
+    const muxed = (sd.formats || []).filter((f) => f && f.url && /^video\/mp4/.test(f.mimeType)).sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0))[0];
+    const small = muxed && size(muxed) <= LIMIT ? muxed : null;
+    if (audio && Number(audio.contentLength)) {
+      for (const v of videos) {
+        if (!Number(v.contentLength)) continue;
+        if (Number(v.contentLength) + Number(audio.contentLength) > LIMIT) continue;
+        return {
+          url: small ? small.url : "",
+          parts: { video: { url: v.url, size: Number(v.contentLength) }, audio: { url: audio.url, size: Number(audio.contentLength) } },
+          quality: v.qualityLabel || `${v.height}p`
+        };
+      }
+    }
+    if (small) return { url: small.url, parts: null, quality: small.qualityLabel || "360p" };
+    const smallest = videos[videos.length - 1];
+    const mb = Math.round((smallest && audio ? size(smallest) + size(audio) : muxed ? size(muxed) : 0) / 1048576);
+    return { url: "", parts: null, quality: "", tooBig: mb };
+  }
+
+  async function collectYoutube(url) {
+    const id = ytId(url) || ytId(location.href);
+    await waitFor(() => window.ytInitialPlayerResponse || $("ytd-watch-flexy") || $("ytd-reel-video-renderer"), 12000);
+    const player = id ? await ytPlayer(id) : null;
+    if (!player) {
+      return { kind: "video", title: meta("og:title") || document.title.replace(/\s*-\s*YouTube$/, ""), text: meta("og:description"), markdown: meta("og:description"), videos: [] };
+    }
+    const d = player.videoDetails || {};
+    const mf = (player.microformat && player.microformat.playerMicroformatRenderer) || {};
+    const desc = String(d.shortDescription || "").trim();
+    const thumbs = ((d.thumbnail && d.thumbnail.thumbnails) || []).slice().sort((a, b) => (b.width || 0) - (a.width || 0));
+    const poster = thumbs[0] ? dyUrl(thumbs[0].url.split("?")[0]) : `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+    const transcript = await ytTranscript(player);
+    const isShort = /\/shorts\//.test(location.pathname + String(url || ""));
+    const pageUrl = isShort ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`;
+    const lengthSeconds = Number(d.lengthSeconds || 0) || 0;
+    const sd = d.isLive ? null : await ytStreams(id);
+    const pick = sd ? ytPickStreams(sd, lengthSeconds) : null;
+    let videoNote = "";
+    if (d.isLive) videoNote = "直播不下载，只存了封面、简介和原链接";
+    else if (!pick) videoNote = "YouTube 没给这个视频的下载地址（可能是会员专享、有年龄限制或地区限制），只存了封面、简介和原链接";
+    else if (pick.tooBig) videoNote = `视频太长（最低画质也约 ${pick.tooBig}MB，超过 80MB），只存了封面、简介和原链接`;
+    return {
+      kind: "video",
+      permalink: pageUrl,
+      title: String(d.title || "").trim(),
+      author: String(d.author || "").trim(),
+      authorUrl: mf.ownerProfileUrl || (d.channelId ? `https://www.youtube.com/channel/${d.channelId}` : ""),
+      publishedAt: mf.publishDate || mf.uploadDate || "",
+      text: desc,
+      markdown: cleanMarkdown([escapeLeadingHash(desc), transcript ? `## 字幕\n\n${transcript}` : ""].filter(Boolean).join("\n\n")),
+      videos: [
+        {
+          url: pick ? pick.url : "",
+          parts: pick ? pick.parts : null,
+          pageUrl,
+          duration: lengthSeconds,
+          kind: "video",
+          poster,
+          note: videoNote
+        }
+      ],
+      extras: { videoId: id, views: Number(d.viewCount || 0) || 0, lengthSeconds, quality: (pick && pick.quality) || "", hasTranscript: !!transcript }
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Bluesky                                                             */
+  /* ------------------------------------------------------------------ */
+
+  const BSKY_API = "https://public.api.bsky.app/xrpc";
+
+  async function collectBluesky(url) {
+    const m = String(url || location.href).match(/\/profile\/([^/]+)\/post\/([A-Za-z0-9]+)/);
+    if (!m) return { kind: "article", title: "", text: "", markdown: "", videos: [] };
+    let actor = decodeURIComponent(m[1]);
+    const rkey = m[2];
+    if (!actor.startsWith("did:")) {
+      const r = await getJson(`${BSKY_API}/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(actor)}`, { credentials: "omit" });
+      if (r && r.did) actor = r.did;
+    }
+    const uri = `at://${actor}/app.bsky.feed.post/${rkey}`;
+    const res = await getJson(`${BSKY_API}/app.bsky.feed.getPostThread?uri=${encodeURIComponent(uri)}&depth=0&parentHeight=0`, { credentials: "omit" });
+    const post = res && res.thread && res.thread.post;
+    if (!post) {
+      const text = meta("og:description") || meta("description");
+      return { kind: "article", title: shortTitle(text, 60), author: meta("og:title"), text, markdown: escapeLeadingHash(text), videos: [] };
+    }
+    const rec = post.record || {};
+    let text = String(rec.text || "").trim();
+    const images = [];
+    const videos = [];
+    const handleEmbed = (e) => {
+      if (!e) return;
+      const t = e.$type || "";
+      if (/images#view/.test(t)) (e.images || []).forEach((img) => images.push({ url: img.fullsize || img.thumb, alt: img.alt || "" }));
+      else if (/video#view/.test(t)) videos.push({ url: "", kind: "video", poster: e.thumbnail || "", note: "Bluesky 的视频是分段播放的，只存了封面和原链接" });
+      else if (/external#view/.test(t) && e.external && e.external.uri && !text.includes(e.external.uri)) {
+        text += `\n\n[${e.external.title || e.external.uri}](${e.external.uri})`;
+      } else if (/recordWithMedia#view/.test(t)) handleEmbed(e.media);
+    };
+    handleEmbed(post.embed);
+    const author = post.author || {};
+    return {
+      kind: videos.length ? "video" : images.length ? "gallery" : "article",
+      permalink: `https://bsky.app/profile/${author.handle || actor}/post/${rkey}`,
+      title: shortTitle(rec.text, 60),
+      author: author.displayName || author.handle || "",
+      authorUrl: author.handle ? `https://bsky.app/profile/${author.handle}` : "",
+      publishedAt: rec.createdAt || "",
+      text: rec.text || "",
+      markdown: cleanMarkdown([escapeLeadingHash(text), images.map((img) => `![${String(img.alt).replace(/[\]\n]/g, " ")}](${img.url})`).join("\n\n")].filter(Boolean).join("\n\n")),
+      videos,
+      extras: { likes: Number(post.likeCount || 0) || 0, reposts: Number(post.repostCount || 0) || 0, replies: Number(post.replyCount || 0) || 0 }
+    };
   }
 
   /* ------------------------------------------------------------------ */

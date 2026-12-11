@@ -70,7 +70,18 @@ const LOGIN_URL = {
   x: "https://x.com/login",
   facebook: "https://www.facebook.com/login/",
   reddit: "https://www.reddit.com/login/",
-  douyin: "https://www.douyin.com/"
+  douyin: "https://www.douyin.com/",
+  tiktok: "https://www.tiktok.com/login",
+  weibo: "https://weibo.com/",
+  zhihu: "https://www.zhihu.com/signin",
+  kuaishou: "https://www.kuaishou.com/",
+  bilibili: "https://passport.bilibili.com/login",
+  toutiao: "https://www.toutiao.com/",
+  douban: "https://accounts.douban.com/passport/login",
+  threads: "https://www.threads.com/login",
+  pinterest: "https://www.pinterest.com/login/",
+  youtube: "https://accounts.google.com/ServiceLogin?service=youtube",
+  bluesky: "https://bsky.app/"
 };
 
 /** UI-29：窄屏下列表收起的状态 */
