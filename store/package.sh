@@ -107,7 +107,7 @@ cat > "$BODY" <<EOF
 
 百度网盘备用：[pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA](https://pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA?pwd=lhsj)（提取码 \`lhsj\`）　·　SHA-256：\`${SHA}\`
 
-**怎么装**：解压 → 打开 \`chrome://extensions\` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选中解压出来的 \`inkstream\` 文件夹。需要 Chrome 111 以上。
+**怎么装**：解压 → 打开 \`chrome://extensions\` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选中解压出来的 \`inkstream\` 文件夹。需要 Chrome 116 以上。
 
 更新说明见 [CHANGELOG.md](https://github.com/Quick-Z/inkstream/blob/main/CHANGELOG.md)。
 EOF

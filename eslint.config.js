@@ -49,6 +49,16 @@ export default [
     rules: errorsOnly
   },
   {
+    // 墨川连接器：装在用户电脑上的 Node 小程序（不进扩展包）
+    files: ["connector/**/*.mjs"],
+    languageOptions: {
+      ecmaVersion: 2023,
+      sourceType: "module",
+      globals: { ...globals.node }
+    },
+    rules: errorsOnly
+  },
+  {
     files: ["test/**/*.js", "eslint.config.js"],
     languageOptions: {
       ecmaVersion: 2023,

@@ -136,7 +136,7 @@ function canReadFromTab(tabUrl, target, info) {
   }
 }
 
-async function resolveTab(url, tabId, info) {
+async function resolveTab(url, tabId, info, windowId = null) {
   const target = String(url || "").split("#")[0];
   // 调用方给了标签页：只有它真的停在这条帖子上（或能代读）才复用，别把信息流 / 别页当成帖子读
   if (tabId) {
@@ -156,7 +156,8 @@ async function resolveTab(url, tabId, info) {
       (samePage(tab.url, target) || canReadFromTab(tab.url, target, info))
   );
   if (near) return { tab: near, owned: false };
-  const tab = await chrome.tabs.create({ url, active: false });
+  // windowId：Agent 任务在自己的窗口里开帖子，不往用户正在用的窗口里塞标签页
+  const tab = await chrome.tabs.create(windowId != null ? { url, active: true, windowId } : { url, active: false });
   return { tab, owned: true };
 }
 
@@ -865,7 +866,8 @@ export async function collectUrl(url, options = {}) {
     onProgress = () => {},
     shouldStop = () => false,
     signal = null,
-    mode = "save"
+    mode = "save",
+    windowId = null
   } = options;
   const downloadMode = mode === "download";
   const info = collectableInfo(url);
@@ -882,7 +884,7 @@ export async function collectUrl(url, options = {}) {
 
   try {
     onProgress({ step: "open", label: "打开页面", ratio: 0.04 });
-    const resolved = await resolveTab(url, tabId, info);
+    const resolved = await resolveTab(url, tabId, info, windowId);
     tab = resolved.tab;
     owned = resolved.owned;
 

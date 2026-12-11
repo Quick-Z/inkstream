@@ -14,6 +14,8 @@ import {
   fetchBinary,
   MAX_VIDEO_BYTES
 } from "./shared/collect-core.js";
+import { initAgentLink } from "./shared/agent-link.js";
+import { agentStopJob } from "./shared/agent-tasks.js";
 import { acquireMediaReferer, releaseMediaReferer, clearMediaReferer } from "./shared/media-referer.js";
 import { makeZip } from "./shared/zip.js";
 import { isFromExtensionPage, isFromContentScript, armPageAdapter, safeNavigateUrl, clampWaitMs, cleanProgressInfo } from "./shared/msg-guard.js";
@@ -1512,6 +1514,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  // 设置页「Agent 连接」里的「停止」：停掉 Agent 正在跑的采集任务
+  if (msg.type === "inkstream:agent-stop") {
+    agentStopJob({ job_id: msg.jobId })
+      .then((r) => sendResponse({ ok: true, ...r }))
+      .catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  }
+
   if (msg.type === "inkstream:inline-refresh") {
     refreshInlineContentScripts()
       .then((r) => sendResponse(r))
@@ -1594,3 +1604,6 @@ clearMediaReferer();
 
 // 采集任务没法续跑，重启后标记中断；startCollect 会先等这里完成
 const collectRestore = restoreCollect();
+
+// Agent 连接（设置页打开「允许 Agent 控制」后才会去连本机的墨川连接器）
+initAgentLink();

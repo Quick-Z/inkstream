@@ -78,7 +78,7 @@ Reddit 要在推送面板里先填目标社区（subreddit，例如 `test`），
 
 ## 安装
 
-Chrome / Edge / Brave / Arc，需要 111 以上内核。不用构建，不用装依赖。
+Chrome / Edge / Brave / Arc，需要 116 以上内核。不用构建，不用装依赖。
 
 **下载装**：去 [Releases](https://github.com/Quick-Z/inkstream/releases) 下最新的 `inkstream-x.y.z.zip`；GitHub 连不上时用百度网盘（[pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA](https://pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA?pwd=lhsj)，提取码 `lhsj`），放的是同一份 zip。解压到一个不会被删的目录（解压后删了扩展就没了），然后：
 

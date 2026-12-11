@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="settings-plus.css" />
     <link rel="stylesheet" href="settings-ai.css" />
     <link rel="stylesheet" href="settings-inline.css" />
+    <link rel="stylesheet" href="settings-agent.css" />
     <link rel="stylesheet" href="settings-platform.css" />
     <link rel="stylesheet" href="settings-data.css" />
     <link rel="stylesheet" href="editor-syntax.css" />
@@ -50,6 +51,10 @@
         <button class="settings-nav-item" data-pane="ai">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 14 8.9l5.7 2-5.7 2L12 18.6 10 12.9 4.3 10.9l5.7-2Z"/><path d="M18.6 3.2v2.8M17.2 4.6h2.8"/></svg>
           <span>AI 配置</span>
+        </button>
+        <button class="settings-nav-item" data-pane="agent">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7.5" width="16" height="11" rx="3"/><path d="M12 3.5v4"/><circle cx="12" cy="3.2" r=".9"/><circle cx="9" cy="12.5" r="1.1"/><circle cx="15" cy="12.5" r="1.1"/><path d="M9.8 15.6h4.4"/><path d="M2.5 12v2.5M21.5 12v2.5"/></svg>
+          <span>Agent 连接</span>
         </button>
 
         <div class="settings-nav-sep" role="separator" aria-hidden="true"></div>
@@ -354,6 +359,55 @@
             </div>
 
             <p class="settings-note">只有你主动用 AI 时才会发请求：提升写作 / 续写发选中的文字或光标前后文；标题旁的 AI 起标题发正文节选（最多约 1800 字）和优化时的原标题；推送前的短标题只发原标题、不发正文。墨川自己没有服务器，不中转也不保存请求内容。API Key 存在本机，导出备份时不会带上；换浏览器、清理浏览器数据或卸载扩展后需要重新填。接口地址第一次保存或获取模型列表时，浏览器会问一次是否允许访问。</p>
+          </div>
+        </section>
+
+        <section id="agent" class="settings-pane hidden" data-pane="agent">
+          <div class="card settings-card">
+            <div class="settings-head">
+              <div class="settings-head-text">
+                <h1 class="settings-h1">Agent 连接 <span id="agent-badge" class="option-badge">默认关闭</span></h1>
+              </div>
+              <label class="inline-switch" title="允许 Agent 控制墨川采集">
+                <input id="agent-enabled" type="checkbox" role="switch" aria-checked="false" aria-label="允许 Agent 控制" />
+                <span class="inline-switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+            <p class="settings-desc">打开后，可以在 Claude Code、Codex、Cursor、WorkBuddy 等 Agent 客户端里直接说「在小红书刷首页，采 10 条，不要广告」，Agent 会叫墨川在一个单独的浏览器窗口里打开平台、往下刷、把选中的帖子存进素材库。Agent 只能让墨川采集，不能点赞、关注、发帖或做别的操作。</p>
+
+            <div id="agent-status" class="agent-status" data-tone="off" role="status" aria-live="polite">
+              <span class="agent-status-dot" aria-hidden="true"></span>
+              <span id="agent-status-text">未开启</span>
+            </div>
+
+            <div id="agent-job" class="agent-job" hidden>
+              <span id="agent-job-text"></span>
+              <button id="agent-job-stop" class="btn tiny danger" type="button" hidden>停止</button>
+            </div>
+
+            <div id="agent-setup" class="agent-setup" hidden>
+              <h2 class="agent-sub">第一次使用</h2>
+              <ol class="agent-steps">
+                <li>电脑上需要有 Node.js 18 以上（装过 Claude Code、Codex 的一般都有）。</li>
+                <li>点「复制安装口令」，粘贴给你的 Agent 发送。它会自己下载并配置「墨川连接器」，这是一个装在本机的小程序，Agent 通过它和墨川说话。</li>
+                <li>Agent 说装好后，按它的提示重启一次 Agent 客户端。上面的状态变成「已连上」就可以用了。</li>
+                <li>用的时候直接说「用墨川在小红书刷首页，采 10 条，不要广告」；在 Claude Code 里也可以打 <code>/mc 小红书 首页 10 条 不要广告</code>。</li>
+              </ol>
+              <div class="agent-install-box">
+                <div class="agent-install-head">
+                  <span class="agent-install-label">把下面这段话发给 Agent</span>
+                  <button id="agent-copy" class="btn tiny primary" type="button">复制安装口令</button>
+                </div>
+                <pre id="agent-install-text" class="agent-install-text" aria-label="安装口令"></pre>
+              </div>
+              <div class="agent-actions">
+                <span class="agent-token-row">配对口令 <code id="agent-token">—</code></span>
+                <button id="agent-copy-token" class="btn tiny" type="button">只复制口令</button>
+                <button id="agent-rotate" class="btn tiny" type="button">换一个口令</button>
+              </div>
+            </div>
+
+            <p class="settings-note">现在支持让 Agent 刷小红书首页，以及按链接采集小红书、Instagram、X、Facebook、Reddit、公众号的帖子。自动浏览、自动采集有被平台判定为异常操作的风险，墨川会放慢节奏、一次最多采 30 条，但不能完全避免；采集窗口可以随时关掉，或在这里点「停止」。配对口令只保存在这台电脑上，墨川只接受同一台电脑上、口令正确的连接器。</p>
           </div>
         </section>
 

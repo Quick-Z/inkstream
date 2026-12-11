@@ -1,0 +1,158 @@
+/*
+ * 墨川 — 设置页「Agent 连接」
+ * 颜色全部走 app.css 的变量，深色模式不用额外覆盖。
+ */
+
+.agent-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.agent-status-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hairline-strong);
+}
+
+.agent-status[data-tone="wait"] .agent-status-dot {
+  background: var(--accent);
+  animation: agent-pulse 1.6s ease-in-out infinite;
+}
+
+.agent-status[data-tone="ok"] {
+  color: var(--ok-ink);
+  background: var(--ok-bg);
+  border-color: transparent;
+}
+
+.agent-status[data-tone="ok"] .agent-status-dot {
+  background: var(--ok);
+}
+
+.agent-status[data-tone="bad"] {
+  color: var(--danger-ink);
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+}
+
+.agent-status[data-tone="bad"] .agent-status-dot {
+  background: var(--danger);
+}
+
+@keyframes agent-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-status[data-tone="wait"] .agent-status-dot {
+    animation: none;
+  }
+}
+
+.agent-job {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--hairline);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* .btn 自带 display，会盖掉 hidden 属性的默认隐藏：这一块里的元素统一按 hidden 收起 */
+.agent-job[hidden],
+.agent-setup[hidden],
+#agent .settings-card [hidden] {
+  display: none;
+}
+
+.agent-setup {
+  margin: 18px 0 0;
+}
+
+.agent-sub {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.agent-steps {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.agent-install-box {
+  margin: 10px 0 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--canvas);
+  overflow: hidden;
+}
+
+.agent-install-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.agent-install-label {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--sub);
+}
+
+.agent-install-text {
+  margin: 0;
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  user-select: text;
+}
+
+.agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 10px 0 0;
+}
+
+.agent-token-row {
+  margin-right: auto;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+
+.agent-token-row code {
+  font-size: 12.5px;
+  letter-spacing: 0.5px;
+}
+
+.settings-h1 .option-badge {
+  margin-left: 6px;
+  vertical-align: middle;
+}
