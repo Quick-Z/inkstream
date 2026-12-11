@@ -10,10 +10,17 @@
  * 连线本身在 service worker 里（shared/agent-link.js），这里只改配置、显示状态。
  */
 
-import { AGENT_CONFIG_KEY, AGENT_STATUS_KEY, AGENT_JOB_KEY as JOB_KEY } from "../shared/agent-keys.js";
+import {
+  AGENT_CONFIG_KEY,
+  AGENT_STATUS_KEY,
+  AGENT_JOB_KEY as JOB_KEY,
+  AGENT_INSTALL_URL,
+  AGENT_UPDATE_TEXT,
+  AGENT_UNINSTALL_TEXT,
+  connectorOutdated
+} from "../shared/agent-keys.js";
 import { confirmDialog, toast } from "./delete-undo.js";
 
-export const AGENT_INSTALL_URL = "https://raw.githubusercontent.com/Quick-Z/inkstream/main/connector/AGENT_INSTALL.md";
 // 去掉容易看错的 0 / O、1 / I / L
 const TOKEN_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
@@ -60,6 +67,8 @@ function paintStatus(enabled, status) {
   box.dataset.tone = tone;
   text.textContent =
     state === "connected" && status.connectorVersion ? `${label}（连接器 ${status.connectorVersion}）` : label;
+  // 只有连上了才知道连接器的版本
+  $("agent-update").hidden = !(state === "connected" && connectorOutdated(status.connectorVersion));
 }
 
 function paintJob(job) {
@@ -90,6 +99,8 @@ async function paint() {
   $("agent-setup").hidden = !cfg.enabled;
   $("agent-install-text").textContent = cfg.token ? installText(cfg.token) : "";
   $("agent-token").textContent = cfg.token ? prettyToken(cfg.token) : "—";
+  // 生成过口令就说明开过、可能装过连接器：开关关着也给卸载说明
+  $("agent-uninstall").hidden = !cfg.token;
   paintStatus(cfg.enabled, got[AGENT_STATUS_KEY]);
   paintJob(got[JOB_KEY] || null);
 }
@@ -146,6 +157,8 @@ export function mountAgent() {
     if (cfg.token) copyText(prettyToken(cfg.token), "已复制配对口令");
   });
   $("agent-rotate").addEventListener("click", onRotate);
+  $("agent-copy-update").addEventListener("click", () => copyText(AGENT_UPDATE_TEXT, "已复制，粘贴给你的 Agent 即可"));
+  $("agent-copy-uninstall").addEventListener("click", () => copyText(AGENT_UNINSTALL_TEXT, "已复制，粘贴给你的 Agent 即可"));
   $("agent-job-stop").addEventListener("click", (e) => onStop(e.currentTarget));
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;

@@ -74,6 +74,37 @@
 }
 
 /* .btn 自带 display，会盖掉 hidden 属性的默认隐藏：这一块里的元素统一按 hidden 收起 */
+.agent-update {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--danger-line);
+  border-radius: 8px;
+  color: var(--danger-ink);
+  background: var(--danger-bg);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.agent-uninstall {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--sub);
+}
+
+.agent-update .btn,
+.agent-uninstall .btn {
+  flex: 0 0 auto;
+}
+
 .agent-job[hidden],
 .agent-setup[hidden],
 #agent .settings-card [hidden] {

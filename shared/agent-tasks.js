@@ -4,7 +4,7 @@
  * Agent 能做的只有「采集」这一件事，不给通用的点击 / 输入：
  *   status        插件版本、支持哪些平台、当前任务
  *   collect_feed  开一个单独的窗口打开平台首页，像人一样往下刷，读出帖子卡片，
- *                 跳过平台标了「广告 / 赞助」的，凑够数量后逐条用现有采集引擎存进素材库
+ *                 跳过平台标了「广告 / 赞助」的、素材库里已经有的，凑够数量后逐条用现有采集引擎存进素材库
  *   collect_urls  按给定链接逐条采集
  *   job           查任务进度和结果
  *   stop_job      停止任务
@@ -14,8 +14,9 @@
  */
 
 import { collectUrl, collectableInfo } from "./collect-core.js";
+import { readCollectIndex } from "./collect-db.js";
 import { PLATFORMS } from "./platforms.js";
-import { AGENT_JOB_KEY as JOB_KEY } from "./agent-keys.js";
+import { AGENT_JOB_KEY as JOB_KEY, AGENT_STATUS_KEY, AGENT_UPDATE_TEXT, connectorOutdated } from "./agent-keys.js";
 
 const MAX_COUNT = 30;
 const MAX_SCAN = 200;
@@ -35,13 +36,31 @@ const pause = (min, max) => sleep(min + Math.random() * (max - min));
  * home：首页地址；scan：注入页面执行的函数（只读 DOM，不点任何东西），返回
  *   { cards: [{ key, url, title, author, ad, adLabel }], loginWall }
  * scan 函数会被 chrome.scripting 序列化后注入，不能引用外面的变量。
+ * idOf：从帖子链接取出帖子编号（和 card.key 同一口径），用来认出素材库里已经有的帖子；认不出返回 ""。
  */
 const FEEDS = {
   xhs: {
     home: "https://www.xiaohongshu.com/explore",
-    scan: scanXhsFeed
+    scan: scanXhsFeed,
+    idOf: (url) => {
+      const m = String(url || "").match(/xiaohongshu\.com\/(?:explore|discovery\/item)\/([0-9a-z]+)/i);
+      return m ? m[1] : "";
+    }
   }
 };
+
+/** 素材库里这个平台已经有的帖子编号（只看素材库，不看回收站：用户删掉的允许再采） */
+async function collectedIds(platform) {
+  const feed = FEEDS[platform];
+  const ids = new Set();
+  const index = await readCollectIndex().catch(() => []);
+  for (const it of index) {
+    if (!it || (it.platform && it.platform !== platform)) continue;
+    const id = feed.idOf(it.url);
+    if (id) ids.add(id);
+  }
+  return ids;
+}
 
 export const AGENT_FEED_PLATFORMS = Object.keys(FEEDS);
 
@@ -183,6 +202,16 @@ function stopKeepAlive() {
   keepAlive = null;
 }
 
+/** 「，跳过广告 2 条、已收藏 3 条」；都没跳过就是空串 */
+function skipSummary(j) {
+  const ads = j.skipped.filter((s) => s.why !== "collected").length;
+  const old = j.skipped.length - ads;
+  const parts = [];
+  if (ads) parts.push(`广告 ${ads} 条`);
+  if (old) parts.push(`素材库已有 ${old} 条`);
+  return parts.length ? `，跳过${parts.join("、")}` : "";
+}
+
 /** 给 Agent 看的任务快照：采集到的正文只给摘要，提醒它这是网页数据 */
 function publicJob(j) {
   if (!j) return null;
@@ -193,7 +222,14 @@ function publicJob(j) {
     stage: j.stage,
     message: j.message,
     params: j.params,
-    progress: { scanned: j.scanned, candidates: j.candidates, collected: j.collected.length, target: j.target },
+    progress: {
+      scanned: j.scanned,
+      candidates: j.candidates,
+      collected: j.collected.length,
+      target: j.target,
+      skipped_ads: j.skipped.filter((s) => s.why !== "collected").length,
+      skipped_already_collected: j.skipped.filter((s) => s.why === "collected").length
+    },
     collected: j.collected,
     skipped: j.skipped,
     failed: j.failed,
@@ -310,6 +346,7 @@ async function runFeed(params, ctx) {
 
     const picked = [];
     const seen = new Set();
+    const have = params.skip_collected ? await collectedIds(params.platform) : new Set();
     let idle = 0;
     patch({ stage: "scanning", message: "正在浏览首页" }, ctx.job);
     while (picked.length < params.count && ctx.job.scanned < params.max_scan) {
@@ -328,7 +365,11 @@ async function runFeed(params, ctx) {
         fresh += 1;
         ctx.job.scanned += 1;
         if (card.ad && params.skip_ads) {
-          ctx.job.skipped.push({ url: card.url, title: card.title, author: card.author, reason: `平台标了「${card.adLabel}」` });
+          ctx.job.skipped.push({ url: card.url, title: card.title, author: card.author, why: "ad", reason: `平台标了「${card.adLabel}」` });
+          continue;
+        }
+        if (have.has(card.key)) {
+          ctx.job.skipped.push({ url: card.url, title: card.title, author: card.author, why: "collected", reason: "素材库里已经有了" });
           continue;
         }
         if (picked.length < params.count) picked.push(card);
@@ -342,17 +383,23 @@ async function runFeed(params, ctx) {
       await runInTab(tabId, scrollFeed, [0.6, 1.1]);
       await pause(1500, 3500);
     }
-    if (!picked.length) throw new Error("没在首页找到可以采集的帖子（可能没登录，或者页面结构变了）");
+    if (!picked.length) {
+      if (ctx.job.skipped.length) {
+        throw new Error(`看了 ${ctx.job.scanned} 条${skipSummary(ctx.job)}，没有剩下可以采的：可以过一会儿再刷，或者调大 max_scan`);
+      }
+      throw new Error("没在首页找到可以采集的帖子（可能没登录，或者页面结构变了）");
+    }
 
     await collectList(picked, ctx);
     if (ctx.controller.signal.aborted) return;
     const short = ctx.job.collected.length < params.count;
+    const skips = skipSummary(ctx.job);
     patch({
       status: "done",
       stage: "done",
       message: short
-        ? `只采到 ${ctx.job.collected.length} 条（目标 ${params.count}）：看了 ${ctx.job.scanned} 条，跳过广告 ${ctx.job.skipped.length} 条，失败 ${ctx.job.failed.length} 条`
-        : `已采集 ${ctx.job.collected.length} 条，跳过广告 ${ctx.job.skipped.length} 条`,
+        ? `只采到 ${ctx.job.collected.length} 条（目标 ${params.count}）：看了 ${ctx.job.scanned} 条${skips}，失败 ${ctx.job.failed.length} 条`
+        : `已采集 ${ctx.job.collected.length} 条${skips}`,
       finishedAt: Date.now()
     }, ctx.job);
   } finally {
@@ -426,9 +473,16 @@ function busy() {
 
 export async function agentStatus() {
   await restore();
+  const link = (await chrome.storage.local.get(AGENT_STATUS_KEY).catch(() => ({})))[AGENT_STATUS_KEY] || {};
+  const outdated = connectorOutdated(link.connectorVersion);
   return {
     extension: "墨川",
     extension_version: chrome.runtime.getManifest().version,
+    connector_version: link.connectorVersion || "",
+    // 连接器旧了：Agent 应该先把这段话转告用户（或直接照着更新），再继续
+    ...(outdated
+      ? { connector_update: `墨川连接器版本太旧（${link.connectorVersion || "未知"}），部分功能用不了。${AGENT_UPDATE_TEXT}` }
+      : {}),
     feed_platforms: AGENT_FEED_PLATFORMS.map((id) => ({ id, label: PLATFORMS[id] ? PLATFORMS[id].label : id })),
     url_platforms: Object.values(PLATFORMS).map((p) => ({ id: p.id, label: p.label })),
     limits: { max_count: MAX_COUNT, max_scan: MAX_SCAN, max_urls: MAX_URLS },
@@ -449,6 +503,8 @@ export async function agentCollectFeed(p = {}) {
     platform,
     count,
     skip_ads: p.skip_ads !== false,
+    // 默认跳过素材库里已经有的，「采 10 条」就是 10 条新的
+    skip_collected: p.skip_collected !== false,
     // 最多看多少条：不能比要采的条数还少
     max_scan: intParam(p.max_scan, "max_scan（最多看几条）", count, MAX_SCAN, Math.min(MAX_SCAN, count * 5))
   };

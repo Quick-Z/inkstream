@@ -380,6 +380,11 @@
               <span id="agent-status-text">未开启</span>
             </div>
 
+            <div id="agent-update" class="agent-update" hidden>
+              <span>连接器版本旧了，部分功能用不了。复制下面的更新说明发给 Agent，它会帮你更新。</span>
+              <button id="agent-copy-update" class="btn tiny primary" type="button">复制更新说明</button>
+            </div>
+
             <div id="agent-job" class="agent-job" hidden>
               <span id="agent-job-text"></span>
               <button id="agent-job-stop" class="btn tiny danger" type="button" hidden>停止</button>
@@ -391,7 +396,7 @@
                 <li>电脑上需要有 Node.js 18 以上（装过 Claude Code、Codex 的一般都有）。</li>
                 <li>点「复制安装口令」，粘贴给你的 Agent 发送。它会自己下载并配置「墨川连接器」，这是一个装在本机的小程序，Agent 通过它和墨川说话。</li>
                 <li>Agent 说装好后，按它的提示重启一次 Agent 客户端。上面的状态变成「已连上」就可以用了。</li>
-                <li>用的时候直接说「用墨川在小红书刷首页，采 10 条，不要广告」；在 Claude Code 里也可以打 <code>/mc 小红书 首页 10 条 不要广告</code>。</li>
+                <li>用的时候直接说「用墨川在小红书刷首页，采 10 条，不要广告」；在 Claude Code 里也可以打 <code>/mc 小红书 首页 10 条 不要广告</code>。素材库里已经有的帖子会自动跳过，采回来的都是新的。</li>
               </ol>
               <div class="agent-install-box">
                 <div class="agent-install-head">
@@ -405,6 +410,11 @@
                 <button id="agent-copy-token" class="btn tiny" type="button">只复制口令</button>
                 <button id="agent-rotate" class="btn tiny" type="button">换一个口令</button>
               </div>
+            </div>
+
+            <div id="agent-uninstall" class="agent-uninstall" hidden>
+              <span>不想用了？把卸载说明发给 Agent，它会把连接器和 <code>/mc</code> 命令从电脑上删干净，再把上面的开关关掉就行。</span>
+              <button id="agent-copy-uninstall" class="btn tiny" type="button">复制卸载说明</button>
             </div>
 
             <p class="settings-note">现在支持让 Agent 刷小红书首页，以及按链接采集小红书、Instagram、X、Facebook、Reddit、公众号的帖子。自动浏览、自动采集有被平台判定为异常操作的风险，墨川会放慢节奏、一次最多采 30 条，但不能完全避免；采集窗口可以随时关掉，或在这里点「停止」。配对口令只保存在这台电脑上，墨川只接受同一台电脑上、口令正确的连接器。</p>

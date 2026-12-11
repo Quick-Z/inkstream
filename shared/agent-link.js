@@ -166,7 +166,13 @@ function connect() {
     if (msg.t === "req" && msg.id != null) {
       const fn = METHODS[msg.method];
       if (!fn) {
-        send({ t: "res", id: msg.id, ok: false, error: `不认识的方法：${msg.method}` });
+        // 连接器比插件新：它会了插件还不会的功能
+        send({
+          t: "res",
+          id: msg.id,
+          ok: false,
+          error: `墨川插件版本太旧，还不支持这个功能（${msg.method}）：请把墨川插件更新到最新版后再试`
+        });
         return;
       }
       try {

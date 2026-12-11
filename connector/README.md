@@ -38,6 +38,13 @@ node inkstream-connector.mjs --version
   - WebSocket 只接受 `Origin: chrome-extension://…`。
   - `/rpc` 拒绝一切带 `Origin` 头的请求（防网页跨站），并且要用口令签名（`HMAC(口令, "peer:"+ts+":"+sha256(body))`，60 秒内有效）。
 
+## 版本配合
+
+- 插件里的 `MIN_CONNECTOR_VERSION`（`shared/agent-keys.js`）是它能配合的最低连接器版本。连上的连接器比它旧时，设置页显示「连接器需要更新」并给出可复制的更新说明，`inkstream_status` 也会带上 `connector_update` 提醒 Agent。
+- 新增要连接器配合的功能（新的 MCP 工具）时：连接器的 `VERSION` 加一档，插件的 `MIN_CONNECTOR_VERSION` 调到同一个版本。
+- 反过来，连接器比插件新、调了插件还不认识的方法时，插件会回「墨川插件版本太旧」，提示用户更新插件。
+- 更新、卸载的做法写在 [AGENT_INSTALL.md](AGENT_INSTALL.md) 末尾，设置页可以直接复制对应的说明发给 Agent。
+
 ## 斜杠命令 `/mc`
 
 - 连接器提供一个 MCP 预设指令 `mc`。支持 prompts 的客户端会自动把它列进斜杠菜单，名字由客户端决定，比如 Claude Code 里是 `/mcp__inkstream__mc`。
