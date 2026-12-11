@@ -9,7 +9,7 @@
 #   store/build/inkstream-<version>.zip
 #   store/build/inkstream-<version>-release-notes.md
 #
-# 只取运行期需要的目录，docs/、README、.git、.workbuddy 一律不进包；
+# 只取运行期需要的目录，docs/、README、.git、.workbuddy、assets/_icon-backup/（旧图标备份）一律不进包；
 # 解压后只有一个顶层目录 inkstream/，覆盖更新时路径不变。
 
 set -euo pipefail
@@ -34,7 +34,7 @@ for item in "${INCLUDE[@]}"; do
     echo "缺少 $item" >&2
     exit 1
   }
-  rsync -a "$item" "$STAGE"/
+  rsync -a --exclude "_icon-backup/" "$item" "$STAGE"/
 done
 
 find "$STAGE" -name ".DS_Store" -delete
