@@ -7,7 +7,7 @@
  *     序列化器不认识，界面去粗了 Markdown 却没变（E15）；这里直接包上或拆掉 <strong>
  * 另外给浮条算激活态（inlineStates）：哪些格式已经生效，按钮就亮。
  *
- * 只动 DOM 和选区，不管历史和同步：调用方（app.js applyToolRich）负责 commitHistory / syncFromRich。
+ * 只动 DOM 和选区，不管历史和同步：调用方（rich-commands.js 的 applyToolRich）负责 commitHistory / syncFromRich。
  */
 
 import { textIndexIn, rangeAt } from "./block-ops.js";

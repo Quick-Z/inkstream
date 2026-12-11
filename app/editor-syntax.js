@@ -1,9 +1,9 @@
 /**
  * 墨川 — 编辑区里墨川私有语法的交互入口（P1-4 / P1-5 / P1-8 / P1-9）
  *
- * app.js 只 import 这一个模块：
+ * 长文编辑器（app.js 和从它拆出的 rich-commands.js / rich-markdown.js / slash-bubble.js）只 import 这一个模块：
  *   initEditorSyntax(hooks)  一次接上提示框类型选择器（callout.js）、待办点击勾选（todo.js）、图片工具条（image-tools.js）
- *   其余导出是 app.js 里转换块、回车续行、高亮按钮要用的小工具。
+ *   其余导出是转换块、回车续行、高亮按钮要用的小工具。
  *
  * hooks：{ root, commitHistory, syncFromRich, applyTagStyle, placeCaretEnd, toast, addImageFiles, isRich }
  * 语法本身（解析、降级）在 shared/md-syntax.js；序列化在 richtext.js；样式在 themes.js；推送渲染在 pipeline.js。

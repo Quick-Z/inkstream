@@ -5,7 +5,7 @@
  * （素材在 slash.js 的 desc / demo，对齐设置页「编辑器语法」）。
  * - 卡片挂在 body 下（position: fixed），优先放在菜单右边，放不下放左边，两边都放不下（窄窗口）就不显示。
  * - 菜单关掉、重新渲染（搜索词变了）、窗口变化时收起。
- * - 菜单行由 app.js 的 renderSlashMenu 画，行上带 data-key / data-turn，这里只读，不改菜单。
+ * - 菜单行由 slash-bubble.js 的 renderSlashMenu 画，行上带 data-key / data-turn，这里只读，不改菜单。
  *
  * 接入：app.js 初始化时 initSlashPreview({ menu, getTheme })；键盘上下移动后调用 previewSlashRow(row)。
  */

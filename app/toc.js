@@ -8,7 +8,7 @@
  * 更新：标题改了以后再执行一次「/目录」，文中已经有目录时会问「替换上一个目录」还是「在这里插入」。
  * 判断「上一个目录」：光标所在的列表前面紧挨着一段「目录」；光标就在「目录」那一段里；否则取文中第一份目录。
  *
- * 接入：app.js 的 chooseSlashRich / chooseSlash 在 item.action === "toc" 时调用 runTocRich / runTocSource。
+ * 接入：slash-bubble.js 的 chooseSlashRich / chooseSlash 在 item.action === "toc" 时调用 runTocRich / runTocSource。
  */
 
 import { openPushDialog } from "./push-dialog.js";

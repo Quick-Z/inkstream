@@ -6,7 +6,7 @@
  *   - 有搜索词：只有一组「搜索结果」，按匹配度排；后面再列一遍「· 转换成」（把当前块整个转换）
  *   - 「/转换」「/zhuanhuan」「/turn」：只列「转换成」；后面接类型名就地转换（「/转换 h2」，P2-1）
  * 搜索认中文名、英文名和常见缩写（/h1、/#、/todo、/to do…），另外认拼音，方便输入法拼字时就能筛。
- * 这里只放数据和匹配逻辑，块怎么变由 app.js 负责。
+ * 这里只放数据和匹配逻辑，块怎么变由长文编辑器（slash-bubble.js / rich-commands.js）负责。
  *
  * 块类型的名字统一从 block-labels.js 的 KIND_LABEL 取（UI-53：「正文 / 无序列表 / 待办 / 代码块」），
  * 旧名字（文本、项目符号列表、待办事项、代码…）由 kindAliases 补进 aliases，照样能搜到。
@@ -176,7 +176,7 @@ export const SLASH_ITEMS = [
     ]
   },
   {
-    // P2-3：按文中的二、三级标题生成一段「目录」+ 普通有序列表（静态文字，不带链接；app.js 按 action 分派给 toc.js）
+    // P2-3：按文中的二、三级标题生成一段「目录」+ 普通有序列表（静态文字，不带链接；slash-bubble.js 按 action 分派给 toc.js）
     key: "toc",
     group: "basic",
     label: "目录",
@@ -248,7 +248,7 @@ export const SLASH_ITEMS = [
     ]
   },
   {
-    // P1-15：不插入任何内容，只打开快捷键面板（app.js 里按 action 分派）
+    // P1-15：不插入任何内容，只打开快捷键面板（slash-bubble.js 里按 action 分派）
     key: "shortcuts",
     group: "help",
     label: "快捷键",
@@ -258,7 +258,7 @@ export const SLASH_ITEMS = [
   },
   /*
    * UI-66：查找、专注、历史版本、全部折叠以前只能靠快捷键打开。下面几项和「快捷键」一样不插入内容，
-   * 只删掉 "/xxx" 再按 action 打开对应功能（分派在 app.js 的两处斜杠菜单 chooseSlash / chooseSlashRich）。
+   * 只删掉 "/xxx" 再按 action 打开对应功能（分派在 slash-bubble.js 的两处斜杠菜单 chooseSlash / chooseSlashRich）。
    * action：find / replace / focus / versions / fold-all；hint 是对应的快捷键（没有快捷键的留空）。
    */
   {

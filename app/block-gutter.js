@@ -19,7 +19,7 @@
  *   - 按住 ⌥/Alt 松手是放一份副本；Esc 或在编辑区外松手是取消
  *   - 松手：commitHistory → 移动 DOM → 规范化（block-ops.placeUnits）→ syncFromRich → commitHistory，被移动的块闪一下
  *
- * 文件拖入（P1-10）：dragover 时如果带 Files，在编辑区里画同一条蓝线；app.js 的 onDrop 在读文件之前调用
+ * 文件拖入（P1-10）：dragover 时如果带 Files，在编辑区里画同一条蓝线；import-files.js 的 onDrop 在读文件之前调用
  * takeFileDropTarget(e) 记下落点块的引用，insertImages 再用 insertAtDropTarget() 插到那里。
  *
  * 接入：app.js 在 initEditorEnhancements 里调用 initBlockGutter({ root, isRich, isBusy, slashMenu, openSlash,
