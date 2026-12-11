@@ -35,6 +35,7 @@ const SPARK_ICON =
 const LINK_MODE_KEY = "inkstream:wechat-link-mode";
 const OVERRIDE_PREFIX = "inkstream:title-overrides:";
 const REDDIT_SUB_KEY = "inkstream:reddit-subreddit";
+const SF_TAGS_KEY = "inkstream:segmentfault-tags";
 
 /** 平台站内链接：这些域名原样保留，其他外链转成文末引用 */
 export const PLATFORM_LINK_HOSTS = {
@@ -110,6 +111,38 @@ export function setRedditSubreddit(value) {
     const raw = String(value || "").trim();
     if (raw) localStorage.setItem(REDDIT_SUB_KEY, raw);
     else localStorage.removeItem(REDDIT_SUB_KEY);
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 思否：标签（提交前必须至少一个）                                    */
+/* ------------------------------------------------------------------ */
+
+/** 「javascript, 前端、vue」→ ["javascript", "前端", "vue"]：去重、去掉开头的 #，最多 5 个（思否上限） */
+export function parseSegmentfaultTags(raw) {
+  const out = [];
+  for (const t of String(raw || "").split(/[,，、;；\s]+/)) {
+    const name = t.trim().replace(/^#/, "").slice(0, 30);
+    if (name && !out.some((o) => o.toLowerCase() === name.toLowerCase())) out.push(name);
+  }
+  return out.slice(0, 5);
+}
+
+export function segmentfaultTagsRaw() {
+  try {
+    return String(localStorage.getItem(SF_TAGS_KEY) || "");
+  } catch (e) {
+    return "";
+  }
+}
+
+export function setSegmentfaultTags(value) {
+  try {
+    const raw = String(value || "").trim();
+    if (raw) localStorage.setItem(SF_TAGS_KEY, raw);
+    else localStorage.removeItem(SF_TAGS_KEY);
   } catch (e) {
     /* ignore */
   }
@@ -230,6 +263,11 @@ export function buildPushVariants({ selected, title, docId, article }) {
   const redditSub = redditSubreddit();
   if (redditSub && (selected || []).includes("reddit")) {
     variants.reddit = { ...(variants.reddit || {}), subreddit: redditSub };
+  }
+  // 思否：填了标签就带上；没填时适配器只在自动发布时自己挑一个推荐标签
+  const sfTags = parseSegmentfaultTags(segmentfaultTagsRaw());
+  if (sfTags.length && (selected || []).includes("segmentfault")) {
+    variants.segmentfault = { ...(variants.segmentfault || {}), tags: sfTags };
   }
   if (article) {
     for (const platformId of EXTERNAL_LINK_PLATFORMS) {
@@ -426,6 +464,7 @@ export function createPushOptions(ctx) {
     }
 
     if (id === "reddit") extra.appendChild(buildRedditExtra());
+    if (id === "segmentfault") extra.appendChild(buildSegmentfaultExtra());
 
     if (isArticle && EXTERNAL_LINK_PLATFORMS.includes(id)) extra.appendChild(buildLinkNotice(id));
     if (scan[id]) extra.appendChild(el("div", "po-drain"));
@@ -467,6 +506,40 @@ export function createPushOptions(ctx) {
         input.value = name;
         setRedditSubreddit(name);
       }
+      refresh();
+    });
+    input.addEventListener("click", (e) => e.stopPropagation());
+    row.append(label, input);
+    box.append(row, note);
+    refresh();
+    return box;
+  }
+
+  /**
+   * 思否提交前必须至少有一个标签。这里填一次记在 localStorage，下次推别的文稿沿用；
+   * 不填也能推草稿，开了自动发布时墨川会选思否推荐的第一个标签。
+   */
+  function buildSegmentfaultExtra() {
+    const box = el("div", "po-reddit");
+    const row = el("div", "po-subreddit");
+    const label = el("span", "po-subreddit-label", "标签");
+    const input = el("input", "po-short-input po-subreddit-input");
+    input.type = "text";
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.placeholder = "例如 javascript, 前端（最多 5 个）";
+    input.value = segmentfaultTagsRaw();
+    input.setAttribute("aria-label", "思否标签，多个用逗号隔开");
+    const note = el("div", "po-reddit-note");
+
+    const refresh = () => {
+      const tags = parseSegmentfaultTags(input.value);
+      note.textContent = tags.length
+        ? `会在思否里选上：${tags.join("、")}；思否里搜不到的会跳过`
+        : "思否提交前必须有标签；不填的话，自动发布时墨川会选思否推荐的第一个";
+    };
+    input.addEventListener("input", () => {
+      setSegmentfaultTags(input.value);
       refresh();
     });
     input.addEventListener("click", (e) => e.stopPropagation());

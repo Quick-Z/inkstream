@@ -409,7 +409,12 @@
       editor: /\/write/,
       primary: /^提交$/,
       confirm: /^(提交|确定|确认|发布)$/,
-      successText: /提交成功|发布成功|已发布|审核中/
+      successText: /提交成功|发布成功|已发布|审核中/,
+      // 账号被要求验证时，点「提交」会弹极验（geetest）滑块；墨川不替用户过验证
+      blocked: () =>
+        [...document.querySelectorAll("[class*='geetest_panel'], [class*='geetest_popup'], [class*='geetest_box']")].some(isVisible)
+          ? "思否弹出了人机验证：请在思否页面里完成验证，验证通过后它会自动提交（没提交就再点一次「提交」）"
+          : ""
     },
     csdn: {
       name: "CSDN",
@@ -626,14 +631,17 @@
       const first = publishClick(primary, cfg.primary, "自动发布");
       if (!first.ok) return first;
 
+      const blockedBy = () => (typeof cfg.blocked === "function" ? cfg.blocked() : "");
       const outcome = await waitFor(
         () => {
           if (publishSucceeded(cfg)) return "success";
+          if (blockedBy()) return "blocked";
           const c = findPublishConfirm(cfg);
           return c || null;
         },
         { timeout: 8000, interval: 300 }
       ).catch(() => null);
+      if (outcome === "blocked") return { ok: false, error: blockedBy() };
 
       let clickedConfirm = false;
       if (outcome && outcome !== "success") {
@@ -650,7 +658,11 @@
         }
       }
 
-      const ok = await waitFor(() => publishSucceeded(cfg), { timeout: 25000, interval: 400 });
+      const ok = await waitFor(() => publishSucceeded(cfg) || (blockedBy() ? "blocked" : null), {
+        timeout: 25000,
+        interval: 400
+      });
+      if (ok === "blocked") return { ok: false, error: blockedBy() };
       if (!ok) {
         const pageError = publishPageError();
         return {
@@ -690,6 +702,218 @@
     };
   }
 
+
+  /* ---------------- 思否 ---------------- */
+
+  async function segmentfaultFill(payload, report) {
+    const titleEl =
+      document.querySelector("input[placeholder*='标题']") ||
+      [...document.querySelectorAll("textarea")].find(
+        (t) => !t.closest(".CodeMirror") && isVisible(t) && t.getBoundingClientRect().height < 60
+      );
+    if (titleEl) {
+      setNativeValue(titleEl, payload.title.slice(0, 100));
+      titleEl.blur();
+      report({ stage: "title" });
+    }
+    const cm = await waitFor(() => document.querySelector(".CodeMirror")?.CodeMirror, { timeout: 15000 });
+    if (!cm) return { ok: false, error: "思否编辑器没有加载出来" };
+
+    // 思否上传失败会自己弹一个 Bootstrap 模态框（「提示 / 操作失败，请检查网络后，重新尝试 / 确定」），
+    // 它盖在编辑页上，后面点保存会被挡住；每次重试前和收尾都把它关掉。
+    const sfAlertBox = () =>
+      [...document.querySelectorAll(".modal.show, .modal-dialog, [role=dialog]")]
+        .filter((m) => isVisible(m) && !/modal-backdrop/.test(m.className))
+        .find((m) => /操作失败|上传失败|请检查网络|重新尝试/.test(m.innerText || ""));
+    const closeSfAlert = () => {
+      const box = sfAlertBox();
+      if (!box) return false;
+      const btn = findClickable(["确定", "我知道了", "关闭"], { root: box });
+      if (btn) safeClick(btn, { allow: /^(确定|我知道了|关闭)$/, note: "思否上传提示" });
+      else dismissDialog(box);
+      return true;
+    };
+
+    // 思否图床对大图不友好：3.3MB 单张会等到它自己弹「操作失败，请检查网络后，重新尝试」。
+    // 贴之前先压到长边 1600 / ≤1MB（1MB 以内的图实测几秒就过），
+    // 之后即使还慢，也有 90 秒 + 两次重贴兜着；三次都失败也不整篇报错，
+    // 正文先写进去，最后如实说哪几张没传上。
+    const prepared = [];
+    for (const image of payload.images) {
+      const shrunk = await shrinkForSegmentfault(image.dataUrl, image.filename);
+      prepared.push(shrunk ? { ...image, dataUrl: shrunk.dataUrl, filename: shrunk.filename } : image);
+    }
+    const { urls, failed } = await uploadImagesViaMarkdown({
+      images: prepared,
+      getValue: () => cm.getValue(),
+      setValue: (v) => cm.setValue(v),
+      pasteTarget: () => document.querySelector(".CodeMirror textarea"),
+      extract: (v) => {
+        const m = v.match(/!\[[^\]]*\]\((\/img\/[^)\s]+|https?:[^)\s]+)\)/);
+        return m ? m[1] : null;
+      },
+      timeout: 90000,
+      retries: 2,
+      tolerate: true,
+      errorSignal: () => !!sfAlertBox(),
+      beforeRetry: async () => {
+        closeSfAlert();
+        // 等一会儿再贴：连着贴第二张时思否偶尔还会报同样的错，隔 1.5 秒就稳
+        await sleep(1500);
+      },
+      onProgress: (current, total) => report({ stage: "image", current, total })
+    });
+
+    report({ stage: "writing" });
+    // 没传上去的图整行去掉：不然正文里会留下 `![x](inkstream-img:xxx)` 这种墨川内部语法
+    const want = markdownWithUrls(payload.markdown, urls, payload.images, { dropMissing: true });
+    // 思否的图片回调比「粘贴完成」晚：它回填时如果发现原来的「上传中...」占位没了，
+    // 会把这行图片塞到编辑器开头。等一会儿再写正文，写完还要核对一次。
+    const imgLines = (s) => (String(s).match(/!\[[^\]]*\]\(\/img\//g) || []).length;
+    const expect = imgLines(want);
+    await sleep(1500);
+    let written = false;
+    for (let i = 0; i < 3 && !written; i++) {
+      cm.setValue(want);
+      await sleep(i === 0 ? 1200 : 900);
+      const got = cm.getValue() || "";
+      if (imgLines(got) <= expect && !/上传中/.test(got)) written = true;
+      else LOG("思否回填把正文改乱了，重写一次", i + 1);
+    }
+    closeSfAlert();
+    cm.focus();
+    const uploaded = payload.images.length - failed.length;
+    const missingNames = failed.slice(0, 3).map((f) => f.image.filename).join("、");
+
+    // 思否没有标签时「提交」按钮是灰的：推送面板里填了标签就选上；要自动发布却一个都没填，就挑思否推荐的第一个
+    report({ stage: "tags" });
+    const tags = await segmentfaultTags(payload.tags, { fallback: payload.autoPublish === true });
+    const warnings = [];
+    if (failed.length) {
+      warnings.push(
+        `${failed.length} 张图片没传上去（${missingNames}${failed.length > 3 ? " 等" : ""}），正文里已跳过这些图；可在思否编辑器里手动补上`
+      );
+    }
+    if (tags.missing.length) warnings.push(`思否里找不到这些标签，已跳过：${tags.missing.join("、")}`);
+    const res = {
+      ok: true,
+      message:
+        `已填入思否草稿：${uploaded} 张图片已上传` +
+        (tags.added.length ? `；标签：${tags.added.join("、")}${tags.auto ? "（墨川自动选的，可在思否里改）" : ""}` : "") +
+        "；思否会自动存草稿",
+      detail: { images: uploaded, saved: true, ...(warnings.length ? { warning: warnings.join("；") } : {}) }
+    };
+    if (payload.autoPublish === true && !tags.total) {
+      const why = "思否要求至少选一个标签才能提交，墨川没能自动选上；请在思否页面的「标签」里选一个后点「提交」";
+      return {
+        ...res,
+        ok: false,
+        error: `内容已填入，但自动发布没有完成：${why}`,
+        detail: { ...res.detail, published: false, autoPublishError: why }
+      };
+    }
+    return await finishWithAutoPublish("segmentfault", res, payload, report);
+  }
+
+  /** 推送面板里填的思否标签：「javascript, 前端」→ ["javascript", "前端"]，最多 5 个 */
+  function segmentfaultTagList(raw) {
+    const list = Array.isArray(raw) ? raw : String(raw || "").split(/[,，、;；\s]+/);
+    const out = [];
+    for (const t of list) {
+      const name = String(t || "").trim().replace(/^#/, "");
+      if (name && !out.some((o) => o.toLowerCase() === name.toLowerCase())) out.push(name);
+    }
+    return out.slice(0, 5);
+  }
+
+  /**
+   * 思否的标签栏：点「+ 添加标签」展开下拉，在「搜索标签」里打字，等搜索结果出来点一个。
+   * 已经有的不重复加；搜不到的记下来如实告诉用户。fallback 时一个都没选上就点下拉里推荐的第一个。
+   * 返回 { added: [实际选上的名字], missing: [搜不到的], auto: 是否墨川自己挑的, total: 标签栏现有几个 }
+   */
+  async function segmentfaultTags(raw, { fallback = false } = {}) {
+    const wanted = segmentfaultTagList(raw);
+    const result = { added: [], missing: [], auto: false, total: 0 };
+    const wrap = await waitFor(() => document.querySelector(".tag-wrap"), { timeout: 8000 }).catch(() => null);
+    if (!wrap) {
+      result.missing = wanted;
+      return result;
+    }
+    const current = () =>
+      [...wrap.querySelectorAll(".tag-input")].map((b) => (b.textContent || "").replace(/\s*×\s*$/, "").trim());
+    const has = (name) => current().some((c) => c.toLowerCase() === name.toLowerCase());
+    const menuOpen = () => {
+      const m = wrap.querySelector(".dropdown-menu.show");
+      return m && isVisible(m) ? m : null;
+    };
+    const openMenu = async () => {
+      if (menuOpen()) return menuOpen();
+      const toggle = wrap.querySelector("#tags-toggle");
+      if (!toggle || !isVisible(toggle)) return null; // 满 5 个时按钮会隐藏
+      toggle.click();
+      return waitFor(menuOpen, { timeout: 3000, interval: 150 }).catch(() => null);
+    };
+    const closeMenu = () => {
+      const toggle = wrap.querySelector("#tags-toggle");
+      if (menuOpen() && toggle) toggle.click();
+    };
+    const pickAndWait = async (el) => {
+      const before = current().length;
+      el.click();
+      return !!(await waitFor(() => current().length > before, { timeout: 3000, interval: 150 }).catch(() => null));
+    };
+
+    for (const name of wanted) {
+      if (has(name)) continue;
+      const menu = await openMenu();
+      const search = menu && menu.querySelector('input[type="search"]');
+      if (!search) {
+        result.missing.push(name);
+        continue;
+      }
+      setNativeValue(search, name);
+      // 思否搜索有 500ms 防抖，再加一次网络请求
+      const items = await waitFor(
+        () => {
+          const box = menu.querySelector("#tagSearchResult");
+          if (!box) return null;
+          const list = [...box.querySelectorAll(".search-item")];
+          if (list.some((el) => /找不到相关标签/.test(el.textContent || ""))) return "none";
+          return list.length ? list : null;
+        },
+        { timeout: 8000, interval: 250 }
+      ).catch(() => null);
+      const list = Array.isArray(items) ? items : [];
+      const exact = list.find((el) => (el.textContent || "").trim().toLowerCase() === name.toLowerCase());
+      const hit = exact || list[0];
+      if (hit && (await pickAndWait(hit))) result.added.push((hit.textContent || name).trim());
+      else result.missing.push(name);
+      if (menuOpen()) setNativeValue(search, "");
+    }
+
+    if (fallback && !current().length) {
+      const menu = await openMenu();
+      if (menu) {
+        const search = menu.querySelector('input[type="search"]');
+        if (search && search.value) setNativeValue(search, "");
+        const first = await waitFor(
+          () => {
+            const pane = menu.querySelector(".tab-pane.active") || menu;
+            return [...pane.querySelectorAll("a.badge-tag")].find(isVisible) || null;
+          },
+          { timeout: 4000, interval: 200 }
+        ).catch(() => null);
+        if (first && (await pickAndWait(first))) {
+          result.added.push((first.textContent || "").trim());
+          result.auto = true;
+        }
+      }
+    }
+    closeMenu();
+    result.total = current().length;
+    if (result.added.length) LOG("思否：已选标签", result.added.join("、"));
+    return result;
+  }
 
   /* ---------------- Reddit ---------------- */
 
@@ -1980,97 +2204,7 @@
 
     /* 思否：CodeMirror 5 */
     async segmentfault(payload, report = sendProgress) {
-      const titleEl =
-        document.querySelector("input[placeholder*='标题']") ||
-        [...document.querySelectorAll("textarea")].find(
-          (t) => !t.closest(".CodeMirror") && isVisible(t) && t.getBoundingClientRect().height < 60
-        );
-      if (titleEl) {
-        setNativeValue(titleEl, payload.title.slice(0, 100));
-        titleEl.blur();
-        report({ stage: "title" });
-      }
-      const cm = await waitFor(() => document.querySelector(".CodeMirror")?.CodeMirror, { timeout: 15000 });
-      if (!cm) return { ok: false, error: "思否编辑器没有加载出来" };
-
-      // 思否上传失败会自己弹一个 Bootstrap 模态框（「提示 / 操作失败，请检查网络后，重新尝试 / 确定」），
-      // 它盖在编辑页上，后面点保存会被挡住；每次重试前和收尾都把它关掉。
-      const sfAlertBox = () =>
-        [...document.querySelectorAll(".modal.show, .modal-dialog, [role=dialog]")]
-          .filter((m) => isVisible(m) && !/modal-backdrop/.test(m.className))
-          .find((m) => /操作失败|上传失败|请检查网络|重新尝试/.test(m.innerText || ""));
-      const closeSfAlert = () => {
-        const box = sfAlertBox();
-        if (!box) return false;
-        const btn = findClickable(["确定", "我知道了", "关闭"], { root: box });
-        if (btn) safeClick(btn, { allow: /^(确定|我知道了|关闭)$/, note: "思否上传提示" });
-        else dismissDialog(box);
-        return true;
-      };
-
-      // 思否图床对大图不友好：3.3MB 单张会等到它自己弹「操作失败，请检查网络后，重新尝试」。
-      // 贴之前先压到长边 1600 / ≤1MB（1MB 以内的图实测几秒就过），
-      // 之后即使还慢，也有 90 秒 + 两次重贴兜着；三次都失败也不整篇报错，
-      // 正文先写进去，最后如实说哪几张没传上。
-      const prepared = [];
-      for (const image of payload.images) {
-        const shrunk = await shrinkForSegmentfault(image.dataUrl, image.filename);
-        prepared.push(shrunk ? { ...image, dataUrl: shrunk.dataUrl, filename: shrunk.filename } : image);
-      }
-      const { urls, failed } = await uploadImagesViaMarkdown({
-        images: prepared,
-        getValue: () => cm.getValue(),
-        setValue: (v) => cm.setValue(v),
-        pasteTarget: () => document.querySelector(".CodeMirror textarea"),
-        extract: (v) => {
-          const m = v.match(/!\[[^\]]*\]\((\/img\/[^)\s]+|https?:[^)\s]+)\)/);
-          return m ? m[1] : null;
-        },
-        timeout: 90000,
-        retries: 2,
-        tolerate: true,
-        errorSignal: () => !!sfAlertBox(),
-        beforeRetry: async () => {
-          closeSfAlert();
-          // 等一会儿再贴：连着贴第二张时思否偶尔还会报同样的错，隔 1.5 秒就稳
-          await sleep(1500);
-        },
-        onProgress: (current, total) => report({ stage: "image", current, total })
-      });
-
-      report({ stage: "writing" });
-      // 没传上去的图整行去掉：不然正文里会留下 `![x](inkstream-img:xxx)` 这种墨川内部语法
-      const want = markdownWithUrls(payload.markdown, urls, payload.images, { dropMissing: true });
-      // 思否的图片回调比「粘贴完成」晚：它回填时如果发现原来的「上传中...」占位没了，
-      // 会把这行图片塞到编辑器开头。等一会儿再写正文，写完还要核对一次。
-      const imgLines = (s) => (String(s).match(/!\[[^\]]*\]\(\/img\//g) || []).length;
-      const expect = imgLines(want);
-      await sleep(1500);
-      let written = false;
-      for (let i = 0; i < 3 && !written; i++) {
-        cm.setValue(want);
-        await sleep(i === 0 ? 1200 : 900);
-        const got = cm.getValue() || "";
-        if (imgLines(got) <= expect && !/上传中/.test(got)) written = true;
-        else LOG("思否回填把正文改乱了，重写一次", i + 1);
-      }
-      closeSfAlert();
-      cm.focus();
-      const uploaded = payload.images.length - failed.length;
-      const missingNames = failed.slice(0, 3).map((f) => f.image.filename).join("、");
-      return await finishWithAutoPublish("segmentfault", {
-        ok: true,
-        message: `已填入思否草稿：${uploaded} 张图片已上传；思否会自动存草稿`,
-        detail: {
-          images: uploaded,
-          saved: true,
-          ...(failed.length
-            ? {
-                warning: `${failed.length} 张图片没传上去（${missingNames}${failed.length > 3 ? " 等" : ""}），正文里已跳过这些图；可在思否编辑器里手动补上`
-              }
-            : {})
-        }
-      }, payload, report);
+      return segmentfaultFill(payload, report);
     },
 
     /* CSDN：cledit markdown 编辑器 */

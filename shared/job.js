@@ -27,6 +27,8 @@ export function labelFor(info) {
       return "粘贴正文";
     case "writing":
       return "写入正文";
+    case "tags":
+      return "添加标签";
     case "save":
       return "保存草稿";
     case "publish":
@@ -57,6 +59,8 @@ export function fractionFor(info) {
       return 0.78 + 0.12 * ratio;
     case "writing":
       return 0.9;
+    case "tags":
+      return 0.93;
     case "save":
       return 0.96;
     case "publish":

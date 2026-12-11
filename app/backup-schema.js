@@ -178,6 +178,13 @@ export const LS_RULES = {
       const m = String(raw || "").match(/\/r\/([A-Za-z0-9_]{2,21})|^r\/([A-Za-z0-9_]{2,21})$|^([A-Za-z0-9_]{2,21})$/i);
       return m ? m[1] || m[2] || m[3] : null;
     }
+  },
+  "inkstream:segmentfault-tags": {
+    label: "思否标签",
+    validate: (raw) => {
+      const s = String(raw || "").trim();
+      return s && s.length <= 200 ? s : null;
+    }
   }
 };
 
