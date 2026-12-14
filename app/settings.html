@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="settings-inline.css" />
     <link rel="stylesheet" href="settings-agent.css" />
     <link rel="stylesheet" href="settings-platform.css" />
+    <link rel="stylesheet" href="settings-wrap.css" />
     <link rel="stylesheet" href="settings-data.css" />
     <link rel="stylesheet" href="editor-syntax.css" />
     <link rel="stylesheet" href="a11y.css" />
@@ -47,6 +48,10 @@
         <button class="settings-nav-item" data-pane="publish">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 3.5 3.8 10.4l6.6 2.9 2.9 6.6 7.2-16.4Z"/><path d="M10.4 13.3 20.5 3.5"/></svg>
           <span>自动发布</span>
+        </button>
+        <button class="settings-nav-item" data-pane="wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h14"/><path d="M8 9h8"/><path d="M8 12h8"/><path d="M8 15h8"/><path d="M5 19.5h14"/></svg>
+          <span>开头结尾</span>
         </button>
         <button class="settings-nav-item" data-pane="ai">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 14 8.9l5.7 2-5.7 2L12 18.6 10 12.9 4.3 10.9l5.7-2Z"/><path d="M18.6 3.2v2.8M17.2 4.6h2.8"/></svg>
@@ -264,6 +269,23 @@
             </div>
 
             <ul id="auto-publish-list" class="inline-plat-list"></ul>
+          </div>
+        </section>
+
+        <section id="wrap" class="settings-pane hidden" data-pane="wrap">
+          <div class="card settings-card">
+            <div class="settings-head">
+              <div class="settings-head-text">
+                <h1 class="settings-h1">开头结尾</h1>
+              </div>
+              <span id="wrap-saved" class="wrap-saved" aria-live="polite" hidden></span>
+            </div>
+            <p class="settings-desc">给长文、图文、视频分别设一段固定的开头和结尾，推送时自动接在正文前后，比如自我介绍、关注引导、版权声明。默认全空，留空就什么都不加；编辑器里的原稿不会被改动。每个平台可以用默认的，也可以单独设置。</p>
+
+            <div id="wrap-tabs" class="seg wrap-tabs" role="tablist" aria-label="模块"></div>
+            <div id="wrap-panel" class="wrap-panel"></div>
+
+            <p class="settings-note">开头结尾也算进各平台的字数。正文本来就接近上限时，平台可能会把结尾截掉，推送前留意一下推送面板里的提示。</p>
           </div>
         </section>
 

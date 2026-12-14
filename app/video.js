@@ -18,6 +18,7 @@ import { paintSaveState } from "./save-state.js";
 import { renderSourceBar } from "./source-bar.js";
 import { pushSummaryText, LOGIN_EVENT } from "./push-login.js";
 import { openAppPage } from "./nav.js";
+import { BODY_WRAP_KEY, loadBodyWrap, wrapTextVariants, wrapFor, wrapNote } from "../shared/body-wrap.js";
 import {
   VIDEO_PLATFORMS,
   VIDEO_MAX_BYTES,
@@ -123,6 +124,7 @@ async function init() {
 
   restoreSelection();
   renderPlatformList();
+  watchBodyWrap();
   bindEvents();
   pushPanel();
   await loadDraft();
@@ -452,6 +454,26 @@ function persistSelection() {
   }
 }
 
+/* 设置 →「开头结尾」：推送列表里提示哪些平台会加上；设置页改了跟着刷新 */
+let wrapCfg = null;
+function watchBodyWrap() {
+  const refresh = () =>
+    loadBodyWrap()
+      .then((cfg) => {
+        wrapCfg = cfg;
+        if (els.platformList) renderPlatformList();
+      })
+      .catch(() => {});
+  refresh();
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes[BODY_WRAP_KEY]) refresh();
+    });
+  } catch (e) {
+    /* 非扩展环境忽略 */
+  }
+}
+
 function renderPlatformList() {
   els.platformList.innerHTML = "";
   VIDEO_PLATFORMS.forEach((p) => {
@@ -486,6 +508,13 @@ function renderPlatformList() {
     desc.className = "platform-desc";
     desc.textContent = p.desc;
     info.append(name, desc);
+    const note = wrapNote(wrapFor(wrapCfg, "video", p.id));
+    if (note) {
+      const line = document.createElement("div");
+      line.className = "platform-desc platform-wrap-note";
+      line.textContent = note;
+      info.appendChild(line);
+    }
 
     const status = document.createElement("div");
     status.className = "platform-status";
@@ -564,8 +593,8 @@ function randomToken() {
   return [...a].map((n) => n.toString(36)).join("");
 }
 
-function buildPayload() {
-  return {
+async function buildPayload(ids) {
+  const payload = {
     kind: "video",
     title: state.title.trim(),
     body: state.body.trim(),
@@ -576,6 +605,10 @@ function buildPayload() {
       size: state.file.size
     }
   };
+  // 设置 →「开头结尾」：按平台把开头、结尾接到简介前后
+  const variants = wrapTextVariants(null, { cfg: await loadBodyWrap(), moduleKey: "video", selected: ids, body: payload.body });
+  if (variants) payload.variants = variants;
+  return payload;
 }
 
 async function runPush(opts = {}) {
@@ -619,7 +652,7 @@ async function runPush(opts = {}) {
   try {
     const res = await startPushJob(
       chosen.map((p) => p.id),
-      buildPayload(),
+      await buildPayload(chosen.map((p) => p.id)),
       { doc: { ...pushPanel().docMeta(), kind: "video" }, retryOf: opts.retryOf || null }
     );
     if (!res || !res.ok) {

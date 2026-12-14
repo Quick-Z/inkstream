@@ -16,6 +16,7 @@ import { themeStyles } from "./themes.js";
 import { titleLimit, titleLimitSource, titleLength, NO_TITLE_FIELD } from "../shared/title-limits.js";
 import { MARKDOWN_PLATFORM_IDS } from "../shared/md-syntax.js";
 import { AUTO_PUBLISH_KEY, loadAutoPublishMap, autoPublishOn } from "../shared/auto-publish.js";
+import { BODY_WRAP_KEY, loadBodyWrap, wrapFor, wrapNote } from "../shared/body-wrap.js";
 import { decorateLoginLine } from "./push-login.js";
 import { openModal } from "./push-dialog.js";
 import { toast } from "./delete-undo.js";
@@ -324,6 +325,7 @@ function el(tag, cls, text) {
  * @param {{buildSegments:Function, previewHtml:Function, inspectLinks:Function}} [ctx.pipeline]  长文页传 pipeline.js 的导出
  * @param {Object<string, ()=>{text:string, links?:number}>} [ctx.scan]  需要导流自查的平台
  * @param {(extra:HTMLElement, id:string)=>void} [ctx.decorate]  每次 sync 时给勾选平台的 .po-extra 补自己的行
+ * @param {"article"|"photo"} [ctx.wrapModule]  设置 →「开头结尾」里对应的模块，勾选的平台会加上时提示一句
  */
 export function createPushOptions(ctx) {
   const names = ctx.names || {};
@@ -346,6 +348,25 @@ export function createPushOptions(ctx) {
     });
   } catch (e) {
     /* 非扩展环境忽略 */
+  }
+  // 开头结尾：同样异步读，设置页改了跟着刷新
+  let wrapCfg = null;
+  const refreshWrap = () =>
+    loadBodyWrap()
+      .then((cfg) => {
+        wrapCfg = cfg;
+        sync();
+      })
+      .catch(() => {});
+  if (ctx.wrapModule) {
+    refreshWrap();
+    try {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && changes[BODY_WRAP_KEY]) refreshWrap();
+      });
+    } catch (e) {
+      /* 非扩展环境忽略 */
+    }
   }
   // 长文页：公众号 / 头条号的导流自查默认扫正文（外链按可点击链接计数，不含各自站内链接）
   const scan = { ...(ctx.scan || {}) };
@@ -391,6 +412,7 @@ export function createPushOptions(ctx) {
       updateTitleLine(extra, id);
       updateLinkNotice(extra, id);
       updateAutoPublishLine(extra, id);
+      updateWrapLine(extra, id);
       // U4：没登录的平台在勾选时就提示，并给「去登录」（app/push-login.js）
       decorateLoginLine(extra, id);
       if (isArticle) updateSyntaxNote(extra, id, syntaxUsed);
@@ -570,6 +592,21 @@ export function createPushOptions(ctx) {
     row.hidden = count === 0;
     const note = row.querySelector(".po-link-note");
     if (note) note.textContent = `外链 ${count} 个，推送时会在链接后加 [n] 并整理到文末参考链接`;
+  }
+
+  /** 设置里给这个平台配了开头 / 结尾：灰字提示一句，免得推出去才发现多了一段 */
+  function updateWrapLine(extra, id) {
+    let line = extra.querySelector(".po-wrap-note");
+    const note = ctx.wrapModule && wrapCfg ? wrapNote(wrapFor(wrapCfg, ctx.wrapModule, id)) : "";
+    if (!note) {
+      if (line) line.remove();
+      return;
+    }
+    if (!line) {
+      line = el("div", "po-link-note po-wrap-note");
+      extra.insertBefore(line, extra.querySelector(".po-drain"));
+    }
+    line.textContent = note;
   }
 
   /** 这个平台开了自动发布：面板里提前说清楚，别让用户以为是普通草稿 */

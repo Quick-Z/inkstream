@@ -5,7 +5,8 @@ import { initSlashPreview } from "./slash-preview.js";
 import { initFold, resetFolds, toggleAllFolds } from "./fold.js";
 import { isJobFresh } from "../shared/job.js";
 import { startPushJob } from "../shared/push-client.js";
-import { createPushOptions, buildPushVariants } from "./push-options.js";
+import { createPushOptions, buildPushVariants, slimSegments } from "./push-options.js";
+import { loadBodyWrap, groupWrapped, wrapText } from "../shared/body-wrap.js";
 import { getJuejinThemeId, withJuejinTheme } from "../shared/juejin-themes.js";
 import * as pipelineApi from "./pipeline.js";
 import { shrinkImagesForPush, checkPayloadSize } from "./push-images.js";
@@ -2270,6 +2271,7 @@ function pushOptionsUi() {
       listEl: els.platformList,
       isSelected: (id) => !!state.selection[id],
       getTitle: () => titleOr(state.title, "article"), // UI-46
+      wrapModule: "article",
       getDocId: () => state.currentId,
       names: Object.fromEntries(PLATFORMS.map((p) => [p.id, p.name])),
       pipeline: pipelineApi,
@@ -2366,11 +2368,34 @@ async function buildPayload(ids = null) {
     docId: state.currentId,
     article: { markdown, images: pushImages, theme: state.theme, buildSegments }
   });
+  // 设置 →「开头结尾」：按平台把开头、结尾接到原稿前后，再按组重新排版（同样文案的平台只排一次）
+  const wrapCfg = await loadBodyWrap();
+  for (const group of groupWrapped(wrapCfg, "article", selectedIds)) {
+    const wrappedMd = wrapText(markdown, group.wrap);
+    const wb = buildSegments(wrappedMd, pushImages, state.theme);
+    const base = {
+      segments: slimSegments(wb.segments),
+      markdown: pipelineApi.portableMarkdown(wb.resolvedMarkdown)
+    };
+    // 公众号外链改写、头条降级这些变体也要按包好的正文重新出
+    const gv =
+      buildPushVariants({
+        selected: group.ids,
+        title: payload.title,
+        docId: state.currentId,
+        article: { markdown: wrappedMd, images: pushImages, theme: state.theme, buildSegments }
+      }) || {};
+    variants = variants || {};
+    for (const id of group.ids) {
+      variants[id] = { ...(variants[id] || {}), ...base, ...(gv[id] || {}) };
+    }
+  }
   // 设置里给掘金选了主题：只改推送变体，原稿里不写这段文件头
   const juejinTheme = getJuejinThemeId();
   if (juejinTheme && selectedIds.includes("juejin")) {
     variants = variants || {};
-    variants.juejin = { ...(variants.juejin || {}), markdown: withJuejinTheme(payload.markdown, juejinTheme) };
+    const jm = (variants.juejin && variants.juejin.markdown) || payload.markdown;
+    variants.juejin = { ...(variants.juejin || {}), markdown: withJuejinTheme(jm, juejinTheme) };
   }
   if (variants) payload.variants = variants;
   return payload;

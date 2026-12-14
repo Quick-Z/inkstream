@@ -11,6 +11,7 @@
 import { isJobFresh } from "../shared/job.js";
 import { startPushJob } from "../shared/push-client.js";
 import { createPushOptions, buildPushVariants } from "./push-options.js";
+import { loadBodyWrap, wrapTextVariants } from "../shared/body-wrap.js";
 import { loadDoc, saveDoc, deleteDoc } from "./store.js";
 import { wipedSince } from "../shared/wipe.js";
 import { saveErrorText, isQuotaError } from "../shared/idb-error.js";
@@ -1745,6 +1746,7 @@ function pushOptionsUi() {
       listEl: els.platformList,
       isSelected: (id) => !!state.selection[id],
       getTitle: () => state.title.trim() || "未命名图文",
+      wrapModule: "photo",
       getDocId: () => state.currentId,
       names: Object.fromEntries(PLATFORMS.map((p) => [p.id, p.name])),
       scan: {
@@ -1800,7 +1802,7 @@ function pushPanel() {
   return pushPanelCtl;
 }
 
-function buildPayload(ids = null) {
+async function buildPayload(ids = null) {
   const images = state.images.map((img) => ({
     id: img.id,
     filename: img.filename,
@@ -1827,7 +1829,14 @@ function buildPayload(ids = null) {
     title: payload.title,
     body: state.body
   });
-  if (merged) payload.variants = merged;
+  // 设置 →「开头结尾」：按平台把开头、结尾接到正文前后（X 的短文案也会包上）
+  const wrapped = wrapTextVariants(merged, {
+    cfg: await loadBodyWrap(),
+    moduleKey: "photo",
+    selected,
+    body: payload.body
+  });
+  if (wrapped) payload.variants = wrapped;
   return payload;
 }
 
@@ -1861,7 +1870,7 @@ async function runPush(opts = {}) {
   if (!allowed || !allowed.length) return;
   chosen = chosen.filter((p) => allowed.includes(p.id));
 
-  const payload = buildPayload(chosen.map((p) => p.id));
+  const payload = await buildPayload(chosen.map((p) => p.id));
   els.btnStartPush.disabled = true;
   els.btnStartPush.textContent = "启动中…";
   // 等后台回执期间 ⌘Enter 再按也不重复起任务

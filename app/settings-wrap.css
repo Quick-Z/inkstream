@@ -1,0 +1,93 @@
+/*
+ * 墨川 — 设置页「开头结尾」
+ * 颜色全部走 app.css 的变量，深色模式不用额外覆盖。
+ */
+
+.wrap-saved {
+  font-size: 11.5px;
+  color: var(--meta);
+}
+
+.wrap-tabs {
+  margin-bottom: 18px;
+}
+
+.wrap-block + .wrap-block {
+  margin-top: 26px;
+}
+
+.wrap-sub {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.wrap-tip {
+  margin: 0 0 12px;
+  font-size: 11.8px;
+  line-height: 1.7;
+  color: var(--meta);
+}
+
+.wrap-field {
+  display: block;
+}
+
+.wrap-field + .wrap-field {
+  margin-top: 10px;
+}
+
+.wrap-field-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+}
+
+.wrap-textarea {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+/* 平台行：上面一排图标 / 名字 / 切换，单独设置时下面展开两个框 */
+.wrap-plat {
+  display: block;
+}
+
+.wrap-plat-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.wrap-plat-body {
+  margin: 12px 0 0 46px;
+}
+
+.wrap-plat-body[hidden] {
+  display: none;
+}
+
+.wrap-plat.is-own .inline-plat-desc {
+  color: var(--accent);
+}
+
+.wrap-mode {
+  flex: 0 0 auto;
+}
+
+.wrap-plat-icon.is-text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--wrap-tone-bg, var(--tint-2));
+  color: var(--wrap-tone-ink, var(--sub));
+  font-size: 11px;
+  font-weight: 700;
+}

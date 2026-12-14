@@ -121,3 +121,8 @@
     min-height: 220px;
   }
 }
+
+/* 设置里配了开头 / 结尾的平台：推送列表里提示一句 */
+.platform-wrap-note {
+  color: var(--accent, var(--meta));
+}

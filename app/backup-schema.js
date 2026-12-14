@@ -16,6 +16,7 @@
 import { makeDraftTheme, DEFAULT_THEMES } from "./themes.js";
 import { JUEJIN_THEME_IDS } from "../shared/juejin-themes.js";
 import { AUTO_PUBLISH_KEY, AUTO_PUBLISH_PLATFORMS } from "../shared/auto-publish.js";
+import { BODY_WRAP_KEY, normalizeBodyWrap, bodyWrapIsEmpty } from "../shared/body-wrap.js";
 import { TITLE_OVERRIDE_PREFIX, TEXT_OVERRIDE_PREFIX } from "./local-residue.js";
 
 export { TITLE_OVERRIDE_PREFIX, TEXT_OVERRIDE_PREFIX };
@@ -248,6 +249,14 @@ export const CS_RULES = {
         if (typeof value[id] === "boolean") out[id] = value[id];
       }
       return Object.keys(out).length ? out : null;
+    }
+  },
+  [BODY_WRAP_KEY]: {
+    label: "正文开头结尾",
+    validate(value) {
+      if (!isPlainObject(value)) return null;
+      const out = normalizeBodyWrap(value);
+      return bodyWrapIsEmpty(out) ? null : out;
     }
   }
 };
