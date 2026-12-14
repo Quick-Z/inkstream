@@ -45,6 +45,8 @@ export const STORE_FORBIDDEN = [
   "chrome.offscreen",
   "runInlineDownload",
   "async function downloadZip",
+  "data-vdown",
+  "素材库里单独下载",
   // 不提「无水印」
   "水印"
 ];

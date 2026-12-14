@@ -107,7 +107,8 @@ function renderVideoHint(est) {
   let text = "";
   let level = "";
   if (est && est.videos && total > ZIP_LIMIT) {
-    text = `带上视频后约 ${formatBytes(total)}，超过单个备份 ${formatBytes(ZIP_LIMIT)} 的上限，勾上会导不出来。视频可以在素材库里单独下载。`;
+    text = `带上视频后约 ${formatBytes(total)}，超过单个备份 ${formatBytes(ZIP_LIMIT)} 的上限，勾上会导不出来。`;
+    /* @dev-only */ text += "视频可以在素材库里单独下载。"; /* @end-dev-only */
     level = "over";
   } else if (est && est.videos && est.videoBytes > VIDEO_WARN_BYTES) {
     text = `视频约 ${formatBytes(est.videoBytes)}，带上后备份会很大，导出要多等一会儿，也更占网盘空间。`;

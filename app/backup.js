@@ -373,10 +373,13 @@ async function readChromeStorage() {
 
 function tooBigError(bytes, includeVideos) {
   const gb = (ZIP_LIMIT / 1024 / 1024 / 1024).toFixed(1);
+  // 开发者版才能在素材库里把视频单独存到本地，商店版不提这一句
+  let VIDEO_DOWN_HINT = "";
+  /* @dev-only */ VIDEO_DOWN_HINT = "；视频可以在素材库里单独下载"; /* @end-dev-only */
   const size = `${(bytes / 1024 / 1024 / 1024).toFixed(2)}GB`;
   return new Error(
     includeVideos
-      ? `数据约 ${size}，超过单个备份 ${gb}GB 的上限。先不勾「包含视频」再导出；视频可以在素材库里单独下载`
+      ? `数据约 ${size}，超过单个备份 ${gb}GB 的上限。先不勾「包含视频」再导出` + VIDEO_DOWN_HINT
       : `数据约 ${size}，超过单个备份 ${gb}GB 的上限。先清理一些素材再试`
   );
 }

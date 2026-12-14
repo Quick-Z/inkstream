@@ -262,7 +262,7 @@
         <section id="publish" class="settings-pane hidden" data-pane="publish">
           <div class="card settings-card">
             <h1 class="settings-h1">自动发布</h1>
-            <p class="settings-desc">默认全部关闭。打开某个平台后，推送时会在标题、正文和图片都填好后，自动点这个平台的发布按钮，内容会直接公开可见；没打开的平台仍然只存草稿。公众号、公众号贴图发布要扫码，无法用页面脚本完成，不在这里列出。</p>
+            <p class="settings-desc">默认全部关闭。打开某个平台后，推送时会在标题、正文和图片都填好后，自动点这个平台的发布按钮，内容会直接公开可见；没打开的平台仍然只存草稿。公众号、公众号贴图发布要扫码，无法用页面脚本完成，不在这里列出。视频发布不受这里的开关影响，始终只到草稿。</p>
 
             <div class="auto-publish-warn">
               发布是不可撤销的公开操作。平台如果要求补充分类、标签、封面或声明，墨川会停在发布弹窗里，不会强行点击；结果页会提示你手动完成。自动发布也不会绕过平台审核。
@@ -446,7 +446,7 @@
         <section id="backup" class="settings-pane hidden" data-pane="backup">
           <div class="card settings-card">
             <h1 class="settings-h1">备份与恢复</h1>
-            <p class="settings-desc">长文、图文、素材库和设置都只存在这台电脑的这个浏览器里。换电脑、换浏览器、重装扩展或换文件夹之前，先在这里导出一个备份 zip；到了新的墨川里，再从这里选这个 zip 导回来。</p>
+            <p class="settings-desc">长文、图文、素材库和设置都只存在这台电脑的这个浏览器里。换电脑、换浏览器、重装扩展<!-- @dev-only -->或换文件夹<!-- @end-dev-only -->之前，先在这里导出一个备份 zip；到了新的墨川里，再从这里选这个 zip 导回来。</p>
 
             <div id="backup-total" class="cleanup-total">统计中…</div>
 
@@ -562,7 +562,7 @@
                 </li>
                 <li>
                   <b>分发</b>
-                  <span>写完整篇推到公众号、掘金、知乎、CSDN、小红书、Reddit 等 14 个平台的草稿箱。图片走平台自己的上传器，落在平台图床上，发布之后不会出现外链裂图。</span>
+                  <span>长文、图文和视频写好后，推到公众号、掘金、知乎、CSDN、小红书、抖音、TikTok、YouTube、Reddit 等 17 个平台的草稿箱。图片和视频走平台自己的上传器，落在平台自己的存储里，发布之后不会出现外链裂图。</span>
                 </li>
                 <li>
                   <b>只到草稿</b>
@@ -575,10 +575,22 @@
                 <ul class="plat-row" aria-label="支持采集的平台">
                   <li><span class="plat-slot" data-plat-icon="wechat"></span>公众号</li>
                   <li><span class="plat-slot" data-plat-icon="xhs"></span>小红书</li>
+                  <li><span class="plat-slot" data-plat-icon="douyin"></span>抖音</li>
+                  <li><span class="plat-slot" data-plat-icon="kuaishou"></span>快手</li>
+                  <li><span class="plat-slot" data-plat-icon="weibo"></span>微博</li>
+                  <li><span class="plat-slot" data-plat-icon="zhihu"></span>知乎</li>
+                  <li><span class="plat-slot" data-plat-icon="bilibili"></span>B 站</li>
+                  <li><span class="plat-slot" data-plat-icon="toutiao"></span>今日头条</li>
+                  <li><span class="plat-slot" data-plat-icon="douban"></span>豆瓣</li>
                   <li><span class="plat-slot" data-plat-icon="instagram"></span>Instagram</li>
                   <li><span class="plat-slot" data-plat-icon="x"></span>X（Twitter）</li>
                   <li><span class="plat-slot" data-plat-icon="facebook"></span>Facebook</li>
                   <li><span class="plat-slot" data-plat-icon="reddit"></span>Reddit</li>
+                  <li><span class="plat-slot" data-plat-icon="tiktok"></span>TikTok</li>
+                  <li><span class="plat-slot" data-plat-icon="threads"></span>Threads</li>
+                  <li><span class="plat-slot" data-plat-icon="pinterest"></span>Pinterest</li>
+                  <!-- @dev-only --><li><span class="plat-slot" data-plat-icon="youtube"></span>YouTube</li><!-- @end-dev-only -->
+                  <li><span class="plat-slot" data-plat-icon="bluesky"></span>Bluesky</li>
                 </ul>
               </div>
 
@@ -643,6 +655,7 @@
                 <li>文稿、图片、素材库、主题和设置只存在这个浏览器里（IndexedDB、localStorage、chrome.storage）。墨川没有服务器，不收集任何使用数据，也没有统计和遥测。</li>
                 <li>「提升写作」「续写」「AI 起标题」「AI 拟短标题」「翻译」都是可选功能：只有你主动点它们时，相应的内容才会发出去——提升写作 / 续写发选中的文字或光标前后的上下文，起标题发正文节选（最多约 1800 字）和优化时的原标题，拟短标题只发原标题、不发正文；翻译发的是你要翻的标题和正文段落，默认走 Google 翻译的免费接口，也可以换成「AI 配置」里的服务商。API Key 只存在本机，不写进备份；发出去的内容不带账号或其它文稿。</li>
                 <li>检测登录时会读取各平台的登录 Cookie；已登录的平台，会带着你的登录态请求平台自己的接口或页面，读出账号昵称显示在「平台账号」里（个别平台会在后台临时开一个标签页，读到就关）。昵称只存在本机；Cookie 不保存、不上传，也不碰账号密码。</li>
+                <li>「Agent 连接」默认关闭；打开后墨川只和这台电脑上的「墨川连接器」通信，Agent 只能让墨川采集帖子，读不到你的文稿。</li>
                 <li>推送和采集时，墨川只和你选中的平台打交道，用的是浏览器里已有的登录态。</li>
 <!-- @dev-only -->                <li>「检查更新」会向 GitHub 的公开接口读一次版本号（只读，不带你写的东西，也不带账号信息），结果缓存 6 小时；除此之外，只有你使用「提升写作」「续写」「AI 起标题」「AI 拟短标题」时会请求你配置的 AI 接口，使用「翻译」时会请求所选翻译服务的接口（默认 <code>translate.googleapis.com</code>，第一次用会申请这个域名的访问权限）。</li><!-- @end-dev-only -->
               </ul>
@@ -653,7 +666,8 @@
               <ul class="about-list">
                 <li>默认只点保存类按钮（保存、存草稿、暂存离开这一类），按钮文字里带发布、发表、群发等字样的一律不点；只有你在「自动发布」里单独打开的平台才会继续点发布。</li>
                 <li>例外：什么值得买要先点「发布新文章」入口，才能打开空白编辑器——这一下只是打开编辑器，不会发布任何东西。</li>
-                <li>小红书由平台自动存草稿，墨川不点保存；Instagram 网页版没有草稿箱，内容填好后停在分享前，发不发由你决定。</li>
+                <li>小红书图文由平台自动存草稿，墨川不点保存；小红书长文点「暂存离开」。Instagram 网页版没有草稿箱，内容填好后停在分享前，发不发由你决定。</li>
+                <li>视频：小红书点「暂存离开」；抖音、TikTok 有存草稿按钮就点，没有就停在发布前；公众号视频点「保存」；YouTube 由平台自己存成不公开的草稿；Instagram 停在分享前。视频不参与自动发布。</li>
                 <li>Reddit 会点「保存草稿」和确认框里的「是，保存」；Reddit 的草稿本身不保存图片，所以推 Reddit 时图片不会上传，发布前在草稿里自己补。</li>
                 <li>自动发布默认全关；打开后内容会直接公开可见，公众号、公众号贴图要扫码，不在自动发布列表里。</li>
                 <li>每次推送结束，结果里会列出在每个平台实际点过的按钮，可以逐条核对。</li>

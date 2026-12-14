@@ -739,5 +739,8 @@ syncNavFade();
 
 // 「关于」页里那排平台图标
 document.querySelectorAll("[data-plat-icon]").forEach((el) => {
-  el.innerHTML = platformIcon(el.dataset.platIcon, 18);
+  const icon = platformIcon(el.dataset.platIcon, 18);
+  // 没有官方图标的平台（抖音、快手等）只写名字，不留空位
+  if (icon) el.innerHTML = icon;
+  else el.remove();
 });

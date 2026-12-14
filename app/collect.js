@@ -479,12 +479,14 @@ async function openDetail(id, { scroll = true } = {}) {
     el.src = url;
   });
 
+  /* @dev-only */
   els.detail.querySelectorAll("[data-vdown]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const asset = videos.find((v) => v.id === btn.dataset.vdown);
       if (asset) downloadBlob(asset.blob, videoFileName(asset, 1));
     });
   });
+  /* @end-dev-only */
 
   if (scroll && els.detail) {
     const scroller = els.detail.querySelector(".detail-scroll");
@@ -649,11 +651,16 @@ function videoBar(video, label) {
   const bits = [];
   if (video.size) bits.push(`${(video.size / 1048576).toFixed(1)} MB`);
   if (!video.blob) bits.push("只存了地址");
+  // 单个视频的「下载」只在开发者版里有
+  let vdown = "";
+  /* @dev-only */
+  if (video.blob) vdown = `<button class="btn" type="button" data-vdown="${escapeAttr(video.id)}">${ICON.download}下载</button>`;
+  /* @end-dev-only */
   return `<div class="video-bar">
     <span class="video-name">${escapeHtml(label)}</span>
     ${bits.length ? `<span class="video-meta">${escapeHtml(bits.join(" · "))}</span>` : ""}
     <span class="spacer"></span>
-    ${video.blob ? `<button class="btn" type="button" data-vdown="${escapeAttr(video.id)}">${ICON.download}下载</button>` : ""}
+    ${vdown}
   </div>`;
 }
 

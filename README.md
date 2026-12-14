@@ -10,7 +10,7 @@
 
 ## 采集
 
-公众号、小红书、Instagram、X、Facebook、Reddit。正文转 Markdown，图片和视频存的是原图原视频。
+公众号、小红书、抖音、快手、微博、知乎、B 站、今日头条、豆瓣，以及 Instagram、X、Facebook、Reddit、TikTok、Threads、Pinterest、YouTube、Bluesky 的单条内容。正文转 Markdown，图片和视频存的是原图原视频（YouTube 存 1080p 以内、80MB 以内的视频）。
 
 在帖子页点工具栏图标，就是这么一个窗口。不在帖子页也没关系，把链接或整段分享文案粘进来：
 
@@ -50,7 +50,9 @@ Key 只存在本机，导出备份时不会带上。只有你主动用 AI 时才
 
 ## 分发
 
-写完整篇推到公众号、掘金、知乎、CSDN、小红书、Reddit 等 14 个平台的草稿箱。
+长文、图文和视频写好后，推到公众号、掘金、知乎、CSDN、小红书、抖音、TikTok、YouTube、Reddit 等 17 个平台的草稿箱。
+视频页选一个视频（或在素材库里点「发视频」），可以推到小红书、公众号视频、抖音、TikTok、Instagram Reels 和 YouTube；视频发布还在实测中，各平台状态见 [STATUS.md](STATUS.md)。
+设置 →「开头结尾」里可以给长文、图文、视频分别设固定的开头和结尾，推送时自动带上，也能按平台单独设置。
 图片走平台自己的上传器，落在平台图床上，发布之后不会出现外链裂图（Reddit 除外：它的草稿不保存图片，见下）。
 标题超过平台上限（头条号 30 字、小红书 20 字、公众号 64 字、Reddit 300 字）时，推送前会先拦一道：
 列出超出的平台和字数，可以让 AI 拟一个够短的标题存成这些平台的短标题（只发原标题，不发正文），
@@ -79,6 +81,8 @@ Reddit 要在推送面板里先填目标社区（subreddit，例如 `test`），
 ## 安装
 
 Chrome / Edge / Brave / Arc，需要 116 以上内核。不用构建，不用装依赖。
+
+**两个版本**：这里（GitHub Releases / 网盘）发的是**开发者版**，功能最全，要用开发者模式安装。Chrome 应用商店上架的是**商店版**：按商店政策去掉了 YouTube 视频下载、把帖子「下载到本地」和检查更新，由 Chrome 自动更新。两个版本是两个独立的扩展，数据不互通，换版本前先在「设置 → 备份与恢复」导出。
 
 **下载装**：去 [Releases](https://github.com/Quick-Z/inkstream/releases) 下最新的 `inkstream-x.y.z.zip`；GitHub 连不上时用百度网盘（[pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA](https://pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA?pwd=lhsj)，提取码 `lhsj`），放的是同一份 zip。解压到一个不会被删的目录（解压后删了扩展就没了），然后：
 
