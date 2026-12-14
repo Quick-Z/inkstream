@@ -1,7 +1,7 @@
 /**
  * 墨川 — 隐藏的下载组件（offscreen document）
  *
- * MV3 的 service worker 里没有 URL.createObjectURL。页面按钮把 zip 打好后，
+ * MV3 的 service worker 里没有 URL.createObjectURL。页面采集按钮把 zip 打好后，
  * 通过 BroadcastChannel 把 Blob 结构化克隆到这里，由这个页面生成 blob: 地址，
  * 再交回后台用 chrome.downloads 下载。这样文件名能正常用帖子标题。
  *

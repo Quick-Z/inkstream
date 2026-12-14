@@ -1,5 +1,5 @@
 /**
- * 墨川 — 设置页「页面按钮」
+ * 墨川 — 设置页「页面采集按钮」
  *
  * 控制哪些平台的页面里直接出现「转存 / 下载」。目前只开放 Instagram，
  * 其余平台先列出来标明「即将支持」，开关结构不用再改。
@@ -124,7 +124,7 @@ export async function mountInlineButtons() {
     if (!toggleAllBtn) return;
     const on = allOn();
     toggleAllBtn.textContent = on ? "全部关闭" : "全部开启";
-    toggleAllBtn.title = on ? "关闭所有平台的页面按钮" : "打开所有平台的页面按钮";
+    toggleAllBtn.title = on ? "关闭所有平台的页面采集按钮" : "打开所有平台的页面采集按钮";
   };
 
   const saveAll = async (on) => {
@@ -143,10 +143,10 @@ export async function mountInlineButtons() {
     }
     paint();
     if (on) {
-      toast("已打开所有平台的页面按钮", { tone: "success" });
+      toast("已打开所有平台的页面采集按钮", { tone: "success" });
       chrome.runtime.sendMessage({ type: "inkstream:inline-refresh" }).catch(() => {});
     } else {
-      toast("已关闭所有平台的页面按钮");
+      toast("已关闭所有平台的页面采集按钮");
     }
   };
 
@@ -171,11 +171,11 @@ export async function mountInlineButtons() {
           }
           syncToggleAll();
           if (on) {
-            toast(`已打开 ${def.name} 页面按钮`, { tone: "success" });
+            toast(`已打开 ${def.name} 页面采集按钮`, { tone: "success" });
             // 已经开着的 Instagram 标签页马上补上按钮，不用手动刷新
             chrome.runtime.sendMessage({ type: "inkstream:inline-refresh" }).catch(() => {});
           } else {
-            toast(`已关闭 ${def.name} 页面按钮`);
+            toast(`已关闭 ${def.name} 页面采集按钮`);
           }
         })
       );

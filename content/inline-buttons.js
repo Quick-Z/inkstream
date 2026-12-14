@@ -1,7 +1,7 @@
 /**
  * 墨川 — 页面内转存 / 下载按钮（Instagram / 小红书 / X / Facebook）
  *
- * 设置页「页面按钮」打开对应平台后，刷信息流时鼠标移到帖子上，右上角才会出现
+ * 设置页「页面采集按钮」打开对应平台后，刷信息流时鼠标移到帖子上，右上角才会出现
  * 一组「转存」「下载」，移开自动收起：
  *   · 转存 → 走后台采集，写进素材库；
  *   · 下载 → 后台读原图 / 原视频，打成一个用帖子标题命名的 zip 下载到本地，不写素材库。
@@ -523,7 +523,7 @@
     const wrap = document.createElement("div");
     wrap.className = "wrap";
     wrap.setAttribute("role", "group");
-    wrap.setAttribute("aria-label", "墨川页面按钮");
+    wrap.setAttribute("aria-label", "墨川页面采集按钮");
 
     const saveBtn = makeButton("save", "转存", SAVE_ICON);
     const downBtn = makeButton("download", "下载", DOWN_ICON);

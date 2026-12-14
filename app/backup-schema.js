@@ -229,7 +229,7 @@ export function cleanLsValue(key, raw) {
 
 export const CS_RULES = {
   "inkstream:inline-platforms": {
-    label: "页面按钮开关",
+    label: "页面采集按钮开关",
     validate(value) {
       if (!isPlainObject(value)) return null;
       const out = {};
