@@ -45,7 +45,7 @@ const POST_PATTERNS = {
   douban: [/douban\.com\/note\/\d+/, /douban\.com\/review\/\d+/, /douban\.com\/(?:people\/[^/]+\/)?status\/\d+/],
   threads: [/\/@[^/]+\/post\/[A-Za-z0-9_-]+/, /threads\.(?:net|com)\/t\/[A-Za-z0-9_-]+/],
   pinterest: [/\/pin\/\d+/, /pin\.it\/[A-Za-z0-9]+/],
-  youtube: [/youtube\.com\/watch\?(?:.*&)?v=[A-Za-z0-9_-]{6,}/, /youtu\.be\/[A-Za-z0-9_-]{6,}/, /youtube\.com\/(?:shorts|live)\/[A-Za-z0-9_-]{6,}/],
+  /* @dev-only */ youtube: [/youtube\.com\/watch\?(?:.*&)?v=[A-Za-z0-9_-]{6,}/, /youtu\.be\/[A-Za-z0-9_-]{6,}/, /youtube\.com\/(?:shorts|live)\/[A-Za-z0-9_-]{6,}/], /* @end-dev-only */
   bluesky: [/bsky\.app\/profile\/[^/]+\/post\/[A-Za-z0-9]+/],
   tiktok: [/\/@[^/]+\/(video|photo)\/\d{8,}/, /\/\/(vm|vt)\.tiktok\.com\/[A-Za-z0-9_-]+/i, /tiktok\.com\/t\/[A-Za-z0-9_-]+/i, /\/v\/\d{8,}/, /\/embed\/(v2\/)?\d{8,}/]
 };
@@ -655,7 +655,7 @@ async function downloadImages(list, platform, onProgress, shouldStop, signal = n
 }
 
 /**
- * 按 Range 分块下载（YouTube 的 googlevideo 对一次拉整个文件会限速到接近播放速度，分块就快）。
+ * 按 Range 分块下载（有的视频服务器对一次拉整个文件会限速到接近播放速度，分块就快）。
  * 每块最多重试 3 次；服务器不认 Range、直接给整份（200）时就用整份。
  */
 async function fetchRanged(url, total, { signal = null, onBytes = null } = {}) {
@@ -711,7 +711,7 @@ async function fetchRanged(url, total, { signal = null, onBytes = null } = {}) {
 }
 
 /**
- * 画面、声音分开的视频（YouTube 720p 以上都是这样）：两份都下下来，在本地合成一个 mp4。
+ * 画面、声音分开的视频（DASH 格式的高清视频常这样）：两份都下下来，在本地合成一个 mp4。
  * 失败返回 null，调用方退回单文件地址。
  */
 async function downloadMuxed(video, label, onProgress, signal) {
@@ -742,7 +742,7 @@ async function downloadVideos(list, platform, onProgress, shouldStop, signal = n
     onProgress({ step: "videos", label: `处理视频 ${i + 1} / ${items.length}`, ratio: 0.92 });
     const asset = {
       id: newId("cv"),
-      // pageUrl：下载地址会过期的平台（YouTube），素材里记原视频页
+      // pageUrl：下载地址会过期的平台，素材里记原视频页
       url: video.pageUrl || video.url || "",
       kind: video.kind || "video",
       poster: "",

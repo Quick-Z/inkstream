@@ -156,7 +156,8 @@ npm run check    # 两个一起跑
 ## 版本号
 
 - 语义化版本 `主.次.修`，唯一来源是 `manifest.json` 的 `version`，`store/package.sh` 从它读，别在别处手写版本号。
-- 一次发布 = 一个 tag（`vX.Y.Z`）+ 一条 `CHANGELOG` 章节 + 一个 Release。顺序固定：改 `manifest.json` → 补 `CHANGELOG` → 提交 → 打 tag → `bash store/package.sh` → 发 Release → 传网盘。
+- 一次发布 = 一个 tag（`vX.Y.Z`）+ 一条 `CHANGELOG` 章节 + 一个 Release。顺序固定：改 `manifest.json` → 补 `CHANGELOG` → 提交 → 打 tag → `npm run pack:dev` → 发 Release → 传网盘。
+- 打包分开发者版（`npm run pack:dev`，发 GitHub / 网盘）和商店版（`npm run pack:store`，只传 Chrome 应用商店，去掉 YouTube 视频下载）。规则以 [`docs/打包规范.md`](docs/打包规范.md) 为准，Agent 打包也必须遵守。
 - 提交信息里只有**改版本号那一次**写数字（`chore: 版本号改为 X.Y.Z`），功能提交不写，免得历史上出现往回跳的编号。
 - 没发布的中间编号不单独开 `CHANGELOG` 章节，内容并进下一次发布。
 - `background.js` 的 `PROTOCOL`、`content/adapter.js` 的 `ADAPTER_VERSION`、`shared/collect-core.js` 的 `COLLECTOR_VERSION` 是内部契约号（页面脚本与后台对得上才工作），跟商店版本号无关。

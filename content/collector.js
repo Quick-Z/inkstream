@@ -401,7 +401,7 @@
     if (host.endsWith("douban.com")) return "douban";
     if (host.endsWith("threads.net") || host.endsWith("threads.com")) return "threads";
     if (/(^|\.)pinterest\.[a-z.]+$/.test(host) || host === "pin.it") return "pinterest";
-    if (host.endsWith("youtube.com") || host === "youtu.be") return "youtube";
+    /* @dev-only */ if (host.endsWith("youtube.com") || host === "youtu.be") return "youtube"; /* @end-dev-only */
     if (host === "bsky.app" || host.endsWith(".bsky.app")) return "bluesky";
     return "generic";
   }
@@ -440,8 +440,10 @@
         return collectThreads(url);
       case "pinterest":
         return collectPinterest(url);
+      /* @dev-only */
       case "youtube":
         return collectYoutube(url);
+      /* @end-dev-only */
       case "bluesky":
         return collectBluesky(url);
       default:
@@ -2602,6 +2604,7 @@
     };
   }
 
+  /* @dev-only：YouTube 下载，商店版打包时整段删掉（store/edition.mjs） */
   /* ------------------------------------------------------------------ */
   /* YouTube                                                             */
   /* ------------------------------------------------------------------ */
@@ -2796,6 +2799,7 @@
       extras: { videoId: id, views: Number(d.viewCount || 0) || 0, lengthSeconds, quality: (pick && pick.quality) || "", hasTranscript: !!transcript }
     };
   }
+  /* @end-dev-only */
 
   /* ------------------------------------------------------------------ */
   /* Bluesky                                                             */

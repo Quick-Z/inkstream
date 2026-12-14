@@ -128,8 +128,8 @@ export const PLATFORMS = {
     label: "YouTube",
     full: "YouTube",
     tone: { bg: "rgba(255, 0, 0, 0.1)", ink: "#b30000", text: "YT" },
-    // 视频 80MB 以内下载（最高 1080p，画面和声音在本地合成）；字幕 YouTube 现在基本不给第三方，拿得到才存
-    hosts: ["www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"]
+    // 采集只在开发者版里有（商店版打包时去掉，hosts 变空 = 不认 YouTube 链接）；视频发布用的是 youtube_video，不受影响
+    hosts: [/* @dev-only */ "www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be" /* @end-dev-only */]
   },
   bluesky: {
     id: "bluesky",

@@ -2,11 +2,18 @@
 # 墨川 inkstream — 打一个可以直接上传到商店 / GitHub Releases 的 zip
 #
 # 用法：
-#   bash store/package.sh            普通包（注入固定扩展 ID 的公钥，更新不丢数据）
-#   FIXED_ID=0 bash store/package.sh 不带公钥的开发包（扩展 ID 跟解压路径走）
+#   bash store/package.sh            开发者版（GitHub Releases / 网盘）：功能完整，含 YouTube 视频下载；
+#                                    注入固定扩展 ID 的公钥，更新不丢数据
+#   bash store/package.sh store      商店版（Chrome 应用商店）：去掉 YouTube 视频下载，不带公钥（商店自己分配 ID）
+#   FIXED_ID=0 bash store/package.sh 不带公钥的开发者版（扩展 ID 跟解压路径走）
+#   也可以用 npm run pack:dev / npm run pack:store
+#
+# 两个版本的区别由 store/edition.mjs 处理：源码里 @dev-only 标记圈出来的代码，商店版打包时删掉。
+# 打包、发版规则见 docs/打包规范.md（人和 Agent 都必须遵守）。
 #
 # 产物：
-#   store/build/inkstream-<version>.zip
+#   store/build/inkstream-<version>.zip            开发者版
+#   store/build/inkstream-<version>-store.zip      商店版
 #   store/build/inkstream-<version>-release-notes.md
 #
 # 只取运行期需要的目录，docs/、README、.git、.workbuddy、assets/_icon-backup/（旧图标备份）一律不进包；
@@ -17,8 +24,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+EDITION="${1:-dev}"
+case "$EDITION" in
+  dev | store) ;;
+  *)
+    echo "版本只能是 dev（开发者版）或 store（商店版），收到：$EDITION" >&2
+    exit 1
+    ;;
+esac
+
 VERSION="$(node -p "require('./manifest.json').version")"
 NAME="inkstream-${VERSION}"
+[ "$EDITION" = "store" ] && NAME="inkstream-${VERSION}-store"
 STAGE_ROOT="store/build/${NAME}"
 STAGE="${STAGE_ROOT}/inkstream"
 OUT="store/build/${NAME}.zip"
@@ -39,10 +56,14 @@ done
 
 find "$STAGE" -name ".DS_Store" -delete
 
+# 按版本裁剪：商店版删掉 @dev-only 代码和对应权限，并检查删干净了
+node store/edition.mjs "$EDITION" "$STAGE"
+
 # 固定扩展 ID：默认注入 store/manifest-key.txt 里的公钥。
 # 不固定时，Chrome 按解压路径生成扩展 ID，换个文件夹更新就会变成「另一个扩展」，
 # IndexedDB / localStorage（文稿、素材、AI 配置）全都读不到；固定后更新到哪都不会换 ID。
-if [ "${FIXED_ID:-1}" != "0" ]; then
+# 商店版不带：商店首次上传不收 key 字段，扩展 ID 由商店分配
+if [ "$EDITION" = "dev" ] && [ "${FIXED_ID:-1}" != "0" ]; then
   if [ ! -f "store/manifest-key.txt" ]; then
     echo "缺少 store/manifest-key.txt，无法固定扩展 ID" >&2
     exit 1
@@ -101,8 +122,10 @@ BYTES="$(wc -c < "$OUT" | tr -d ' ')"
 MB="$(awk -v b="$BYTES" 'BEGIN{printf "%.1f", b/1048576}')"
 
 # Release 正文：只留「在哪下、多大、校验值、怎么装」，更新细节看 CHANGELOG，不在发布页铺开
+# 商店版不发 GitHub，不用写
 BODY="store/build/${NAME}-release-body.md"
-cat > "$BODY" <<EOF
+rm -f "$BODY"
+[ "$EDITION" = "dev" ] && cat > "$BODY" <<EOF
 **[下载 ${NAME}.zip](https://github.com/Quick-Z/inkstream/releases/download/v${VERSION}/${NAME}.zip)**（${MB} MB）
 
 百度网盘备用：[pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA](https://pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA?pwd=lhsj)（提取码 \`lhsj\`）　·　SHA-256：\`${SHA}\`
@@ -112,10 +135,10 @@ cat > "$BODY" <<EOF
 更新说明见 [CHANGELOG.md](https://github.com/Quick-Z/inkstream/blob/main/CHANGELOG.md)。
 EOF
 
-echo "版本   ${VERSION}"
+echo "版本   ${VERSION}（$([ "$EDITION" = "store" ] && echo 商店版 || echo 开发者版)）"
 echo "产物   ${OUT}"
 [ -f "$NOTES" ] && echo "说明   ${NOTES}"
-echo "正文   ${BODY}"
+[ -f "$BODY" ] && echo "正文   ${BODY}"
 echo "体积   ${MB} MB"
 echo "条目   $(unzip -l "$OUT" | tail -1 | awk '{print $2}')"
 echo "校验   ${SHA}"

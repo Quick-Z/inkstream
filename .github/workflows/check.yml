@@ -19,3 +19,5 @@ jobs:
       - run: npm test
       # 打包脚本能跑通、包里不缺文件（不带公钥，只验证流程）
       - run: FIXED_ID=0 bash store/package.sh
+      # 商店版：@dev-only 删得干净、删完代码还能解析
+      - run: bash store/package.sh store
