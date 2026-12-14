@@ -38,93 +38,107 @@
 <body>
 <div class="wrap">
 
-  <div class="brand"><img src="../assets/icon48.png" alt="" onerror="this.style.display='none'">墨川 inkstream</div>
-  <h1>隐私政策</h1>
-  <div class="meta">最后更新：2026 年 11 月 30 日 · 适用于 Chrome / Edge 扩展「墨川 inkstream」</div>
+<div class="brand"><img src="../assets/icon48.png" alt="" onerror="this.style.display='none'">墨川 inkstream</div>
+<h1>隐私政策</h1>
+<div class="meta">最后更新：2026 年 12 月 14 日 · 适用于 Chrome 扩展「墨川 inkstream」（Chrome 应用商店版和 GitHub 开发者版）</div>
 
-  <p class="lede">
-    墨川没有服务器、没有账号体系，也不做任何数据分析。你的文稿、图片和采集记录只存在这台电脑的浏览器里，开发者看不到，也没有能力看到。
-  </p>
+<p class="lede">
+墨川没有服务器、没有账号体系，也不做任何统计。你的文稿、图片、视频和素材库只存在这台电脑的浏览器里，开发者看不到，也没有能力看到。只有你主动使用某些功能时，相应的内容才会发给你选择的服务，下面逐条写清楚。
+</p>
 
-  <h2>1. 我们收集什么</h2>
-  <p><strong>不收集。</strong>扩展不会把任何数据发送到开发者或第三方服务器。扩展内没有埋点、没有崩溃上报、没有广告 SDK。</p>
+<h2>1. 我们收集什么</h2>
+<p><strong>不收集。</strong>扩展不会把任何数据发到开发者的服务器（开发者没有服务器）。扩展里没有埋点、没有崩溃上报、没有广告 SDK。</p>
 
-  <h2>2. 数据存在哪里</h2>
-  <ul>
-    <li>文稿、设置、主题：浏览器本地存储（<code>chrome.storage.local</code> / <code>localStorage</code>）。</li>
-    <li>采集的图片和视频：浏览器本地 IndexedDB，以 Blob 形式保存。</li>
-    <li>卸载扩展或清除浏览器数据后，以上内容一并消失。我们无法帮你找回，因为我们从来没有过副本。</li>
-  </ul>
+<h2>2. 数据存在哪里</h2>
+<ul>
+<li>文稿、设置、主题、开头结尾文案：浏览器本地存储（<code>chrome.storage.local</code> / <code>localStorage</code>）。</li>
+<li>文稿里的图片、待发布的视频、素材库里的图片和视频：浏览器本地 IndexedDB。</li>
+<li>卸载扩展或清除浏览器数据后，以上内容一并消失。我们无法帮你找回，因为我们从来没有副本。你可以用「设置 → 备份与恢复」自己导出一份。</li>
+</ul>
 
-  <h2>3. 会读到的两类信息</h2>
-  <p><strong>登录状态与账号昵称。</strong>设置页需要知道「你在哪些平台登录过、登的是哪个号」，才能告诉你哪些平台可以直接推送。做法是：读取各平台指定名称的登录 Cookie 来判断是否已登录（个别平台会直接从 Cookie 里取账号名）；再带着你在浏览器里已有的登录态，请求该平台自己的页面或用户接口，读取账号昵称用于在设置页显示。读到的昵称只缓存在你本机的浏览器里，Cookie 的值不保存；以上信息都不会上传到开发者或任何第三方服务器，扩展也不接触账号密码。</p>
-  <p><strong>你主动采集的网页内容。</strong>点击采集时，扩展会读取该帖子页面上公开可见的正文、图片和视频地址，转成 Markdown 和本地文件。这些内容同样只落在本地。</p>
+<h2>3. 会读到的信息</h2>
+<p><strong>登录状态与账号昵称。</strong>设置页要告诉你「哪些平台已登录、可以直接推送」。做法是按名字读取各平台指定的几个登录 Cookie 判断是否已登录（个别平台直接从 Cookie 里取账号名），再带着浏览器里已有的登录态，请求该平台自己的页面或接口读出账号昵称显示给你。Cookie 的值不保存，昵称只缓存在本机，都不上传。</p>
+<p><strong>你主动存进素材库的内容。</strong>你点「采集」或「转存」时，扩展读取这条帖子页面上公开可见的正文、图片和视频，保存到本地素材库。</p>
 
-  <h2>4. 与第三方平台的交互</h2>
-  <p>推送时，扩展在你已登录的平台上操作页面，把内容填进编辑框并点击「保存草稿」一类的按钮（有的平台会自动存草稿，就一个按钮都不点）。点击前会核对按钮文案：必须是保存类按钮，且不含「发布 / 发表 / 群发 / 提交 / 发送」等字样，否则不点。唯一的例外是什么值得买：它的投稿页只有一个「发布新文章」入口，点它只会打开空白编辑器、不会发出任何内容。每次推送结束，结果里都会列出这次在每个平台实际点过的按钮。填进去的内容会按该平台自身的隐私政策被平台处理，这一点与你在平台上手动编辑没有区别。扩展不会点击「发布」。</p>
+<h2>4. 什么时候会把内容发出去</h2>
+<ul>
+<li><strong>推送到平台。</strong>你选择的平台会收到你要发布的标题、正文、图片或视频：扩展在你已登录的平台页面里，把内容填进平台自己的编辑器并保存草稿。这和你自己手动发帖是一样的数据流向。</li>
+<li><strong>AI 写作、AI 起标题、翻译（可选，默认不用）。</strong>只有你主动点这些按钮时，你选中的那段文字（或标题）才会发给你在设置里配置的 AI 服务（例如 OpenAI、Anthropic、DeepSeek、智谱、Moonshot、硅基流动，或你自己填的兼容接口），翻译也可以选谷歌翻译。API Key 只保存在本机。这些服务如何处理数据，以它们各自的隐私政策为准。</li>
+<li><strong>Agent 连接（可选，默认关闭）。</strong>打开后，墨川只和你这台电脑上的「墨川连接器」通信（<code>127.0.0.1</code>），双方用只存在本机的配对口令互相验证。Agent 只能让墨川采集帖子、查看任务进度，不能读取你的文稿。</li>
+<li><strong>检查更新（仅 GitHub 开发者版）。</strong>开发者版会向 GitHub 的公开接口读取最新版本号，不带任何本地数据。Chrome 应用商店版没有这个功能，由 Chrome 自动更新。</li>
+</ul>
 
-  <h2>5. 不做什么</h2>
-  <ul>
-    <li>不出售、不共享、不转让任何用户数据。</li>
-    <li>不把数据用于广告、画像或信用评估。</li>
-    <li>不允许任何人（包括开发者本人）阅读你的文稿。</li>
-    <li>不下载或执行远程代码，所有脚本都打包在扩展内。</li>
-  </ul>
+<h2>5. 与第三方平台的交互</h2>
+<p>推送时，扩展默认只点「保存草稿」一类的按钮：点击前核对按钮文字，带「发布 / 发表 / 群发 / 提交 / 发送」字样的一律不点；会自动存草稿的平台一个按钮都不点。只有你在设置里为某个平台打开「自动发布」后，扩展才会在填好后点那个平台的发布按钮。例外：Instagram 网页版没有草稿箱，扩展填好后停在分享前一步；什么值得买要先点「发布新文章」入口才能打开空白编辑器，这一步不会发出任何内容。</p>
 
-  <h2>6. 权限与用途</h2>
-  <ul>
-    <li><code>tabs</code> / <code>scripting</code>：打开目标平台页面并注入适配器脚本，用于把内容写进草稿箱。</li>
-    <li><code>storage</code> / <code>unlimitedStorage</code>：在本地保存文稿和采集到的图片、视频。</li>
-    <li><code>cookies</code>：按名字读取各平台清单里的几个登录态 Cookie，判断登录状态（个别平台从中取账号名用于显示）；不读取其它 Cookie，不保存 Cookie 值，不上传。</li>
-    <li><code>alarms</code>：轮询推送 / 采集任务进度。</li>
-    <li><code>declarativeNetRequestWithHostAccess</code>：采集时为 5 个 CDN 的图片、视频请求补 Referer，否则会被防盗链拦截。规则只在采集下载期间临时启用、只作用于墨川后台自己发出的下载请求，采集结束即撤销，不影响你平时浏览这些网站。</li>
-    <li>主机权限：仅限扩展支持的内容平台及其图片 CDN。</li>
-  </ul>
+<h2>6. 不做什么</h2>
+<ul>
+<li>不出售、不共享、不转让任何用户数据。</li>
+<li>不把数据用于广告、用户画像或信用评估。</li>
+<li>不允许任何人（包括开发者本人）阅读你的文稿。</li>
+<li>不下载或执行远程代码，所有脚本都打包在扩展内。</li>
+</ul>
 
-  <h2>7. 联系方式</h2>
-  <p>问题、建议或数据相关的请求：<a href="mailto:leihou2077@gmail.com">leihou2077@gmail.com</a></p>
+<h2>7. 权限与用途</h2>
+<ul>
+<li><code>tabs</code> / <code>scripting</code>：打开目标平台页面，注入打包在扩展里的脚本，用于填写编辑器、读取你指定的帖子。</li>
+<li><code>storage</code> / <code>unlimitedStorage</code>：在本地保存文稿、视频和素材。</li>
+<li><code>cookies</code>：按名字读取各平台的几个登录 Cookie 判断登录状态；不读取其他 Cookie，不保存 Cookie 的值，不上传。</li>
+<li><code>alarms</code>：推送、采集任务进行中定时检查进度；打开 Agent 连接时检查本机连接。</li>
+<li><code>declarativeNetRequestWithHostAccess</code>：存素材时，给墨川后台自己发出的平台 CDN 图片、视频请求补上平台自己的来源（Referer），否则会被防盗链拒绝。规则只在存素材期间临时启用，不作用于你浏览网页时发出的请求。</li>
+<li>主机权限：仅限扩展支持的内容平台及其图片 / 视频 CDN。</li>
+<li>可选主机权限：只有你配置了自己的 AI 服务地址时，才会针对那一个地址请求授权。</li>
+</ul>
 
-  <h2>8. Chrome 应用商店有限使用声明</h2>
-  <p>墨川对用户数据的处理遵守 Chrome 应用商店用户数据政策，包括其中的 Limited Use（有限使用）要求。扩展只在实现其单一用途所必需的范围内使用数据，不将数据用于个性化广告、不出售数据、不允许人工读取用户数据。</p>
+<h2>8. 联系方式</h2>
+<p>问题、建议或数据相关的请求：<a href="mailto:leihou2077@gmail.com">leihou2077@gmail.com</a></p>
 
-  <hr />
+<h2>9. Chrome 应用商店有限使用声明</h2>
+<p>墨川对用户数据的处理遵守 Chrome 应用商店用户数据政策，包括其中的 Limited Use（有限使用）要求。扩展只在实现其单一用途所必需的范围内使用数据，不将数据用于个性化广告、不出售数据、不允许人工读取用户数据。</p>
 
-  <div class="en">
-    <h1 style="font-size:26px">Privacy Policy</h1>
-    <div class="meta">Last updated: November 30, 2026 · for the “墨川 inkstream” Chrome / Edge extension</div>
+<hr />
 
-    <h2>Summary</h2>
-    <p>inkstream has no server and no user accounts. Everything you write, import, or collect stays in your own browser. No analytics, no telemetry, no third-party SDKs.</p>
+<div class="en">
+<h1 style="font-size:26px">Privacy Policy</h1>
+<div class="meta">Last updated: December 14, 2026 · for the “墨川 inkstream” Chrome extension (Chrome Web Store edition and GitHub developer edition)</div>
 
-    <h2>Data we collect</h2>
-    <p>None. The extension never transmits your content to the developer or any third party.</p>
+<h2>Summary</h2>
+<p>inkstream has no server and no user accounts. Everything you write, import or collect stays in your own browser. No analytics, no telemetry, no third-party SDKs. Content leaves your device only when you use a feature that needs it, as listed below.</p>
 
-    <h2>Local storage</h2>
-    <p>Documents and settings are kept in <code>chrome.storage.local</code> / <code>localStorage</code>; collected images and videos are stored as Blobs in IndexedDB. Removing the extension or clearing browser data deletes them permanently.</p>
+<h2>Data we collect</h2>
+<p>None. The developer operates no server and receives no data.</p>
 
-    <h2>Login status and account nickname</h2>
-    <p>To show which platforms you are signed in to, the extension reads each platform’s named login cookies (for a few platforms the account name is taken directly from a cookie). Using the session already in your browser, it then requests that platform’s own page or user API to read your account nickname for display on the settings page. The nickname is cached only in your local browser; cookie values are not stored. Nothing is transmitted to the developer or any third party, and the extension never touches your passwords.</p>
+<h2>Local storage</h2>
+<p>Documents, settings and templates are kept in <code>chrome.storage.local</code> / <code>localStorage</code>; images, videos and collected media are stored in IndexedDB. Removing the extension or clearing browser data deletes them permanently.</p>
 
-    <h2>Page content</h2>
-    <p>When you ask it to collect a post, the extension reads the publicly visible text, images and video URLs on that page and saves them locally. Nothing leaves your device.</p>
+<h2>Login status and account nickname</h2>
+<p>To show which platforms you are signed in to, the extension reads a few named login cookies for each supported platform and, using your existing session, requests the platform’s own page or API to read your nickname for display. Cookie values are not stored; the nickname is cached locally only. Nothing is uploaded.</p>
 
-    <h2>Third-party platforms</h2>
-    <p>When drafting, the extension fills the platform’s own editor in your already-signed-in session and clicks a “Save draft”-type button (platforms that auto-save get no click at all). Before clicking, it checks the button label: it must be a save-type button and must not contain words such as publish / post / send / submit, otherwise it is not clicked. The one exception is SMZDM, whose submission page only offers a “发布新文章” (new article) entry that opens a blank editor and publishes nothing. After every push, the result lists the exact buttons clicked on each platform. It never clicks publish. Content you submit is then handled by that platform under its own privacy policy.</p>
+<h2>When content is sent out</h2>
+<ul>
+<li><strong>Publishing:</strong> the platforms you choose receive the title, text, images or video you are publishing, entered into their own editors in your signed-in session.</li>
+<li><strong>AI writing and translation (optional):</strong> only when you click these features, the selected text is sent to the AI service you configured (e.g. OpenAI, Anthropic, DeepSeek, Zhipu, Moonshot, SiliconFlow or your own compatible endpoint) or to Google Translate. API keys stay on your device.</li>
+<li><strong>Agent connector (optional, off by default):</strong> communicates only with the local connector on <code>127.0.0.1</code>, authenticated with a pairing code stored locally. It can collect posts and check task progress, not read your documents.</li>
+<li><strong>Update check (GitHub developer edition only):</strong> reads the latest version number from GitHub’s public API. The Chrome Web Store edition does not do this.</li>
+</ul>
 
-    <h2>What we never do</h2>
-    <ul>
-      <li>Sell, share, or transfer user data.</li>
-      <li>Use data for advertising, profiling, or credit assessment.</li>
-      <li>Allow humans to read your documents.</li>
-      <li>Download or execute remote code.</li>
-    </ul>
+<h2>Third-party platforms</h2>
+<p>By default the extension only clicks “Save draft”-type buttons; it checks each label and never clicks buttons containing words such as publish / post / send / submit. It publishes directly only on platforms where you turned on “auto publish” in settings. Exceptions: Instagram has no web drafts, so the extension stops right before “Share”; SMZDM requires clicking its “new article” entry to open an empty editor, which publishes nothing.</p>
 
-    <h2>Chrome Web Store Limited Use disclosure</h2>
-    <p>The use of information received from Google APIs will adhere to the <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome Web Store User Data Policy</a>, including the Limited Use requirements.</p>
+<h2>What we never do</h2>
+<ul>
+<li>Sell, share, or transfer user data.</li>
+<li>Use data for advertising, profiling, or credit assessment.</li>
+<li>Allow humans to read your documents.</li>
+<li>Download or execute remote code.</li>
+</ul>
 
-    <h2>Contact</h2>
-    <p><a href="mailto:leihou2077@gmail.com">leihou2077@gmail.com</a></p>
-  </div>
+<h2>Chrome Web Store Limited Use disclosure</h2>
+<p>The use of information received from Google APIs will adhere to the <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome Web Store User Data Policy</a>, including the Limited Use requirements.</p>
+
+<h2>Contact</h2>
+<p><a href="mailto:leihou2077@gmail.com">leihou2077@gmail.com</a></p>
+</div>
 
 </div>
 </body>

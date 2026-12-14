@@ -15,6 +15,7 @@
  */
 
 import { summarizeJob, isJobFresh } from "./job.js";
+import { IS_STORE } from "./edition.js";
 import { formatWhen } from "./text.js";
 
 export const REPO = "Quick-Z/inkstream";
@@ -95,7 +96,14 @@ async function writeCache(payload) {
 
 /** 只读缓存，不发请求。界面先拿它渲染，再决定要不要刷新 */
 export async function cachedUpdate() {
+  // 商店版由 Chrome 自动更新，不查 GitHub、不亮小红点
+  if (IS_STORE) return storeResult();
   return shape(await readCache());
+}
+
+/** 商店版：永远「没有要手动装的新版本」，也不联网 */
+function storeResult() {
+  return { ok: true, checkedAt: 0, local: localVersion(), latest: null, hasUpdate: false, error: "", store: true };
 }
 
 /* ------------------------------------------------------------------ */
@@ -241,6 +249,7 @@ function shape(payload) {
  *   hasUpdate: boolean, error: string, fromCache?: boolean}>}
  */
 export async function checkForUpdate(opts = {}) {
+  if (IS_STORE) return storeResult();
   const force = !!opts.force;
   const cached = await readCache();
   const local = localVersion();

@@ -27,6 +27,7 @@ import { mountAbout } from "./settings-about.js";
 import { mountInlineButtons } from "./settings-inline.js";
 import { mountAutoPublish } from "./settings-publish.js";
 import { mountBodyWrap } from "./settings-wrap.js";
+import { revealStoreOnly } from "../shared/edition.js";
 import { mountAgent } from "./settings-agent.js";
 // 右侧面板才是这一页的滚动容器（页面不滚），切分栏后滚回顶部
 import { scrollSettingsTop } from "./settings-scroll.js";
@@ -712,6 +713,7 @@ mountAccounts();
 mountInlineButtons();
 mountAutoPublish();
 mountBodyWrap();
+revealStoreOnly();
 mountAgent();
 mountAI();
 mountCleanup();

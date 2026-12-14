@@ -10,6 +10,7 @@
  */
 
 import { checkForUpdate, isRateLimited, RELEASES_URL } from "../shared/update-check.js";
+import { IS_STORE } from "../shared/edition.js";
 import { openAppPage } from "./nav.js";
 
 export const REPO_URL = "https://github.com/Quick-Z/inkstream";
@@ -187,67 +188,74 @@ export function renderVersionFooter(el, opts = {}) {
 
   addDot();
 
-  /* ---------------- 检查更新 ---------------- */
-
-  let state = null; // 最近一次检查结果（cachedUpdate / checkForUpdate 的形状）
-  let flashTimer = null;
-
-  const paintUpdate = () => {
-    const hasNew = !!(state && state.hasUpdate);
-    btnUpdate.classList.toggle("is-new", hasNew);
-    btnUpdate.textContent = hasNew ? `有新版本 v${state.latest.version}` : "检查更新";
-    btnUpdate.title = hasNew
-      ? `GitHub 上已经发布 v${state.latest.version}，点开 Releases 下载 zip`
-      : "问一次 GitHub 的公开接口，看有没有新版本（只读版本号，不发送任何本地数据）";
-  };
-
-  const btnUpdate = addLink("检查更新", "", async () => {
-    // 已经知道有新版本：直接去下载页，不再问一遍
-    if (state && state.hasUpdate) {
-      open((state.latest && state.latest.url) || RELEASES_URL);
-      return;
-    }
-    if (btnUpdate.dataset.busy) return;
-    btnUpdate.dataset.busy = "1";
-    btnUpdate.disabled = true;
-    btnUpdate.textContent = "检查中…";
-    const result = await checkForUpdate({ force: true });
-    delete btnUpdate.dataset.busy;
-    btnUpdate.disabled = false;
-    state = result;
-    if (result.hasUpdate) {
-      paintUpdate();
-      open((result.latest && result.latest.url) || RELEASES_URL);
-      return;
-    }
-    if (result.ok) {
-      btnUpdate.textContent = "已是最新";
-      btnUpdate.title = "已经是当前最新的版本";
-    } else {
-      // P2-10 / UI-57：原因放进 title，正文和设置页同一个说法
-      const limited = isRateLimited(result);
-      btnUpdate.textContent = limited ? "接口限流，等几分钟再试" : "检查失败，稍后再试";
-      btnUpdate.title = result.error
-        ? `原因：${result.error}${limited ? "（同一个出口 IP 每小时只有 60 次匿名额度，很多人共用时会用完）" : ""}`
-        : "这次没能连上 GitHub";
-    }
-    clearTimeout(flashTimer);
-    flashTimer = setTimeout(paintUpdate, 3600);
-  });
-
-  addDot();
+  // 检查更新：商店版没有（商店会自动更新），见 docs/打包规范.md
+  if (!IS_STORE) {
+    mountUpdateLink();
+    addDot();
+  }
   // UI-48：「文稿」是长文和图文的统称，这里分开写清楚
   addLink("备份", "把长文、图文、素材库和设置打包成一个 zip", () => openSettings("backup"));
   addDot();
   addLink("关于", "如何更新、反馈、隐私说明", () => openSettings("about"));
 
-  paintUpdate();
 
-  // 静默检查：有缓存就用缓存，过期才发请求；慢一点也无所谓，不挡首屏
-  checkForUpdate()
-    .then((result) => {
+  function mountUpdateLink() {
+    /* ---------------- 检查更新 ---------------- */
+
+    let state = null; // 最近一次检查结果（cachedUpdate / checkForUpdate 的形状）
+    let flashTimer = null;
+
+    const paintUpdate = () => {
+      const hasNew = !!(state && state.hasUpdate);
+      btnUpdate.classList.toggle("is-new", hasNew);
+      btnUpdate.textContent = hasNew ? `有新版本 v${state.latest.version}` : "检查更新";
+      btnUpdate.title = hasNew
+        ? `GitHub 上已经发布 v${state.latest.version}，点开 Releases 下载 zip`
+        : "问一次 GitHub 的公开接口，看有没有新版本（只读版本号，不发送任何本地数据）";
+    };
+
+    const btnUpdate = addLink("检查更新", "", async () => {
+      // 已经知道有新版本：直接去下载页，不再问一遍
+      if (state && state.hasUpdate) {
+        open((state.latest && state.latest.url) || RELEASES_URL);
+        return;
+      }
+      if (btnUpdate.dataset.busy) return;
+      btnUpdate.dataset.busy = "1";
+      btnUpdate.disabled = true;
+      btnUpdate.textContent = "检查中…";
+      const result = await checkForUpdate({ force: true });
+      delete btnUpdate.dataset.busy;
+      btnUpdate.disabled = false;
       state = result;
-      paintUpdate();
-    })
-    .catch(() => {});
+      if (result.hasUpdate) {
+        paintUpdate();
+        open((result.latest && result.latest.url) || RELEASES_URL);
+        return;
+      }
+      if (result.ok) {
+        btnUpdate.textContent = "已是最新";
+        btnUpdate.title = "已经是当前最新的版本";
+      } else {
+        // P2-10 / UI-57：原因放进 title，正文和设置页同一个说法
+        const limited = isRateLimited(result);
+        btnUpdate.textContent = limited ? "接口限流，等几分钟再试" : "检查失败，稍后再试";
+        btnUpdate.title = result.error
+          ? `原因：${result.error}${limited ? "（同一个出口 IP 每小时只有 60 次匿名额度，很多人共用时会用完）" : ""}`
+          : "这次没能连上 GitHub";
+      }
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(paintUpdate, 3600);
+    });
+
+    paintUpdate();
+
+    // 静默检查：有缓存就用缓存，过期才发请求；慢一点也无所谓，不挡首屏
+    checkForUpdate()
+      .then((result) => {
+        state = result;
+        paintUpdate();
+      })
+      .catch(() => {});
+  }
 }

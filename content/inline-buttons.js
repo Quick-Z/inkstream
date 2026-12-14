@@ -526,10 +526,13 @@
     wrap.setAttribute("aria-label", "墨川页面采集按钮");
 
     const saveBtn = makeButton("save", "转存", SAVE_ICON);
-    const downBtn = makeButton("download", "下载", DOWN_ICON);
     saveBtn.addEventListener("click", (ev) => onTaskClick(ev, host, "save"));
+    wrap.append(saveBtn);
+    /* @dev-only：「下载」按钮，商店版没有（docs/打包规范.md） */
+    const downBtn = makeButton("download", "下载", DOWN_ICON);
     downBtn.addEventListener("click", (ev) => onTaskClick(ev, host, "download"));
-    wrap.append(saveBtn, downBtn);
+    wrap.append(downBtn);
+    /* @end-dev-only */
 
     const notice = document.createElement("div");
     notice.className = "notice";

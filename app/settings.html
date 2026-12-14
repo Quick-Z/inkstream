@@ -251,11 +251,11 @@
               </div>
               <button id="btn-inline-toggle-all" class="btn" type="button" title="打开所有平台的页面采集按钮">全部开启</button>
             </div>
-            <p class="settings-desc">打开后，刷这些平台时鼠标移到帖子上，右上角才会出现一组「转存」「下载」按钮，移开自动收起，不会一直挡住内容。转存会把帖子存进墨川的素材库；下载会把原图、原视频和文案打成一个 zip 存到本地，不占素材库。</p>
+            <p class="settings-desc">打开后，刷这些平台时鼠标移到帖子上，右上角才会出现<!-- @dev-only -->一组「转存」「下载」按钮<!-- @end-dev-only --><span data-store-only hidden>「转存」按钮</span>，移开自动收起，不会一直挡住内容。转存会把帖子存进墨川的素材库<!-- @dev-only -->；下载会把原图、原视频和文案打成一个 zip 存到本地，不占素材库<!-- @end-dev-only -->。</p>
 
             <ul id="inline-platform-list" class="inline-plat-list"></ul>
 
-            <p class="settings-note">开关打开后，已经开着的这些平台标签页会自动补上按钮，其他标签页刷新一次即可。按钮只读取当前这条帖子，不会点赞、关注或修改任何内容；下载的 zip 用帖子标题做文件名，按平台放在浏览器下载目录的「墨川 / 平台名」文件夹里。</p>
+            <p class="settings-note">开关打开后，已经开着的这些平台标签页会自动补上按钮，其他标签页刷新一次即可。按钮只读取当前这条帖子，不会点赞、关注或修改任何内容<!-- @dev-only -->；下载的 zip 用帖子标题做文件名，按平台放在浏览器下载目录的「墨川 / 平台名」文件夹里<!-- @end-dev-only -->。</p>
           </div>
         </section>
 
@@ -592,6 +592,7 @@
 
             <!-- 顺序：如何更新 → 备份数据 → 反馈与已知问题 → 隐私说明 → 只到草稿 → 作者 → 开关 -->
 
+            <!-- @dev-only -->
             <div class="card settings-card about-sec">
               <h2 class="about-sec-title">如何更新</h2>
               <p class="about-sec-text">墨川是解压加载的扩展，Chrome 不会替它升级，得自己换一次文件。后台每 12 小时会问一次 GitHub 的版本号，有新版本时工具栏图标右上角会出现一颗小红点，首页和工具栏弹窗的设置齿轮上也有；这一页的版本行也会写明有没有新版本。</p>
@@ -605,6 +606,12 @@
                 <a class="btn tiny brand-gh" href="https://github.com/Quick-Z/inkstream/releases" target="_blank" rel="noreferrer" title="到 GitHub Releases 挑一个版本（需要能连上 GitHub）"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>从 GitHub 下载</a>
                 <a class="btn tiny brand-pan" href="https://pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA?pwd=lhsj" target="_blank" rel="noreferrer" title="网盘里放的是同一份 zip（提取码 lhsj），GitHub 连不上时用这个"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.2 18.5a4.2 4.2 0 0 1-.6-8.36 5.6 5.6 0 0 1 10.87-1.1 3.95 3.95 0 0 1-.57 7.85"/><path d="M12 11.6v6.2"/><path d="m9.6 15.4 2.4 2.4 2.4-2.4"/></svg>百度网盘（提取码 lhsj）</a>
               </div>
+            </div>
+            <!-- @end-dev-only -->
+
+            <div class="card settings-card about-sec" data-store-only hidden>
+              <h2 class="about-sec-title">如何更新</h2>
+              <p class="about-sec-text">从 Chrome 应用商店安装的墨川会由 Chrome 自动更新，不用手动操作。想马上更新，可以打开 <code>chrome://extensions</code>，打开右上角的「开发者模式」，再点「更新」。</p>
             </div>
 
             <div class="card settings-card about-sec">
@@ -637,7 +644,7 @@
                 <li>「提升写作」「续写」「AI 起标题」「AI 拟短标题」「翻译」都是可选功能：只有你主动点它们时，相应的内容才会发出去——提升写作 / 续写发选中的文字或光标前后的上下文，起标题发正文节选（最多约 1800 字）和优化时的原标题，拟短标题只发原标题、不发正文；翻译发的是你要翻的标题和正文段落，默认走 Google 翻译的免费接口，也可以换成「AI 配置」里的服务商。API Key 只存在本机，不写进备份；发出去的内容不带账号或其它文稿。</li>
                 <li>检测登录时会读取各平台的登录 Cookie；已登录的平台，会带着你的登录态请求平台自己的接口或页面，读出账号昵称显示在「平台账号」里（个别平台会在后台临时开一个标签页，读到就关）。昵称只存在本机；Cookie 不保存、不上传，也不碰账号密码。</li>
                 <li>推送和采集时，墨川只和你选中的平台打交道，用的是浏览器里已有的登录态。</li>
-                <li>「检查更新」会向 GitHub 的公开接口读一次版本号（只读，不带你写的东西，也不带账号信息），结果缓存 6 小时；除此之外，只有你使用「提升写作」「续写」「AI 起标题」「AI 拟短标题」时会请求你配置的 AI 接口，使用「翻译」时会请求所选翻译服务的接口（默认 <code>translate.googleapis.com</code>，第一次用会申请这个域名的访问权限）。</li>
+<!-- @dev-only -->                <li>「检查更新」会向 GitHub 的公开接口读一次版本号（只读，不带你写的东西，也不带账号信息），结果缓存 6 小时；除此之外，只有你使用「提升写作」「续写」「AI 起标题」「AI 拟短标题」时会请求你配置的 AI 接口，使用「翻译」时会请求所选翻译服务的接口（默认 <code>translate.googleapis.com</code>，第一次用会申请这个域名的访问权限）。</li><!-- @end-dev-only -->
               </ul>
             </div>
 

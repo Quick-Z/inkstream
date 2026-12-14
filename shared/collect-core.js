@@ -5,7 +5,7 @@
  * 下载图片视频 → 写进 IndexedDB。弹窗、素材库、后台任务共用这一份。
  *
  * 素材尽量取「原图」：小红书去掉 `!xxx` 展示后缀并优先 ci.xiaohongshu.com，
- * Instagram / Facebook 去掉 stp 缩放参数，X 用 name=orig —— 这些都是无水印的源。
+ * Instagram / Facebook 去掉 stp 缩放参数，X 用 name=orig —— 取的都是网页里原始画质的那一份。
  */
 
 import { platformOf, PLATFORMS } from "./platforms.js";
@@ -276,7 +276,7 @@ async function readPage(tabId, url) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 无水印素材地址                                                      */
+/* 原始画质素材地址                                                    */
 /* ------------------------------------------------------------------ */
 
 function xhsImageToken(url) {
@@ -1030,6 +1030,7 @@ export async function collectUrl(url, options = {}) {
     const platform = res.platform && PLATFORMS[res.platform] ? res.platform : info.platform ? info.platform.id : "generic";
     if (shouldStop() || (signal && signal.aborted)) throw new Error("已停止");
 
+    /* @dev-only：页面按钮「下载」用，商店版没有 */
     if (downloadMode) {
       // 只把原图和视频地址带回后台，由 chrome.downloads 直接下载；不占素材库、不压缩画质
       const record = buildRecord(res, platform, ready.url || url, [], [], "");
@@ -1053,6 +1054,7 @@ export async function collectUrl(url, options = {}) {
         tabId: tab.id
       };
     }
+    /* @end-dev-only */
 
     const images = await downloadImages(res.images || [], platform, onProgress, shouldStop, signal);
     const videos = await downloadVideos(res.videos || [], platform, onProgress, shouldStop, signal);

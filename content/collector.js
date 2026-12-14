@@ -490,7 +490,7 @@
           .map((img) => ({ url: imageSrc(img), w: img.naturalWidth }))
           .filter((p) => p.url && !isJunkImage(p.url, p.w));
       }
-      // 图文可能同一张图既有原图又有水印图，按去掉参数后的路径去重
+      // 图文可能同一张图有好几种尺寸，按去掉参数后的路径去重
       const seen = new Set();
       images = images.filter((p) => {
         const key = p.url.split("?")[0];
@@ -1560,7 +1560,7 @@
       15000
     );
 
-    // 1) 抖音自己的详情接口（信息最全：无水印地址、多档码率、图文原图）
+    // 1) 抖音自己的详情接口（信息最全：播放地址、多档码率、图文原图）
     const fromApi = await dyDetailApi(id);
     if (fromApi) return dyFromItem(fromApi, id);
     // 2) 页面自带的数据
@@ -1672,7 +1672,7 @@
     return dyFirst(v.UrlList || v.urlList || v.url_list);
   }
 
-  /** 视频：多档码率里挑 1080p 以内最清楚的；没有就用 playAddr（网页版不带水印），最后才用 downloadAddr（带水印） */
+  /** 视频：多档码率里挑 1080p 以内最清楚的；没有就用网页播放器用的 playAddr，最后才用 downloadAddr */
   function ttVideo(v) {
     if (!v || typeof v !== "object") return { url: "", poster: "" };
     const rates = (Array.isArray(v.bitrateInfo) ? v.bitrateInfo : [])

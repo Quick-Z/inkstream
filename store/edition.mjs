@@ -3,7 +3,8 @@
  *
  * 两个版本：
  *   dev   开发者版（GitHub Releases / 网盘）：源码原样，功能最全，含 YouTube 视频下载。
- *   store 商店版（Chrome 应用商店）：去掉商店政策不允许的功能——目前是 YouTube 视频下载。
+ *   store 商店版（Chrome 应用商店）：去掉商店政策不允许 / 容易被拒的功能（清单见 docs/打包规范.md 第 5 节）：
+ *         YouTube 视频下载、把别人帖子的原图原视频「下载到本地」、检查更新（商店自己会更新）。
  *
  * 源码里用成对的标记圈出「只在开发者版里有」的代码，商店版打包时连同标记一起删掉：
  *   JS / CSS：  /* @dev-only *\/ … /* @end-dev-only *\/      （开始标记里可以带说明文字）
@@ -26,9 +27,27 @@ const STORE_DROP_HOSTS = ["https://*.youtu.be/*", "https://*.ytimg.com/*", "http
 /** 采集脚本不再注入 YouTube 页面 */
 const STORE_DROP_COLLECT_MATCHES = ["https://*.youtube.com/*", "https://*.youtu.be/*"];
 const COLLECT_SCRIPTS = ["content/collector.js", "content/collect-bridge.js"];
+/** 只给「下载到本地」用的权限：商店版没有这个功能，权限也不要 */
+const STORE_DROP_PERMISSIONS = ["downloads", "offscreen"];
+/** 只给「下载到本地」用的文件 */
+export const STORE_DROP_FILES = ["app/offscreen.html", "app/offscreen.js"];
 
 /** 商店版包里不能出现的东西：出现就说明没删干净，打包失败 */
-export const STORE_FORBIDDEN = ["ANDROID_VR", "youtubei/v1/player", "googlevideo", "collectYoutube", "ytPickStreams"];
+export const STORE_FORBIDDEN = [
+  // YouTube 视频下载
+  "ANDROID_VR",
+  "youtubei/v1/player",
+  "googlevideo",
+  "collectYoutube",
+  "ytPickStreams",
+  // 下载到本地
+  "chrome.downloads",
+  "chrome.offscreen",
+  "runInlineDownload",
+  "async function downloadZip",
+  // 不提「无水印」
+  "水印"
+];
 
 /** 数一下开始 / 结束标记是否成对（开发者版也查，免得哪天漏写结束标记、商店版删多了） */
 export function checkMarkers(text, file = "") {
@@ -51,6 +70,7 @@ export function stripDevOnly(text, file = "") {
 export function storeManifest(manifest) {
   const m = JSON.parse(JSON.stringify(manifest));
   delete m.key;
+  m.permissions = (m.permissions || []).filter((p) => !STORE_DROP_PERMISSIONS.includes(p));
   m.host_permissions = (m.host_permissions || []).filter((h) => !STORE_DROP_HOSTS.includes(h));
   for (const cs of m.content_scripts || []) {
     if (!(cs.js || []).some((f) => COLLECT_SCRIPTS.includes(f))) continue;
@@ -110,6 +130,7 @@ export function applyEdition(edition, stageDir) {
     touched += 1;
   }
   if (edition === "store") {
+    for (const rel of STORE_DROP_FILES) fs.rmSync(path.join(stageDir, rel), { force: true });
     const mf = path.join(stageDir, "manifest.json");
     const manifest = storeManifest(JSON.parse(fs.readFileSync(mf, "utf8")));
     fs.writeFileSync(mf, JSON.stringify(manifest, null, 2) + "\n");
@@ -130,8 +151,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
   const [edition, stageDir] = process.argv.slice(2);
   try {
     const r = applyEdition(edition, stageDir);
-    if (edition === "store") console.log(`商店版：删掉 ${r.files} 个文件里的 ${r.blocks} 段开发者版代码，已去掉 YouTube 视频下载`);
-    else console.log("开发者版：功能完整，含 YouTube 视频下载");
+    if (edition === "store") console.log(`商店版：删掉 ${r.files} 个文件里的 ${r.blocks} 段开发者版代码，已去掉 YouTube 视频下载、下载到本地、检查更新`);
+    else console.log("开发者版：功能完整，含 YouTube 视频下载、下载到本地、检查更新");
   } catch (e) {
     console.error(String(e.message || e));
     process.exit(1);

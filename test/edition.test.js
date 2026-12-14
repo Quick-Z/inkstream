@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { stripDevOnly, checkMarkers, storeManifest, STORE_FORBIDDEN } from "../store/edition.mjs";
+import { stripDevOnly, checkMarkers, storeManifest, STORE_FORBIDDEN, STORE_DROP_FILES } from "../store/edition.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -17,7 +17,9 @@ function files(dir) {
   return out;
 }
 
-const SOURCES = ["background.js", ...files("app"), ...files("shared"), ...files("content")];
+const SOURCES = ["background.js", ...files("app"), ...files("shared"), ...files("content")].filter(
+  (rel) => !STORE_DROP_FILES.includes(rel.split(path.sep).join("/"))
+);
 
 test("商店版：去掉 @dev-only 后，包里不再有 YouTube 下载的代码", () => {
   let blocks = 0;
@@ -48,4 +50,18 @@ test("商店版 manifest：不带 key，去掉 YouTube 下载权限，视频发�
   assert.ok(adapter.matches.includes("https://studio.youtube.com/*"));
   const collector = m.content_scripts.find((c) => c.js.includes("content/collector.js"));
   assert.ok(!collector.matches.some((u) => /youtube/.test(u)));
+  // 下载到本地只在开发者版里有，权限一起去掉
+  assert.ok(!m.permissions.includes("downloads") && !m.permissions.includes("offscreen"));
+  assert.ok(src.permissions.includes("downloads"), "开发者版的权限不能动");
+});
+
+test("版本开关：源码是开发者版，裁剪后是商店版", async () => {
+  const src = fs.readFileSync(path.join(ROOT, "shared/edition.js"), "utf8");
+  const load = (code) => import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
+  const dev = await load(src);
+  assert.equal(dev.EDITION, "dev");
+  assert.equal(dev.IS_STORE, false);
+  const store = await load(stripDevOnly(src));
+  assert.equal(store.EDITION, "store");
+  assert.equal(store.IS_STORE, true);
 });

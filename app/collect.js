@@ -401,7 +401,12 @@ async function openDetail(id, { scroll = true } = {}) {
   const hasImages = images.length > 0;
   const hasVideos = videos.some((v) => v.blob);
   const hasMedia = hasImages || hasVideos;
+  // 「下载图片和视频」只在开发者版里有，商店版打包时整段删掉（docs/打包规范.md）
+  let downloadBtn = "";
+  /* @dev-only */
   const downloadLabel = hasImages && hasVideos ? "下载图片和视频" : hasVideos ? "下载视频" : "下载图片";
+  if (hasMedia) downloadBtn = `<button class="btn" data-act="download" title="原图、原视频和正文打包成一个 zip">${ICON.download}${downloadLabel}</button>`;
+  /* @end-dev-only */
   // 视频帖的视频已经在正文最上面了，只有长文/图文里额外嵌的视频才单列一块
   const sideVideos = isVideoPost ? [] : videos;
 
@@ -434,7 +439,7 @@ async function openDetail(id, { scroll = true } = {}) {
           <button class="btn" data-act="photo" title="用这条素材新建一篇图文（最多 ${PHOTO_LIMIT} 张图），在新标签页打开">${ENTRY_ICONS.photo}转成图文</button>
           ${hasVideos ? `<button class="btn" data-act="video" title="把这条视频和文案带进视频页，推到小红书、抖音、YouTube 等平台">${ENTRY_ICONS.video}发视频</button>` : ""}
         </div>
-        ${hasMedia ? `<button class="btn" data-act="download" title="原图、原视频和正文打包成一个 zip">${ICON.download}${downloadLabel}</button>` : ""}
+        ${downloadBtn}
         <span class="spacer"></span>
         <button class="btn btn-danger icon-only" data-act="delete" title="删除这条素材（5 秒内可撤销）" aria-label="删除这条素材">${ICON.trash}</button>
       </div>
@@ -685,6 +690,7 @@ function bindLightbox() {
   els.lbImg.addEventListener("click", closeLightbox);
   els.lbPrev.addEventListener("click", () => stepLightbox(-1));
   els.lbNext.addEventListener("click", () => stepLightbox(1));
+  /* @dev-only：大图里的「下载图片」，商店版没有 */
   els.lbDownload.addEventListener("click", async () => {
     const item = lb.items[lb.index];
     if (!item) return;
@@ -696,6 +702,7 @@ function bindLightbox() {
     downloadBlob(blob, item.asset.filename || "image.jpg");
     toast("已保存原图", { tone: "success" });
   });
+  /* @end-dev-only */
   // UI-18：mousedown 和 click 都落在遮罩上才关（拖选时拖出去不会误关），刚打开的 300ms 内不算
   bindBackdropClose(els.lightbox, closeLightbox);
   document.addEventListener("keydown", onLightboxKey);
@@ -833,10 +840,12 @@ async function onAction(act, record, images, videos) {
     return;
   }
 
+  /* @dev-only */
   if (act === "download") {
     await runBusy("download", btn, "正在打包…", () => downloadZip(record, images, videos), toast);
     return;
   }
+  /* @end-dev-only */
 
   if (act === "article" || act === "photo") {
     const isArticle = act === "article";
@@ -1032,6 +1041,7 @@ async function assetDataUrl(asset) {
   });
 }
 
+/* @dev-only：素材库「下载图片和视频」，商店版没有 */
 /** 打包：原图 + 原视频 + post.md + meta.json */
 async function downloadZip(record, images, videos) {
   const entries = [];
@@ -1089,6 +1099,7 @@ async function downloadZip(record, images, videos) {
   downloadBlob(zip, `${safeFileName(record.title)}.zip`);
   toast(`已导出 ${entries.length} 个文件`, { tone: "success" });
 }
+/* @end-dev-only */
 
 function buildArchiveMarkdown(record, images) {
   const byId = new Map(images.map((img, idx) => [img.id, `images/${String(idx + 1).padStart(2, "0")}_${img.filename || "image.jpg"}`]));

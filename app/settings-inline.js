@@ -13,17 +13,21 @@ import { toast } from "./delete-undo.js";
 
 const KEY = "inkstream:inline-platforms";
 
+// 商店版只有「转存」（docs/打包规范.md）
+let BUTTONS_TEXT = "「转存」按钮";
+/* @dev-only */ BUTTONS_TEXT = "「转存」「下载」"; /* @end-dev-only */
+
 const PLATFORMS = [
   {
     id: "instagram",
     name: "Instagram",
-    desc: "首页、探索和帖子详情里，每条帖子右上角都出现「转存」和「下载」。",
+    desc: "首页、探索和帖子详情里，每条帖子右上角都出现" + BUTTONS_TEXT + "。",
     ready: true
   },
   {
     id: "xhs",
     name: "小红书",
-    desc: "首页、搜索和笔记详情里的卡片，右上角出现「转存」「下载」。",
+    desc: "首页、搜索和笔记详情里的卡片，右上角出现" + BUTTONS_TEXT + "。",
     ready: true
   },
   {
@@ -41,7 +45,7 @@ const PLATFORMS = [
   {
     id: "reddit",
     name: "Reddit",
-    desc: "首页、社区和时间线里的每条帖子，右上角出现「转存」「下载」。",
+    desc: "首页、社区和时间线里的每条帖子，右上角出现" + BUTTONS_TEXT + "。",
     ready: true
   }
 ];

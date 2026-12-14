@@ -1061,6 +1061,7 @@ function safeInlineUrl(raw) {
   };
 }
 
+/* @dev-only：页面按钮「下载 zip 到本地」用的工具函数，商店版没有这个功能（docs/打包规范.md） */
 function safeSegment(text, fallback = "instagram") {
   const clean = String(text || "")
     .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_")
@@ -1246,6 +1247,7 @@ function zipBaseName(record) {
     .trim();
   return base || "Instagram 帖子";
 }
+/* @end-dev-only */
 
 /** 「转存」：和弹窗 / 粘贴链接走同一套采集引擎，结果写进素材库 */
 async function runInlineSave(url, tabId = null) {
@@ -1267,6 +1269,7 @@ async function runInlineSave(url, tabId = null) {
   };
 }
 
+/* @dev-only：页面按钮「下载」，商店版没有 */
 /** 「下载」：读帖子、取原图原视频，打成一个 zip 下载；不写素材库 */
 async function runInlineDownload(task) {
   const res = await collectUrl(task.url, { mode: "download", tabId: task.tabId });
@@ -1377,6 +1380,7 @@ async function runInlineDownload(task) {
     folder
   };
 }
+/* @end-dev-only */
 
 function sendInlineResult(task, result) {
   if (!task || task.tabId == null) return;
@@ -1410,7 +1414,11 @@ async function pumpInline() {
   startInlineKeepAlive();
   let result = null;
   try {
-    result = task.mode === "download" ? await runInlineDownload(task) : await runInlineSave(task.url, task.tabId);
+    /* @dev-only */
+    if (task.mode === "download") result = await runInlineDownload(task);
+    else
+    /* @end-dev-only */
+    result = await runInlineSave(task.url, task.tabId);
   } catch (e) {
     result = { ok: false, error: String((e && e.message) || e) };
   }
@@ -1581,7 +1589,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "inkstream:inline-task") {
     const tabId = sender.tab ? sender.tab.id : null;
     const hit = safeInlineUrl(msg.url);
-    const mode = msg.mode === "download" ? "download" : msg.mode === "save" ? "save" : "";
+    let mode = msg.mode === "save" ? "save" : "";
+    /* @dev-only */ if (msg.mode === "download") mode = "download"; /* @end-dev-only */
     if (!hit || !mode) {
       sendResponse({ ok: false, error: "不是可以转存的平台帖子" });
       return false;

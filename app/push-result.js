@@ -12,6 +12,7 @@
  * 诊断信息不联网、不自动上传：只在用户点「复制」或「去 GitHub 填写」时才离开这个页面。
  */
 
+import { IS_STORE } from "../shared/edition.js";
 import { receiptText, platformName, isUserStopped, isEditorFilled } from "../shared/job.js";
 import { cachedLoginStatus, loginUrlForPush, loginNameForPush } from "../shared/account-probe.js";
 import { trapTab, CLOSE_ICON_SVG } from "./push-dialog.js";
@@ -512,7 +513,8 @@ function renderFailure(box, job, failed, page) {
   const age = h("p", { class: "push-result-age", hidden: true });
   wrap.appendChild(age);
   // 日期来自打包进扩展的 CHANGELOG.md，不联网；读不到（或今天刚发布）就不显示
-  currentReleaseInfo().then((info) => {
+  // 商店版由 Chrome 自动更新，不引导去 GitHub
+  if (!IS_STORE) currentReleaseInfo().then((info) => {
     if (!info || !info.days || !age.isConnected) return;
     age.append(
       `你用的版本发布于 ${info.days} 天前，这个问题可能已经修复 → `,

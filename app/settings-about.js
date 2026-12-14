@@ -16,6 +16,7 @@ import {
   HIDE_AUTHOR_KEY
 } from "./version.js";
 import { checkForUpdate, cachedUpdate, isRateLimited, RELEASES_URL } from "../shared/update-check.js";
+import { IS_STORE } from "../shared/edition.js";
 import { formatWhen } from "../shared/text.js";
 import { scrollSettingsTop } from "./settings-scroll.js";
 
@@ -124,16 +125,23 @@ export function mountAbout() {
   applyAuthorVisibility();
   renderVersion();
 
+  // 商店版由 Chrome 自动更新：不显示「检查更新」，也不联网
+  if (IS_STORE) {
+    ["btn-check-update", "about-update"].forEach((id) => {
+      const node = $(id);
+      if (node) node.hidden = true;
+    });
+  }
   // 先把缓存画出来，再决定要不要联网；没缓存就先空着，别闪一下「已是最新」
-  cachedUpdate()
+  if (!IS_STORE) cachedUpdate()
     .then((cached) => {
       if (cached.checkedAt) paintUpdate(cached);
     })
     .catch(() => {});
-  checkForUpdate().then(paintUpdate).catch(() => {});
+  if (!IS_STORE) checkForUpdate().then(paintUpdate).catch(() => {});
 
   const checkBtn = $("btn-check-update");
-  if (checkBtn) checkBtn.addEventListener("click", () => runUpdateCheck(true));
+  if (checkBtn && !IS_STORE) checkBtn.addEventListener("click", () => runUpdateCheck(true));
 
   const hideBox = $("about-hide-author");
   if (hideBox) {
