@@ -39,7 +39,7 @@ export const ENTRIES = [
     key: "collect",
     label: "素材库",
     note: "贴链接采集",
-    plats: ["wechat", "xhs", "instagram", "x", "facebook", "reddit"],
+    plats: ["wechat", "xhs", "instagram", "x", "facebook", "reddit", "feishu"],
     href: "collect.html",
     fresh: false
   },
@@ -79,7 +79,6 @@ export const ENTRIES = [
     key: "video",
     label: "视频",
     note: "传视频",
-    // 抖音 / TikTok / YouTube 没有官方图标（品牌名只用文字），首页画成文字小方块
     plats: ["xhs", "wechat", "douyin", "tiktok", "instagram", "youtube"],
     href: "video.html",
     fresh: false,

@@ -492,7 +492,7 @@ function renderPlatformList() {
       avatar.classList.add("has-ico");
       avatar.innerHTML = icon;
     } else {
-      // 抖音 / TikTok / YouTube：品牌只用文字色块
+      // 找不到官方图标时才退回文字色块
       const tone = (SITE_PLATFORMS[SITE_OF[p.id]] || {}).tone || {};
       avatar.textContent = tone.text || p.name.slice(0, 1);
       if (tone.bg) avatar.style.setProperty("--avatar-bg", tone.bg);
