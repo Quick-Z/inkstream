@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>墨川 inkstream — 写一次，推到多个平台的草稿箱</title>
+<meta name="description" content="墨川是给内容创作者用的 Chrome 扩展：长文、图文和视频写一次，推进各内容平台的草稿箱。默认只存草稿，数据只在你的浏览器里。" />
+<link rel="icon" type="image/png" href="assets/icon48.png" />
+<!--
+  墨川的项目主页（GitHub Pages 直接发布仓库根目录，这个文件就是 https://quick-z.github.io/inkstream/ ）。
+  只介绍 Chrome 应用商店版有的功能：写 + 推草稿。不放其他平台的官方 logo，平台名只写文字。
+  不引用任何外部字体、脚本或统计代码。
+-->
+<style>
+  :root {
+    --bg: #f7f6f3;
+    --card: #ffffff;
+    --ink: #2f2d29;
+    --text: #4a4740;
+    --meta: #8a867d;
+    --line: rgba(55, 53, 47, 0.1);
+    --accent: #2f2d29;
+    --soft: #efede8;
+    --amber: #a35a12;
+    --radius: 16px;
+    --serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1d1c1a;
+      --card: #262522;
+      --ink: #efede8;
+      --text: #d3d0c8;
+      --meta: #9b978d;
+      --line: rgba(255, 255, 255, 0.1);
+      --accent: #efede8;
+      --soft: #2f2d29;
+      --amber: #e0a15a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.75 var(--sans);
+  }
+  a { color: inherit; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  /* 顶栏 */
+  header.top { padding: 22px 0; }
+  header.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+  .brand img { width: 30px; height: 30px; border-radius: 8px; }
+  .brand b { font: 600 22px/1 var(--serif); letter-spacing: 0.12em; color: var(--ink); }
+  .brand span { font-size: 13px; color: var(--meta); letter-spacing: 0.02em; }
+  nav.top-links { display: flex; gap: 22px; font-size: 14px; }
+  nav.top-links a { text-decoration: none; color: var(--meta); }
+  nav.top-links a:hover { color: var(--ink); }
+
+  /* 首屏 */
+  .hero { padding: 56px 0 40px; text-align: center; }
+  .hero h1 {
+    margin: 0 0 18px;
+    font: 600 clamp(32px, 5vw, 50px)/1.25 var(--serif);
+    color: var(--ink);
+    letter-spacing: 0.04em;
+  }
+  .hero p.lede { margin: 0 auto; max-width: 640px; font-size: 18px; color: var(--text); }
+  .hero .principle {
+    display: inline-block;
+    margin-top: 22px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--soft);
+    font-size: 14px;
+    color: var(--ink);
+  }
+  .cta { margin-top: 30px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 11px 22px; border-radius: 12px;
+    font-size: 15px; text-decoration: none;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink);
+  }
+  .btn.primary { background: var(--accent); color: var(--bg); border-color: transparent; }
+  .btn:hover { filter: brightness(0.96); }
+  .btn[aria-disabled="true"] { cursor: default; }
+  .cta-note { margin-top: 12px; font-size: 13px; color: var(--meta); }
+
+  .shot {
+    margin: 48px auto 0;
+    max-width: 1000px;
+    border-radius: 20px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    box-shadow: 0 24px 60px -28px rgba(47, 45, 41, 0.35);
+    background: var(--card);
+  }
+  .shot img { display: block; width: 100%; height: auto; }
+
+  /* 分节 */
+  section.block { padding: 64px 0 8px; }
+  section.block h2 {
+    margin: 0 0 8px;
+    font: 600 28px/1.35 var(--serif);
+    color: var(--ink);
+    letter-spacing: 0.04em;
+  }
+  section.block .sub { margin: 0 0 28px; color: var(--meta); }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 24px 24px 22px;
+  }
+  .card h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 18px; color: var(--ink); }
+  .card h3 svg { width: 22px; height: 22px; flex: none; }
+  .card p { margin: 0; font-size: 15px; }
+  .card ul { margin: 0; padding-left: 1.1em; font-size: 15px; }
+  .card li + li { margin-top: 4px; }
+
+  .steps { counter-reset: step; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .steps .card { position: relative; padding-top: 52px; }
+  .steps .card::before {
+    counter-increment: step;
+    content: counter(step);
+    position: absolute; top: 20px; left: 24px;
+    width: 24px; height: 24px; border-radius: 50%;
+    background: var(--soft); color: var(--ink);
+    font-size: 13px; line-height: 24px; text-align: center; font-weight: 600;
+  }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+
+  .plats { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .plats li {
+    padding: 5px 12px; border-radius: 999px;
+    background: var(--card); border: 1px solid var(--line);
+    font-size: 14px; color: var(--ink);
+  }
+  .plats-label { margin: 18px 0 10px; font-size: 13px; color: var(--meta); }
+  .note { font-size: 14px; color: var(--meta); margin-top: 14px; }
+
+  footer {
+    margin-top: 80px; padding: 32px 0 48px;
+    border-top: 1px solid var(--line);
+    font-size: 14px; color: var(--meta);
+  }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  footer nav { display: flex; gap: 20px; flex-wrap: wrap; }
+  footer a { text-decoration: none; }
+  footer a:hover { color: var(--ink); }
+
+  @media (max-width: 820px) {
+    .grid, .steps, .two { grid-template-columns: 1fr; }
+    nav.top-links { display: none; }
+    .hero { padding-top: 32px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./">
+      <img src="assets/icon128.png" alt="" width="30" height="30" />
+      <b>墨川</b><span>inkstream</span>
+    </a>
+    <nav class="top-links" aria-label="页面导航">
+      <a href="#features">功能</a>
+      <a href="#drafts">只到草稿</a>
+      <a href="#privacy">数据与隐私</a>
+      <a href="https://github.com/Quick-Z/inkstream" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <h1>写一次，推到多个平台的草稿箱</h1>
+      <p class="lede">墨川是给内容创作者用的 Chrome 扩展。长文、图文和视频在一个地方写好，墨川打开各平台自己的编辑器，把内容填进去，存成草稿。</p>
+      <div class="principle">默认只存草稿，最后的「发布」留给你自己按</div>
+      <div class="cta">
+        <span class="btn primary" aria-disabled="true">即将上架 Chrome 应用商店</span>
+        <a class="btn" href="https://github.com/Quick-Z/inkstream" rel="noopener">查看源码</a>
+      </div>
+      <p class="cta-note">免费，没有内购，不需要注册墨川的账号。</p>
+      <div class="shot">
+        <img src="docs/screenshot.png" alt="墨川的长文编辑器：左边是文稿列表，中间是编辑区，右上角是「推送到草稿」按钮" width="2240" height="1640" loading="lazy" />
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="features">
+    <div class="wrap">
+      <h2>写</h2>
+      <p class="sub">三种内容，各有各的编辑器。</p>
+      <div class="grid">
+        <div class="card">
+          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 3.4h6.4l4.8 4.8v12.4H6.4z"/><path d="M12.8 3.4v4.8h4.8"/><path d="M9.2 12.6h5.6"/><path d="M9.2 16h5.6"/></svg>长文</h3>
+          <p>用 Markdown 写，也能所见即所得地改，可以导入 Word。多套排版主题，编辑区看到的就是推出去的样子。</p>
+        </div>
+        <div class="card">
+          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.4" y="4.9" width="17.2" height="14.2" rx="2.4"/><circle cx="8.9" cy="9.9" r="1.7"/><path d="M4.4 17.5l4.1-3.8a1.7 1.7 0 0 1 2.2 0l3 2.8 1.9-1.7a1.7 1.7 0 0 1 2.2 0l2.1 2"/></svg>图文</h3>
+          <p>几张图配一段文字，第一张就是封面，拖着排序，右边实时预览发出去的卡片样子。还能做文字封面和拼图海报。</p>
+        </div>
+        <div class="card">
+          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.4" y="4.9" width="17.2" height="14.2" rx="2.4"/><path d="M10.2 9.2v5.6l4.6-2.8z"/></svg>视频</h3>
+          <p>选一个你自己的视频文件，写好标题和简介，一次推到多个视频平台。上传走平台自己的上传器。</p>
+        </div>
+      </div>
+      <div class="grid" style="margin-top:18px">
+        <div class="card">
+          <h3>开头和结尾</h3>
+          <p>给长文、图文、视频分别设一段固定的开头和结尾，所有平台共用，或者某个平台单独一套。</p>
+        </div>
+        <div class="card">
+          <h3>AI 写作（可选）</h3>
+          <p>选中一段让 AI 改写、续写、起标题，先看改了哪些词再决定要不要。用你自己填的 AI 服务，默认不开。</p>
+        </div>
+        <div class="card">
+          <h3>标题超长提醒</h3>
+          <p>每个平台的标题字数上限不同，推送前会提醒，可以给单个平台另写一个短标题。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap">
+      <h2>推</h2>
+      <p class="sub">用你浏览器里已经登录的账号，墨川不碰账号密码。</p>
+      <div class="steps">
+        <div class="card"><p>点「推送到草稿」，勾选要去的平台。设置页会告诉你哪些平台已经登录。</p></div>
+        <div class="card"><p>墨川在后台打开每个平台自己的编辑器，填好标题、正文、图片或视频。图片和视频走平台自己的上传器。</p></div>
+        <div class="card"><p>推送结束，结果里列出在每个平台实际点过的按钮，可以逐条核对，再去草稿箱里检查、发布。</p></div>
+      </div>
+      <p class="plats-label">支持推送的平台</p>
+      <ul class="plats" aria-label="支持推送的平台">
+        <li>公众号</li><li>稀土掘金</li><li>思否</li><li>CSDN</li><li>博客园</li><li>51CTO</li>
+        <li>知乎</li><li>头条号</li><li>什么值得买</li><li>小红书</li><li>抖音</li><li>TikTok</li>
+        <li>Instagram</li><li>X</li><li>Facebook</li><li>Reddit</li><li>YouTube</li>
+      </ul>
+      <p class="note">平台名称和商标归各自所有者，墨川与这些平台没有关联。平台改版可能让某个平台暂时推不进去，这时墨川会报错停下，不会乱点。</p>
+    </div>
+  </section>
+
+  <section class="block" id="drafts">
+    <div class="wrap">
+      <h2>只到草稿</h2>
+      <p class="sub">发不发、什么时候发，由你决定。</p>
+      <div class="two">
+        <div class="card">
+          <ul>
+            <li>默认只点「保存草稿」一类的按钮。每次点之前核对按钮上的字，带「发布、发表、群发、提交、发送」的一律不点。</li>
+            <li>会自动存草稿的平台，一个按钮都不点。</li>
+            <li>视频一律只到草稿，不自动发布。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <ul>
+            <li>设置里可以给单个平台打开「自动发布」，默认全关。</li>
+            <li>例外写在明处：Instagram 网页版没有草稿箱，墨川填好后停在「分享」前一步；什么值得买要先点「发布新文章」才能打开空白编辑器，这一步不会发出任何内容。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="privacy">
+    <div class="wrap">
+      <h2>数据与隐私</h2>
+      <p class="sub">墨川没有服务器，也不做统计。</p>
+      <div class="two">
+        <div class="card">
+          <h3>存在你自己的浏览器里</h3>
+          <p>文稿、图片、视频和设置都只存在这台电脑的浏览器里，开发者看不到，也没有能力看到。换电脑前可以在「设置 → 备份与恢复」导出一个 zip。</p>
+        </div>
+        <div class="card">
+          <h3>只在你主动用的时候发出去</h3>
+          <p>推送时，内容只发给你选中的平台。用 AI 写作或翻译时，只有你选中的那段文字会发给你自己配置的服务。</p>
+        </div>
+      </div>
+      <p class="note">完整说明见 <a href="store/privacy.html">隐私政策</a>。</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 墨川 inkstream</span>
+    <nav aria-label="页脚">
+      <a href="store/privacy.html">隐私政策</a>
+      <a href="https://github.com/Quick-Z/inkstream" rel="noopener">源码</a>
+      <a href="https://github.com/Quick-Z/inkstream/issues/new" rel="noopener">反馈问题</a>
+      <a href="mailto:leihou2077@gmail.com">leihou2077@gmail.com</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>
