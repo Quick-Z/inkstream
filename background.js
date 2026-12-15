@@ -7,6 +7,7 @@
 
 import { labelFor, fractionFor, receiptFields, JOB_FRESH_MS } from "./shared/job.js";
 import { recordPushJob } from "./shared/push-history.js";
+/* @dev-only：采集、页面按钮、Agent 连接、下载到本地（商店版没有，见 docs/打包规范.md 第 5 节） */
 import {
   collectUrl,
   collectableInfo,
@@ -18,6 +19,7 @@ import { initAgentLink } from "./shared/agent-link.js";
 import { agentStopJob } from "./shared/agent-tasks.js";
 import { acquireMediaReferer, releaseMediaReferer, clearMediaReferer } from "./shared/media-referer.js";
 import { makeZip } from "./shared/zip.js";
+/* @end-dev-only */
 import { isFromExtensionPage, isFromContentScript, armPageAdapter, safeNavigateUrl, clampWaitMs, cleanProgressInfo } from "./shared/msg-guard.js";
 import { checkForUpdate, paintActionBadge } from "./shared/update-check.js";
 import { loadAutoPublishMap, autoPublishOn } from "./shared/auto-publish.js";
@@ -777,6 +779,7 @@ function waitForTabComplete(tabId, timeout = 45000) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/* @dev-only：采集任务和页面按钮，商店版没有 */
 /* ------------------------------------------------------------------ */
 /* 采集任务                                                            */
 /* ------------------------------------------------------------------ */
@@ -1061,7 +1064,7 @@ function safeInlineUrl(raw) {
   };
 }
 
-/* @dev-only：页面按钮「下载 zip 到本地」用的工具函数，商店版没有这个功能（docs/打包规范.md） */
+/* 页面按钮「下载 zip 到本地」用的工具函数 */
 function safeSegment(text, fallback = "instagram") {
   const clean = String(text || "")
     .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_")
@@ -1247,7 +1250,6 @@ function zipBaseName(record) {
     .trim();
   return base || "Instagram 帖子";
 }
-/* @end-dev-only */
 
 /** 「转存」：和弹窗 / 粘贴链接走同一套采集引擎，结果写进素材库 */
 async function runInlineSave(url, tabId = null) {
@@ -1269,7 +1271,7 @@ async function runInlineSave(url, tabId = null) {
   };
 }
 
-/* @dev-only：页面按钮「下载」，商店版没有 */
+/* 页面按钮「下载」 */
 /** 「下载」：读帖子、取原图原视频，打成一个 zip 下载；不写素材库 */
 async function runInlineDownload(task) {
   const res = await collectUrl(task.url, { mode: "download", tabId: task.tabId });
@@ -1380,7 +1382,6 @@ async function runInlineDownload(task) {
     folder
   };
 }
-/* @end-dev-only */
 
 function sendInlineResult(task, result) {
   if (!task || task.tabId == null) return;
@@ -1414,11 +1415,9 @@ async function pumpInline() {
   startInlineKeepAlive();
   let result = null;
   try {
-    /* @dev-only */
     if (task.mode === "download") result = await runInlineDownload(task);
     else
-    /* @end-dev-only */
-    result = await runInlineSave(task.url, task.tabId);
+        result = await runInlineSave(task.url, task.tabId);
   } catch (e) {
     result = { ok: false, error: String((e && e.message) || e) };
   }
@@ -1462,6 +1461,8 @@ async function refreshInlineContentScripts() {
   return { ok: true, tabs: done };
 }
 
+/* @end-dev-only */
+
 /* ------------------------------------------------------------------ */
 /* 消息                                                                */
 /* ------------------------------------------------------------------ */
@@ -1482,6 +1483,7 @@ async function forgetJobs(opts = {}) {
       out.push = true;
     }
   }
+  /* @dev-only */
   if (opts.collect) {
     await collectRestore.catch(() => {});
     await ensureCollectJob();
@@ -1491,6 +1493,7 @@ async function forgetJobs(opts = {}) {
       out.collect = true;
     }
   }
+  /* @end-dev-only */
   return out;
 }
 
@@ -1499,7 +1502,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   // S3：按来源分流。网页里的内容脚本（bridge / 页面按钮）只许发 hello / progress / inline-task；
   // 开任务、取消、采集、读状态、开页面这些特权指令只收扩展自己的页面，内容脚本发来一律不理
-  if (msg.type === "inkstream:hello" || msg.type === "inkstream:progress" || msg.type === "inkstream:inline-task") {
+  let fromPage = msg.type === "inkstream:hello" || msg.type === "inkstream:progress";
+  /* @dev-only */ if (msg.type === "inkstream:inline-task") fromPage = true; /* @end-dev-only */
+  if (fromPage) {
     if (!isFromContentScript(sender)) return false;
   } else if (!isFromExtensionPage(sender)) {
     return false;
@@ -1562,6 +1567,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
+  /* @dev-only：采集、页面按钮、Agent 连接的消息 */
   if (msg.type === "inkstream:collect-start") {
     startCollect(msg)
       .then((r) => sendResponse(r))
@@ -1590,7 +1596,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const tabId = sender.tab ? sender.tab.id : null;
     const hit = safeInlineUrl(msg.url);
     let mode = msg.mode === "save" ? "save" : "";
-    /* @dev-only */ if (msg.mode === "download") mode = "download"; /* @end-dev-only */
+    if (msg.mode === "download") mode = "download";
     if (!hit || !mode) {
       sendResponse({ ok: false, error: "不是可以转存的平台帖子" });
       return false;
@@ -1619,6 +1625,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
     return true;
   }
+  /* @end-dev-only */
   // inkstream:open-collect / open-app 从 0.9.1 起就没有任何页面发送，已删掉（扩展页自己用 chrome.tabs.create 打开）
 });
 
@@ -1678,7 +1685,9 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     resumeIfNeeded();
     return;
   }
+  /* @dev-only */
   if (alarm.name === COLLECT_ALARM) checkCollectStale();
+  /* @end-dev-only */
   if (alarm.name === BADGE_ALARM) paintActionBadge().catch(() => {});
   if (alarm.name === UPDATE_ALARM) checkForUpdate({ force: true }).catch(() => {});
 });
@@ -1689,6 +1698,7 @@ ensureUpdateAlarm();
 // service worker 被回收后重新启动时，把没跑完的任务接着跑
 resumeIfNeeded();
 
+/* @dev-only：采集相关的启动收尾 */
 // S8：补 Referer 的会话规则只在采集下载期间存在。SW 启动时还没有任何采集在跑，
 // 把上一个 SW 实例被回收前可能没来得及撤掉的规则清掉（排在任何新采集的启用之前）
 clearMediaReferer();
@@ -1698,3 +1708,4 @@ const collectRestore = restoreCollect();
 
 // Agent 连接（设置页打开「允许 Agent 控制」后才会去连本机的墨川连接器）
 initAgentLink();
+/* @end-dev-only */

@@ -1586,7 +1586,7 @@ async function doSave(manual) {
     // 配额类下面另弹一句带出路的提示；其他失败由 paintSaveState 弹一次报错 toast（UI-25）
     const quota = isQuotaError(e);
     setSaveState("error", saveErrorText(e), { detail: e && e.message ? String(e.message) : "", toastOnError: !quota });
-    if (quota) toast("磁盘空间不足，这次没保存上。先到设置里清理一些素材再试", { tone: "error" });
+    if (quota) toast("磁盘空间不足，这次没保存上。先到设置里清理一些不用的内容再试", { tone: "error" });
   } finally {
     saving = false;
     if (saveQueued) {

@@ -1,7 +1,7 @@
 # 墨川 inkstream — 商店上架素材（商店版）
 
 > 这份文案只对应**商店版**（`npm run pack:store` 打出的 `inkstream-<版本>-store.zip`）。
-> 商店版没有 YouTube 视频下载、没有「下载到本地」、没有检查更新，文案里一律不提这些功能。
+> 商店版只有「写 + 推草稿」：没有采集和素材库、没有 Agent 连接、没有 YouTube 视频下载、没有「下载到本地」、没有检查更新，文案里一律不提这些功能。
 > 打包和提交规则见 `docs/打包规范.md`。改了功能后，这份文案和 `store/privacy.html` 要一起改。
 
 ---
@@ -16,9 +16,9 @@
 | 分类（Chrome） | 生产力工具 / Productivity |
 | 分类（Edge） | Productivity |
 | 语言 | 中文（简体） |
-| 官网 | https://github.com/Quick-Z/inkstream |
+| 官网 | https://quick-z.github.io/inkstream/ （仓库根目录的 `index.html`，GitHub Pages 发布） |
 | 支持邮箱 | leihou2077@gmail.com |
-| 隐私政策 | 见第 6 节，需托管成公开网址 |
+| 隐私政策 | https://quick-z.github.io/inkstream/store/privacy.html （见第 6 节） |
 | 最低 Chrome 版本 | 116 |
 
 ---
@@ -65,20 +65,14 @@
 例外如实写在这里：Instagram 网页版没有草稿箱，墨川填好后停在分享前一步；什么值得买的投稿页要先点「发布新文章」才能打开空白编辑器（不会发出任何内容）。
 
 
-■ 素材库
-
-看到想参考的帖子，点一下工具栏图标，或者把链接粘进来，正文和图片就存进本地素材库，之后可以一键转成长文、图文或视频草稿，改写后再发。
-
-
 ■ 支持的平台
 
-推送：公众号、稀土掘金、思否、CSDN、博客园、51CTO、知乎、头条号、什么值得买、小红书、抖音、TikTok、Instagram、X、Facebook、Reddit、YouTube（上传你自己的视频）。
-素材库：公众号、小红书、抖音、快手、微博、知乎、B 站、今日头条、豆瓣、Instagram、X、Facebook、Reddit、TikTok、Threads、Pinterest、Bluesky 的单条公开内容。
+公众号、稀土掘金、思否、CSDN、博客园、51CTO、知乎、头条号、什么值得买、小红书、抖音、TikTok、Instagram、X、Facebook、Reddit、YouTube（上传你自己的视频）。
 
 
 ■ 数据在哪
 
-文稿、图片、视频和素材库都存在你自己的浏览器里。墨川没有服务器、没有账号体系、没有统计和埋点。
+文稿、图片和视频都存在你自己的浏览器里。墨川没有服务器、没有账号体系、没有统计和埋点。
 用到 AI 写作或翻译时，只有你主动点的那一段内容会发给你自己在设置里填的 AI 服务（或谷歌翻译）。
 
 
@@ -96,9 +90,9 @@
 ## 4. 单用途说明（Chrome「Single purpose」字段）
 
 ```
-帮内容创作者把同一份内容发布到多个内容平台：在一个地方写好（或从素材整理成稿），推进各平台自己的编辑器并存成草稿。
+帮内容创作者把自己写的同一份内容发布到多个内容平台：在一个地方写好，推进各平台自己的编辑器并存成草稿。
 
-素材库、排版主题、AI 写作辅助、开头结尾都只服务这一个目的。扩展不注入广告、不修改搜索结果、不替换新标签页，也不提供与内容创作和分发无关的功能。
+排版主题、AI 写作辅助、开头结尾都只服务这一个目的。扩展不注入广告、不修改搜索结果、不替换新标签页，也不提供与内容创作和分发无关的功能。
 ```
 
 ---
@@ -109,21 +103,18 @@
 
 | 权限 | 用途（可直接粘贴） |
 | --- | --- |
-| `tabs` | 推送或采集时，在后台打开或复用目标平台的标签页，完成后关闭墨川自己开的标签页；工具栏弹窗需要打开扩展自己的页面。 |
-| `scripting` | 平台页面已经打开时，把墨川打包在扩展里的脚本注入进去，用于填写编辑器、读取用户指定的帖子。不注入任何远程代码。 |
+| `tabs` | 推送时，在后台打开或复用目标平台的标签页，完成后关闭墨川自己开的标签页；工具栏弹窗需要打开扩展自己的页面。 |
+| `scripting` | 平台页面已经打开时，把墨川打包在扩展里的脚本注入进去，用于把用户写好的标题、正文、图片或视频填进平台的编辑器。不注入任何远程代码。 |
 | `storage` | 在本地保存设置、主题、推送任务进度。 |
-| `unlimitedStorage` | 文稿里的图片、待发布的视频、素材库里的图片和视频都以 Blob 存在本地 IndexedDB，一个视频可能上百 MB，普通配额不够。 |
+| `unlimitedStorage` | 文稿里的图片、待发布的视频都以 Blob 存在本地 IndexedDB，一个视频可能上百 MB，普通配额不够。 |
 | `cookies` | 只按名字读取各平台清单里的几个登录 Cookie，判断这个平台有没有登录，并在设置页显示账号昵称，让用户知道哪些平台可以直接推送。不读取其他 Cookie，不保存 Cookie 的值，不上传。 |
-| `alarms` | 推送、采集任务进行中每 30 秒检查一次进度，防止后台被回收后任务卡住；用户打开「Agent 连接」时每分钟检查一次本机连接。 |
-| `declarativeNetRequestWithHostAccess` | 用户把帖子存进素材库时，平台的图片 / 视频 CDN 有防盗链，不带平台自己的来源（Referer）会直接拒绝。墨川只在存素材的那几秒里，用会话规则给墨川后台自己发出的、这些 CDN 的图片和视频请求补上对应平台的来源，存完立即撤销；不影响用户平时浏览这些网站，也不作用于其他任何网站。 |
+| `alarms` | 推送任务进行中每 30 秒检查一次进度，防止后台被回收后任务卡住；推送结束后按时清掉工具栏图标上的结果角标。 |
 
 ### 5.2 主机权限
 
 | 域名 | 用途 |
 | --- | --- |
 | 各发布平台的域名（`*.weixin.qq.com`、`*.juejin.cn`、`*.segmentfault.com`、`*.csdn.net`、`*.cnblogs.com`、`*.51cto.com`、`*.zhihu.com`、`*.toutiao.com`、`*.smzdm.com`、`*.xiaohongshu.com`、`*.douyin.com`、`*.tiktok.com`、`*.instagram.com`、`*.x.com`、`*.twitter.com`、`*.facebook.com`、`*.reddit.com`、`*.youtube.com`） | 打开平台自己的编辑器，把用户写好的内容填进去存草稿；判断登录状态 |
-| 素材库支持的内容平台（`*.weibo.com`、`*.weibo.cn`、`*.kuaishou.com`、`*.bilibili.com`、`*.b23.tv`、`*.douban.com`、`*.threads.net`、`*.threads.com`、`*.pinterest.com`、`*.pin.it`、`*.bsky.app`、`*.iesdouyin.com`、`*.redd.it`） | 用户主动把某条帖子存进素材库时，读取这条帖子的正文和图片 |
-| 上述平台的图片 / 视频 CDN（`*.qpic.cn`、`*.xhscdn.com`、`*.cdninstagram.com`、`*.fbcdn.net`、`*.twimg.com`、`*.douyinpic.com`、`*.douyinvod.com`、`*.zjcdn.com`、`*.tiktokcdn.com`、`*.tiktokcdn-us.com`、`*.tiktokv.com`、`*.sinaimg.cn`、`*.weibocdn.com`、`*.zhimg.com`、`*.kwaicdn.com`、`*.yximgs.com`、`*.kwimgs.com`、`*.hdslb.com`、`*.bilivideo.com`、`*.bilivideo.cn`、`*.toutiaoimg.com`、`*.toutiaoimg.cn`、`*.doubanio.com`、`*.pinimg.com`） | 存素材时取图片、视频文件，存在用户本地 |
 
 ### 5.3 可选主机权限（`https://*/*`、`http://*/*`）
 
@@ -141,7 +132,12 @@
 
 托管 `store/privacy.html` 后，把网址填进商店后台。文件已包含 Chrome 要求的 Limited Use 声明。
 
-推荐托管方式：开启仓库的 GitHub Pages，网址为 `https://quick-z.github.io/inkstream/store/privacy.html`。
+仓库已经开着 GitHub Pages（从 main 分支根目录发布），推送到 main 后几分钟内自动更新：
+
+- 主页：`https://quick-z.github.io/inkstream/`（仓库根目录 `index.html`）
+- 隐私政策：`https://quick-z.github.io/inkstream/store/privacy.html`
+
+提交审核前，先在浏览器里打开这两个网址，确认是最新内容。主页只介绍商店版的功能，改功能时和这份文案一起改。
 
 ---
 
@@ -150,7 +146,7 @@
 | 问题 | 回答 |
 | --- | --- |
 | 身份验证信息（Authentication information） | **是**：读取平台登录 Cookie 判断登录状态，带登录态请求平台自己的页面读取昵称用于显示；Cookie 值不保存，昵称只存本地，不上传 |
-| 网站内容（Website content） | **是**：用户主动存进素材库的帖子正文、图片、视频，保存在本地 |
+| 网站内容（Website content） | 否：墨川只往平台编辑器里填用户自己写的内容，不读取、不保存网页内容 |
 | 个人身份信息、健康、金融、位置、个人通讯、网络历史、用户活动 | 否 |
 | 是否出售用户数据 | 否 |
 | 是否把数据用于与单一用途无关的目的 | 否 |
@@ -167,7 +163,7 @@
 墨川不需要墨川自己的账号。测试方法：
 1. 打开工具栏图标 → 首页，选「长文」，写一段文字。
 2. 点「推送」，勾选一个你已经登录的平台（例如 X 或 Reddit），开始推送。墨川会在后台打开该平台的编辑器，填好内容并存成草稿，结果页会列出实际点过的按钮。
-3. 素材库：打开任意一条公开的 Reddit 或 Bluesky 帖子，点工具栏图标里的「采集本页」，内容会出现在素材库里。
+3. 也可以试「图文」和「视频」：图文选几张图配一段文字，视频选一个本地视频文件，推送方式相同。
 所有数据只保存在浏览器本地。
 ```
 
@@ -183,7 +179,7 @@
 | `store/assets/screenshot-2.png` | 1280×800 | 推送弹窗：勾平台、只存草稿 |
 | `store/assets/screenshot-3.png` | 1280×800 | 图文编辑器 |
 | `store/assets/screenshot-4.png` | 1280×800 | 视频发布页 |
-| `store/assets/screenshot-5.png` | 1280×800 | 素材库 |
+| `store/assets/screenshot-5.png` | 1280×800 | 设置页：平台账号登录状态、开头结尾 |
 | `store/assets/promo-440x280.png` | 440×280 | 小型宣传图 |
 | `assets/icon128.png` | 128×128 | 商店图标（已在 zip 内） |
 
@@ -192,6 +188,6 @@
 ## 10. 提交前必须由本人完成的事
 
 1. 开发者账号已注册（5 美元已付）。
-2. 隐私政策页面上线，拿到公开网址。
+2. 把改动推送到 GitHub main，确认主页和隐私政策两个网址显示的是最新内容。
 3. 按 `docs/打包规范.md` 打商店版：`npm run pack:store`，上传 `-store.zip`。
 4. 在后台逐项粘贴第 4、5、7 节的内容；登录、二次验证、提交审核都由本人操作。

@@ -996,6 +996,7 @@ async function toPhoto(record, images) {
 /* 下载                                                                */
 /* ------------------------------------------------------------------ */
 
+/* @dev-only：下载到本地用的小工具，商店版没有调用方 */
 function safeFileName(text) {
   return (
     String(text || "墨川")
@@ -1035,6 +1036,7 @@ async function assetBlob(asset) {
   }
   return null;
 }
+/* @end-dev-only */
 
 async function assetDataUrl(asset) {
   if (!asset) return "";

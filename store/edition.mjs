@@ -3,13 +3,14 @@
  *
  * 两个版本：
  *   dev   开发者版（GitHub Releases / 网盘）：源码原样，功能最全，含 YouTube 视频下载。
- *   store 商店版（Chrome 应用商店）：去掉商店政策不允许 / 容易被拒的功能（清单见 docs/打包规范.md 第 5 节）：
- *         YouTube 视频下载、把别人帖子的原图原视频「下载到本地」、检查更新（商店自己会更新）。
+ *   store 商店版（Chrome 应用商店）：只有「写 + 推草稿」，去掉商店政策不允许 / 容易被拒的功能（清单见 docs/打包规范.md 第 5 节）：
+ *         采集和素材库、Agent 连接、YouTube 视频下载、把别人帖子的原图原视频「下载到本地」、检查更新（商店自己会更新）。
  *
  * 源码里用成对的标记圈出「只在开发者版里有」的代码，商店版打包时连同标记一起删掉：
  *   JS / CSS：  /* @dev-only *\/ … /* @end-dev-only *\/      （开始标记里可以带说明文字）
  *   HTML：      <!-- @dev-only --> … <!-- @end-dev-only -->
- * 删的是包里的副本，源码不动。删完会检查：标记都成对、JS 还能解析、包里不再有 YouTube 下载的关键代码。
+ * 删的是包里的副本，源码不动。删完会检查：标记都成对、JS 还能解析、包里不再有商店版不能有的关键代码、
+ * 删掉的文件没有人再引用。
  *
  * 用法：node store/edition.mjs <store|dev> <解压后的 inkstream 目录>
  */
@@ -22,15 +23,73 @@ const JS_BLOCK = /\/\*\s*@dev-only\b[\s\S]*?\*\/[\s\S]*?\/\*\s*@end-dev-only\s*\
 const HTML_BLOCK = /<!--\s*@dev-only\b[\s\S]*?-->[\s\S]*?<!--\s*@end-dev-only\s*-->/g;
 const ANY_MARK = /@(?:end-)?dev-only\b/;
 
-/** 商店版里 manifest 要去掉的权限（YouTube 采集 / 下载用的；视频发布只要 *.youtube.com，保留） */
-const STORE_DROP_HOSTS = ["https://*.youtu.be/*", "https://*.ytimg.com/*", "https://*.googlevideo.com/*"];
-/** 采集脚本不再注入 YouTube 页面 */
-const STORE_DROP_COLLECT_MATCHES = ["https://*.youtube.com/*", "https://*.youtu.be/*"];
-const COLLECT_SCRIPTS = ["content/collector.js", "content/collect-bridge.js"];
-/** 只给「下载到本地」用的权限：商店版没有这个功能，权限也不要 */
-const STORE_DROP_PERMISSIONS = ["downloads", "offscreen"];
-/** 只给「下载到本地」用的文件 */
-export const STORE_DROP_FILES = ["app/offscreen.html", "app/offscreen.js"];
+/**
+ * 商店版只保留「写 + 推草稿」：manifest 的网站权限只留发布要用的平台（白名单），
+ * 采集用的平台、图片视频 CDN、YouTube 下载用的地址一律不要。
+ * 新增发布平台时把它加进来；test/edition.test.js 会核对 content/adapter.js 注入的网站都在这里。
+ */
+export const STORE_KEEP_HOSTS = [
+  "https://*.weixin.qq.com/*",
+  "https://*.juejin.cn/*",
+  "http://*.juejin.cn/*",
+  "https://*.segmentfault.com/*",
+  "https://*.csdn.net/*",
+  "http://*.csdn.net/*",
+  "https://*.cnblogs.com/*",
+  "http://*.cnblogs.com/*",
+  "https://*.51cto.com/*",
+  "http://*.51cto.com/*",
+  "https://*.zhihu.com/*",
+  "https://*.toutiao.com/*",
+  "http://*.toutiao.com/*",
+  "https://*.smzdm.com/*",
+  "http://*.smzdm.com/*",
+  "https://*.xiaohongshu.com/*",
+  "https://*.instagram.com/*",
+  "https://*.x.com/*",
+  "https://*.twitter.com/*",
+  "https://*.facebook.com/*",
+  "https://*.reddit.com/*",
+  "https://*.douyin.com/*",
+  "https://*.tiktok.com/*",
+  "https://*.youtube.com/*"
+];
+/** 采集用的内容脚本：商店版整段不注入 */
+export const STORE_DROP_SCRIPTS = ["content/collector.js", "content/collect-bridge.js", "content/inline-buttons.js"];
+/**
+ * 商店版不要的权限：
+ *   downloads / offscreen —— 下载到本地；
+ *   declarativeNetRequestWithHostAccess —— 采集时临时给图片 CDN 补 Referer（rules/media-referer.json）。
+ */
+const STORE_DROP_PERMISSIONS = ["downloads", "offscreen", "declarativeNetRequestWithHostAccess"];
+/** 商店版整个删掉的文件：采集、素材库、页面按钮、Agent 连接（只用来让 Agent 控制采集）、下载到本地 */
+export const STORE_DROP_FILES = [
+  // 下载到本地
+  "app/offscreen.html",
+  "app/offscreen.js",
+  // 采集引擎和网页里的采集脚本
+  "content/collector.js",
+  "content/collect-bridge.js",
+  "content/inline-buttons.js",
+  "shared/collect-core.js",
+  "shared/mp4-mux.js",
+  "shared/media-referer.js",
+  "rules/media-referer.json",
+  // 素材库、粘贴链接采集、页面按钮设置
+  "app/collect.html",
+  "app/collect.js",
+  "app/collect.css",
+  "app/collect-plus.js",
+  "app/collect-plus.css",
+  "app/paste-check.js",
+  "app/settings-inline.js",
+  // Agent 连接
+  "shared/agent-link.js",
+  "shared/agent-tasks.js",
+  "shared/agent-keys.js",
+  "app/settings-agent.js",
+  "app/settings-agent.css"
+];
 
 /** 商店版包里不能出现的东西：出现就说明没删干净，打包失败 */
 export const STORE_FORBIDDEN = [
@@ -47,6 +106,23 @@ export const STORE_FORBIDDEN = [
   "async function downloadZip",
   "data-vdown",
   "素材库里单独下载",
+  // 采集、素材库、Agent 连接
+  "collectUrl",
+  "collectableInfo",
+  "collect.html",
+  "inkstream:collect-start",
+  "inkstream:collect-status",
+  "inkstream:collect-cancel",
+  "inkstream:inline-task",
+  "inkstream:inline-refresh",
+  "inkstream:agent-stop",
+  "agent-link",
+  "agent-tasks",
+  "采集本页",
+  "贴链接采集",
+  "页面采集按钮",
+  "Agent 连接",
+  "墨川连接器",
   // 不提「无水印」
   "水印"
 ];
@@ -68,17 +144,41 @@ export function stripDevOnly(text, file = "") {
   return out.replace(/\n[ \t]+(?=\n)/g, "\n");
 }
 
-/** 商店版 manifest：去掉 YouTube 下载用的权限，不带固定 ID 的 key（商店首次上传不收这个字段） */
+/** 商店版 manifest：只留发布要用的网站和权限，不注入采集脚本，不带固定 ID 的 key（商店首次上传不收这个字段） */
 export function storeManifest(manifest) {
   const m = JSON.parse(JSON.stringify(manifest));
   delete m.key;
+  delete m.declarative_net_request;
   m.permissions = (m.permissions || []).filter((p) => !STORE_DROP_PERMISSIONS.includes(p));
-  m.host_permissions = (m.host_permissions || []).filter((h) => !STORE_DROP_HOSTS.includes(h));
-  for (const cs of m.content_scripts || []) {
-    if (!(cs.js || []).some((f) => COLLECT_SCRIPTS.includes(f))) continue;
-    cs.matches = cs.matches.filter((u) => !STORE_DROP_COLLECT_MATCHES.includes(u));
-  }
+  m.host_permissions = (m.host_permissions || []).filter((h) => STORE_KEEP_HOSTS.includes(h));
+  m.content_scripts = (m.content_scripts || []).filter((cs) => !(cs.js || []).some((f) => STORE_DROP_SCRIPTS.includes(f)));
   return m;
+}
+
+/** 商店版 CHANGELOG 里要整行去掉的字眼：商店版没有的功能 */
+const STORE_CHANGELOG_DROP = /开发者版|采集|素材库|转存|页面按钮|Agent|连接器|下载到本地|检查更新|网盘/;
+
+/**
+ * 商店版 CHANGELOG：只留开头说明和当前版本这一段。
+ * 当前版本里，标题带上面这些字眼的小节整节去掉，正文带这些字眼的行也去掉。
+ * 扩展里只用它取当前版本的发布日期；旧版本记录里全是商店版没有的东西。
+ */
+export function storeChangelog(text, version) {
+  const out = [];
+  let section = "head";
+  let dropSub = false;
+  for (const line of text.split("\n")) {
+    if (/^##\s+/.test(line)) {
+      section = line.replace(/^##\s+/, "").split(/\s*·\s*/)[0].trim() === version ? "keep" : "drop";
+      dropSub = false;
+    } else if (/^###\s+/.test(line)) {
+      dropSub = STORE_CHANGELOG_DROP.test(line);
+    }
+    if (section === "drop" || dropSub) continue;
+    if (STORE_CHANGELOG_DROP.test(line)) continue;
+    out.push(line);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
 }
 
 function walk(dir) {
@@ -115,10 +215,55 @@ function parseCheck(file, code) {
   return true;
 }
 
+/**
+ * 删完文件后，包里不能再有人引用它们：JS 的 import、HTML 的 src / href、manifest 里写的文件，
+ * 指向的本地文件都必须还在。否则商店版打开某个页面会直接报错。
+ */
+export function checkRefs(stageDir, manifest) {
+  const missing = [];
+  const want = (from, ref) => {
+    if (!ref || /^(?:[a-z]+:|\/\/|#)/i.test(ref)) return;
+    const clean = ref.split(/[?#]/)[0];
+    if (!clean) return;
+    const target = clean.startsWith("/") ? path.join(stageDir, clean) : path.resolve(path.dirname(from), clean);
+    if (!fs.existsSync(target)) missing.push(`${path.relative(stageDir, from)} → ${clean}`);
+  };
+  for (const file of walk(stageDir)) {
+    const ext = path.extname(file);
+    if (file.includes(`${path.sep}vendor${path.sep}`)) continue;
+    const text = ext === ".js" || ext === ".html" ? fs.readFileSync(file, "utf8") : "";
+    if (ext === ".js") {
+      for (const m of text.matchAll(/(?:^|[\s;])(?:import|export)\s[^;"'`]*?from\s*["']([^"']+)["']/g)) want(file, m[1]);
+      for (const m of text.matchAll(/(?:^|[\s;])import\s*["']([^"']+)["']/g)) want(file, m[1]);
+      for (const m of text.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)) want(file, m[1]);
+    } else if (ext === ".html") {
+      for (const m of text.matchAll(/<(?:script|link|img)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/g)) want(file, m[1]);
+    }
+  }
+  const mfFile = path.join(stageDir, "manifest.json");
+  const list = [
+    manifest.background && manifest.background.service_worker,
+    manifest.action && manifest.action.default_popup,
+    ...Object.values((manifest.action && manifest.action.default_icon) || {}),
+    ...Object.values(manifest.icons || {}),
+    ...(manifest.content_scripts || []).flatMap((cs) => [...(cs.js || []), ...(cs.css || [])])
+  ];
+  for (const ref of list) want(mfFile, ref);
+  if (missing.length) throw new Error(`商店版删掉的文件还有人在用：\n  ${missing.join("\n  ")}`);
+}
+
 export function applyEdition(edition, stageDir) {
   if (edition !== "store" && edition !== "dev") throw new Error(`不认识的版本：${edition}（只能是 store 或 dev）`);
   let blocks = 0;
   let touched = 0;
+  if (edition === "store") {
+    // 先删整个文件，下面就不用再裁它们
+    for (const rel of STORE_DROP_FILES) fs.rmSync(path.join(stageDir, rel), { force: true });
+    for (const dir of ["rules"]) {
+      const d = path.join(stageDir, dir);
+      if (fs.existsSync(d) && !fs.readdirSync(d).length) fs.rmdirSync(d);
+    }
+  }
   const files = walk(stageDir).filter((f) => TEXT_EXT.has(path.extname(f)) && !f.includes(`${path.sep}vendor${path.sep}`));
   for (const file of files) {
     const rel = path.relative(stageDir, file);
@@ -132,10 +277,11 @@ export function applyEdition(edition, stageDir) {
     touched += 1;
   }
   if (edition === "store") {
-    for (const rel of STORE_DROP_FILES) fs.rmSync(path.join(stageDir, rel), { force: true });
     const mf = path.join(stageDir, "manifest.json");
     const manifest = storeManifest(JSON.parse(fs.readFileSync(mf, "utf8")));
     fs.writeFileSync(mf, JSON.stringify(manifest, null, 2) + "\n");
+    const cl = path.join(stageDir, "CHANGELOG.md");
+    if (fs.existsSync(cl)) fs.writeFileSync(cl, storeChangelog(fs.readFileSync(cl, "utf8"), manifest.version));
     // 最后整包再扫一遍
     for (const file of walk(stageDir).filter((f) => TEXT_EXT.has(path.extname(f)))) {
       const text = fs.readFileSync(file, "utf8");
@@ -144,6 +290,7 @@ export function applyEdition(edition, stageDir) {
     }
     const mtext = fs.readFileSync(mf, "utf8");
     if (/youtu\.be|googlevideo|ytimg/.test(mtext)) throw new Error("商店版 manifest 里还有 YouTube 下载用的权限");
+    checkRefs(stageDir, manifest);
   }
   return { edition, blocks, files: touched };
 }
@@ -153,8 +300,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
   const [edition, stageDir] = process.argv.slice(2);
   try {
     const r = applyEdition(edition, stageDir);
-    if (edition === "store") console.log(`商店版：删掉 ${r.files} 个文件里的 ${r.blocks} 段开发者版代码，已去掉 YouTube 视频下载、下载到本地、检查更新`);
-    else console.log("开发者版：功能完整，含 YouTube 视频下载、下载到本地、检查更新");
+    if (edition === "store") console.log(`商店版：删掉 ${r.files} 个文件里的 ${r.blocks} 段开发者版代码，已去掉采集和素材库、Agent 连接、YouTube 视频下载、下载到本地、检查更新`);
+    else console.log("开发者版：功能完整，含采集和素材库、Agent 连接、YouTube 视频下载、下载到本地、检查更新");
   } catch (e) {
     console.error(String(e.message || e));
     process.exit(1);

@@ -82,7 +82,7 @@ Reddit 要在推送面板里先填目标社区（subreddit，例如 `test`），
 
 Chrome / Edge / Brave / Arc，需要 116 以上内核。不用构建，不用装依赖。
 
-**两个版本**：这里（GitHub Releases / 网盘）发的是**开发者版**，功能最全，要用开发者模式安装。Chrome 应用商店上架的是**商店版**：按商店政策去掉了 YouTube 视频下载、把帖子「下载到本地」和检查更新，由 Chrome 自动更新。两个版本是两个独立的扩展，数据不互通，换版本前先在「设置 → 备份与恢复」导出。
+**两个版本**：这里（GitHub Releases / 网盘）发的是**开发者版**，功能最全，要用开发者模式安装。Chrome 应用商店上架的是**商店版**：只有写和推草稿，按商店政策去掉了采集和素材库、Agent 连接、YouTube 视频下载、把帖子「下载到本地」和检查更新，由 Chrome 自动更新。两个版本是两个独立的扩展，数据不互通，换版本前先在「设置 → 备份与恢复」导出。
 
 **下载装**：去 [Releases](https://github.com/Quick-Z/inkstream/releases) 下最新的 `inkstream-x.y.z.zip`；GitHub 连不上时用百度网盘（[pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA](https://pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA?pwd=lhsj)，提取码 `lhsj`），放的是同一份 zip。解压到一个不会被删的目录（解压后删了扩展就没了），然后：
 
@@ -161,7 +161,7 @@ npm run check    # 两个一起跑
 
 - 语义化版本 `主.次.修`，唯一来源是 `manifest.json` 的 `version`，`store/package.sh` 从它读，别在别处手写版本号。
 - 一次发布 = 一个 tag（`vX.Y.Z`）+ 一条 `CHANGELOG` 章节 + 一个 Release。顺序固定：改 `manifest.json` → 补 `CHANGELOG` → 提交 → 打 tag → `npm run pack:dev` → 发 Release → 传网盘。
-- 打包分开发者版（`npm run pack:dev`，发 GitHub / 网盘）和商店版（`npm run pack:store`，只传 Chrome 应用商店，去掉 YouTube 视频下载）。规则以 [`docs/打包规范.md`](docs/打包规范.md) 为准，Agent 打包也必须遵守。
+- 打包分开发者版（`npm run pack:dev`，发 GitHub / 网盘）和商店版（`npm run pack:store`，只传 Chrome 应用商店，去掉采集和素材库等功能）。规则以 [`docs/打包规范.md`](docs/打包规范.md) 为准，Agent 打包也必须遵守。
 - 提交信息里只有**改版本号那一次**写数字（`chore: 版本号改为 X.Y.Z`），功能提交不写，免得历史上出现往回跳的编号。
 - 没发布的中间编号不单独开 `CHANGELOG` 章节，内容并进下一次发布。
 - `background.js` 的 `PROTOCOL`、`content/adapter.js` 的 `ADAPTER_VERSION`、`shared/collect-core.js` 的 `COLLECTOR_VERSION` 是内部契约号（页面脚本与后台对得上才工作），跟商店版本号无关。

@@ -2,7 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { stripDevOnly, checkMarkers, storeManifest, STORE_FORBIDDEN, STORE_DROP_FILES } from "../store/edition.mjs";
+import {
+  stripDevOnly,
+  checkMarkers,
+  storeManifest,
+  storeChangelog,
+  STORE_FORBIDDEN,
+  STORE_DROP_FILES,
+  STORE_DROP_SCRIPTS,
+  STORE_KEEP_HOSTS
+} from "../store/edition.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -39,20 +48,44 @@ test("标记写法：JS 和 HTML 两种都能删，没配对就报错", () => {
   assert.throws(() => stripDevOnly("/* @dev-only */ 没有结束"));
 });
 
-test("商店版 manifest：不带 key，去掉 YouTube 下载权限，视频发布的权限保留", () => {
+test("商店版 manifest：不带 key，没有采集和下载，发布要用的网站都在", () => {
   const src = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   const m = storeManifest({ ...src, key: "abc" });
   assert.ok(!("key" in m));
   const text = JSON.stringify(m);
   assert.ok(!/youtu\.be|googlevideo|ytimg/.test(text));
-  assert.ok(m.host_permissions.includes("https://*.youtube.com/*"));
-  const adapter = m.content_scripts.find((c) => c.js.includes("content/adapter.js"));
-  assert.ok(adapter.matches.includes("https://studio.youtube.com/*"));
-  const collector = m.content_scripts.find((c) => c.js.includes("content/collector.js"));
-  assert.ok(!collector.matches.some((u) => /youtube/.test(u)));
-  // 下载到本地只在开发者版里有，权限一起去掉
-  assert.ok(!m.permissions.includes("downloads") && !m.permissions.includes("offscreen"));
+  // 采集脚本一个都不注入
+  const scripts = m.content_scripts.flatMap((c) => c.js);
+  for (const f of STORE_DROP_SCRIPTS) assert.ok(!scripts.includes(f), `商店版还注入了 ${f}`);
+  assert.ok(scripts.includes("content/adapter.js") && scripts.includes("content/bridge.js"));
+  // 采集、下载用的权限去掉
+  for (const p of ["downloads", "offscreen", "declarativeNetRequestWithHostAccess"]) assert.ok(!m.permissions.includes(p), p);
   assert.ok(src.permissions.includes("downloads"), "开发者版的权限不能动");
+  // 网站权限只留白名单里的；发布脚本注入的每个网站都要有权限
+  for (const h of m.host_permissions) assert.ok(STORE_KEEP_HOSTS.includes(h), h);
+  const covered = (url) =>
+    m.host_permissions.some((h) => {
+      const [, scheme, host] = /^(\w+):\/\/([^/]+)\//.exec(h);
+      const u = new URL(url.replace(/\*/g, "x"));
+      const bare = host.replace(/^\*\./, "");
+      return u.protocol === scheme + ":" && (u.hostname === bare || u.hostname.endsWith("." + bare));
+    });
+  for (const cs of m.content_scripts) for (const url of cs.matches) assert.ok(covered(url), `商店版缺 ${url} 的网站权限`);
+  assert.ok(m.host_permissions.includes("https://*.youtube.com/*"));
+  assert.ok(m.host_permissions.length < src.host_permissions.length);
+});
+
+test("商店版删掉的文件，源码里只有开发者版标记里的代码在用", () => {
+  const dropped = new Set(STORE_DROP_FILES);
+  for (const rel of [...files("app"), ...files("shared"), ...files("content"), "background.js"]) {
+    if (dropped.has(rel) || !/\.(js|html)$/.test(rel)) continue;
+    const out = stripDevOnly(fs.readFileSync(path.join(ROOT, rel), "utf8"), rel);
+    for (const f of dropped) {
+      const base = path.basename(f);
+      const re = new RegExp(`(?:from\\s*|import\\(\\s*|import\\s+|src=|href=)["'][^"']*\\b${base.replace(/\./g, "\\.")}["']`);
+      assert.ok(!re.test(out), `${rel} 在商店版里还引用 ${f}`);
+    }
+  }
 });
 
 test("版本开关：源码是开发者版，裁剪后是商店版", async () => {
@@ -64,4 +97,15 @@ test("版本开关：源码是开发者版，裁剪后是商店版", async () =>
   const store = await load(stripDevOnly(src));
   assert.equal(store.EDITION, "store");
   assert.equal(store.IS_STORE, true);
+});
+
+test("商店版 CHANGELOG 只留当前版本，去掉开发者版的行", () => {
+  const src = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
+  const version = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8")).version;
+  const out = storeChangelog(src, version);
+  const heads = out.split("\n").filter((l) => /^##\s/.test(l));
+  assert.equal(heads.length, 1);
+  assert.ok(heads[0].startsWith(`## ${version} · `), "当前版本的标题和日期要留着，关于页靠它算发布日期");
+  assert.ok(!out.includes("开发者版"));
+  for (const word of STORE_FORBIDDEN) assert.ok(!out.includes(word));
 });

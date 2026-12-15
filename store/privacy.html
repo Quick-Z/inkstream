@@ -43,7 +43,7 @@
 <div class="meta">最后更新：2026 年 12 月 14 日 · 适用于 Chrome 扩展「墨川 inkstream」（Chrome 应用商店版和 GitHub 开发者版）</div>
 
 <p class="lede">
-墨川没有服务器、没有账号体系，也不做任何统计。你的文稿、图片、视频和素材库只存在这台电脑的浏览器里，开发者看不到，也没有能力看到。只有你主动使用某些功能时，相应的内容才会发给你选择的服务，下面逐条写清楚。
+墨川没有服务器、没有账号体系，也不做任何统计。你的文稿、图片和视频只存在这台电脑的浏览器里，开发者看不到，也没有能力看到。只有你主动使用某些功能时，相应的内容才会发给你选择的服务，下面逐条写清楚。
 </p>
 
 <h2>1. 我们收集什么</h2>
@@ -52,19 +52,19 @@
 <h2>2. 数据存在哪里</h2>
 <ul>
 <li>文稿、设置、主题、开头结尾文案：浏览器本地存储（<code>chrome.storage.local</code> / <code>localStorage</code>）。</li>
-<li>文稿里的图片、待发布的视频、素材库里的图片和视频：浏览器本地 IndexedDB。</li>
+<li>文稿里的图片、待发布的视频（开发者版还有素材库里的图片和视频）：浏览器本地 IndexedDB。</li>
 <li>卸载扩展或清除浏览器数据后，以上内容一并消失。我们无法帮你找回，因为我们从来没有副本。你可以用「设置 → 备份与恢复」自己导出一份。</li>
 </ul>
 
 <h2>3. 会读到的信息</h2>
 <p><strong>登录状态与账号昵称。</strong>设置页要告诉你「哪些平台已登录、可以直接推送」。做法是按名字读取各平台指定的几个登录 Cookie 判断是否已登录（个别平台直接从 Cookie 里取账号名），再带着浏览器里已有的登录态，请求该平台自己的页面或接口读出账号昵称显示给你。Cookie 的值不保存，昵称只缓存在本机，都不上传。</p>
-<p><strong>你主动存进素材库的内容。</strong>你点「采集」或「转存」时，扩展读取这条帖子页面上公开可见的正文、图片和视频，保存到本地素材库。</p>
+<p><strong>你主动存进素材库的内容（仅 GitHub 开发者版）。</strong>开发者版里你点「采集」或「转存」时，扩展读取这条帖子页面上公开可见的正文、图片和视频，保存到本地素材库。Chrome 应用商店版没有采集和素材库，不读取任何网页内容。</p>
 
 <h2>4. 什么时候会把内容发出去</h2>
 <ul>
 <li><strong>推送到平台。</strong>你选择的平台会收到你要发布的标题、正文、图片或视频：扩展在你已登录的平台页面里，把内容填进平台自己的编辑器并保存草稿。这和你自己手动发帖是一样的数据流向。</li>
 <li><strong>AI 写作、AI 起标题、翻译（可选，默认不用）。</strong>只有你主动点这些按钮时，你选中的那段文字（或标题）才会发给你在设置里配置的 AI 服务（例如 OpenAI、Anthropic、DeepSeek、智谱、Moonshot、硅基流动，或你自己填的兼容接口），翻译也可以选谷歌翻译。API Key 只保存在本机。这些服务如何处理数据，以它们各自的隐私政策为准。</li>
-<li><strong>Agent 连接（可选，默认关闭）。</strong>打开后，墨川只和你这台电脑上的「墨川连接器」通信（<code>127.0.0.1</code>），双方用只存在本机的配对口令互相验证。Agent 只能让墨川采集帖子、查看任务进度，不能读取你的文稿。</li>
+<li><strong>Agent 连接（仅 GitHub 开发者版，可选，默认关闭）。</strong>打开后，墨川只和你这台电脑上的「墨川连接器」通信（<code>127.0.0.1</code>），双方用只存在本机的配对口令互相验证。Agent 只能让墨川采集帖子、查看任务进度，不能读取你的文稿。</li>
 <li><strong>检查更新（仅 GitHub 开发者版）。</strong>开发者版会向 GitHub 的公开接口读取最新版本号，不带任何本地数据。Chrome 应用商店版没有这个功能，由 Chrome 自动更新。</li>
 </ul>
 
@@ -81,12 +81,12 @@
 
 <h2>7. 权限与用途</h2>
 <ul>
-<li><code>tabs</code> / <code>scripting</code>：打开目标平台页面，注入打包在扩展里的脚本，用于填写编辑器、读取你指定的帖子。</li>
-<li><code>storage</code> / <code>unlimitedStorage</code>：在本地保存文稿、视频和素材。</li>
+<li><code>tabs</code> / <code>scripting</code>：打开目标平台页面，注入打包在扩展里的脚本，用于把你写好的内容填进编辑器（开发者版还用于读取你指定的帖子）。</li>
+<li><code>storage</code> / <code>unlimitedStorage</code>：在本地保存文稿、图片和视频。</li>
 <li><code>cookies</code>：按名字读取各平台的几个登录 Cookie 判断登录状态；不读取其他 Cookie，不保存 Cookie 的值，不上传。</li>
-<li><code>alarms</code>：推送、采集任务进行中定时检查进度；打开 Agent 连接时检查本机连接。</li>
-<li><code>declarativeNetRequestWithHostAccess</code>：存素材时，给墨川后台自己发出的平台 CDN 图片、视频请求补上平台自己的来源（Referer），否则会被防盗链拒绝。规则只在存素材期间临时启用，不作用于你浏览网页时发出的请求。</li>
-<li>主机权限：仅限扩展支持的内容平台及其图片 / 视频 CDN。</li>
+<li><code>alarms</code>：推送任务进行中定时检查进度（开发者版还用于采集任务和 Agent 连接）。</li>
+<li><code>declarativeNetRequestWithHostAccess</code>（仅 GitHub 开发者版）：存素材时，给墨川后台自己发出的平台 CDN 图片、视频请求补上平台自己的来源（Referer），否则会被防盗链拒绝。规则只在存素材期间临时启用，不作用于你浏览网页时发出的请求。</li>
+<li>主机权限：Chrome 应用商店版仅限支持发布的内容平台；开发者版另含支持采集的平台及其图片 / 视频 CDN。</li>
 <li>可选主机权限：只有你配置了自己的 AI 服务地址时，才会针对那一个地址请求授权。</li>
 </ul>
 
@@ -103,22 +103,25 @@
 <div class="meta">Last updated: December 14, 2026 · for the “墨川 inkstream” Chrome extension (Chrome Web Store edition and GitHub developer edition)</div>
 
 <h2>Summary</h2>
-<p>inkstream has no server and no user accounts. Everything you write, import or collect stays in your own browser. No analytics, no telemetry, no third-party SDKs. Content leaves your device only when you use a feature that needs it, as listed below.</p>
+<p>inkstream has no server and no user accounts. Everything you write or import stays in your own browser. No analytics, no telemetry, no third-party SDKs. Content leaves your device only when you use a feature that needs it, as listed below.</p>
 
 <h2>Data we collect</h2>
 <p>None. The developer operates no server and receives no data.</p>
 
 <h2>Local storage</h2>
-<p>Documents, settings and templates are kept in <code>chrome.storage.local</code> / <code>localStorage</code>; images, videos and collected media are stored in IndexedDB. Removing the extension or clearing browser data deletes them permanently.</p>
+<p>Documents, settings and templates are kept in <code>chrome.storage.local</code> / <code>localStorage</code>; images and videos (and, in the developer edition, collected media) are stored in IndexedDB. Removing the extension or clearing browser data deletes them permanently.</p>
 
 <h2>Login status and account nickname</h2>
 <p>To show which platforms you are signed in to, the extension reads a few named login cookies for each supported platform and, using your existing session, requests the platform’s own page or API to read your nickname for display. Cookie values are not stored; the nickname is cached locally only. Nothing is uploaded.</p>
+
+<h2>Saved posts (GitHub developer edition only)</h2>
+<p>In the developer edition, when you click “collect” on a post, the extension reads the publicly visible text, images and video of that post and saves them to a local library. The Chrome Web Store edition has no collection feature and does not read web page content.</p>
 
 <h2>When content is sent out</h2>
 <ul>
 <li><strong>Publishing:</strong> the platforms you choose receive the title, text, images or video you are publishing, entered into their own editors in your signed-in session.</li>
 <li><strong>AI writing and translation (optional):</strong> only when you click these features, the selected text is sent to the AI service you configured (e.g. OpenAI, Anthropic, DeepSeek, Zhipu, Moonshot, SiliconFlow or your own compatible endpoint) or to Google Translate. API keys stay on your device.</li>
-<li><strong>Agent connector (optional, off by default):</strong> communicates only with the local connector on <code>127.0.0.1</code>, authenticated with a pairing code stored locally. It can collect posts and check task progress, not read your documents.</li>
+<li><strong>Agent connector (GitHub developer edition only; optional, off by default):</strong> communicates only with the local connector on <code>127.0.0.1</code>, authenticated with a pairing code stored locally. It can collect posts and check task progress, not read your documents.</li>
 <li><strong>Update check (GitHub developer edition only):</strong> reads the latest version number from GitHub’s public API. The Chrome Web Store edition does not do this.</li>
 </ul>
 

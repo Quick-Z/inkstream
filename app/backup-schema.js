@@ -229,6 +229,7 @@ export function cleanLsValue(key, raw) {
 /* ------------------------------------------------------------------ */
 
 export const CS_RULES = {
+  /* @dev-only：页面按钮开关，商店版没有 */
   "inkstream:inline-platforms": {
     label: "页面采集按钮开关",
     validate(value) {
@@ -240,6 +241,7 @@ export const CS_RULES = {
       return Object.keys(out).length ? out : null;
     }
   },
+  /* @end-dev-only */
   [AUTO_PUBLISH_KEY]: {
     label: "自动发布开关",
     validate(value) {

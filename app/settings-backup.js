@@ -55,7 +55,8 @@ async function refresh() {
 function render() {
   const est = state.estimate;
   if (est && els.total) {
-    const bits = [`长文 ${est.articles} 篇`, `图文 ${est.photos} 篇`, `素材 ${est.collect} 条`];
+    const bits = [`长文 ${est.articles} 篇`, `图文 ${est.photos} 篇`];
+    /* @dev-only */ bits.push(`素材 ${est.collect} 条`); /* @end-dev-only */
     // UI-50：和清理页同一个口径——列表里的篇数为主，「最近删除」单独说（默认不导出）
     const trash = est.trashed ? `，另有最近删除 ${est.trashed} 篇（默认不带）` : "";
     els.total.textContent = `${bits.join(" · ")}${trash} · 不含视频约 ${formatBytes(est.bytes)}`;
@@ -148,8 +149,10 @@ async function onExport() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     const c = meta.counts;
+    let collectBit = "";
+    /* @dev-only */ collectBit = `、素材 ${c.collect} 条`; /* @end-dev-only */
     toast(
-      `已导出备份（${formatBytes(blob.size)}）：长文 ${c.articles} 篇、图文 ${c.photos} 篇、素材 ${c.collect} 条` +
+      `已导出备份（${formatBytes(blob.size)}）：长文 ${c.articles} 篇、图文 ${c.photos} 篇${collectBit}` +
         (c.videosSkipped ? `，${c.videosSkipped} 个视频没带` : ""),
       { tone: "success" }
     );
@@ -201,7 +204,7 @@ function li(label, item, unit) {
     if (item.update) bits.push(`用备份更新 ${item.update}`);
     if (item.keep) bits.push(`本机较新、保留 ${item.keep}`);
     // S2：「新增」里会顶掉本机同链接旧采集的，单独说出来
-    if (item.replace) bits.push(`其中 ${item.replace} ${unit}会替换素材库里同链接的旧记录`);
+    /* @dev-only */ if (item.replace) bits.push(`其中 ${item.replace} ${unit}会替换素材库里同链接的旧记录`); /* @end-dev-only */
     text.textContent = item.total ? `${item.total} ${unit}：${bits.join("，") || "无变化"}` : `0 ${unit}`;
   } else {
     const bits = [];
@@ -239,12 +242,9 @@ async function openModal(file) {
 
   els.modalList.textContent = "";
   const s = plan.summary;
-  els.modalList.append(
-    li("长文", s.articles, "篇"),
-    li("图文", s.photos, "篇"),
-    li("素材", s.collect, "条"),
-    li("设置", s.settings)
-  );
+  els.modalList.append(li("长文", s.articles, "篇"), li("图文", s.photos, "篇"));
+  /* @dev-only */ els.modalList.append(li("素材", s.collect, "条")); /* @end-dev-only */
+  els.modalList.append(li("设置", s.settings));
   if (s.skipped) {
     const row = document.createElement("li");
     const name = document.createElement("b");
@@ -257,7 +257,7 @@ async function openModal(file) {
 
   const others = await otherAppTabs();
   if (others.length) {
-    els.modalWarn.textContent = `还开着 ${others.length} 个墨川页面（长文 / 图文 / 素材库）。建议先关掉它们再导入，免得它们用旧的列表把导入的内容覆盖掉。`;
+    els.modalWarn.textContent = `还开着 ${others.length} 个墨川页面（长文、图文、视频这些）。建议先关掉它们再导入，免得它们用旧的列表把导入的内容覆盖掉。`;
     els.modalWarn.classList.remove("hidden");
   } else {
     els.modalWarn.classList.add("hidden");

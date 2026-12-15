@@ -25,7 +25,7 @@
  * 用法：
  *   import { openAppPage } from "./nav.js";
  *   openAppPage("settings.html", { hash: "themes" });                 // 齿轮：复用已开的设置页并切到「排版主题」
- *   openAppPage("collect.html", { query: { id } });                   // 打开素材库并定位到这条
+ *   openAppPage("editor.html", { query: { doc: id } });               // 打开某篇长文
  *   await openAppPage("settings.html", { query: "from=popup", opener: false }); window.close(); // 工具栏弹窗
  *   openAppPage("photo.html", { query: { doc: id }, reuse: false });   // 一定新开
  */
@@ -50,7 +50,7 @@ function queryString(query) {
 
 /**
  * 拼出墨川页面的完整地址。
- * @param {string} path   "settings.html"、"app/settings.html"、"collect.html?id=1#x" 都行
+ * @param {string} path   "settings.html"、"app/settings.html"、"editor.html?doc=1#x" 都行
  * @param {{query?: string|Record<string,any>, hash?: string}} [opts]
  * @returns {string}
  */

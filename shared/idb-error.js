@@ -16,7 +16,7 @@ export function isQuotaError(err) {
 /** 事务失败 → 一个带中文说明的 Error（name 保留，调用方可以继续用 isQuotaError 判断） */
 export function idbError(err, fallback = "写入本地库失败") {
   if (isQuotaError(err)) {
-    const out = new Error("磁盘空间不足，写不进本地库。清理一些采集的视频或图片后再试");
+    const out = new Error("磁盘空间不足，写不进本地库。清理一些不用的文稿、视频或图片后再试");
     out.name = "QuotaExceededError";
     out.cause = err;
     return out;

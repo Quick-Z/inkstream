@@ -49,6 +49,7 @@ export const DATA_FAMILIES = [
       key.startsWith("photo-images:"),
     doc: (key) => key.startsWith("photo:")
   },
+  /* @dev-only：商店版没有素材库 */
   {
     id: "collect",
     label: "素材",
@@ -62,6 +63,7 @@ export const DATA_FAMILIES = [
       key.startsWith("collect-videos:"),
     doc: (key) => key.startsWith("collect:")
   }
+  /* @end-dev-only */
 ];
 
 export function familyById(id) {

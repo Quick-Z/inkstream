@@ -34,6 +34,7 @@ export const ENTRY_ICONS = {
  *          不再写平台名文字，一排放得下
  */
 export const ENTRIES = [
+  /* @dev-only */
   {
     key: "collect",
     label: "素材库",
@@ -42,6 +43,7 @@ export const ENTRIES = [
     href: "collect.html",
     fresh: false
   },
+  /* @end-dev-only */
   {
     key: "long",
     label: "长文",

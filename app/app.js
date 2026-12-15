@@ -896,7 +896,7 @@ async function deleteArticle(id) {
   try {
     res = await moveArticleToTrash(id, item);
   } catch (e) {
-    toast(isQuotaError(e) ? "磁盘空间不足，没能删除，先到设置里清理一些素材再试" : "删除失败，请再试一次", { tone: "error" });
+    toast(isQuotaError(e) ? "磁盘空间不足，没能删除，先到设置里清理一些不用的内容再试" : "删除失败，请再试一次", { tone: "error" });
     return;
   }
   state.articles = res.articles;
@@ -2092,7 +2092,7 @@ export async function doSave(manual) {
     // R11：磁盘满等写入失败要说清楚，docDirty 保持 true，下次还会再存
     // UI-25：状态变红（窄屏是红点），title 写清原因；别的写入失败也弹一次 toast（同一句不连弹，存成功后重新计）
     setSaveState("error", saveErrorText(e), { detail: e && e.message, toastOnError: !isQuotaError(e) });
-    if (isQuotaError(e)) toast("磁盘空间不足，这次没保存上。先到设置里清理一些素材再试", { tone: "error" });
+    if (isQuotaError(e)) toast("磁盘空间不足，这次没保存上。先到设置里清理一些不用的内容再试", { tone: "error" });
   } finally {
     saving = false;
     if (saveQueued) {

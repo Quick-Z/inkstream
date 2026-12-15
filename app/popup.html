@@ -20,6 +20,7 @@
     <!-- UI-71：上一次推送的结局（编辑器以外也看得到）；没有推送任务或已经过时就隐藏，由 popup.js 渲染 -->
     <div id="push-line" class="push-line hidden" role="status" aria-live="polite"></div>
 
+    <!-- @dev-only -->
     <section class="cur">
       <span id="cur-icon" class="cur-icon"></span>
       <h1 id="cur-title" class="cur-title">正在识别当前页面…</h1>
@@ -68,6 +69,7 @@
       </div>
       <p id="paste-note" class="paste-note hidden" role="status" aria-live="polite"></p>
     </div>
+    <!-- @end-dev-only -->
 
     <!-- 三个次级入口由 entries.js 统一渲染，图标和名称别在 HTML 里另写一份 -->
     <div id="entry-actions" class="actions"></div>

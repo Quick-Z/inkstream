@@ -17,7 +17,7 @@
 #   store/build/inkstream-<version>-release-notes.md
 #
 # 只取运行期需要的目录，docs/、README、.git、.workbuddy、assets/_icon-backup/（旧图标备份）一律不进包；
-# 解压后只有一个顶层目录 inkstream/，覆盖更新时路径不变。
+# 开发者版解压后只有一个顶层目录 inkstream/，覆盖更新时路径不变；商店版 manifest.json 直接在 zip 最外层（商店要求）。
 
 set -euo pipefail
 
@@ -115,7 +115,13 @@ NODE
 STAMP="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%cd --date=format:%Y%m%d%H%M.%S 2>/dev/null || echo 202601010000.00)}"
 find "$STAGE" -exec touch -t "$STAMP" {} +
 
-( cd "$STAGE_ROOT" && zip -qrX "../${NAME}.zip" inkstream -x "*.DS_Store" )
+if [ "$EDITION" = "store" ]; then
+  # 商店要求 manifest.json 在 zip 最外层，不能套文件夹
+  ( cd "$STAGE" && zip -qrX "$ROOT/$OUT" . -x "*.DS_Store" )
+else
+  # 开发者版解压后是一个 inkstream/ 文件夹，方便「加载已解压的扩展程序」和覆盖更新
+  ( cd "$STAGE_ROOT" && zip -qrX "../${NAME}.zip" inkstream -x "*.DS_Store" )
+fi
 
 SHA="$(shasum -a 256 "$OUT" | cut -d' ' -f1)"
 BYTES="$(wc -c < "$OUT" | tr -d ' ')"

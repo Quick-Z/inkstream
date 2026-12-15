@@ -216,7 +216,7 @@ function statusText(status) {
 function noteFor(platform, status) {
   if (status === "in") {
     // UI-49：用途标签不再写「发布」（墨川只推到草稿 / 停在发布前）
-    return platform.uses.some((u) => PUSH_USES.includes(u)) ? "登录态正常，可以推送" : "登录态正常，可以采集";
+    return platform.uses.some((u) => PUSH_USES.includes(u)) ? "登录态正常，可以推送" : "登录态正常";
   }
   if (status === "out") return "没检测到登录，点开去登录";
   if (status === "checking") return "正在读取登录态…";
@@ -284,7 +284,10 @@ function render() {
 
     const tags = document.createElement("div");
     tags.className = "account-tags";
-    p.uses.forEach((use) => {
+    // 商店版没有采集，「采集」这个用途标签不显示
+    let uses = p.uses.filter((u) => u !== "采集");
+    /* @dev-only */ uses = p.uses; /* @end-dev-only */
+    uses.forEach((use) => {
       const badge = document.createElement("span");
       badge.className = "account-tag";
       badge.textContent = use;

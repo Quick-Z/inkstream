@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="settings-plus.css" />
     <link rel="stylesheet" href="settings-ai.css" />
     <link rel="stylesheet" href="settings-inline.css" />
-    <link rel="stylesheet" href="settings-agent.css" />
+    <!-- @dev-only --><link rel="stylesheet" href="settings-agent.css" /><!-- @end-dev-only -->
     <link rel="stylesheet" href="settings-platform.css" />
     <link rel="stylesheet" href="settings-wrap.css" />
     <link rel="stylesheet" href="settings-data.css" />
@@ -41,10 +41,12 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.3-3.5 3.9-5.2 7-5.2s5.7 1.7 7 5.2"/></svg>
           <span>平台账号</span>
         </button>
+        <!-- @dev-only -->
         <button class="settings-nav-item" data-pane="inline">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="16.6" cy="12" r="2.9"/></svg>
           <span>页面采集按钮</span>
         </button>
+        <!-- @end-dev-only -->
         <button class="settings-nav-item" data-pane="publish">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 3.5 3.8 10.4l6.6 2.9 2.9 6.6 7.2-16.4Z"/><path d="M10.4 13.3 20.5 3.5"/></svg>
           <span>自动发布</span>
@@ -57,10 +59,12 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 14 8.9l5.7 2-5.7 2L12 18.6 10 12.9 4.3 10.9l5.7-2Z"/><path d="M18.6 3.2v2.8M17.2 4.6h2.8"/></svg>
           <span>AI 配置</span>
         </button>
+<!-- @dev-only -->
         <button class="settings-nav-item" data-pane="agent">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7.5" width="16" height="11" rx="3"/><path d="M12 3.5v4"/><circle cx="12" cy="3.2" r=".9"/><circle cx="9" cy="12.5" r="1.1"/><circle cx="15" cy="12.5" r="1.1"/><path d="M9.8 15.6h4.4"/><path d="M2.5 12v2.5M21.5 12v2.5"/></svg>
           <span>Agent 连接</span>
         </button>
+        <!-- @end-dev-only -->
 
         <div class="settings-nav-sep" role="separator" aria-hidden="true"></div>
 
@@ -243,6 +247,7 @@
           </div>
         </section>
 
+<!-- @dev-only -->
         <section id="inline" class="settings-pane hidden" data-pane="inline">
           <div class="card settings-card">
             <div class="settings-head">
@@ -251,13 +256,14 @@
               </div>
               <button id="btn-inline-toggle-all" class="btn" type="button" title="打开所有平台的页面采集按钮">全部开启</button>
             </div>
-            <p class="settings-desc">打开后，刷这些平台时鼠标移到帖子上，右上角才会出现<!-- @dev-only -->一组「转存」「下载」按钮<!-- @end-dev-only --><span data-store-only hidden>「转存」按钮</span>，移开自动收起，不会一直挡住内容。转存会把帖子存进墨川的素材库<!-- @dev-only -->；下载会把原图、原视频和文案打成一个 zip 存到本地，不占素材库<!-- @end-dev-only -->。</p>
+            <p class="settings-desc">打开后，刷这些平台时鼠标移到帖子上，右上角才会出现一组「转存」「下载」按钮，移开自动收起，不会一直挡住内容。转存会把帖子存进墨川的素材库；下载会把原图、原视频和文案打成一个 zip 存到本地，不占素材库。</p>
 
             <ul id="inline-platform-list" class="inline-plat-list"></ul>
 
-            <p class="settings-note">开关打开后，已经开着的这些平台标签页会自动补上按钮，其他标签页刷新一次即可。按钮只读取当前这条帖子，不会点赞、关注或修改任何内容<!-- @dev-only -->；下载的 zip 用帖子标题做文件名，按平台放在浏览器下载目录的「墨川 / 平台名」文件夹里<!-- @end-dev-only -->。</p>
+            <p class="settings-note">开关打开后，已经开着的这些平台标签页会自动补上按钮，其他标签页刷新一次即可。按钮只读取当前这条帖子，不会点赞、关注或修改任何内容；下载的 zip 用帖子标题做文件名，按平台放在浏览器下载目录的「墨川 / 平台名」文件夹里。</p>
           </div>
         </section>
+        <!-- @end-dev-only -->
 
         <section id="publish" class="settings-pane hidden" data-pane="publish">
           <div class="card settings-card">
@@ -384,6 +390,7 @@
           </div>
         </section>
 
+<!-- @dev-only -->
         <section id="agent" class="settings-pane hidden" data-pane="agent">
           <div class="card settings-card">
             <div class="settings-head">
@@ -439,14 +446,15 @@
               <button id="agent-copy-uninstall" class="btn tiny" type="button">复制卸载说明</button>
             </div>
 
-            <p class="settings-note">现在支持让 Agent 刷小红书首页，以及按链接采集小红书、抖音、快手、微博、知乎、B 站、头条、豆瓣、公众号，以及 Instagram、X、Facebook、Reddit、TikTok、Threads、Pinterest、<!-- @dev-only -->YouTube、<!-- @end-dev-only -->Bluesky 的单条内容。自动浏览、自动采集有被平台判定为异常操作的风险，墨川会放慢节奏、一次最多采 30 条，但不能完全避免；采集窗口可以随时关掉，或在这里点「停止」。配对口令只保存在这台电脑上，墨川只接受同一台电脑上、口令正确的连接器。</p>
+            <p class="settings-note">现在支持让 Agent 刷小红书首页，以及按链接采集小红书、抖音、快手、微博、知乎、B 站、头条、豆瓣、公众号，以及 Instagram、X、Facebook、Reddit、TikTok、Threads、Pinterest、YouTube、Bluesky 的单条内容。自动浏览、自动采集有被平台判定为异常操作的风险，墨川会放慢节奏、一次最多采 30 条，但不能完全避免；采集窗口可以随时关掉，或在这里点「停止」。配对口令只保存在这台电脑上，墨川只接受同一台电脑上、口令正确的连接器。</p>
           </div>
         </section>
+        <!-- @end-dev-only -->
 
         <section id="backup" class="settings-pane hidden" data-pane="backup">
           <div class="card settings-card">
             <h1 class="settings-h1">备份与恢复</h1>
-            <p class="settings-desc">长文、图文、素材库和设置都只存在这台电脑的这个浏览器里。换电脑、换浏览器、重装扩展<!-- @dev-only -->或换文件夹<!-- @end-dev-only -->之前，先在这里导出一个备份 zip；到了新的墨川里，再从这里选这个 zip 导回来。</p>
+            <p class="settings-desc">长文、图文<!-- @dev-only -->、素材库<!-- @end-dev-only -->和设置都只存在这台电脑的这个浏览器里。换电脑、换浏览器、重装扩展<!-- @dev-only -->或换文件夹<!-- @end-dev-only -->之前，先在这里导出一个备份 zip；到了新的墨川里，再从这里选这个 zip 导回来。</p>
 
             <div id="backup-total" class="cleanup-total">统计中…</div>
 
@@ -455,11 +463,13 @@
                 <span class="cleanup-icon" data-icon="backup" aria-hidden="true"></span>
                 <div class="backup-block-main">
                   <div class="cleanup-title">导出备份</div>
-                  <div class="cleanup-note">长文、图文、素材库（含原图）、主题和各项设置，打成一个 zip 下载到本地。</div>
+                  <div class="cleanup-note">长文、图文、<!-- @dev-only -->素材库（含原图）、<!-- @end-dev-only -->主题和各项设置，打成一个 zip 下载到本地。</div>
+                  <!-- @dev-only -->
                   <label class="backup-check">
                     <input id="backup-include-videos" type="checkbox" />
                     <span>包含素材库里的视频<em id="backup-video-size"></em></span>
                   </label>
+                  <!-- @end-dev-only -->
                 </div>
                 <button id="btn-backup-export" class="btn primary" type="button">导出备份</button>
               </div>
@@ -476,14 +486,14 @@
             </div>
 
             <p id="backup-last" class="settings-note backup-last"></p>
-            <p class="settings-note">备份里不含：进行中的推送 / 采集任务，各平台的登录状态和账号昵称（换了浏览器要重新登录），以及上次打开哪篇、平台勾选这类只属于这台电脑的状态。默认不带采集来的视频，视频动辄几十 MB：不勾的话，恢复后视频只留地址和封面，点开会回到原帖。备份文件就是普通 zip，建议往网盘或移动硬盘也放一份。</p>
+            <p class="settings-note">备份里不含：进行中的推送<!-- @dev-only --> / 采集<!-- @end-dev-only -->任务，各平台的登录状态和账号昵称（换了浏览器要重新登录），以及上次打开哪篇、平台勾选这类只属于这台电脑的状态。<!-- @dev-only -->默认不带采集来的视频，视频动辄几十 MB：不勾的话，恢复后视频只留地址和封面，点开会回到原帖。<!-- @end-dev-only -->备份文件就是普通 zip，建议往网盘或移动硬盘也放一份。</p>
           </div>
         </section>
 
         <section id="cleanup" class="settings-pane hidden" data-pane="cleanup">
           <div class="card settings-card">
             <h1 class="settings-h1">清理</h1>
-            <p class="settings-desc">长文、图文和素材库都只存在这台电脑的这个浏览器里。清理会连同正文、图片和视频一起删掉，已经推到各平台草稿箱的内容不受影响。</p>
+            <p class="settings-desc">长文、图文<!-- @dev-only -->和素材库<!-- @end-dev-only -->都只存在这台电脑的这个浏览器里。清理会连同正文、图片和视频一起删掉，已经推到各平台草稿箱的内容不受影响。</p>
 
             <div id="cleanup-total" class="cleanup-total">统计中…</div>
 
@@ -514,6 +524,7 @@
                 <button id="cleanup-btn-photos" class="btn tiny danger" type="button">清理</button>
               </div>
 
+              <!-- @dev-only -->
               <div class="cleanup-row" data-family="collect">
                 <span class="cleanup-icon" data-icon="collect" aria-hidden="true"></span>
                 <div class="cleanup-main">
@@ -526,17 +537,18 @@
                 </div>
                 <button id="cleanup-btn-collect" class="btn tiny danger" type="button">清理</button>
               </div>
+              <!-- @end-dev-only -->
             </div>
 
             <div class="cleanup-all">
               <div class="cleanup-all-text">
                 <b>一键全部清理</b>
-                <span>长文、图文、素材库一起删掉</span>
+                <span>长文、图文<!-- @dev-only -->、素材库<!-- @end-dev-only -->一起删掉</span>
               </div>
               <button id="btn-clear-all" class="btn danger" type="button">全部清理</button>
             </div>
 
-            <p class="settings-note">删除后无法恢复，「最近删除」和历史版本也会一起清空。正在编辑的文稿如果被清掉，会回到空白状态；已经打开的长文、图文或素材库页面会跟着刷新。只想删一篇的话，在长文、图文的侧栏或素材库的列表里，把鼠标移到那一条上，点行尾的垃圾桶图标就行。</p>
+            <p class="settings-note">删除后无法恢复，「最近删除」和历史版本也会一起清空。正在编辑的文稿如果被清掉，会回到空白状态；已经打开的长文、图文<!-- @dev-only -->或素材库<!-- @end-dev-only -->页面会跟着刷新。只想删一篇的话，在长文、图文的侧栏<!-- @dev-only -->或素材库的列表<!-- @end-dev-only -->里，把鼠标移到那一条上，点行尾的垃圾桶图标就行。</p>
           </div>
         </section>
 
@@ -545,17 +557,19 @@
             <div class="card settings-card">
               <h1 class="settings-h1">墨川</h1>
               <p class="settings-desc">
-                <b>采集 → 编辑 → 分发</b>，功能全部免费，不限次数不限平台，没有内购。
+                <b><!-- @dev-only -->采集 → <!-- @end-dev-only -->编辑 → 分发</b>，功能全部免费，不限次数不限平台，没有内购。
               </p>
               <p class="settings-desc about-principle">
                 <b>默认只到草稿，不会点发布</b>；只有你在「自动发布」里给某个平台单独打开开关后，推送时才会替你在那个平台点发布。
               </p>
 
               <ul class="about-feats">
+                <!-- @dev-only -->
                 <li>
                   <b>采集</b>
                   <span>正文转 Markdown，图片和视频存原图原视频。在帖子页点工具栏图标就采，也可以直接粘链接或整段分享文案；采集跑在后台，关掉弹窗、切别的标签页都继续。</span>
                 </li>
+                <!-- @end-dev-only -->
                 <li>
                   <b>编辑</b>
                   <span>长文用 Markdown 写、所见即所得地改，主题随时切，编辑区看到的就是推出去的样式。选中一段文字可以用「提升写作」让 AI 改写，先在原文里看词级 diff，再决定接受还是撤销；输入 / 选「AI 续写」，AI 会读前后文往下接一段。标题右边有一个 ✨：空标题可以按正文生成，写了标题还能「优化标题」。推送时标题超过平台上限会先提醒，可以让 AI 拟一个够短的标题。图文第一张就是封面，可拖着排序，右侧按 3:4 实时预览。</span>
@@ -570,6 +584,7 @@
                 </li>
               </ul>
 
+              <!-- @dev-only -->
               <div class="about-plats">
                 <span class="about-plats-label">支持采集的平台</span>
                 <ul class="plat-row" aria-label="支持采集的平台">
@@ -589,10 +604,11 @@
                   <li><span class="plat-slot" data-plat-icon="tiktok"></span>TikTok</li>
                   <li><span class="plat-slot" data-plat-icon="threads"></span>Threads</li>
                   <li><span class="plat-slot" data-plat-icon="pinterest"></span>Pinterest</li>
-                  <!-- @dev-only --><li><span class="plat-slot" data-plat-icon="youtube"></span>YouTube</li><!-- @end-dev-only -->
+                  <li><span class="plat-slot" data-plat-icon="youtube"></span>YouTube</li>
                   <li><span class="plat-slot" data-plat-icon="bluesky"></span>Bluesky</li>
                 </ul>
               </div>
+              <!-- @end-dev-only -->
 
               <div class="about-version-line">
                 <span>版本 <b id="about-version">—</b></span>
@@ -630,8 +646,8 @@
               <h2 class="about-sec-title">备份数据</h2>
               <div class="about-data-warn">
                 <b>数据只在浏览器里，记得常存到本地</b>
-                <p>文稿、图片和素材库都保存在这个浏览器的本地存储里，不会上传任何服务器。也正因为如此，清理浏览器缓存或网站数据、用清理软件扫一遍、卸载或重装扩展、换浏览器或重装系统，都可能把它们一起清掉，而且找不回来。</p>
-                <p>在「备份与恢复」里可以一键把长文、图文、素材库和设置打成一个 zip；单篇文稿也可以点编辑器右上角的「下载」。重要的东西再往网盘或移动硬盘放一份。</p>
+                <p>文稿<!-- @dev-only -->、图片和素材库<!-- @end-dev-only --><span data-store-only hidden>和图片</span>都保存在这个浏览器的本地存储里，不会上传任何服务器。也正因为如此，清理浏览器缓存或网站数据、用清理软件扫一遍、卸载或重装扩展、换浏览器或重装系统，都可能把它们一起清掉，而且找不回来。</p>
+                <p>在「备份与恢复」里可以一键把长文、图文、<!-- @dev-only -->素材库<!-- @end-dev-only -->和设置打成一个 zip；单篇文稿也可以点编辑器右上角的「下载」。重要的东西再往网盘或移动硬盘放一份。</p>
               </div>
               <div class="about-actions">
                 <button class="btn tiny" type="button" data-goto-pane="backup">去备份与恢复</button>
@@ -652,11 +668,11 @@
             <div class="card settings-card about-sec">
               <h2 class="about-sec-title">隐私说明</h2>
               <ul class="about-list">
-                <li>文稿、图片、素材库、主题和设置只存在这个浏览器里（IndexedDB、localStorage、chrome.storage）。墨川没有服务器，不收集任何使用数据，也没有统计和遥测。</li>
+                <li>文稿、图片、<!-- @dev-only -->素材库、<!-- @end-dev-only -->主题和设置只存在这个浏览器里（IndexedDB、localStorage、chrome.storage）。墨川没有服务器，不收集任何使用数据，也没有统计和遥测。</li>
                 <li>「提升写作」「续写」「AI 起标题」「AI 拟短标题」「翻译」都是可选功能：只有你主动点它们时，相应的内容才会发出去——提升写作 / 续写发选中的文字或光标前后的上下文，起标题发正文节选（最多约 1800 字）和优化时的原标题，拟短标题只发原标题、不发正文；翻译发的是你要翻的标题和正文段落，默认走 Google 翻译的免费接口，也可以换成「AI 配置」里的服务商。API Key 只存在本机，不写进备份；发出去的内容不带账号或其它文稿。</li>
                 <li>检测登录时会读取各平台的登录 Cookie；已登录的平台，会带着你的登录态请求平台自己的接口或页面，读出账号昵称显示在「平台账号」里（个别平台会在后台临时开一个标签页，读到就关）。昵称只存在本机；Cookie 不保存、不上传，也不碰账号密码。</li>
-                <li>「Agent 连接」默认关闭；打开后墨川只和这台电脑上的「墨川连接器」通信，Agent 只能让墨川采集帖子，读不到你的文稿。</li>
-                <li>推送和采集时，墨川只和你选中的平台打交道，用的是浏览器里已有的登录态。</li>
+<!-- @dev-only -->                <li>「Agent 连接」默认关闭；打开后墨川只和这台电脑上的「墨川连接器」通信，Agent 只能让墨川采集帖子，读不到你的文稿。</li><!-- @end-dev-only -->
+                <li>推送<!-- @dev-only -->和采集<!-- @end-dev-only -->时，墨川只和你选中的平台打交道，用的是浏览器里已有的登录态。</li>
 <!-- @dev-only -->                <li>「检查更新」会向 GitHub 的公开接口读一次版本号（只读，不带你写的东西，也不带账号信息），结果缓存 6 小时；除此之外，只有你使用「提升写作」「续写」「AI 起标题」「AI 拟短标题」时会请求你配置的 AI 接口，使用「翻译」时会请求所选翻译服务的接口（默认 <code>translate.googleapis.com</code>，第一次用会申请这个域名的访问权限）。</li><!-- @end-dev-only -->
               </ul>
             </div>

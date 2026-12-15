@@ -67,6 +67,7 @@ export function renderSourceBar(el, source) {
     a.title = `${href}（新标签页打开）`;
     parts.push(a);
   }
+  /* @dev-only：商店版没有素材库 */
   // P2-6：回到素材库里这条记录
   if (src.id) {
     const back = document.createElement("a");
@@ -79,6 +80,7 @@ export function renderSourceBar(el, source) {
     });
     parts.push(back);
   }
+  /* @end-dev-only */
   parts.forEach((node, i) => {
     if (i) {
       const dot = document.createElement("span");

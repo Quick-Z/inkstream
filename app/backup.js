@@ -380,7 +380,7 @@ function tooBigError(bytes, includeVideos) {
   return new Error(
     includeVideos
       ? `数据约 ${size}，超过单个备份 ${gb}GB 的上限。先不勾「包含视频」再导出` + VIDEO_DOWN_HINT
-      : `数据约 ${size}，超过单个备份 ${gb}GB 的上限。先清理一些素材再试`
+      : `数据约 ${size}，超过单个备份 ${gb}GB 的上限。先清理一些不用的内容再试`
   );
 }
 
@@ -541,7 +541,7 @@ export async function createBackup(opts = {}) {
     "同一篇文稿两边都有时，保留修改时间较新的那份；本机已有的设置不会被覆盖。",
     "",
     `包含的设置：${settingNames.join("、") || "无"}。`,
-    "不包含：各平台的账号昵称和登录状态、进行中的推送 / 采集任务、上次打开哪篇、平台勾选等本机状态。",
+    "不包含：各平台的账号昵称和登录状态、进行中的推送任务、上次打开哪篇、平台勾选等本机状态。",
     `长文的历史版本：${includeVersions ? "包含" : "不包含"}；最近删除的文稿（长文 / 图文）：${includeTrash ? "包含" : "不包含"}。`,
     "",
     "请不要解压后改动里面的文件，改过的备份可能导不回去。",
