@@ -1,8 +1,8 @@
 /**
- * 墨川 — 页面内转存 / 下载按钮（Instagram / 小红书 / X / Facebook）
+ * 墨川 — 页面内转存 / 下载按钮（Instagram / 小红书 / X / Facebook / Reddit / 飞书）
  *
  * 设置页「页面采集按钮」打开对应平台后，刷信息流时鼠标移到帖子上，右上角才会出现
- * 一组「转存」「下载」，移开自动收起：
+ * 一组「转存」「下载」，移开自动收起；飞书文档页则在右上角直接显示这组按钮：
  *   · 转存 → 走后台采集，写进素材库；
  *   · 下载 → 后台读原图 / 原视频，打成一个用帖子标题命名的 zip 下载到本地，不写素材库。
  *
@@ -31,6 +31,7 @@
     if (host === "x.com" || host.endsWith(".x.com") || host.endsWith("twitter.com")) return "x";
     if (host.endsWith("facebook.com")) return "facebook";
     if (host === "reddit.com" || host.endsWith(".reddit.com")) return "reddit";
+    if (host === "feishu.cn" || host.endsWith(".feishu.cn")) return "feishu";
     return "";
   }
 
@@ -217,6 +218,29 @@
     return "";
   }
 
+  /** 飞书一页就是一篇文档，按钮指向当前知识库 / 云文档地址（去掉查询串和锚点，避免重复收藏） */
+  function feishuDocUrl() {
+    try {
+      const u = new URL(location.href);
+      const host = u.hostname.toLowerCase();
+      if (host !== "feishu.cn" && !host.endsWith(".feishu.cn")) return "";
+      if (!/^\/(?:wiki|docx|docs)\/[A-Za-z0-9]+/.test(u.pathname)) return "";
+      return `${u.origin}${u.pathname}`;
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function feishuContainers() {
+    if (!feishuDocUrl()) return [];
+    const root =
+      document.querySelector(".page-main") ||
+      document.querySelector("#innerdocbody") ||
+      document.querySelector(".docx-editor") ||
+      document.querySelector(".etherpad-container");
+    return root ? [root] : [];
+  }
+
   function xhsPostUrl(node) {
     const hits = [];
     for (const a of node.querySelectorAll("a[href]")) {
@@ -359,6 +383,14 @@
       at: redditButtonAt,
       containers: () => outermost(document.querySelectorAll("shreddit-post")),
       postUrlOf: redditPostUrl
+    },
+    feishu: {
+      top: 76,
+      right: 24,
+      fixed: true,
+      always: true,
+      containers: feishuContainers,
+      postUrlOf: feishuDocUrl
     }
   }[PLATFORM];
 
@@ -427,7 +459,7 @@
 
   /** 任务进行中（或刚结束还在展示结果）时按钮一直留在原处，别因为鼠标移开就消失 */
   function hideIfIdle(host) {
-    if (!host || host.__inkstreamHold || panelBusy(host)) return;
+    if (!host || CONFIG.always || host.__inkstreamHold || panelBusy(host)) return;
     if (host.matches(":focus-within")) return;
     const article = host.parentElement;
     if (article && article.matches(":hover")) return;
@@ -475,6 +507,14 @@
 
   /** 每个平台可以给一个函数，按帖子当前的布局算按钮位置；没给就用固定的 top / 右边距 10 */
   function placeHost(host, article) {
+    if (CONFIG.fixed) {
+      // 飞书文档页没有多条帖子的列表：直接固定在视口右上角，滚动正文时也看得到
+      host.style.setProperty("position", "fixed");
+      host.style.setProperty("top", `${Math.max(0, Math.round(Number(CONFIG.top) || 0))}px`);
+      host.style.setProperty("right", `${Math.max(0, Math.round(Number(CONFIG.right) || 24))}px`);
+      host.__inkstreamPlace = () => {};
+      return;
+    }
     // Reddit 的 shreddit-post 会在水合后把 position 改回 static：每次定位都确认它是包含块，
     // 否则 absolute 的按钮会以 BODY 为参照，跑到页面右边去。
     ensurePositioned(article);
@@ -507,7 +547,7 @@
     }
     if (!url) return;
 
-    ensurePositioned(article);
+    if (!CONFIG.fixed) ensurePositioned(article);
 
     const host = document.createElement("div");
     host.setAttribute(HOST_ATTR, "");
@@ -552,6 +592,7 @@
 
     article.appendChild(host);
     bindHover(host, article);
+    if (CONFIG.always) host.classList.add("is-visible");
   }
 
   function buttonOf(host, mode) {

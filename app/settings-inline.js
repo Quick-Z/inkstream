@@ -1,11 +1,11 @@
 /**
  * 墨川 — 设置页「页面采集按钮」
  *
- * 控制哪些平台的页面里直接出现「转存 / 下载」。目前只开放 Instagram，
- * 其余平台先列出来标明「即将支持」，开关结构不用再改。
+ * 控制哪些平台的页面里直接出现「转存 / 下载」。没准备好的平台先列出来标明「即将支持」，
+ * 开关结构不用再改。
  *
  * 设置存在 chrome.storage.local（内容脚本和后台都要读），打开开关后
- * 会让后台把脚本补注入已经开着的 Instagram 标签页，不用手动刷新。
+ * 会让后台把脚本补注入已经开着的对应平台标签页，不用手动刷新。
  */
 
 import { platformIcon } from "../shared/brand-icons.js";
@@ -46,6 +46,12 @@ const PLATFORMS = [
     id: "reddit",
     name: "Reddit",
     desc: "首页、社区和时间线里的每条帖子，右上角出现" + BUTTONS_TEXT + "。",
+    ready: true
+  },
+  {
+    id: "feishu",
+    name: "飞书",
+    desc: "知识库和云文档页面右上角直接出现" + BUTTONS_TEXT + "。",
     ready: true
   }
 ];

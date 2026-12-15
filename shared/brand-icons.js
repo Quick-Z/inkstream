@@ -86,7 +86,8 @@ const PLAIN = {
   segmentfault: "segmentfault.svg",
   cto51: "cto51.png",
   toutiao: "toutiao.png",
-  smzdm: "smzdm.png"
+  smzdm: "smzdm.png",
+  feishu: "feishu.png"
 };
 
 /**

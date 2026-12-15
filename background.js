@@ -1003,7 +1003,7 @@ async function checkCollectStale() {
 /* ------------------------------------------------------------------ */
 
 const INLINE_SETTINGS_KEY = "inkstream:inline-platforms";
-const INLINE_PLATFORMS = new Set(["instagram", "xhs", "x", "facebook", "reddit"]);
+const INLINE_PLATFORMS = new Set(["instagram", "xhs", "x", "facebook", "reddit", "feishu"]);
 const INLINE_KEEPALIVE_MS = 20000;
 // 设置页打开开关后补注入脚本用的标签页匹配
 const INLINE_TAB_MATCHES = {
@@ -1016,7 +1016,8 @@ const INLINE_TAB_MATCHES = {
     "https://m.facebook.com/*",
     "https://web.facebook.com/*"
   ],
-  reddit: ["https://www.reddit.com/*", "https://*.reddit.com/*", "https://reddit.com/*"]
+  reddit: ["https://www.reddit.com/*", "https://*.reddit.com/*", "https://reddit.com/*"],
+  feishu: ["https://*.feishu.cn/*"]
 };
 
 const inlineQueue = [];

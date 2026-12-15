@@ -238,7 +238,8 @@
         "https://*.x.com/*",
         "https://*.twitter.com/*",
         "https://*.reddit.com/*",
-        "https://*.facebook.com/*"
+        "https://*.facebook.com/*",
+        "https://*.feishu.cn/*"
       ],
       "js": [
         "content/inline-buttons.js"
