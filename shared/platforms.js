@@ -75,6 +75,14 @@ export const PLATFORMS = {
     // 回答、专栏文章、想法
     hosts: ["www.zhihu.com", "zhihu.com", "zhuanlan.zhihu.com"]
   },
+  feishu: {
+    id: "feishu",
+    label: "飞书",
+    full: "飞书文档",
+    tone: { bg: "rgba(51, 112, 255, 0.1)", ink: "#245bdb", text: "飞" },
+    // 企业子域名 <tenant>.feishu.cn；新版云文档 /wiki/、/docx/，旧版 /docs/
+    hosts: ["feishu.cn"]
+  },
   kuaishou: {
     id: "kuaishou",
     label: "快手",
@@ -156,7 +164,7 @@ export function extractUrl(input) {
   if (hit) return trimUrlTail(hit[0]);
   // 没有协议头时补一个，例如 www.xiaohongshu.com/explore/xxx
   const bare = raw.match(
-    /(?:^|\s)((?:[a-z0-9-]+\.)*(?:weixin\.qq\.com|xiaohongshu\.com|xhslink\.com|instagram\.com|twitter\.com|x\.com|facebook\.com|reddit\.com|douyin\.com|iesdouyin\.com|tiktok\.com|weibo\.com|weibo\.cn|zhihu\.com|kuaishou\.com|bilibili\.com|b23\.tv|toutiao\.com|douban\.com|threads\.net|threads\.com|pinterest\.com|pin\.it|youtube\.com|youtu\.be|bsky\.app)\/[^\s"'<>（）【】[\]，。；：！？、…]+)/i
+    /(?:^|\s)((?:[a-z0-9-]+\.)*(?:weixin\.qq\.com|xiaohongshu\.com|xhslink\.com|instagram\.com|twitter\.com|x\.com|facebook\.com|reddit\.com|douyin\.com|iesdouyin\.com|tiktok\.com|weibo\.com|weibo\.cn|zhihu\.com|feishu\.cn|kuaishou\.com|bilibili\.com|b23\.tv|toutiao\.com|douban\.com|threads\.net|threads\.com|pinterest\.com|pin\.it|youtube\.com|youtu\.be|bsky\.app)\/[^\s"'<>（）【】[\]，。；：！？、…]+)/i
   );
   return bare ? trimUrlTail("https://" + bare[1]) : "";
 }

@@ -10,7 +10,7 @@
 
 ## 采集
 
-公众号、小红书、抖音、快手、微博、知乎、B 站、今日头条、豆瓣，以及 Instagram、X、Facebook、Reddit、TikTok、Threads、Pinterest、YouTube、Bluesky 的单条内容。正文转 Markdown，图片和视频存的是原图原视频（YouTube 存 1080p 以内、80MB 以内的视频）。
+公众号、小红书、抖音、快手、微博、知乎、飞书、B 站、今日头条、豆瓣，以及 Instagram、X、Facebook、Reddit、TikTok、Threads、Pinterest、YouTube、Bluesky 的单条内容。正文转 Markdown，图片和视频存的是原图原视频（YouTube 存 1080p 以内、80MB 以内的视频）。
 
 在帖子页点工具栏图标，就是这么一个窗口。不在帖子页也没关系，把链接或整段分享文案粘进来：
 

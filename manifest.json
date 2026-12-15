@@ -27,6 +27,7 @@
     "https://*.51cto.com/*",
     "http://*.51cto.com/*",
     "https://*.zhihu.com/*",
+    "https://*.feishu.cn/*",
     "https://*.toutiao.com/*",
     "http://*.toutiao.com/*",
     "https://*.smzdm.com/*",
@@ -187,6 +188,7 @@
         "https://*.youtu.be/*",
         "https://*.bsky.app/*",
         "https://*.zhihu.com/*",
+        "https://*.feishu.cn/*",
         "https://*.toutiao.com/*"
       ],
       "js": [
@@ -221,6 +223,7 @@
         "https://*.youtu.be/*",
         "https://*.bsky.app/*",
         "https://*.zhihu.com/*",
+        "https://*.feishu.cn/*",
         "https://*.toutiao.com/*"
       ],
       "js": [

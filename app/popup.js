@@ -324,6 +324,7 @@ function notCollectableReason(rawUrl, found) {
     tiktok: "作品",
     kuaishou: "作品",
     zhihu: "回答或文章",
+    feishu: "文档",
     bilibili: "视频或动态",
     toutiao: "文章",
     douban: "日记或评论",
@@ -342,6 +343,9 @@ function notCollectableReason(rawUrl, found) {
       break;
     case "wechat":
       if (/^\/cgi-bin\//.test(path) || path === "/") return "这是公众号后台，采集要打开一篇已发出的文章。";
+      break;
+    case "feishu":
+      if (path === "/" || path === "/drive/home" || /^\/wiki\/?$/.test(path)) return `这是飞书首页，${tail}。`;
       break;
     case "instagram":
       if (path === "/") return `这是 Instagram 首页，${tail}。`;

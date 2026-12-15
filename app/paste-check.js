@@ -15,7 +15,7 @@ import { collectableInfo } from "../shared/collect-core.js";
 
 /** 墨川能采哪些（UI-91：弹窗在不支持的网站上也用这一句说明原因） */
 export const SUPPORTED_SITES_TEXT =
-  "墨川能采公众号、小红书、抖音、快手、微博、知乎、B 站、今日头条、豆瓣，以及 Instagram / X / Facebook / Reddit / TikTok / Threads / Pinterest / " +
+  "墨川能采公众号、小红书、抖音、快手、微博、知乎、飞书、B 站、今日头条、豆瓣，以及 Instagram / X / Facebook / Reddit / TikTok / Threads / Pinterest / " +
   /* @dev-only */ "YouTube / " + /* @end-dev-only */
   "Bluesky 的单条内容";
 

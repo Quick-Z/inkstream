@@ -75,6 +75,7 @@ const LOGIN_URL = {
   tiktok: "https://www.tiktok.com/login",
   weibo: "https://weibo.com/",
   zhihu: "https://www.zhihu.com/signin",
+  feishu: "https://accounts.feishu.cn/accounts/page/login",
   kuaishou: "https://www.kuaishou.com/",
   bilibili: "https://passport.bilibili.com/login",
   toutiao: "https://www.toutiao.com/",

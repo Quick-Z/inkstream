@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { extractUrl } from "../shared/platforms.js";
-import { collectableInfo } from "../shared/collect-core.js";
+import { collectableInfo, credentialModesFor } from "../shared/collect-core.js";
 
 const info = (url) => collectableInfo(url);
 const yes = (id, url) => {
@@ -27,6 +27,20 @@ test("知乎", () => {
   yes("zhihu", "https://www.zhihu.com/pin/1234567890123");
   no("https://www.zhihu.com/question/123456");
   no("https://www.zhihu.com/");
+});
+
+test("飞书", () => {
+  yes("feishu", "https://miaomiaomiaomiao.feishu.cn/wiki/VIPEwbv55iFbpkklVNycokzgnzt");
+  yes("feishu", "https://example.feishu.cn/docx/AbCdEfGhIjKlMnOpQrStUvWx");
+  yes("feishu", "https://www.feishu.cn/docs/AbCdEf123456");
+  no("https://miaomiaomiaomiao.feishu.cn/wiki/");
+  no("https://miaomiaomiaomiao.feishu.cn/");
+  no("https://accounts.feishu.cn/accounts/page/login");
+  assert.equal(info("https://miaomiaomiaomiao.feishu.cn/wiki/VIPEwbv55iFbpkklVNycokzgnzt").platform.label, "飞书");
+  assert.equal(extractUrl("看这个 https://foo.feishu.cn/docx/AbCd1234 不错"), "https://foo.feishu.cn/docx/AbCd1234");
+  assert.equal(extractUrl("foo.feishu.cn/wiki/VIPEwbv55iFbpkklVNycokzgnzt"), "https://foo.feishu.cn/wiki/VIPEwbv55iFbpkklVNycokzgnzt");
+  // 飞书原图接口要带登录态，下载时允许在 omit 失败后带上 Cookie 再试
+  assert.deepEqual(credentialModesFor("https://internal-api-drive-stream.feishu.cn/space/api/box/stream/download/all/TOKEN/"), ["omit", "include"]);
 });
 
 test("快手", () => {

@@ -39,6 +39,8 @@ const POST_PATTERNS = {
   // /@用户/video/<id>、图文 /@用户/photo/<id>；分享短链 vm. / vt.tiktok.com/<码>、www.tiktok.com/t/<码>；老的 m.tiktok.com/v/<id>.html
   weibo: [/weibo\.com\/\d+\/[A-Za-z0-9]{8,}/, /weibo\.com\/detail\/\d+/, /weibo\.cn\/(detail|status)\/[A-Za-z0-9]+/, /weibo\.cn\/\d+\/[A-Za-z0-9]{8,}/],
   zhihu: [/\/question\/\d+\/answer\/\d+/, /zhihu\.com\/answer\/\d+/, /zhuanlan\.zhihu\.com\/p\/\d+/, /zhihu\.com\/pin\/\d+/],
+  // 飞书知识库 /wiki/<token>、新版文档 /docx/<token>、旧版文档 /docs/<token>
+  feishu: [/feishu\.cn\/(?:wiki|docx|docs)\/[A-Za-z0-9]+/i],
   kuaishou: [/\/short-video\/[A-Za-z0-9_-]+/, /v\.kuaishou\.com\/[A-Za-z0-9_-]+/, /kuaishou\.com\/f\/[A-Za-z0-9_-]+/, /\/photo\/\d+\/[A-Za-z0-9_-]+/],
   bilibili: [/\/video\/(BV[0-9A-Za-z]{10}|av\d+)/i, /bilibili\.com\/opus\/\d+/, /\/read\/cv\d+/i, /t\.bilibili\.com\/\d+/, /b23\.tv\/[A-Za-z0-9]+/],
   toutiao: [/toutiao\.com\/(?:article\/|w\/|group\/|item\/|a)\d+/, /m\.toutiao\.com\/is\/[A-Za-z0-9_-]+/],
@@ -180,7 +182,7 @@ async function resolveTab(url, tabId, info, windowId = null) {
 /* 页面脚本                                                            */
 /* ------------------------------------------------------------------ */
 
-const COLLECTOR_VERSION = 10; // 与 content/collector.js 里的 VERSION 保持一致
+const COLLECTOR_VERSION = 11; // 与 content/collector.js 里的 VERSION 保持一致
 // content/collect-bridge.js 的 BRIDGE_PROTOCOL：4 起请求 / 回包都带一次性密钥（S5）
 const BRIDGE_PROTOCOL = 4;
 
@@ -460,8 +462,8 @@ async function fetchOnce(url, credentials, { signal = null, maxBytes = 0, cache 
 /* S5：素材地址来自页面（采集器回包），后台不能替页面带着 Cookie 去拉任意地址。
  * 只有 https、且在各平台媒体 CDN 白名单里的地址，omit 失败后才带凭据再试一次；
  * 其它 http(s) 地址只做不带 Cookie 的请求；非 http(s) 一律不拉。白名单和 DNR 补 Referer 的五个 CDN 一致，
- * 外加小红书原图服务 ci.xiaohongshu.com（xhsCandidates 会优先用它）。 */
-const MEDIA_CRED_HOSTS = ["qpic.cn", "xhscdn.com", "ci.xiaohongshu.com", "cdninstagram.com", "fbcdn.net", "twimg.com", "douyin.com", "tiktok.com"];
+ * 外加小红书原图服务 ci.xiaohongshu.com（xhsCandidates 会优先用它）和飞书云文档原图服务 feishu.cn。 */
+const MEDIA_CRED_HOSTS = ["qpic.cn", "xhscdn.com", "ci.xiaohongshu.com", "cdninstagram.com", "fbcdn.net", "twimg.com", "douyin.com", "tiktok.com", "feishu.cn"];
 
 export function credentialModesFor(url) {
   let u = null;

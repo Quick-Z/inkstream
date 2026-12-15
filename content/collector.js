@@ -8,7 +8,7 @@
  * 不写任何东西回页面，不点关注、不点赞；只有 Instagram 多图会点「下一张」把图翻完。
  */
 (() => {
-  const VERSION = 10;
+  const VERSION = 11;
   // S5 / S6：版本号和 teardown 不再挂在 window 上（页面可写、可零成本识别），也不再替换全局 postMessage。
   // 改成私有探测事件：已有实例在捕获阶段回 { version, teardown } 并拦下事件。
   // 版本一样或更新就跳过；旧的先摘掉监听再装新的，老标签页不用刷新也能用上新采集器（后台按版本号补注入）。
@@ -395,6 +395,7 @@
     if (host === "tiktok.com" || host.endsWith(".tiktok.com")) return "tiktok";
     if (host.endsWith("weibo.com") || host.endsWith("weibo.cn")) return "weibo";
     if (host.endsWith("zhihu.com")) return "zhihu";
+    if (host === "feishu.cn" || host.endsWith(".feishu.cn")) return "feishu";
     if (host.endsWith("kuaishou.com")) return "kuaishou";
     if (host.endsWith("bilibili.com") || host === "b23.tv") return "bilibili";
     if (host.endsWith("toutiao.com")) return "toutiao";
@@ -428,6 +429,8 @@
         return collectWeibo(url);
       case "zhihu":
         return collectZhihu(url);
+      case "feishu":
+        return collectFeishu();
       case "kuaishou":
         return collectKuaishou(url);
       case "bilibili":
@@ -2360,6 +2363,745 @@
       text,
       markdown: cleanMarkdown([escapeLeadingHash(text), imagesToMarkdown(images)].filter(Boolean).join("\n\n")),
       videos: []
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 飞书                                                                */
+  /* ------------------------------------------------------------------ */
+
+  const FEISHU_IMAGE_BASE = "https://internal-api-drive-stream.feishu.cn/space/api/box/stream/download/all/";
+  const FEISHU_EMOJI = {
+    white_check_mark: "✅",
+    heavy_check_mark: "✔️",
+    exclamation: "❗",
+    warning: "⚠️",
+    bulb: "💡",
+    pushpin: "📍",
+    memo: "📝",
+    star: "⭐",
+    fire: "🔥",
+    rocket: "🚀",
+    link: "🔗",
+    heart: "❤️",
+    thumbsup: "👍",
+    eyes: "👀",
+    question: "❓",
+    information_source: "ℹ️",
+    x: "❌",
+    thought_balloon: "💭",
+    bell: "🔔",
+    camping: "🏕️",
+    coffee: "☕",
+    smile: "😊",
+    tada: "🎉",
+    clap: "👏",
+    ok: "👌",
+    pray: "🙏",
+    sparkles: "✨",
+    lock: "🔒",
+    key: "🔑",
+    calendar: "📅",
+    books: "📚",
+    computer: "💻",
+    wrench: "🔧",
+    hammer: "🔨",
+    hourglass: "⏳",
+    no_entry: "⛔",
+    red_circle: "🔴",
+    large_green_circle: "🟢",
+    large_yellow_circle: "🟡",
+    arrow_right: "➡️",
+    bookmark: "🔖",
+    paperclip: "📎",
+    email: "📧",
+    phone: "📞",
+    mag: "🔍",
+    globe_with_meridians: "🌐",
+    house: "🏠",
+    sunglasses: "😎",
+    thinking: "🤔",
+    point_right: "👉",
+    raised_hands: "🙌",
+    hundred: "💯",
+    boom: "💥",
+    zap: "⚡",
+    snowflake: "❄️",
+    sun: "☀️"
+  };
+
+  /** 飞书会在标题和正文里夹零宽字符；正文保留 ZWJ（部分 emoji 要用） */
+  function feishuClean(text, title = false) {
+    const re = title ? /[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g : /[\u200b\u200c\u200e\u200f\u2060\ufeff]/g;
+    return String(text || "").replace(re, "");
+  }
+
+  /** 新版云文档（docx / 新版 wiki）编辑器里的块树，含富文本 ops、表格、图片等完整数据 */
+  function feishuEditorRoot() {
+    try {
+      const pm = window.PageMain;
+      const root = pm && pm.blockManager && pm.blockManager.rootBlockModel;
+      if (root && root.type === "page" && Array.isArray(root.children)) return root;
+    } catch (e) {
+      /* ignore */
+    }
+    return null;
+  }
+
+  /** 首屏嵌在 HTML 里的 window.DATA.clientVars.data（块树没准备好时的兜底） */
+  function feishuClientVars() {
+    try {
+      const d = window.DATA && window.DATA.clientVars && window.DATA.clientVars.data;
+      if (d && d.block_map && typeof d.block_map === "object" && Object.keys(d.block_map).length) return d;
+    } catch (e) {
+      /* ignore */
+    }
+    return null;
+  }
+
+  function feishuIsLoginPage() {
+    const host = hostOf(location.href);
+    if (host === "accounts.feishu.cn" || host === "login.feishu.cn" || host === "passport.feishu.cn") return true;
+    return /^\/accounts\/page\/login/i.test(location.pathname) || /\/login\/?$/i.test(location.pathname);
+  }
+
+  function feishuDomReady() {
+    return !!$(".docx-editor .page-block-children, .page-main .page-block-children, #innerdocbody");
+  }
+
+  function feishuRecordId(model) {
+    try {
+      const rid = model && model.struct && model.struct.record && model.struct.record.id;
+      if (rid) return String(rid);
+      if (model && model.snapshot && model.snapshot.block_id) return String(model.snapshot.block_id);
+    } catch (e) {
+      /* ignore */
+    }
+    return "";
+  }
+
+  function feishuCountTree(root) {
+    let count = 0;
+    const stack = root ? [root] : [];
+    while (stack.length) {
+      const cur = stack.pop();
+      count += 1;
+      const kids = cur && cur.children;
+      if (Array.isArray(kids)) {
+        for (const kid of kids) if (kid) stack.push(kid);
+      }
+    }
+    return count;
+  }
+
+  async function feishuWaitReady() {
+    const deadline = Date.now() + 18000;
+    let lastCount = -1;
+    let stable = 0;
+    let dataSince = 0;
+    let domSince = 0;
+    while (Date.now() < deadline) {
+      if (feishuIsLoginPage()) return { root: null, data: null, login: true };
+      const root = feishuEditorRoot();
+      const data = feishuClientVars();
+      if (root && root.children.length) {
+        const count = feishuCountTree(root);
+        if (count === lastCount) stable += 1;
+        else {
+          lastCount = count;
+          stable = 0;
+        }
+        if (stable >= 3) return { root, data, login: false };
+      } else if (data) {
+        // 首屏 DATA 比编辑器早就绪，先等一小会儿 PageMain；等不到就用 block_map
+        if (!dataSince) dataSince = Date.now();
+        if (Date.now() - dataSince > 2500) return { root: null, data, login: false };
+      } else if (feishuDomReady()) {
+        if (!domSince) domSince = Date.now();
+        if (Date.now() - domSince > 2500) return { root: null, data: null, login: false };
+      }
+      await sleep(200);
+    }
+    return { root: feishuEditorRoot(), data: feishuClientVars(), login: feishuIsLoginPage() };
+  }
+
+  function feishuAttrOn(attrs, key) {
+    const v = attrs && attrs[key];
+    return v === true || v === "true";
+  }
+
+  function feishuDecodeUrl(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if (/^https?:\/\//i.test(s)) return s;
+    try {
+      return decodeURIComponent(s);
+    } catch (e) {
+      return s;
+    }
+  }
+
+  function feishuWrapOp(text, attrs) {
+    if (!text) return "";
+    const a = attrs || {};
+    const inlineCode = feishuAttrOn(a, "inlineCode") || feishuAttrOn(a, "code");
+    if (inlineCode) {
+      const code = "`" + String(text).replace(/`/g, "'") + "`";
+      const link = feishuDecodeUrl(a.link);
+      return link && /^https?:\/\//i.test(link) ? `[${code}](${link})` : code;
+    }
+    let out = escapeMd(text);
+    if (feishuAttrOn(a, "bold")) out = `**${out}**`;
+    if (feishuAttrOn(a, "italic")) out = `*${out}*`;
+    if (feishuAttrOn(a, "strikethrough") || feishuAttrOn(a, "strike")) out = `~~${out}~~`;
+    const link = feishuDecodeUrl(a.link);
+    if (link && /^https?:\/\//i.test(link)) {
+      const label = out.replace(/\s*\n\s*/g, " ").trim();
+      if (label) out = `[${label}](${link})`;
+    }
+    return out;
+  }
+
+  function feishuOpsToMd(ops, opts = {}) {
+    if (!Array.isArray(ops)) return "";
+    let out = "";
+    for (const op of ops) {
+      if (!op) continue;
+      const attrs = op.attributes || {};
+      // fixEnter / enter 是飞书给段落末尾补的换行标记，不算正文
+      if (feishuAttrOn(attrs, "fixEnter") || feishuAttrOn(attrs, "enter")) continue;
+      let text = typeof op.insert === "string" ? op.insert : "";
+      if (!text) continue;
+      text = feishuClean(text).replace(/\u00a0/g, " ");
+      if (!text) continue;
+      if (opts.code) {
+        out += text;
+        continue;
+      }
+      if (text.includes("\n")) {
+        const lines = text.split("\n");
+        lines.forEach((line, i) => {
+          if (line) out += feishuWrapOp(line, attrs);
+          if (i < lines.length - 1) out += "\n";
+        });
+      } else {
+        out += feishuWrapOp(text, attrs);
+      }
+    }
+    return out.replace(/\n+$/, "");
+  }
+
+  function feishuTextKeys(map) {
+    if (!map || typeof map !== "object") return [];
+    return Object.keys(map).sort((a, b) => {
+      const na = Number(a);
+      const nb = Number(b);
+      if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+      return String(a).localeCompare(String(b));
+    });
+  }
+
+  /**
+   * window.DATA 里的文本是 EtherPad Changeset 风格：
+   *   apool.numToAttrib = { "0": ["author", "u"], "1": ["bold", "true"], "2": ["link", "https%3A..."] }
+   *   initialAttributedTexts.attribs = "*0*1+2*0+n"（+ 后面是 base36 长度）
+   * 拆成和 PageMain.zoneState.content.ops 一样的 { insert, attributes } 片段，后面共用渲染。
+   */
+  function feishuApoolOps(textObj) {
+    const ops = [];
+    if (!textObj) return ops;
+    const iat = textObj.initialAttributedTexts || {};
+    const textMap = iat.text || {};
+    const attrMap = iat.attribs || {};
+    const pool = (textObj.apool && textObj.apool.numToAttrib) || {};
+    const keys = feishuTextKeys(textMap);
+    for (const key of keys) {
+      const rawText = String(textMap[key] || "");
+      if (!rawText) continue;
+      const attrStr = String(attrMap[key] || "");
+      const attrFor = (ids) => {
+        const out = {};
+        for (const id of ids) {
+          const pair = pool[id] || pool[String(Number(id))];
+          if (Array.isArray(pair) && pair[0] && out[pair[0]] == null) out[pair[0]] = pair[1];
+        }
+        return out;
+      };
+      if (!attrStr) {
+        ops.push({ insert: rawText, attributes: {} });
+        continue;
+      }
+      let pos = 0;
+      let active = [];
+      let found = false;
+      const re = /((?:\*[\d|,]+)*)\+([0-9a-z]+)/gi;
+      let m;
+      while ((m = re.exec(attrStr))) {
+        found = true;
+        if (m[1]) active = m[1].replace(/\*/g, " ").split(/[|,\s]+/).filter(Boolean);
+        const len = parseInt(m[2], 36) || 0;
+        if (!len) continue;
+        const chunk = rawText.slice(pos, pos + len);
+        if (chunk) ops.push({ insert: chunk, attributes: attrFor(active) });
+        pos += len;
+        if (pos >= rawText.length) break;
+      }
+      if (!found) ops.push({ insert: rawText, attributes: {} });
+      else if (pos < rawText.length) ops.push({ insert: rawText.slice(pos), attributes: attrFor(active) });
+    }
+    return ops;
+  }
+
+  function feishuTextObjFor(block) {
+    const snap = block && block.snapshot;
+    if (!snap) return null;
+    if (snap.text && (snap.text.initialAttributedTexts || snap.text.apool)) return snap.text;
+    const own = snap.type && snap[snap.type];
+    if (own && typeof own === "object" && (own.initialAttributedTexts || own.apool)) return own;
+    return null;
+  }
+
+  function feishuBlockOps(block) {
+    if (block && Array.isArray(block._ops)) return block._ops;
+    const ops = block && block.zoneState && block.zoneState.content && block.zoneState.content.ops;
+    if (Array.isArray(ops) && ops.length) return ops;
+    const textObj = feishuTextObjFor(block);
+    return textObj ? feishuApoolOps(textObj) : null;
+  }
+
+  function feishuOpsMd(block, opts = {}) {
+    return feishuOpsToMd(feishuBlockOps(block) || [], opts);
+  }
+
+  function feishuOpsPlainText(ops) {
+    if (!Array.isArray(ops)) return "";
+    let out = "";
+    for (const op of ops) {
+      if (!op) continue;
+      const attrs = op.attributes || {};
+      if (feishuAttrOn(attrs, "fixEnter") || feishuAttrOn(attrs, "enter")) continue;
+      if (typeof op.insert === "string") out += feishuClean(op.insert).replace(/\u00a0/g, " ");
+    }
+    return out.replace(/\n+$/, "");
+  }
+
+  function feishuPlainText(block) {
+    return feishuOpsPlainText(feishuBlockOps(block) || []);
+  }
+
+  function feishuImageUrl(block) {
+    const img = (block && block.snapshot && block.snapshot.image) || {};
+    const token = img.token || "";
+    if (!token) return "";
+    // /download/all/ 是原图；/v2/cover/ 带 width/height 会压到 1280 以内
+    return `${FEISHU_IMAGE_BASE}${encodeURIComponent(token)}/`;
+  }
+
+  function feishuImageAlt(block) {
+    const img = (block && block.snapshot && block.snapshot.image) || {};
+    const cap = img.caption && img.caption.text;
+    const ops = cap ? feishuApoolOps(cap) : [];
+    return feishuClean(feishuOpsPlainText(ops)).replace(/[\]\n]/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function feishuEmoji(snap) {
+    if (!snap) return "";
+    const id = String(snap.emoji_id || "");
+    if (FEISHU_EMOJI[id]) return FEISHU_EMOJI[id];
+    const val = String(snap.emoji_value || "");
+    if (val) {
+      try {
+        const parts = val
+          .split("-")
+          .map((p) => parseInt(p, 16))
+          .filter((n) => Number.isFinite(n) && n > 0 && n <= 0x10ffff);
+        if (parts.length) return String.fromCodePoint(...parts);
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    return "";
+  }
+
+  function feishuCodeLang(block) {
+    const snap = (block && block.snapshot) || {};
+    let lang = snap.language || (snap.code && (snap.code.language || (snap.code.style && snap.code.style.language))) || "";
+    if (typeof lang === "number") lang = "";
+    const low = String(lang || "").trim().toLowerCase().replace(/\s+/g, "");
+    if (!low || low === "plaintext" || low === "plain" || low === "text") return "";
+    return /^[a-z0-9_+#.-]+$/i.test(low) ? low : "";
+  }
+
+  function feishuCodeMd(block) {
+    const code = String(feishuOpsMd(block, { code: true }) || "")
+      .replace(/\r\n/g, "\n")
+      .replace(/\u00a0/g, " ")
+      .replace(/\n+$/, "");
+    if (!code) return "";
+    const runs = code.match(/`+/g) || [];
+    const longest = runs.reduce((m, s) => Math.max(m, s.length), 0);
+    const fence = "`".repeat(Math.max(3, longest + 1));
+    const lang = feishuCodeLang(block);
+    return `${fence}${lang}\n${code}\n${fence}`;
+  }
+
+  function feishuCellMd(cell, ctx) {
+    if (!cell) return "";
+    return feishuBlocksToMd(cell.children || [], ctx)
+      .replace(/\n+/g, "<br>")
+      .replace(/\|/g, "\\|")
+      .trim();
+  }
+
+  function feishuTableMd(table, ctx = {}) {
+    const snap = (table && table.snapshot) || {};
+    const rows = Array.isArray(snap.rows_id) ? snap.rows_id : [];
+    const cols = Array.isArray(snap.columns_id) ? snap.columns_id : [];
+    const cellSet = snap.cell_set || {};
+    const byId = ctx.byId || new Map();
+    const local = new Map();
+    for (const cell of (table && table.children) || []) {
+      const id = feishuRecordId(cell);
+      if (id) local.set(id, cell);
+    }
+    if (!rows.length || !cols.length) {
+      return ((table && table.children) || []).map((c) => feishuCellMd(c, ctx)).filter(Boolean).join("\n\n");
+    }
+    const seen = new Set();
+    const grid = rows.map((rid) =>
+      cols.map((cid) => {
+        const entry = cellSet[rid + cid];
+        const bid = entry && entry.block_id ? String(entry.block_id) : "";
+        // 合并单元格可能在 cell_set 里只出现一次，别重复渲染
+        if (!bid || seen.has(bid)) return "";
+        seen.add(bid);
+        const cell = local.get(bid) || byId.get(bid);
+        return feishuCellMd(cell, ctx);
+      })
+    );
+    const width = Math.max(cols.length, ...grid.map((r) => r.length));
+    const line = (cells) => `| ${cells.concat(Array(Math.max(0, width - cells.length)).fill("")).join(" | ")} |`;
+    const out = [line(grid[0]), `| ${Array(width).fill("---").join(" | ")} |`];
+    for (let i = 1; i < grid.length; i += 1) out.push(line(grid[i]));
+    return out.join("\n");
+  }
+
+  function feishuBlocksToMd(blocks, ctx = {}) {
+    const parts = [];
+    let ordered = 0;
+    const depth = ctx.depth || 0;
+    for (const block of blocks || []) {
+      if (!block) continue;
+      const type = String(block.type || "text");
+      if (type !== "ordered") ordered = 0;
+      const snap = block.snapshot || {};
+      let md = "";
+      if (type === "page") {
+        continue;
+      } else if (type === "text") {
+        md = feishuOpsMd(block);
+      } else if (/^heading[1-9]$/.test(type)) {
+        const lvl = Math.min(6, Number(type.slice(7)) || 1);
+        const text = feishuOpsMd(block).replace(/\n+/g, " ").trim();
+        if (text) md = `${"#".repeat(lvl)} ${text}`;
+      } else if (type === "bullet" || type === "ordered" || type === "todo") {
+        const text = feishuOpsMd(block).trim();
+        let marker = "- ";
+        if (type === "ordered") {
+          ordered += 1;
+          marker = `${ordered}. `;
+        } else if (type === "todo") {
+          const done = !!(snap.done || (snap.todo && snap.todo.done) || (block._data && block._data.done));
+          marker = `- [${done ? "x" : " "}] `;
+        }
+        const kids = feishuBlocksToMd(block.children || [], Object.assign({}, ctx, { depth: depth + 1 }));
+        const indented = kids ? "\n" + kids.split("\n").map((line) => (line ? "  " + line : "")).join("\n") : "";
+        md = (text ? marker + text : marker.trimEnd()) + indented;
+      } else if (type === "code") {
+        md = feishuCodeMd(block);
+      } else if (type === "quote") {
+        const inner = feishuOpsMd(block).trim() || feishuBlocksToMd(block.children || [], ctx).trim();
+        if (inner) md = inner.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n");
+      } else if (type === "quote_container" || type === "callout") {
+        let inner = feishuBlocksToMd(block.children || [], ctx).trim();
+        if (type === "callout") {
+          const emoji = feishuEmoji(snap);
+          if (emoji) inner = inner ? `${emoji}\n\n${inner}` : emoji;
+        }
+        if (inner) md = inner.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n");
+      } else if (type === "divider") {
+        md = "---";
+      } else if (type === "image") {
+        const url = feishuImageUrl(block);
+        if (url) md = `![${feishuImageAlt(block)}](${url})`;
+      } else if (type === "table") {
+        md = feishuTableMd(block, ctx);
+      } else if (type === "grid" || type === "grid_column" || type === "view") {
+        md = feishuBlocksToMd(block.children || [], ctx);
+      } else if (type === "file") {
+        const info = snap.file || (block._data && block._data.file) || {};
+        const name = feishuClean(info.name || "").trim();
+        if (name) md = `> 📎 ${escapeMd(name)}`;
+      } else if (type === "iframe") {
+        const comp = (snap.iframe && snap.iframe.component) || (block._data && block._data.iframe && block._data.iframe.component) || {};
+        let url = String(comp.url || "");
+        if (!url && comp.original_text) {
+          try {
+            url = decodeURIComponent(comp.original_text);
+          } catch (e) {
+            url = comp.original_text;
+          }
+        }
+        if (url) md = `> 🔗 ${url}`;
+      } else if (type === "sheet" || type === "bitable" || type === "base_refer") {
+        md = "> 📊 嵌入的表格";
+      } else if (type === "isv" || type === "chat_card" || type === "table_cell") {
+        md = "";
+      } else {
+        md = feishuOpsMd(block) || feishuBlocksToMd(block.children || [], ctx);
+      }
+      if (md && md.trim()) parts.push(md.trim());
+    }
+    return parts.join("\n\n");
+  }
+
+  function feishuDomTitle() {
+    let title = feishuClean(document.title, true)
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\s*[-–]\s*(飞书云文档|Feishu Docs|Lark Docs)\s*$/i, "")
+      .trim();
+    if (/^(飞书云文档|Feishu Docs|Lark Docs)$/i.test(title)) title = "";
+    if (title) return title;
+    const raw = textOf(".note-title__input, .page-block-content");
+    return feishuClean(raw, true).replace(/\s+/g, " ").trim();
+  }
+
+  /** 公开文档的 window.DATA 里常常没有 editor_map，从「某某的云文档」取作者名 */
+  function feishuDomAuthor() {
+    for (const el of $$("span, div")) {
+      if (el.children.length) continue;
+      const text = feishuClean(el.textContent || "", true).replace(/\s+/g, " ").trim();
+      const m = text.match(/^([^\s]{1,40})的云文档$/);
+      if (m && m[1]) return m[1];
+    }
+    return "";
+  }
+
+  function feishuUserName(user) {
+    if (!user) return "";
+    const dn = user.display_name || {};
+    const i18n = dn.i18n_value || user.i18n_value || {};
+    const raw = i18n.zh_cn || i18n.en_us || dn.value || user.name || user.en_name || "";
+    return feishuClean(raw, true).replace(/\s+/g, " ").trim();
+  }
+
+  function feishuDocMeta(root, data) {
+    const dm = (typeof window !== "undefined" && window.DATA && window.DATA.meta) || {};
+    const metaMap = (data && data.meta_map) || {};
+    const rootId =
+      (root && feishuRecordId(root)) ||
+      (data && data.id) ||
+      (data && Array.isArray(data.block_sequence) && data.block_sequence[0]) ||
+      Object.keys(metaMap)[0] ||
+      "";
+    const mm = metaMap[rootId] || Object.values(metaMap)[0] || {};
+    let title = feishuClean(dm.title || mm.title || "", true).replace(/\s+/g, " ").trim();
+    if (!title && root) title = feishuClean(feishuPlainText(root), true).replace(/\s+/g, " ").trim();
+    if (!title) title = feishuDomTitle();
+    const users = (data && data.editor_map) || {};
+    const uid = mm.owner_id || mm.creator_id || mm.editor_id || (root && root.snapshot && root.snapshot.author) || "";
+    const user = users[uid] || Object.values(users)[0] || null;
+    let author = feishuUserName(user);
+    if (!author) {
+      author = feishuClean(textOf(".docs-info-avatar-name-text, .docs-info-avatar-name, .doc-creator, .creator-name, .wiki-creator-name"), true)
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+    if (!author) author = feishuDomAuthor();
+    const publishedAt = mm.create_time || mm.edit_time || "";
+    return { title, author, authorUrl: "", publishedAt };
+  }
+
+  /** 旧版公开 wiki（EtherPad DOM）或块树 / DATA 都读不到时的兜底 */
+  function feishuDomMd() {
+    const inner = $("#innerdocbody");
+    const docRoot = $(".docx-editor .page-block-children") || $(".page-main .page-block-children");
+    if (inner && !docRoot) {
+      const parts = [];
+      for (const el of [...inner.children]) {
+        const cls = String(el.className || "");
+        if (/adit-virtual-scroll-placeholder/.test(cls)) continue;
+        // 克隆一份去掉头像、小图标，别把评论区头像当成正文配图
+        const clone = el.cloneNode(true);
+        const origImgs = [...el.querySelectorAll("img")];
+        const cloneImgs = [...clone.querySelectorAll("img")];
+        cloneImgs.forEach((img, i) => {
+          const orig = origImgs[i];
+          const src = imageSrc(orig || img);
+          const width = orig ? Number(orig.naturalWidth || orig.getAttribute("width") || orig.width) || 0 : 0;
+          if (isJunkImage(src, width)) img.remove();
+        });
+        const h = cls.match(/\br-heading\s+heading-h([1-9])\b/);
+        if (h) {
+          const text = inlineMd(clone).replace(/[\u200b\u200c\u200e\u200f\u2060\ufeff]/g, "").replace(/\s+/g, " ").trim();
+          if (text) parts.push("#".repeat(Math.min(6, Number(h[1]))) + " " + text);
+          continue;
+        }
+        const md = inlineMd(clone).replace(/[\u200b\u200c\u200e\u200f\u2060\ufeff]/g, "").trim();
+        if (md) parts.push(md);
+      }
+      return cleanMarkdown(parts.join("\n\n"));
+    }
+    const root = docRoot || $(".page-main") || $(".docx-editor");
+    if (!root) return "";
+    return cleanMarkdown(blockMd(root));
+  }
+
+  function feishuLooksLoggedOut() {
+    if (feishuIsLoginPage()) return true;
+    if ($("input[type='password']")) return true;
+    if (feishuEditorRoot() || feishuClientVars()) return false;
+    const text = document.body ? document.body.innerText || "" : "";
+    return /登录后|请登录|Log In or Sign Up|Sign in to continue/i.test(text);
+  }
+
+  function feishuBlockMapNodes(blockMap) {
+    const nodes = new Map();
+    for (const [id, entry] of Object.entries(blockMap || {})) {
+      const data = entry && entry.data;
+      if (!data) continue;
+      let ops = null;
+      if (data.text && (data.text.initialAttributedTexts || data.text.apool)) ops = feishuApoolOps(data.text);
+      else if (data[data.type] && (data[data.type].initialAttributedTexts || data[data.type].apool)) ops = feishuApoolOps(data[data.type]);
+      nodes.set(id, {
+        type: data.type || "text",
+        snapshot: Object.assign({}, data, { block_id: id }),
+        _ops: ops,
+        _data: data,
+        _childIds: Array.isArray(data.children) ? data.children.slice() : [],
+        children: []
+      });
+    }
+    for (const node of nodes.values()) {
+      node.children = node._childIds.map((cid) => nodes.get(cid)).filter(Boolean);
+    }
+    return nodes;
+  }
+
+  /** 首屏 block_map 只有第一个 slice；后续分片用页面同源接口补拉（失败就用已有内容） */
+  async function feishuLoadAllBlocks(data, rootId) {
+    const all = Object.assign({}, (data && data.block_map) || {});
+    if (!data) return all;
+    const nextCursors = (d) =>
+      Array.isArray(d && d.next_cursors) && d.next_cursors.length ? d.next_cursors.slice() : d && d.cursor ? [d.cursor] : [];
+    let cursors = nextCursors(data);
+    let hasMore = !!data.has_more && cursors.length > 0;
+    const docId = data.id || rootId || "";
+    if (!docId) return all;
+    const seenCursors = new Set();
+    for (let i = 0; i < 20 && hasMore && cursors.length; i += 1) {
+      const cur = cursors[0];
+      if (!cur || seenCursors.has(cur)) break;
+      seenCursors.add(cur);
+      let payload = null;
+      try {
+        const url = `/space/api/docx/pages/client_vars?id=${encodeURIComponent(docId)}&mode=7&limit=500&cursor=${encodeURIComponent(cur)}`;
+        const res = await fetch(url, { credentials: "include" });
+        if (!res.ok) break;
+        payload = await res.json();
+      } catch (e) {
+        break;
+      }
+      const d = payload && payload.data;
+      if (!d || !d.block_map || !Object.keys(d.block_map).length) break;
+      Object.assign(all, d.block_map);
+      for (const [id, entry] of Object.entries(d.block_map)) {
+        const pd = entry && entry.data && entry.data.parent_id;
+        if (!pd) continue;
+        let parent = all[pd];
+        if (parent && parent.data) {
+          const ch = Array.isArray(parent.data.children) ? parent.data.children : [];
+          if (!ch.includes(id)) {
+            all[pd] = Object.assign({}, parent, {
+              data: Object.assign({}, parent.data, { children: ch.concat(id) })
+            });
+          }
+        } else if (all[rootId] && all[rootId].data && id !== rootId) {
+          // 中间层块没下发时挂到根上，内容不丢
+          const rootEntry = all[rootId];
+          const ch = Array.isArray(rootEntry.data.children) ? rootEntry.data.children : [];
+          if (!ch.includes(id)) {
+            all[rootId] = Object.assign({}, rootEntry, {
+              data: Object.assign({}, rootEntry.data, { children: ch.concat(id) })
+            });
+          }
+        }
+      }
+      cursors = nextCursors(d);
+      hasMore = !!d.has_more && cursors.length > 0;
+    }
+    return all;
+  }
+
+  async function collectFeishu() {
+    if (feishuIsLoginPage()) return { kind: "article", loggedOut: true, title: "", text: "", markdown: "", videos: [] };
+    const ready = await feishuWaitReady();
+    if (ready.login || feishuIsLoginPage()) {
+      return { kind: "article", loggedOut: true, title: "", text: "", markdown: "", videos: [] };
+    }
+    const data = ready.data || null;
+    let root = ready.root || null;
+    let nodes = null;
+    if (!root && data) {
+      const rootId = data.id || (Array.isArray(data.block_sequence) ? data.block_sequence[0] : "") || "";
+      const all = await feishuLoadAllBlocks(data, rootId);
+      nodes = feishuBlockMapNodes(all);
+      root = nodes.get(rootId) || null;
+    }
+    const metaInfo = feishuDocMeta(root, data);
+    let markdown = "";
+    let blocksCount = 0;
+    if (root) {
+      const ctx = { byId: nodes || new Map() };
+      if (!nodes) {
+        (function index(node) {
+          if (!node) return;
+          const rid = feishuRecordId(node);
+          if (rid) ctx.byId.set(rid, node);
+          (node.children || []).forEach(index);
+        })(root);
+      }
+      markdown = feishuBlocksToMd(root.children || [], ctx);
+      blocksCount = feishuCountTree(root);
+    } else {
+      markdown = feishuDomMd();
+    }
+    markdown = cleanMarkdown(markdown);
+    const text = textFromMarkdown(markdown);
+    if (!markdown && !text) {
+      return {
+        kind: "article",
+        title: metaInfo.title,
+        author: metaInfo.author,
+        authorUrl: metaInfo.authorUrl,
+        publishedAt: metaInfo.publishedAt,
+        text: "",
+        markdown: "",
+        videos: [],
+        loggedOut: feishuLooksLoggedOut()
+      };
+    }
+    return {
+      kind: "article",
+      title: metaInfo.title || shortTitle(text, 60),
+      author: metaInfo.author,
+      authorUrl: metaInfo.authorUrl,
+      publishedAt: metaInfo.publishedAt,
+      text,
+      markdown,
+      videos: [],
+      extras: blocksCount ? { blocks: blocksCount } : {}
     };
   }
 
