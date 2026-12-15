@@ -35,6 +35,12 @@ body.home-body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
+/* 商店版没有素材库，只剩三张卡片：宽屏下排三列，右边不空一格 */
+@media (min-width: 981px) {
+  .entries:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 .entry {
   display: flex;
   flex-direction: column;
