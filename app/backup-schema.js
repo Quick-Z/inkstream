@@ -167,7 +167,6 @@ export const LS_RULES = {
   "inkstream:image-ref-mode": { label: "图片引用方式", validate: enumOf("internal", "path") },
   "inkstream:push-image-mode": { label: "推送图片处理", validate: enumOf("original", "auto") },
   "inkstream:editor-mode": { label: "编辑器模式", validate: enumOf("rich", "source") },
-  "inkstream:hide-author": { label: "隐藏作者信息", validate: enumOf("1") },
   "inkstream:outline": { label: "右侧大纲", validate: enumOf("0", "1") },
   "inkstream:focus-typewriter": { label: "打字机滚动", validate: enumOf("0", "1") },
   "inkstream:focus-dim": { label: "非当前段落变淡", validate: enumOf("0", "1") },

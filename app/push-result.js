@@ -23,7 +23,6 @@ const ISSUE_URL = `${REPO}/issues/new`;
 const STATUS_URL = `${REPO}/blob/main/STATUS.md`;
 
 const FIRST_SUCCESS_KEY = "inkstream:first-success-shown";
-const HIDE_AUTHOR_KEY = "inkstream:hide-author";
 
 /* ------------------------------------------------------------------ */
 /* 小工具                                                              */
@@ -60,10 +59,6 @@ function writeLS(key, value) {
   } catch (e) {
     /* ignore */
   }
-}
-
-function authorHidden() {
-  return readLS(HIDE_AUTHOR_KEY) === "1";
 }
 
 function extVersion() {
@@ -265,9 +260,9 @@ function resultBlock(cls, title) {
  * （「已填入草稿」/「已填好内容」）和要不要自己点保存，重复的清单只剩噪音。
  */
 function renderThanks(box, job) {
-  // 一生一次的作者小字：只在第一次全部成功的那一轮显示（同一轮任务重绘时保持），受「隐藏作者信息」控制
+  // 一生一次的作者小字：只在第一次全部成功的那一轮显示（同一轮任务重绘时保持）
   const shown = readLS(FIRST_SUCCESS_KEY);
-  if (authorHidden() || (shown && shown !== `job:${job.id}`)) return;
+  if (shown && shown !== `job:${job.id}`) return;
   if (!shown) writeLS(FIRST_SUCCESS_KEY, `job:${job.id}`);
   const thanks = h("p", { class: "push-thanks" }, [
     h("a", {

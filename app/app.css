@@ -1972,8 +1972,8 @@ html:has(body.settings-page.modal-open) {
   transition: background 0.15s var(--ease), color 0.15s var(--ease);
 }
 .settings-nav-item svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   flex: 0 0 auto;
   opacity: 0.6;
 }

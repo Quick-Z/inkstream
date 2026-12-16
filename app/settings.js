@@ -723,7 +723,7 @@ mountThemeCode({
 });
 mountJuejinTheme();
 mountThemeTabs();
-mountAbout(); // 版本号、作者信息开关、[data-author] 显隐
+mountAbout(); // 版本号、检查更新
 renderRows();
 showPane(startPane(), { updateHash: false });
 syncNavFade();

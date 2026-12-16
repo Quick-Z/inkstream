@@ -23,26 +23,6 @@ export const LINKS = {
   themes: `${REPO_URL}/blob/main/THEMES.md`
 };
 
-/** localStorage：值为 "1" 表示隐藏所有作者信息 */
-export const HIDE_AUTHOR_KEY = "inkstream:hide-author";
-
-export function isAuthorHidden() {
-  try {
-    return localStorage.getItem(HIDE_AUTHOR_KEY) === "1";
-  } catch (e) {
-    return false;
-  }
-}
-
-export function setAuthorHidden(hidden) {
-  try {
-    if (hidden) localStorage.setItem(HIDE_AUTHOR_KEY, "1");
-    else localStorage.removeItem(HIDE_AUTHOR_KEY);
-  } catch (e) {
-    /* 隐私模式写不进去就算了 */
-  }
-}
-
 /** 当前扩展版本号（manifest.json 的 version），拿不到时返回 "" */
 export function appVersion() {
   try {
@@ -124,7 +104,7 @@ export async function daysSinceRelease(version = appVersion()) {
 /* ------------------------------------------------------------------ */
 
 /**
- * 在 el 里渲染一行页脚小字。不含任何推广内容，也不受「隐藏作者信息」控制。
+ * 在 el 里渲染一行页脚小字。不含任何推广内容。
  *
  * 「检查更新」是真的去查：点一下强制问一次 GitHub，有新版本就直接打开 Releases；
  * 已经是最新就地把文字改成「已是最新」，3 秒后复原。页面打开时还会静默查一次（6 小时内复用缓存），

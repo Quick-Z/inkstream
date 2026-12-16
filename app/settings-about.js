@@ -3,33 +3,16 @@
  *
  * - 版本号、「发布于 12 月 1 日」（日期取自打进包里的 CHANGELOG.md，不联网；UI-51 统一用 formatWhen）
  * - 检查更新：去 GitHub 的公开接口问一次版本号，有新版本就在这一行给出下载直链
- * - 开关：隐藏作者信息（localStorage inkstream:hide-author）
- * - 页面里所有 [data-author] 节点都受「隐藏作者信息」控制（主题面板那行灰字也是）
  * - [data-goto-pane] 按钮跳到设置页的其他面板
  */
 
-import {
-  appVersion,
-  changelogEntry,
-  isAuthorHidden,
-  setAuthorHidden,
-  HIDE_AUTHOR_KEY
-} from "./version.js";
+import { appVersion, changelogEntry } from "./version.js";
 import { checkForUpdate, cachedUpdate, isRateLimited, RELEASES_URL } from "../shared/update-check.js";
 import { IS_STORE } from "../shared/edition.js";
 import { formatWhen } from "../shared/text.js";
 import { scrollSettingsTop } from "./settings-scroll.js";
 
 const $ = (id) => document.getElementById(id);
-
-export function applyAuthorVisibility() {
-  const hidden = isAuthorHidden();
-  document.querySelectorAll("[data-author]").forEach((el) => {
-    el.hidden = hidden;
-  });
-  const box = $("about-hide-author");
-  if (box) box.checked = hidden;
-}
 
 async function renderVersion() {
   const version = appVersion();
@@ -122,7 +105,6 @@ async function runUpdateCheck(force) {
 /* ------------------------------------------------------------------ */
 
 export function mountAbout() {
-  applyAuthorVisibility();
   renderVersion();
 
   // 商店版由 Chrome 自动更新：不显示「检查更新」，也不联网
@@ -142,18 +124,6 @@ export function mountAbout() {
 
   const checkBtn = $("btn-check-update");
   if (checkBtn && !IS_STORE) checkBtn.addEventListener("click", () => runUpdateCheck(true));
-
-  const hideBox = $("about-hide-author");
-  if (hideBox) {
-    hideBox.addEventListener("change", () => {
-      setAuthorHidden(hideBox.checked);
-      applyAuthorVisibility();
-    });
-  }
-
-  window.addEventListener("storage", (e) => {
-    if (e.key === HIDE_AUTHOR_KEY) applyAuthorVisibility();
-  });
 
   document.querySelectorAll("[data-goto-pane]").forEach((btn) => {
     btn.addEventListener("click", (e) => {

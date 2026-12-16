@@ -4,11 +4,6 @@
  * 只补新类名，沿用 app.css 的变量、卡片、按钮、弹窗和 toast；不改已有规则。
  */
 
-/* [data-author] 受「隐藏作者信息」控制；.card 是 display:flex，必须盖掉 */
-[data-author][hidden] {
-  display: none !important;
-}
-
 .settings-note code {
   background: rgba(55, 53, 47, 0.06);
   padding: 1px 4px;
