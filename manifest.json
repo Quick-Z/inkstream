@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "墨川",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "把长文、图文和视频推进各大内容平台的草稿箱。默认只存草稿，可在设置里为单个平台开启自动发布。",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -39,6 +39,7 @@
     "https://*.facebook.com/*",
     "https://*.reddit.com/*",
     "https://*.redd.it/*",
+    "https://*.watcha.cn/*",
     "https://*.qpic.cn/*",
     "https://*.xhscdn.com/*",
     "https://*.cdninstagram.com/*",
@@ -126,7 +127,8 @@
         "https://creator.douyin.com/*",
         "https://www.tiktok.com/*",
         "https://studio.youtube.com/*",
-        "https://www.youtube.com/*"
+        "https://www.youtube.com/*",
+        "https://watcha.cn/*"
       ],
       "js": [
         "content/adapter.js"
@@ -155,7 +157,8 @@
         "https://creator.douyin.com/*",
         "https://www.tiktok.com/*",
         "https://studio.youtube.com/*",
-        "https://www.youtube.com/*"
+        "https://www.youtube.com/*",
+        "https://watcha.cn/*"
       ],
       "js": [
         "content/bridge.js"
