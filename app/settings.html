@@ -267,7 +267,18 @@
 
         <section id="publish" class="settings-pane hidden" data-pane="publish">
           <div class="card settings-card">
-            <h1 class="settings-h1">自动发布</h1>
+            <div class="settings-head">
+              <div class="settings-head-text">
+                <h1 class="settings-h1">自动发布</h1>
+              </div>
+              <label class="auto-publish-all" id="auto-publish-all-wrap" title="一键开启或关闭全部平台的自动发布">
+                <span class="auto-publish-all-label">全部平台</span>
+                <span class="inline-switch">
+                  <input type="checkbox" id="auto-publish-all" role="switch" aria-checked="false" aria-label="一键开启或关闭全部平台的自动发布" />
+                  <span class="inline-switch-track" aria-hidden="true"></span>
+                </span>
+              </label>
+            </div>
             <p class="settings-desc">默认全部关闭。打开某个平台后，推送时会在标题、正文和图片都填好后，自动点这个平台的发布按钮，内容会直接公开可见；没打开的平台仍然只存草稿或停在发布前。公众号、公众号贴图发布要扫码，无法用页面脚本完成，不在这里列出。视频发布不受这里的开关影响，始终只到草稿。</p>
 
             <div class="auto-publish-warn">

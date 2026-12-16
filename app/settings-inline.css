@@ -162,8 +162,8 @@
   border-color: var(--hairline-strong);
 }
 .auto-pub-card.is-on {
-  border-color: color-mix(in srgb, var(--danger) 26%, var(--hairline));
-  background: color-mix(in srgb, var(--danger-bg) 42%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--hairline));
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface-2));
 }
 .auto-pub-top {
   display: flex;
@@ -196,6 +196,9 @@
   line-height: 1.45;
   color: var(--ink);
 }
+.auto-pub-title .option-badge[hidden] {
+  display: none;
+}
 .auto-pub-desc {
   margin-top: 2px;
   font-size: 11.5px;
@@ -205,10 +208,35 @@
 .auto-pub-switch {
   margin-top: 2px;
 }
+.auto-publish-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--sub);
+  cursor: pointer;
+  user-select: none;
+}
+.auto-publish-all:hover {
+  color: var(--ink);
+}
+.auto-publish-all.is-partial .inline-switch-track {
+  background: color-mix(in srgb, var(--accent) 45%, var(--hairline-strong));
+}
+.auto-publish-all.is-partial .inline-switch-track::after {
+  transform: translateX(8px);
+}
+.auto-pub-card.is-on .option-badge {
+  background: var(--info-bg);
+  color: var(--link-ink);
+}
 .auto-pub-note {
   font-size: 11px;
   line-height: 1.55;
-  color: var(--danger-ink);
+  color: var(--link-ink);
 }
 .auto-pub-note[hidden] {
   display: none;
@@ -217,8 +245,4 @@
   .auto-publish-grid {
     grid-template-columns: 1fr;
   }
-}
-.option-badge.is-danger {
-  background: var(--danger-bg);
-  color: var(--danger-ink);
 }

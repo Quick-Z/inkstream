@@ -2,6 +2,7 @@
  *
  * 默认全部关闭。每个平台单独一张卡片、一个开关，打开后推送时才会在内容填好后
  * 继续点这个平台的发布按钮；关着就仍然只存草稿或停在发布前。
+ * 右上角的「全部平台」是总开关：一键开启或关闭全部平台。
  */
 
 import {
@@ -11,9 +12,13 @@ import {
   autoPublishOn
 } from "../shared/auto-publish.js";
 import { platformIcon } from "../shared/brand-icons.js";
-import { confirmDialog, toast } from "./delete-undo.js";
+import { toast } from "./delete-undo.js";
 
 const listEl = document.getElementById("auto-publish-list");
+const allInput = document.getElementById("auto-publish-all");
+const allWrap = document.getElementById("auto-publish-all-wrap");
+
+let busyAll = false;
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -39,6 +44,16 @@ function makeSwitch(checked, onChange) {
   return { label, input };
 }
 
+function updateMaster(map) {
+  if (!allInput) return;
+  const allOn =
+    AUTO_PUBLISH_PLATFORMS.length > 0 && AUTO_PUBLISH_PLATFORMS.every((p) => autoPublishOn(map, p.id));
+  const anyOn = AUTO_PUBLISH_PLATFORMS.some((p) => autoPublishOn(map, p.id));
+  allInput.checked = allOn;
+  allInput.setAttribute("aria-checked", allOn ? "true" : anyOn ? "mixed" : "false");
+  if (allWrap) allWrap.classList.toggle("is-partial", anyOn && !allOn);
+}
+
 function makeCard(def, map, onChange) {
   const li = el("li", "auto-pub-card");
 
@@ -49,15 +64,15 @@ function makeCard(def, map, onChange) {
 
   const main = el("div", "auto-pub-main");
   const title = el("div", "auto-pub-title");
-  const badge = el("span", "option-badge");
+  const badge = el("span", "option-badge", "已开启");
+  badge.hidden = true;
   const desc = el("div", "auto-pub-desc", def.desc);
 
   const note = el("div", "auto-pub-note");
 
   const sync = (on) => {
     li.classList.toggle("is-on", on);
-    badge.textContent = on ? "已开启" : "默认关闭";
-    badge.classList.toggle("is-danger", on);
+    badge.hidden = !on;
     note.textContent = on ? "已开启：推送时会在内容填好后自动发布" : "";
     note.hidden = !on;
   };
@@ -78,6 +93,7 @@ function makeCard(def, map, onChange) {
 async function render(map = null) {
   if (!listEl) return;
   const current = map || (await loadAutoPublishMap());
+  updateMaster(current);
   listEl.innerHTML = "";
   AUTO_PUBLISH_PLATFORMS.forEach((def) => {
     listEl.appendChild(makeCard(def, current, onToggle));
@@ -86,36 +102,58 @@ async function render(map = null) {
 
 async function onToggle(def, input, sync) {
   const on = input.checked;
-  if (on) {
-    const ok = await confirmDialog({
-      title: `开启「${def.name}」自动发布？`,
-      text: `开启后，推送到 ${def.name} 时会在标题、正文和图片都填好后自动点发布，内容会直接公开可见。平台要求补充分类、标签、封面或声明时，墨川会停在发布弹窗里，不会强行点击。`,
-      confirmLabel: "开启自动发布",
-      cancelLabel: "取消"
-    });
-    if (!ok) {
-      input.checked = false;
-      input.setAttribute("aria-checked", "false");
-      return;
-    }
-  }
 
   const map = await loadAutoPublishMap();
-  const prev = autoPublishOn(map, def.id);
+  const before = { ...map };
   map[def.id] = on;
   try {
-    await saveAutoPublishMap(map);
+    const saved = await saveAutoPublishMap(map);
     sync(on);
+    updateMaster(saved || map);
     toast(on ? `已开启 ${def.name} 自动发布` : `已关闭 ${def.name} 自动发布`);
   } catch (e) {
     input.checked = !on;
     input.setAttribute("aria-checked", input.checked ? "true" : "false");
-    sync(prev);
+    sync(autoPublishOn(before, def.id));
+    updateMaster(before);
     toast("这个开关没保存上，再试一次", { tone: "error" });
+  }
+}
+
+/** 总开关：全部已开时点一下全部关闭；否则（全关或部分开启）点一下全部开启 */
+async function onToggleAll() {
+  if (!allInput || busyAll) return;
+  const map = await loadAutoPublishMap();
+  const allOn =
+    AUTO_PUBLISH_PLATFORMS.length > 0 && AUTO_PUBLISH_PLATFORMS.every((p) => autoPublishOn(map, p.id));
+  const turnOn = !allOn;
+  busyAll = true;
+  allInput.disabled = true;
+  const next = {};
+  if (turnOn) {
+    AUTO_PUBLISH_PLATFORMS.forEach((p) => {
+      next[p.id] = true;
+    });
+  }
+  try {
+    const saved = await saveAutoPublishMap(next);
+    await render(saved || next);
+    toast(turnOn ? `已开启全部 ${AUTO_PUBLISH_PLATFORMS.length} 个平台自动发布` : "已关闭全部平台自动发布");
+  } catch (e) {
+    updateMaster(map);
+    toast("总开关没保存上，再试一次", { tone: "error" });
+  } finally {
+    busyAll = false;
+    allInput.disabled = false;
   }
 }
 
 export async function mountAutoPublish() {
   if (!listEl) return;
+  if (allInput) {
+    allInput.addEventListener("change", () => {
+      onToggleAll();
+    });
+  }
   await render();
 }
