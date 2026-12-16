@@ -1,8 +1,8 @@
 /**
  * 墨川 — 首页
  *
- * 只做三件事：分流到长文 / 图文 / 视频（开发者版还有素材库），列出最近的内容，第一次用时给一张四步上手卡（UI-90）。
- * 文稿索引仍然由两个编辑器各自维护（article-index / photo-index），素材库的是 collect-index。
+ * 只做三件事：分流到长文 / 图文 / 视频（开发者版还有采集库），列出最近的内容，第一次用时给一张四步上手卡（UI-90）。
+ * 文稿索引仍然由两个编辑器各自维护（article-index / photo-index），采集库的是 collect-index。
  */
 
 import { loadDoc } from "./store.js";
@@ -74,7 +74,7 @@ async function init() {
 
   // 别的窗口改了文稿（长文 / 图文）就刷一下「最近」，回到这个窗口时也对一次。
   // R12：编辑器每存一次都会发 saved / created / deleted，这几种只重读两份文稿索引；
-  // 素材库的 collect-index 可能有几十 MB，只在素材库变了（collect / wiped / restored）或回到窗口时才重读
+  // 采集库的 collect-index 可能有几十 MB，只在采集库变了（collect / wiped / restored）或回到窗口时才重读
   let refreshTimer = null;
   let needPosts = false;
   const scheduleRefresh = (e) => {
@@ -149,7 +149,7 @@ async function readIndex(key) {
   return (await loadDoc(key).catch(() => null)) || [];
 }
 
-// 素材库索引缓存：只有素材库变了才重读（R12）
+// 采集库索引缓存：只有采集库变了才重读（R12）
 let postsCache = null;
 async function readPosts(fresh) {
   let posts = [];
@@ -162,7 +162,7 @@ async function readPosts(fresh) {
 
 /**
  * 一行 = 一项内容。source 只有两种：
- *   collect —— 素材库里的素材，头图左上角带平台图标
+ *   collect —— 采集库里的素材，头图左上角带平台图标
  *   local   —— 长文 / 图文编辑器里的那份（本地文稿）
  * 采集转成图文/长文后会多出一条标题和头图完全一样的记录，区分只能靠 kind + source 两个标识。
  */
@@ -316,7 +316,7 @@ async function renderRecent(opts = {}) {
     title.className = "recent-title";
     title.textContent = row.title;
 
-    // 第二行：形态（长文/图文/视频）+ 出处（素材库/本地）+ 数量与时间
+    // 第二行：形态（长文/图文/视频）+ 出处（采集库/本地）+ 数量与时间
     const meta = document.createElement("span");
     meta.className = "recent-meta";
     const kindChip = document.createElement("span");
@@ -325,7 +325,7 @@ async function renderRecent(opts = {}) {
     const srcChip = document.createElement("span");
     srcChip.className = "recent-src";
     srcChip.dataset.src = row.source;
-    // UI-48：本地文稿叫「本地」（以前写「编辑中」，像是每篇都没写完）；琥珀色照旧，用来和素材库区分
+    // UI-48：本地文稿叫「本地」（以前写「编辑中」，像是每篇都没写完）；琥珀色照旧，用来和采集库区分
     srcChip.textContent = "本地";
     srcChip.title = "在长文 / 图文编辑器里写的，只存在这台电脑上";
     /* @dev-only */

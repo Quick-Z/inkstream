@@ -39,6 +39,17 @@ test("商店版：去掉 @dev-only 后，包里不再有 YouTube 下载的代码
     for (const word of STORE_FORBIDDEN) assert.ok(!out.includes(word), `${rel} 在商店版里还有「${word}」，要放进 @dev-only 标记里`);
   }
   assert.ok(blocks >= 5, "YouTube 下载的标记不见了");
+  assert.ok(STORE_FORBIDDEN.includes("素材库"), "商店版禁词里要有「素材库」");
+});
+
+test("商店版：除允许的名单数据外，不再出现「飞书」", () => {
+  const allowed = new Set(["shared/platforms.js", "shared/brand-icons.js"]);
+  for (const rel of SOURCES) {
+    const norm = rel.split(path.sep).join("/");
+    if (allowed.has(norm)) continue;
+    const out = stripDevOnly(fs.readFileSync(path.join(ROOT, rel), "utf8"), rel);
+    assert.ok(!out.includes("飞书"), `${rel} 在商店版里还有「飞书」，要放进 @dev-only 标记里`);
+  }
 });
 
 test("标记写法：JS 和 HTML 两种都能删，没配对就报错", () => {

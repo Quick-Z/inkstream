@@ -373,7 +373,7 @@ async function readChromeStorage() {
 
 function tooBigError(bytes, includeVideos) {
   const gb = (ZIP_LIMIT / 1024 / 1024 / 1024).toFixed(1);
-  // 开发者版才能在素材库里把视频单独存到本地，商店版不提这一句
+  // 开发者版才能在采集库里把视频单独存到本地，商店版不提这一句
   let VIDEO_DOWN_HINT = "";
   /* @dev-only */ VIDEO_DOWN_HINT = "；视频可以在素材库里单独下载"; /* @end-dev-only */
   const size = `${(bytes / 1024 / 1024 / 1024).toFixed(2)}GB`;

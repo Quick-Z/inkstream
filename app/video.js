@@ -2,7 +2,7 @@
  * 墨川 — 视频发布页
  *
  * 一份草稿（第一版只有一份）：一个视频 + 标题 + 正文。存在 IndexedDB（shared/video-draft.js），
- * 刷新、关掉再开都还在。视频可以从电脑选，也可以从素材库「发视频」带过来。
+ * 刷新、关掉再开都还在。视频可以从电脑选，也可以从采集库「发视频」带过来。
  *
  * 推送时载荷里只有标题、正文和视频的「取件码」（token）；视频文件由后台推每个平台前
  * 分块送进那个平台的页面（background.js sendVideoToTab），不经过这里。
@@ -130,7 +130,7 @@ async function init() {
   await loadDraft();
   pushPanel().restore().catch(() => {});
 
-  // 素材库在别的标签页里把新视频带过来时，切回这页就重新读一次
+  // 采集库在别的标签页里把新视频带过来时，切回这页就重新读一次
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") loadDraft({ onlyIfNewer: true }).catch(() => {});
   });
@@ -258,7 +258,7 @@ async function takeFile(file) {
   try {
     const blob = file.type ? file : new Blob([file], { type: "video/mp4" });
     const next = await saveVideoDraftFile(blob, file.name);
-    // 自己选的视频：之前从素材库带来的出处作废
+    // 自己选的视频：之前从采集库带来的出处作废
     await saveVideoDraftMeta({ source: null, title: state.title, body: state.body });
     state.file = next.file;
     state.source = null;

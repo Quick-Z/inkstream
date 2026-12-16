@@ -538,9 +538,9 @@ async function onCollectUrl() {
 /* @end-dev-only */
 
 /**
- * 次级入口（素材库 / 写长文 / 发图文 / 传视频；商店版没有素材库）。图标、名称都来自 entries.js，和首页同一套。
+ * 次级入口（采集库 / 写长文 / 发图文 / 传视频；商店版没有采集库）。图标、名称都来自 entries.js，和首页同一套。
  * UI-35：弹窗里的长文 / 图文是「新开一篇」（?new=1），名字写成动作，和首页「打开上次那篇」的卡片区分开。
- * UI-26：素材库复用已开的标签；新开一篇的一定新开（reuse:false）。
+ * UI-26：采集库复用已开的标签；新开一篇的一定新开（reuse:false）。
  */
 function renderEntries() {
   const box = document.getElementById("entry-actions");

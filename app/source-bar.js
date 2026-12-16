@@ -1,7 +1,7 @@
 /**
  * 墨川 — 编辑器顶部的来源条（长文 / 图文共用）
  *
- * 从素材库转过来的稿子带着 doc.source = { platform, url, author }：
+ * 从采集库转过来的稿子带着 doc.source = { platform, url, author }：
  * 在编辑器顶部写清「来自 平台 · 作者 · 原文链接（新标签页打开）」。
  * 只在墨川自己的编辑器里显示，不会进推送内容。
  */
@@ -9,7 +9,7 @@
 import { platformById } from "../shared/platforms.js";
 import { openAppPage } from "./nav.js";
 
-/** 只放行 http(s)：素材库「打开原帖」等链接也用这一份（S12） */
+/** 只放行 http(s)：采集库「打开原帖」等链接也用这一份（S12） */
 export function safeHttpUrl(url) {
   try {
     const u = new URL(String(url || ""));

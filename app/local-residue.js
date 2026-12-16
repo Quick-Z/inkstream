@@ -5,7 +5,7 @@
  *   localStorage
  *     inkstream:title-overrides:<文稿 id>  各平台短标题（按文稿存）
  *     inkstream:text-overrides:<图文 id>   各平台短文案（按图文存）
- *     inkstream:collect-converted:v1       素材库「已转成长文 / 图文」的对照表
+ *     inkstream:collect-converted:v1       采集库「已转成长文 / 图文」的对照表
  *     inkstream:last-article / last-photo   上次打开的是哪篇
  *     inkstream:account-names:v1            各平台账号昵称的缓存（只在「全部清理」时删，下次会重新读）
  *   chrome.storage.local（由后台持有，走 inkstream:forget-jobs 让后台连内存一起忘掉）

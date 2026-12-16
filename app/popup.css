@@ -278,7 +278,7 @@ body {
   padding-top: 13px;
   border-top: 1px solid var(--line-strong);
 }
-/* 和素材库的采集行同一套：一个白底圆角框，左边链接图标、中间无边框输入、右边深色按钮 */
+/* 和采集库的采集行同一套：一个白底圆角框，左边链接图标、中间无边框输入、右边深色按钮 */
 .paste-box {
   display: flex;
   align-items: center;

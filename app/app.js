@@ -1106,7 +1106,7 @@ function initShell() {
   });
 }
 
-/* UI-28：侧栏按标题搜，和素材库的搜索框同一个做法（输入 120ms 后过滤，Esc 清空，↓ 进列表） */
+/* UI-28：侧栏按标题搜，和采集库的搜索框同一个做法（输入 120ms 后过滤，Esc 清空，↓ 进列表） */
 let articleQuery = "";
 
 function initSidebarSearch() {
@@ -1357,7 +1357,7 @@ function renderSidebar() {
     li.className = "article-item" + (a.id === state.currentId ? " active" : "");
     li.title = articleTitle(a);
 
-    // 长文没有封面，头图位放「文稿」图形，和素材库的 46px 方图同一个坑位
+    // 长文没有封面，头图位放「文稿」图形，和采集库的 46px 方图同一个坑位
     const thumb = document.createElement("span");
     thumb.className = "article-item-thumb";
     thumb.setAttribute("aria-hidden", "true");

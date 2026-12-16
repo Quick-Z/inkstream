@@ -22,7 +22,7 @@
 /* 来源                                                                */
 /* ------------------------------------------------------------------ */
 
-/** 扩展自己的页面（主页、编辑器、图文、素材库、设置、工具栏弹窗……），不是内容脚本 */
+/** 扩展自己的页面（主页、编辑器、图文、采集库、设置、工具栏弹窗……），不是内容脚本 */
 export function isFromExtensionPage(sender) {
   if (!sender || sender.id !== chrome.runtime.id) return false;
   const base = chrome.runtime.getURL("");

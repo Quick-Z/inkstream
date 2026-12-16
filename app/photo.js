@@ -254,8 +254,8 @@ async function init() {
 }
 
 /**
- * C3 / UI-96：素材库转图文超过 18 张时会带 ?trimmed=<没放进来的张数> 跳过来。
- * 提示放在这里（素材库那边一跳转 toast 就被吞了），只提示一次：读完就从地址栏去掉，刷新不再弹。
+ * C3 / UI-96：采集库转图文超过 18 张时会带 ?trimmed=<没放进来的张数> 跳过来。
+ * 提示放在这里（采集库那边一跳转 toast 就被吞了），只提示一次：读完就从地址栏去掉，刷新不再弹。
  */
 function noticeTrimmed() {
   const url = new URL(location.href);
@@ -264,8 +264,12 @@ function noticeTrimmed() {
   url.searchParams.delete("trimmed");
   history.replaceState(history.state, "", url.pathname + url.search + url.hash);
   if (!(n > 0)) return;
+  let restNote = `其余 ${n} 张没有放进这篇图文`;
+  /* @dev-only */
+  restNote = `其余 ${n} 张还在素材库里`;
+  /* @end-dev-only */
   toast(
-    `素材里有 ${LIMIT.images + n} 张图，图文最多 ${LIMIT.images} 张，已放入前 ${LIMIT.images} 张；其余 ${n} 张还在素材库里`,
+    `素材里有 ${LIMIT.images + n} 张图，图文最多 ${LIMIT.images} 张，已放入前 ${LIMIT.images} 张；${restNote}`,
     { ms: 8000, closable: true }
   );
 }
@@ -566,7 +570,7 @@ function buildSidebarItem(id) {
   li.className = "article-item";
   li.dataset.id = id;
 
-  // 和长文、素材库同一个坑位：46px 方图，没封面就放「图文」图形
+  // 和长文、采集库同一个坑位：46px 方图，没封面就放「图文」图形
   const thumb = document.createElement("span");
   thumb.className = "article-item-thumb";
   thumb.setAttribute("aria-hidden", "true");

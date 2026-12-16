@@ -1,7 +1,7 @@
 /*
  * 墨川 — 深色外壳（U20）
  *
- * 只做外壳：主页、侧栏、顶栏、设置页、弹窗、素材库、图文编辑器外框跟随系统 prefers-color-scheme。
+ * 只做外壳：主页、侧栏、顶栏、设置页、弹窗、采集库、图文编辑器外框跟随系统 prefers-color-scheme。
  * 长文编辑卡、所有预览（公众号 / 小红书 / 版本 / 推送预览）、卡片和封面画布、贴在编辑区上的浮层
  * 一律保持浅色纸面——它们是公众号所见即所得，深色下看到的必须和推出去的一样。
  *
@@ -234,7 +234,7 @@
     border-color: rgba(255, 255, 255, 0.12);
   }
   /* 撤销条（versions.css）和页面提示同一种深色外观（UI-87）。
-     素材库、设置页的 versions.css 是 delete-undo.js 运行时挂在本文件之后的，撤销条多加一级 html 才压得过 */
+     采集库、设置页的 versions.css 是 delete-undo.js 运行时挂在本文件之后的，撤销条多加一级 html 才压得过 */
   .toast,
   html .undo-toast,
   .job-fab {
@@ -501,7 +501,7 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 7. 素材库（collect.css / collect-plus.css）                           */
+  /* 7. 采集库（collect.css / collect-plus.css）                           */
   /* ------------------------------------------------------------------ */
   .grab-box,
   .shelf-list,
@@ -548,7 +548,7 @@
   .btn-danger:hover {
     background: rgba(239, 116, 116, 0.1);
   }
-  /* 素材库详情三个动作：深色下也用浅色浮层，主操作只比其余略深一点 */
+  /* 采集库详情三个动作：深色下也用浅色浮层，主操作只比其余略深一点 */
   .detail-actions .btn:hover {
     background: var(--tint-2);
     color: var(--ink);
@@ -615,7 +615,7 @@
     background: var(--surface-2);
   }
 
-  /* 采集进度条（progress.css，素材库和工具栏弹窗共用） */
+  /* 采集进度条（progress.css，采集库和工具栏弹窗共用） */
   .ink-bar {
     background: rgba(255, 255, 255, 0.06);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);

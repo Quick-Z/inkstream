@@ -79,7 +79,7 @@ html, body {
 }
 /* UI-7：滚动条是 8px 的经典样式，会占宽。设置页是「页面不滚、内容在卡片里滚」（见 .settings-pane >
  * .settings-card），各分栏长短不一，切分栏时滚动条一出一收会让卡片内容跳 8px——预留滚动条位置放在卡片上。
- * 页面这层、以及其他页都不预留：编辑器、图文、素材库整页不滚动，首页通常一屏放得下——空着的槽不会被弹窗
+ * 页面这层、以及其他页都不预留：编辑器、图文、采集库整页不滚动，首页通常一屏放得下——空着的槽不会被弹窗
  * 遮罩盖住，会在右边露出一条亮边，还会让首页和编辑器的顶栏反而错开 8px。 */
 /* 设置页开弹窗会锁滚动，槽空出来：根背景压成遮罩的颜色，别露亮边（深色值在 dark.css） */
 html:has(> body.settings-page.modal-open) {
@@ -855,7 +855,7 @@ textarea.input {
   color: var(--meta);
   text-transform: uppercase;
 }
-/* UI-28：侧栏头下的搜索框，和素材库的 .cp-search 同一个样子（灰底无边，32 高；底色和聚焦光晕来自 .input-search）。
+/* UI-28：侧栏头下的搜索框，和采集库的 .cp-search 同一个样子（灰底无边，32 高；底色和聚焦光晕来自 .input-search）。
  * 写成通用类，图文侧栏也能直接用：<label class="input-search sidebar-search"><svg/><input type="search"></label> */
 .sidebar-search {
   flex: 0 0 auto;
@@ -895,7 +895,7 @@ textarea.input {
   color: var(--faint);
 }
 /*
- * 侧栏文稿列表：几何尺寸全部对齐素材库的 .shelf-item ——
+ * 侧栏文稿列表：几何尺寸全部对齐采集库的 .shelf-item ——
  * 46px 方形头图（没有图就放形态图形）+ 两行文字 + 行尾删除按钮。
  * 三处列表只有这一套样式，改这里就是改全部。
  */
@@ -920,7 +920,7 @@ textarea.input {
 .article-item:hover {
   background: rgba(55, 53, 47, 0.035);
 }
-/* 选中态和素材库同色：淡蓝底 + 蓝边，不是压一层灰 */
+/* 选中态和采集库同色：淡蓝底 + 蓝边，不是压一层灰 */
 .article-item.active {
   background: rgba(35, 131, 226, 0.07);
   border-color: rgba(35, 131, 226, 0.2);
@@ -979,7 +979,7 @@ textarea.input {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 删除：和素材库的 .shelf-del 完全一致（22px 幽灵按钮 + 15px 垃圾桶，悬停才现身） */
+/* 删除：和采集库的 .shelf-del 完全一致（22px 幽灵按钮 + 15px 垃圾桶，悬停才现身） */
 .article-del {
   position: relative;
   flex: 0 0 auto;

@@ -1,7 +1,7 @@
 /**
  * 墨川 — 下拉菜单的键盘控制（UI-39，规范见 docs/UI-SPEC.md §2「菜单」）
  *
- * 照素材库筛选菜单（collect.js openFilterMenu / onFilterKeydown）的做法抽出来，所有「焦点会进菜单」的下拉共用：
+ * 照采集库筛选菜单（collect.js openFilterMenu / onFilterKeydown）的做法抽出来，所有「焦点会进菜单」的下拉共用：
  *   · 打开时聚焦当前项（aria-checked / aria-selected / .is-active…），没有就聚焦第一项；
  *   · ↑ ↓ 移动（默认首尾循环），Home / End 跳到首尾，跳过禁用和隐藏的项；
  *   · Enter / 空格执行：<button> 交给浏览器原生点击，其余元素这里替它 click()；

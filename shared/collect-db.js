@@ -59,7 +59,7 @@ export async function delDoc(key) {
 
 /**
  * 同一个 readwrite 事务里读出 key、交给 mutate 改、再写回（和 app/store.js 的 updateDoc 同一口径）。
- * collect-index 后台（采集入库）和素材库页面（删除 / 撤销）都会写，读和写之间不能让别人插进来。
+ * collect-index 后台（采集入库）和采集库页面（删除 / 撤销）都会写，读和写之间不能让别人插进来。
  * mutate 必须同步；返回 undefined 表示不写。返回写回去的新值（没写时是原值）。
  */
 export async function updateDoc(key, mutate) {

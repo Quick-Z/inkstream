@@ -131,7 +131,7 @@ const PLATFORM_NAMES = [
   "得物",
   "知识星球",
   "钉钉群",
-  "飞书群",
+  /* @dev-only */ "飞书群", /* @end-dev-only */
   "电报群",
   "油管",
   "推特",

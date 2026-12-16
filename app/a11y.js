@@ -3,12 +3,12 @@
  *
  * 页面里用 <script type="module" src="a11y.js"> 引入即生效，不需要别的模块配合：
  *
- *   1. 侧栏列表（长文 #article-list、图文 #photo-list、素材库 #shelf）
+ *   1. 侧栏列表（长文 #article-list、图文 #photo-list、采集库 #shelf）
  *      每个条目 tabindex=0，当前条目 aria-current="true"；
  *      Enter / 空格打开，↑ ↓ 在条目之间移动，Home / End 跳到首尾。
  *      打开后列表如果整表重画（长文侧栏会），焦点落回新的当前条目，不会掉回页面顶端。
  *
- *   2. 弹窗（body 下的 .modal-mask / .ink-keys-mask / 素材库大图 .lightbox）
+ *   2. 弹窗（body 下的 .modal-mask / .ink-keys-mask / 采集库大图 .lightbox）
  *      - 缺 role=dialog / aria-modal / aria-labelledby 的自动补上；
  *      - 打开时模块自己没把焦点放进去的，把焦点放到对话框本身（读屏会念标题，Tab 进第一个控件）；
  *      - Tab / ⇧Tab 只在最上层弹窗里循环（模块自己已经处理过的 Tab 不重复处理）；
@@ -23,7 +23,7 @@ const LISTS = [
   { list: "#shelf", item: ".shelf-item[data-id]", label: "素材列表" }
 ];
 
-// UI-85：素材库看大图（#lightbox.lightbox）也是弹窗：Tab 不出去，关掉后焦点还回去
+// UI-85：采集库看大图（#lightbox.lightbox）也是弹窗：Tab 不出去，关掉后焦点还回去
 const MASK_SEL = ".modal-mask, .ink-keys-mask, .lightbox";
 const FOCUSABLE = [
   "a[href]",

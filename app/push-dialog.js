@@ -86,7 +86,7 @@ export function overlayOpen() {
   return !!document.querySelector(".push-dialog-mask, .push-diag-mask, .po-preview-mask");
 }
 
-/* 页面上所有算「弹窗 / 浮层」的东西（UI-21）：推送面板、静态 .modal-mask、快捷键面板、素材库大图… */
+/* 页面上所有算「弹窗 / 浮层」的东西（UI-21）：推送面板、静态 .modal-mask、快捷键面板、采集库大图… */
 const MODAL_SEL = [
   ".push-dialog-mask",
   ".push-diag-mask",

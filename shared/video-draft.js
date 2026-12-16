@@ -1,5 +1,5 @@
 /**
- * 墨川 — 视频发布：草稿存储与视频文件传输（视频页、素材库、后台共用）
+ * 墨川 — 视频发布：草稿存储与视频文件传输（视频页、采集库、后台共用）
  *
  * 草稿只有一份（第一版）：video-draft 存标题、正文、文件信息，视频本身单独存 video-draft-file（Blob）。
  * 分开存是为了改标题时不用把几百 MB 的视频再写一遍。
@@ -60,7 +60,7 @@ export async function clearVideoDraft() {
   await delDoc(VIDEO_DRAFT_KEY);
 }
 
-/** 文件名后缀 → MIME（素材库里有的视频没记类型） */
+/** 文件名后缀 → MIME（采集库里有的视频没记类型） */
 export function videoMimeFor(name, fallback = "video/mp4") {
   const ext = String(name || "").toLowerCase().split(".").pop();
   return { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska", avi: "video/x-msvideo" }[ext] || fallback;

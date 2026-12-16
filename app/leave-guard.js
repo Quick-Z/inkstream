@@ -17,7 +17,7 @@
  *     isDirty: () => isPhotoDirty() || saving || saveQueued,
  *     flush: flushSave
  *   });
- * 别的「原地跳走」（素材库转成长文后 location.href = …）可以用 navigateAfterFlush(href, { isDirty, flush })。
+ * 别的「原地跳走」（采集库转成长文后 location.href = …）可以用 navigateAfterFlush(href, { isDirty, flush })。
  */
 
 const BRAND_SEL = ".topbar a.brand-link, .topbar a.brand";

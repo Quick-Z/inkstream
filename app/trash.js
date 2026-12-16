@@ -5,7 +5,7 @@
  *   删除一篇时只把它的索引项从 article-index / photo-index 挪到对应的回收站（同一个事务，updateDocs），
  *   article:<id> / article-images:<id> / article-versions:<id>、photo:<id> / photo-images:<id> 原样不动；
  *   恢复就是挪回去，正文、图片和历史版本都在。
- *   这样做而不是在索引里标 deletedAt：首页、素材库、备份……所有读索引的地方
+ *   这样做而不是在索引里标 deletedAt：首页、采集库、备份……所有读索引的地方
  *   天然看不到已删除的稿子，不会因为哪一处漏判而让它冒出来。
  *   个别情况下（另一个窗口在挪走的同时又存了一次）同一篇可能两边都有：以索引为准，算没删。
  * 期限：30 天，打开编辑器（purgeExpiredTrash）和打开「最近删除」时把过期的彻底删掉
