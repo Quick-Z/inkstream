@@ -11,7 +11,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | 墨川 inkstream |
-| 版本 | 跟 `manifest.json` 的 `version` |
+| 版本 | 1.7.1（跟 `manifest.json` 的 `version`） |
 | 上传文件 | `store/build/inkstream-<版本>-store.zip` |
 | 分类（Chrome） | 生产力工具 / Productivity |
 | 分类（Edge） | Productivity |
@@ -180,7 +180,7 @@
 | `store/assets/screenshot-3.png` | 1280×800 | 图文编辑器 |
 | `store/assets/screenshot-4.png` | 1280×800 | 视频发布页 |
 | `store/assets/screenshot-5.png` | 1280×800 | 设置页：平台账号登录状态、开头结尾 |
-| `store/assets/promo-440x280.png` | 440×280 | 小型宣传图 |
+| `store/assets/promo-small.png` | 440×280 | 小型宣传图 |
 | `assets/icon128.png` | 128×128 | 商店图标（已在 zip 内） |
 
 ---
