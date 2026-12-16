@@ -57,6 +57,63 @@ function cacheFresh(entry) {
   return Date.now() - entry.at < (entry.name ? NAMES_TTL : NAMES_MISS_TTL);
 }
 
+/* ------------------------------------------------------------------ */
+/* 检测结果的本地缓存                                                  */
+/*                                                                     */
+/* 结果只放内存的话，刷新设置页就全变回「未检测」，明明刚测过。           */
+/* 这里把「哪个平台登录了」和检测时间存下来，打开页面时先照上次的样子显示； */
+/* 超过一周的快照不再认（登录态可能早过期了），回到「未检测」。           */
+/* ------------------------------------------------------------------ */
+
+const STATUS_KEY = "inkstream:account-status:v1";
+const STATUS_TTL = 7 * 24 * 60 * 60 * 1000;   // 一周
+const PERSISTED_STATUSES = new Set(["in", "out", "unknown"]);
+
+function readStatusCache() {
+  try {
+    const raw = localStorage.getItem(STATUS_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!parsed || typeof parsed !== "object") return null;
+    const at = Number(parsed.at) || 0;
+    // S2：未来的时间戳不认；太旧的快照也不认，不能让「已登录」一直挂着
+    if (!at || at > Date.now() + 60000 || Date.now() - at > STATUS_TTL) return null;
+    const results = parsed.results && typeof parsed.results === "object" ? parsed.results : {};
+    return { at, results };
+  } catch (e) {
+    return null;
+  }
+}
+
+/** 把上次检测的结果灌进 state（刷新不丢），只留能确定的状态 */
+function hydrateStatuses() {
+  const cache = readStatusCache();
+  if (!cache) return;
+  ACCOUNT_PLATFORMS.forEach((p) => {
+    const result = cache.results[p.id];
+    if (!result || !PERSISTED_STATUSES.has(result.status)) return;
+    state.results.set(p.id, {
+      status: result.status,
+      matched: typeof result.matched === "string" ? result.matched : ""
+    });
+  });
+  state.lastCheckedAt = cache.at;
+}
+
+/** 把当前结果写回本地；一次都没测过就把键删掉 */
+function writeStatusCache() {
+  const results = {};
+  state.results.forEach((result, id) => {
+    if (!result || !PERSISTED_STATUSES.has(result.status)) return;
+    results[id] = { status: result.status, matched: result.matched || "" };
+  });
+  try {
+    if (!state.lastCheckedAt || !Object.keys(results).length) localStorage.removeItem(STATUS_KEY);
+    else localStorage.setItem(STATUS_KEY, JSON.stringify({ at: state.lastCheckedAt, results }));
+  } catch (e) {
+    /* 存不下就只在这次打开期间有效 */
+  }
+}
+
 /** 把缓存里的名字灌进 state（渲染时先用旧值，不闪） */
 function hydrateIdentities() {
   const cache = readNameCache();
@@ -162,6 +219,7 @@ async function checkAll({ force = false } = {}) {
     if (alive()) {
       state.checking = false;
       syncRefreshBtn();
+      writeStatusCache();
       render();
     }
   }
@@ -194,6 +252,7 @@ async function checkOne(platform, { force = true } = {}) {
   } finally {
     if (alive()) {
       state.checkingIds.delete(platform.id);
+      writeStatusCache();
       render();
     }
   }
@@ -407,10 +466,10 @@ function renderSummary() {
 /* ------------------------------------------------------------------ */
 
 const PRIVACY_NOTE =
-  "检测会读取各平台的登录 Cookie 来判断是否已登录（个别平台直接从 Cookie 里取账号名）；" +
+  "检测会读取各平台的登录 Cookie（观猹读页面里的登录令牌）来判断是否已登录（个别平台直接从 Cookie 里取账号名）；" +
   "已登录的平台，还会带着你的登录态请求平台自己的页面或接口，读取账号昵称用于在这里显示" +
   "（个别平台会在后台临时打开一个标签页，读到昵称就关掉）。" +
-  "昵称只存在本机，Cookie 不保存、不上传，也不碰账号密码。" +
+  "昵称和登录状态只存在本机，Cookie 和令牌不保存、不上传，也不碰账号密码。" +
   "浏览器清过 Cookie 或平台登录过期时，这里会显示没检测到登录，重新登录即可。";
 
 // 旧版页面上的说法（「只判断有无、不读内容」），与实际行为不符
@@ -434,6 +493,7 @@ function renderPrivacyNote() {
 export function mountAccounts() {
   if (!listEl) return;
   renderPrivacyNote();
+  hydrateStatuses();
   hydrateIdentities();
   render();
   // 只有用户点按钮时才检测：打开页面、切回窗口、Cookie 变化都不自动触发

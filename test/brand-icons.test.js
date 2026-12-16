@@ -25,3 +25,14 @@ test("抖音 / TikTok / YouTube 图标，视频发布 id 也能用", () => {
   assert.ok(hasPlatformIcon("tiktok_video"));
   assert.ok(hasPlatformIcon("youtube_video"));
 });
+
+test("观猹图标用站点图标文件", () => {
+  assert.ok(existsSync(new URL("assets/plat/watcha.png", ROOT)));
+  assert.ok(hasPlatformIcon("watcha"));
+  assert.match(platformIcon("watcha", 17), /assets\/plat\/watcha\.png/);
+});
+
+test("自动发布列表包含观猹", async () => {
+  const { AUTO_PUBLISH_PLATFORMS } = await import("../shared/auto-publish.js");
+  assert.ok(AUTO_PUBLISH_PLATFORMS.some((p) => p.id === "watcha" && p.name === "观猹"));
+});

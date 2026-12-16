@@ -84,7 +84,8 @@ const PLATFORMS = [
   { id: "instagram", name: "Instagram", desc: "填好图片和配文，停在分享前（网页版没有草稿箱）" },
   { id: "x", name: "X", desc: "标题和正文 + 最多 4 张图，存进 Unsent posts 草稿" },
   { id: "facebook", name: "Facebook", desc: "填好正文和图片，能存草稿就存，否则停在发布前" },
-  { id: "reddit", name: "Reddit", desc: "填好标题和正文，存进 Reddit 草稿（草稿不保存图片）" }
+  { id: "reddit", name: "Reddit", desc: "填好标题和正文，存进 Reddit 草稿（草稿不保存图片）" },
+  { id: "watcha", name: "观猹", desc: "普通发帖：标题、正文和附图，填好后停在发布前（没有草稿箱）" }
 ];
 
 const PLATFORM_TINT = {
@@ -93,7 +94,8 @@ const PLATFORM_TINT = {
   instagram: { bg: "rgba(225, 48, 108, 0.12)", ink: "#a82a58", text: "IG" },
   x: { bg: "rgba(15, 20, 25, 0.08)", ink: "#0f1419", text: "X" },
   facebook: { bg: "rgba(24, 119, 242, 0.12)", ink: "#0f5bbd", text: "f" },
-  reddit: { bg: "rgba(255, 69, 0, 0.12)", ink: "#b23a00", text: "R" }
+  reddit: { bg: "rgba(255, 69, 0, 0.12)", ink: "#b23a00", text: "R" },
+  watcha: { bg: "rgba(139, 220, 126, 0.2)", ink: "#2f6b28", text: "观" }
 };
 
 const els = {};

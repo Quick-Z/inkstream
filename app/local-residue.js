@@ -8,6 +8,7 @@
  *     inkstream:collect-converted:v1       采集库「已转成长文 / 图文」的对照表
  *     inkstream:last-article / last-photo   上次打开的是哪篇
  *     inkstream:account-names:v1            各平台账号昵称的缓存（只在「全部清理」时删，下次会重新读）
+ *     inkstream:account-status:v1           上次检测到的各平台登录状态（只在「全部清理」时删，下次重新检测）
  *   chrome.storage.local（由后台持有，走 inkstream:forget-jobs 让后台连内存一起忘掉）
  *     inkstream:job          上一次推送各平台的结果，message 里可能带正文片段
  *     inkstream:job-payload  推送中断时留下的整篇正文和图片
@@ -24,6 +25,7 @@ const COLLECT_CONVERTED_KEY = "inkstream:collect-converted:v1";
 const LAST_ARTICLE_KEY = "inkstream:last-article";
 const LAST_PHOTO_KEY = "inkstream:last-photo";
 const ACCOUNT_NAMES_KEY = "inkstream:account-names:v1";
+const ACCOUNT_STATUS_KEY = "inkstream:account-status:v1";
 
 const JOB_KEY = "inkstream:job";
 const PAYLOAD_KEY = "inkstream:job-payload";
@@ -31,9 +33,9 @@ const COLLECT_KEY = "inkstream:collect-job";
 const PUSH_HISTORY_KEY = "inkstream:push-history";
 
 /** 清理弹窗里「还会顺带清掉 / 保留」的说明文字 */
-let ALL_ALSO = "各平台短标题和短文案、推送记录、上一次推送的记录（含推送中断时留下的整篇内容）、各平台账号昵称的缓存";
+let ALL_ALSO = "各平台短标题和短文案、推送记录、上一次推送的记录（含推送中断时留下的整篇内容）、各平台账号昵称和登录状态的缓存";
 /* @dev-only */
-ALL_ALSO = "各平台短标题和短文案、推送记录、上次推送和采集的记录（含推送中断时留下的整篇内容）、各平台账号昵称的缓存";
+ALL_ALSO = "各平台短标题和短文案、推送记录、上次推送和采集的记录（含推送中断时留下的整篇内容）、各平台账号昵称和登录状态的缓存";
 /* @end-dev-only */
 export const RESIDUE_NOTES = {
   all: {
@@ -91,6 +93,7 @@ export function clearLocalResidue(scope, docIds) {
   if (scope === "all" || scope === "photos") n += removeLs(LAST_PHOTO_KEY) ? 1 : 0;
   if (scope === "all" || scope === "collect") n += removeLs(COLLECT_CONVERTED_KEY) ? 1 : 0;
   if (scope === "all") n += removeLs(ACCOUNT_NAMES_KEY) ? 1 : 0;
+  if (scope === "all") n += removeLs(ACCOUNT_STATUS_KEY) ? 1 : 0;
   return n;
 }
 

@@ -62,12 +62,12 @@
 
 默认只点「保存草稿」一类的按钮：每次点击前都核对按钮文字，带「发布 / 发表 / 群发 / 提交 / 发送」字样的一律不点。会自动存草稿的平台，一个按钮都不点。
 设置里可以逐个平台打开「自动发布」（默认全关），打开的平台才会在填好后直接发布。
-例外如实写在这里：Instagram 网页版没有草稿箱，墨川填好后停在分享前一步；什么值得买的投稿页要先点「发布新文章」才能打开空白编辑器（不会发出任何内容）。
+例外如实写在这里：Instagram 网页版没有草稿箱，墨川填好后停在分享前一步；什么值得买的投稿页要先点「发布新文章」才能打开空白编辑器（不会发出任何内容）；观猹没有草稿箱，图文和长文都填好后停在「发布帖子」前，由你自己点发布。
 
 
 ■ 支持的平台
 
-公众号、稀土掘金、思否、CSDN、博客园、51CTO、知乎、头条号、什么值得买、小红书、抖音、TikTok、Instagram、X、Facebook、Reddit、YouTube（上传你自己的视频）。
+公众号、稀土掘金、思否、CSDN、博客园、51CTO、知乎、头条号、什么值得买、小红书、观猹、抖音、TikTok、Instagram、X、Facebook、Reddit、YouTube（上传你自己的视频）。
 
 
 ■ 数据在哪
@@ -107,14 +107,14 @@
 | `scripting` | 平台页面已经打开时，把墨川打包在扩展里的脚本注入进去，用于把用户写好的标题、正文、图片或视频填进平台的编辑器。不注入任何远程代码。 |
 | `storage` | 在本地保存设置、主题、推送任务进度。 |
 | `unlimitedStorage` | 文稿里的图片、待发布的视频都以 Blob 存在本地 IndexedDB，一个视频可能上百 MB，普通配额不够。 |
-| `cookies` | 只按名字读取各平台清单里的几个登录 Cookie，判断这个平台有没有登录，并在设置页显示账号昵称，让用户知道哪些平台可以直接推送。不读取其他 Cookie，不保存 Cookie 的值，不上传。 |
+| `cookies` | 只按名字读取各平台清单里的几个登录 Cookie，判断这个平台有没有登录，并在设置页显示账号昵称，让用户知道哪些平台可以直接推送。不读取其他 Cookie，不保存 Cookie 的值，不上传。观猹的登录态在它自己站点的 localStorage 里，不读 Cookie，只在后台标签页里检查登录令牌是否存在（不读取、不保存令牌内容）。 |
 | `alarms` | 推送任务进行中每 30 秒检查一次进度，防止后台被回收后任务卡住；推送结束后按时清掉工具栏图标上的结果角标。 |
 
 ### 5.2 主机权限
 
 | 域名 | 用途 |
 | --- | --- |
-| 各发布平台的域名（`*.weixin.qq.com`、`*.juejin.cn`、`*.segmentfault.com`、`*.csdn.net`、`*.cnblogs.com`、`*.51cto.com`、`*.zhihu.com`、`*.toutiao.com`、`*.smzdm.com`、`*.xiaohongshu.com`、`*.douyin.com`、`*.tiktok.com`、`*.instagram.com`、`*.x.com`、`*.twitter.com`、`*.facebook.com`、`*.reddit.com`、`*.youtube.com`） | 打开平台自己的编辑器，把用户写好的内容填进去存草稿；判断登录状态 |
+| 各发布平台的域名（`*.weixin.qq.com`、`*.juejin.cn`、`*.segmentfault.com`、`*.csdn.net`、`*.cnblogs.com`、`*.51cto.com`、`*.zhihu.com`、`*.toutiao.com`、`*.smzdm.com`、`*.xiaohongshu.com`、`*.douyin.com`、`*.tiktok.com`、`*.instagram.com`、`*.x.com`、`*.twitter.com`、`*.facebook.com`、`*.reddit.com`、`*.youtube.com`、`*.watcha.cn`） | 打开平台自己的编辑器，把用户写好的内容填进去存草稿或停在发布前；判断登录状态 |
 
 ### 5.3 可选主机权限（`https://*/*`、`http://*/*`）
 

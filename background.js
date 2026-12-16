@@ -58,6 +58,8 @@ const PLATFORMS = {
     name: "小红书写长文",
     start: "https://creator.xiaohongshu.com/publish/publish?target=article"
   },
+  // 观猹猹馆：普通模式（图文）和图文混排（长文）共用一个发帖入口，适配器按 payload.kind 区分
+  watcha: { name: "观猹", start: "https://watcha.cn/square/discuss" },
   // 海外四站：Instagram 没有草稿箱，只填到分享前；X 存 Unsent posts；Facebook 交给它自己的草稿提示；Reddit 存草稿（草稿不带图片）
   instagram: { name: "Instagram", start: "https://www.instagram.com/" },
   x: { name: "X", start: "https://x.com/compose/post" },

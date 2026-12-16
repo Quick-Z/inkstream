@@ -24,7 +24,8 @@ export const AUTO_PUBLISH_PLATFORMS = [
   { id: "instagram", name: "Instagram", desc: "配文填好后自动点「分享」" },
   { id: "x", name: "X", desc: "文字和图片填好后自动点「发帖」" },
   { id: "facebook", name: "Facebook", desc: "内容和图片填好后自动点「发布」" },
-  { id: "reddit", name: "Reddit", desc: "标题和正文填好后自动点「发帖」" }
+  { id: "reddit", name: "Reddit", desc: "标题和正文填好后自动点「发帖」" },
+  { id: "watcha", name: "观猹", desc: "图文、长文填好后自动点「发布帖子」" }
 ];
 
 const IDS = new Set(AUTO_PUBLISH_PLATFORMS.map((p) => p.id));

@@ -5,12 +5,14 @@ import { titleLimit, titleLimitSource, titleLength, titleOver, NO_TITLE_FIELD } 
 test("titleLimit", () => {
   assert.equal(titleLimit("toutiao"), 30);
   assert.equal(titleLimit("wechat_photo"), 20);
+  assert.equal(titleLimit("watcha"), 32);
   assert.equal(titleLimit("x"), null);
   assert.equal(titleLimit("nope"), null);
 });
 
 test("titleLimitSource", () => {
   assert.equal(titleLimitSource("reddit"), "2026-12 实测");
+  assert.equal(titleLimitSource("watcha"), "2026-12 实测");
   assert.equal(titleLimitSource("juejin"), "取自适配器");
   assert.equal(titleLimitSource("x"), "");
 });

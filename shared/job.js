@@ -347,7 +347,8 @@ export const PUSH_PLATFORM_NAMES = {
   instagram: "Instagram",
   x: "X",
   facebook: "Facebook",
-  reddit: "Reddit"
+  reddit: "Reddit",
+  watcha: "观猹"
 };
 
 export function platformName(id) {

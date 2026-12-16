@@ -129,7 +129,7 @@
   cursor: default;
 }
 
-/* 设置页「自动发布」：红色警示条 + 复用上面的平台行 / 开关样式 */
+/* 设置页「自动发布」：红色警示条 + 卡片式平台开关（宽屏多列，省得一行一行往下滚） */
 .auto-publish-warn {
   margin: 12px 0 4px;
   padding: 10px 12px;
@@ -139,8 +139,84 @@
   font-size: 12px;
   line-height: 1.7;
 }
-.auto-publish-note {
+.auto-publish-grid {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
+  gap: 12px;
+}
+.auto-pub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-2);
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+}
+.auto-pub-card:hover {
+  border-color: var(--hairline-strong);
+}
+.auto-pub-card.is-on {
+  border-color: color-mix(in srgb, var(--danger) 26%, var(--hairline));
+  background: color-mix(in srgb, var(--danger-bg) 42%, var(--surface-2));
+}
+.auto-pub-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.auto-pub-icon {
+  display: block;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+}
+.auto-pub-icon > svg,
+.auto-pub-icon > img {
+  display: block;
+  width: 32px;
+  height: 32px;
+}
+.auto-pub-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.auto-pub-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.auto-pub-desc {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--meta);
+}
+.auto-pub-switch {
+  margin-top: 2px;
+}
+.auto-pub-note {
+  font-size: 11px;
+  line-height: 1.55;
   color: var(--danger-ink);
+}
+.auto-pub-note[hidden] {
+  display: none;
+}
+@media (max-width: 720px) {
+  .auto-publish-grid {
+    grid-template-columns: 1fr;
+  }
 }
 .option-badge.is-danger {
   background: var(--danger-bg);

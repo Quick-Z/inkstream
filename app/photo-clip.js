@@ -28,7 +28,9 @@ export const PHOTO_CLIP_LIMITS = {
   x: { images: 4, text: 280 },
   facebook: { images: 10 },
   // Reddit 草稿不保存图片，适配器只带文字；正文仍先按 photo.js 的统一上限截到 1000
-  reddit: { body: 1000 }
+  reddit: { body: 1000 },
+  // 观猹普通模式：附图最多 18 张，正文也先按 photo.js 的 1000 字上限带过去
+  watcha: { images: 18, body: 1000 }
 };
 
 /** 能填「短文案」的平台 */

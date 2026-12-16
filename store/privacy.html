@@ -57,7 +57,7 @@
 </ul>
 
 <h2>3. 会读到的信息</h2>
-<p><strong>登录状态与账号昵称。</strong>设置页要告诉你「哪些平台已登录、可以直接推送」。做法是按名字读取各平台指定的几个登录 Cookie 判断是否已登录（个别平台直接从 Cookie 里取账号名），再带着浏览器里已有的登录态，请求该平台自己的页面或接口读出账号昵称显示给你。Cookie 的值不保存，昵称只缓存在本机，都不上传。</p>
+<p><strong>登录状态与账号昵称。</strong>设置页要告诉你「哪些平台已登录、可以直接推送」。做法是按名字读取各平台指定的几个登录 Cookie 判断是否已登录（个别平台直接从 Cookie 里取账号名；观猹的登录令牌存在它自己网站的 localStorage 里，扩展会临时打开一个后台标签页读取是否存在，不读取、不保存令牌内容），再带着浏览器里已有的登录态，请求该平台自己的页面或接口读出账号昵称显示给你。Cookie 不保存，昵称和登录状态只缓存在本机，都不上传。</p>
 <p><strong>你主动存进素材库的内容（仅 GitHub 开发者版）。</strong>开发者版里你点「采集」或「转存」时，扩展读取这条帖子页面上公开可见的正文、图片和视频，保存到本地素材库。Chrome 应用商店版没有采集和素材库，不读取任何网页内容。</p>
 
 <h2>4. 什么时候会把内容发出去</h2>
@@ -69,7 +69,7 @@
 </ul>
 
 <h2>5. 与第三方平台的交互</h2>
-<p>推送时，扩展默认只点「保存草稿」一类的按钮：点击前核对按钮文字，带「发布 / 发表 / 群发 / 提交 / 发送」字样的一律不点；会自动存草稿的平台一个按钮都不点。只有你在设置里为某个平台打开「自动发布」后，扩展才会在填好后点那个平台的发布按钮。例外：Instagram 网页版没有草稿箱，扩展填好后停在分享前一步；什么值得买要先点「发布新文章」入口才能打开空白编辑器，这一步不会发出任何内容。</p>
+<p>推送时，扩展默认只点「保存草稿」一类的按钮：点击前核对按钮文字，带「发布 / 发表 / 群发 / 提交 / 发送」字样的一律不点；会自动存草稿的平台一个按钮都不点。只有你在设置里为某个平台打开「自动发布」后，扩展才会在填好后点那个平台的发布按钮。例外：Instagram 网页版没有草稿箱，扩展填好后停在分享前一步；什么值得买要先点「发布新文章」入口才能打开空白编辑器，这一步不会发出任何内容；观猹没有草稿箱，图文和长文都填好后停在「发布帖子」前，由你自己点发布。</p>
 
 <h2>6. 不做什么</h2>
 <ul>
@@ -112,7 +112,7 @@
 <p>Documents, settings and templates are kept in <code>chrome.storage.local</code> / <code>localStorage</code>; images and videos (and, in the developer edition, collected media) are stored in IndexedDB. Removing the extension or clearing browser data deletes them permanently.</p>
 
 <h2>Login status and account nickname</h2>
-<p>To show which platforms you are signed in to, the extension reads a few named login cookies for each supported platform and, using your existing session, requests the platform’s own page or API to read your nickname for display. Cookie values are not stored; the nickname is cached locally only. Nothing is uploaded.</p>
+<p>To show which platforms you are signed in to, the extension reads a few named login cookies for each supported platform (for Watcha, whose login token lives in its own site's localStorage, it opens a temporary background tab only to check whether the token exists and does not read or store the token itself) and, using your existing session, requests the platform’s own page or API to read your nickname for display. Cookie values are not stored; the nickname and login status are cached locally only. Nothing is uploaded.</p>
 
 <h2>Saved posts (GitHub developer edition only)</h2>
 <p>In the developer edition, when you click “collect” on a post, the extension reads the publicly visible text, images and video of that post and saves them to a local library. The Chrome Web Store edition has no collection feature and does not read web page content.</p>
@@ -126,7 +126,7 @@
 </ul>
 
 <h2>Third-party platforms</h2>
-<p>By default the extension only clicks “Save draft”-type buttons; it checks each label and never clicks buttons containing words such as publish / post / send / submit. It publishes directly only on platforms where you turned on “auto publish” in settings. Exceptions: Instagram has no web drafts, so the extension stops right before “Share”; SMZDM requires clicking its “new article” entry to open an empty editor, which publishes nothing.</p>
+<p>By default the extension only clicks “Save draft”-type buttons; it checks each label and never clicks buttons containing words such as publish / post / send / submit. It publishes directly only on platforms where you turned on “auto publish” in settings. Exceptions: Instagram has no web drafts, so the extension stops right before “Share”; SMZDM requires clicking its “new article” entry to open an empty editor, which publishes nothing; Watcha has no drafts, so both posts and long-form articles stop right before its “发布帖子” button for you to publish.</p>
 
 <h2>What we never do</h2>
 <ul>

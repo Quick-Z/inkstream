@@ -173,6 +173,17 @@ export const ACCOUNT_PLATFORMS = [
     openUrl: "https://www.reddit.com/",
     probeUrl: "https://www.reddit.com/",
     cookies: ["reddit_session", "token_v2"]
+  },
+  {
+    id: "watcha",
+    label: "观猹",
+    short: "观猹",
+    uses: ["推送"],
+    tone: { bg: "rgba(139, 220, 126, 0.2)", ink: "#2f6b28", text: "观" },
+    openUrl: "https://watcha.cn/square/discuss",
+    probeUrl: "https://watcha.cn/",
+    // 观猹的登录态在 localStorage（watcha.accessToken），不是 Cookie；登录检测走页面探测（见 shared/account-probe.js）
+    cookies: []
   }
 ];
 

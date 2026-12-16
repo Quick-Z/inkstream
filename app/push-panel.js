@@ -338,11 +338,17 @@ export function createPushPanel(cfg) {
     btn.textContent = showUnselected ? "收起其他平台 ▴" : `其他 ${count} 个平台 ▸`;
   }
 
+  function selectableIds() {
+    const off = typeof cfg.isDisabled === "function" ? cfg.isDisabled : () => false;
+    return pageIds().filter((id) => !off(id));
+  }
+
   function toggleAllLabel() {
     if (!els.btnToggleAll) return;
-    const allOn = pageIds().every((id) => cfg.getSelected().includes(id));
+    const ids = selectableIds();
+    const allOn = ids.length > 0 && ids.every((id) => cfg.getSelected().includes(id));
     els.btnToggleAll.textContent = allOn ? "全不选" : "全选";
-    els.btnToggleAll.disabled = !!state.running;
+    els.btnToggleAll.disabled = !!state.running || ids.length === 0;
   }
 
   /** 打开面板前检查（空稿等情况由页面给原因） */
@@ -384,8 +390,10 @@ export function createPushPanel(cfg) {
 
   function toggleAll() {
     if (state.running) return;
-    const allOn = pageIds().every((id) => cfg.getSelected().includes(id));
-    pageIds().forEach((id) => {
+    const ids = selectableIds();
+    if (!ids.length) return;
+    const allOn = ids.every((id) => cfg.getSelected().includes(id));
+    ids.forEach((id) => {
       if (typeof cfg.setSelected === "function") cfg.setSelected(id, !allOn);
     });
     if (typeof cfg.persistSelection === "function") cfg.persistSelection();

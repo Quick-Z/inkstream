@@ -35,7 +35,8 @@ export const WRAP_MODULES = [
       { id: "toutiao", name: "头条号" },
       { id: "smzdm", name: "什么值得买" },
       { id: "xhs_article", name: "小红书写长文" },
-      { id: "reddit", name: "Reddit" }
+      { id: "reddit", name: "Reddit" },
+      { id: "watcha", name: "观猹" }
     ]
   },
   {
@@ -48,7 +49,8 @@ export const WRAP_MODULES = [
       { id: "instagram", name: "Instagram" },
       { id: "x", name: "X" },
       { id: "facebook", name: "Facebook" },
-      { id: "reddit", name: "Reddit" }
+      { id: "reddit", name: "Reddit" },
+      { id: "watcha", name: "观猹" }
     ]
   },
   {

@@ -1596,6 +1596,25 @@ textarea.input {
   color: var(--meta);
   margin-top: 2px;
 }
+.platform-note {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--meta);
+}
+.platform-note.is-warn {
+  color: var(--warn-ink);
+}
+.platform-item.is-locked {
+  cursor: not-allowed;
+}
+.platform-item.is-locked:hover {
+  background: transparent;
+}
+.platform-item.is-locked .platform-avatar {
+  opacity: 0.55;
+  filter: grayscale(0.6);
+}
 .platform-status {
   margin-left: auto;
   max-width: 44%;

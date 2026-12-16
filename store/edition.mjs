@@ -50,6 +50,7 @@ export const STORE_KEEP_HOSTS = [
   "https://*.twitter.com/*",
   "https://*.facebook.com/*",
   "https://*.reddit.com/*",
+  "https://*.watcha.cn/*",
   "https://*.douyin.com/*",
   "https://*.tiktok.com/*",
   "https://*.youtube.com/*"

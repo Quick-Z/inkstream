@@ -45,6 +45,7 @@ import { openAppPage } from "./nav.js";
 import { runBusy } from "./busy.js";
 import { keyFor } from "./keys.js";
 import { formatWhen, titleOr } from "../shared/text.js";
+import { watchaMixedGate, watchaMixedListNote } from "../shared/watcha.js";
 import { initBlockOps } from "./block-ops.js";
 // UI-39 主题 / 导入菜单的键盘；UI-52 快捷键按平台写（长文外壳也用这两个：要用就从这里取，别再 import 一次）
 import { attachMenuKeys } from "./menu-keys.js";
@@ -90,7 +91,8 @@ const PLATFORMS = [
   { id: "toutiao", name: "头条号", desc: "富文本编辑器，自动存草稿" },
   { id: "smzdm", name: "什么值得买", desc: "点「发布新文章」入口仅打开编辑器，之后自动存草稿" },
   { id: "xhs_article", name: "小红书写长文", desc: "长文编辑器，填完暂存到草稿箱" },
-  { id: "reddit", name: "Reddit", desc: "填好标题和正文，存进 Reddit 草稿（草稿不保存图片）" }
+  { id: "reddit", name: "Reddit", desc: "填好标题和正文，存进 Reddit 草稿（草稿不保存图片）" },
+  { id: "watcha", name: "观猹", desc: "图文混排发帖，填好后停在发布前（观猹没有草稿箱）" }
 ];
 
 const PLATFORM_TINT = {
@@ -104,7 +106,8 @@ const PLATFORM_TINT = {
   toutiao: { bg: "rgba(240, 58, 58, 0.14)", ink: "#a52a2a", text: "头" },
   smzdm: { bg: "rgba(255, 64, 64, 0.14)", ink: "#a52a2a", text: "什" },
   xhs_article: { bg: "rgba(255, 36, 66, 0.12)", ink: "#b3172f", text: "小" },
-  reddit: { bg: "rgba(255, 69, 0, 0.12)", ink: "#b23a00", text: "R" }
+  reddit: { bg: "rgba(255, 69, 0, 0.12)", ink: "#b23a00", text: "R" },
+  watcha: { bg: "rgba(139, 220, 126, 0.2)", ink: "#2f6b28", text: "观" }
 };
 
 export const els = {};
@@ -233,6 +236,7 @@ async function init() {
   updateModeSwitch();
 
   const fresh = await bootstrapArticles();
+  bootstrapped = true;
   initEditorEnhancements();
   pushPanel().restore().catch(() => {});
   // UI-35：从工具栏弹窗「写长文」（?new=1）进来，光标直接放进标题框
@@ -1550,18 +1554,85 @@ function closeThemeMenu() {
   if (hadFocus) els.themeTrigger.focus({ preventScroll: true });
 }
 
+/* ------------------------------------------------------------------ */
+/* 观猹（图文混排）长文门槛                                             */
+/* ------------------------------------------------------------------ */
+
+let watchaGateMemo = null;
+let bootstrapped = false;
+
+function watchaArticleMarkdown() {
+  try {
+    return isRich() ? serializeRich() || state.markdown : state.markdown;
+  } catch (e) {
+    return state.markdown || "";
+  }
+}
+
+function watchaHtmlText(html) {
+  const box = document.createElement("div");
+  box.innerHTML = String(html || "");
+  return box.textContent || "";
+}
+
+/** 观猹图文混排的正文纯文本和正文图片数（按真正会贴过去的 segments 算） */
+function watchaArticleStats() {
+  const md = watchaArticleMarkdown();
+  const key = `${md}\u0000${state.theme}\u0000${state.images.map((img) => img.id).join(",")}`;
+  if (watchaGateMemo && watchaGateMemo.key === key) return watchaGateMemo.stats;
+  let text = "";
+  let imageCount = 0;
+  try {
+    const built = pipelineApi.buildSegments(md, state.images, state.theme);
+    for (const seg of built.segments || []) {
+      if (!seg) continue;
+      if (seg.type === "image") imageCount += 1;
+      else if (seg.type === "html") text += watchaHtmlText(seg.html);
+    }
+  } catch (e) {
+    try {
+      text = pipelineApi.inspectLinks(md).text || "";
+    } catch (e2) {
+      text = "";
+    }
+  }
+  const stats = { text, imageCount };
+  watchaGateMemo = { key, stats };
+  return stats;
+}
+
+function watchaArticleGateNow() {
+  const { text, imageCount } = watchaArticleStats();
+  return watchaMixedGate({ text, imageCount });
+}
+
+function platformDisabled(id) {
+  return id === "watcha" && !watchaArticleGateNow().ok;
+}
+
 function renderPlatformList() {
   els.platformList.innerHTML = "";
+  const watchaGate = watchaArticleGateNow();
+  const watchaLocked = !watchaGate.ok;
+  if (bootstrapped && watchaLocked && state.selection.watcha) {
+    state.selection.watcha = false;
+    persistSelection();
+  }
   PLATFORMS.forEach((p) => {
+    const locked = p.id === "watcha" && watchaLocked;
     const li = document.createElement("li");
-    li.className = "platform-item" + (state.selection[p.id] ? " checked" : "") + (state.running ? " is-disabled" : "");
+    li.className =
+      "platform-item" +
+      (state.selection[p.id] && !locked ? " checked" : "") +
+      (state.running ? " is-disabled" : "") +
+      (locked ? " is-locked" : "");
     li.dataset.id = p.id;
 
     const cb = document.createElement("input");
     cb.type = "checkbox";
-    cb.checked = !!state.selection[p.id];
-    // UI-74：推送中锁住列表，避免结果和勾选对不上
-    cb.disabled = !!state.running;
+    cb.checked = !locked && !!state.selection[p.id];
+    // UI-74：推送中锁住列表；观猹不足条件时也不允许勾选
+    cb.disabled = !!state.running || locked;
 
     const tint = PLATFORM_TINT[p.id] || {};
     // 平台用官方图标，不再用「微 / 掘 / 知」这种首字方块；
@@ -1582,6 +1653,12 @@ function renderPlatformList() {
     const info = document.createElement("div");
     info.className = "platform-info";
     info.innerHTML = `<div class="platform-name">${p.name}</div><div class="platform-desc">${p.desc}</div>`;
+    if (p.id === "watcha") {
+      const note = document.createElement("div");
+      note.className = "platform-note" + (locked ? " is-warn" : "");
+      note.textContent = watchaMixedListNote(watchaGate);
+      info.appendChild(note);
+    }
 
     const status = document.createElement("div");
     status.className = "platform-status";
@@ -1589,14 +1666,14 @@ function renderPlatformList() {
 
     li.append(cb, avatar, info, status);
     li.addEventListener("click", (e) => {
-      if (state.running) return;
+      if (state.running || locked) return;
       if (e.target === cb) return;
       cb.checked = !cb.checked;
       cb.dispatchEvent(new Event("change"));
     });
     cb.addEventListener("change", () => {
-      if (state.running) {
-        cb.checked = !cb.checked;
+      if (state.running || locked) {
+        cb.checked = !locked && !!state.selection[p.id];
         return;
       }
       state.selection[p.id] = cb.checked;
@@ -2242,7 +2319,8 @@ async function downloadArticle() {
 
 /** 页脚「已选 n 个平台」；有没登录的平台时说出来并标成提醒色（push-login.js） */
 function renderPushSummary() {
-  const { text, warn } = pushSummaryText(PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id));
+  const ids = PLATFORMS.filter((p) => state.selection[p.id] && !platformDisabled(p.id)).map((p) => p.id);
+  const { text, warn } = pushSummaryText(ids);
   els.pushSummary.textContent = text;
   els.pushSummary.classList.toggle("is-warn", warn);
 }
@@ -2251,7 +2329,7 @@ document.addEventListener(LOGIN_EVENT, () => {
 });
 
 function updateSummary() {
-  const count = PLATFORMS.filter((p) => state.selection[p.id]).length;
+  const count = PLATFORMS.filter((p) => state.selection[p.id] && !platformDisabled(p.id)).length;
   // P1-5：结束后改勾选只更新主按钮，不覆盖结束文案（「完成 2 个…」）
   if (!(state.job && isJobFresh(state.job) && !state.running)) {
     renderPushSummary();
@@ -2269,7 +2347,7 @@ function pushOptionsUi() {
   if (!pushOptions) {
     pushOptions = createPushOptions({
       listEl: els.platformList,
-      isSelected: (id) => !!state.selection[id],
+      isSelected: (id) => !!state.selection[id] && !platformDisabled(id),
       getTitle: () => titleOr(state.title, "article"), // UI-46
       wrapModule: "article",
       getDocId: () => state.currentId,
@@ -2296,8 +2374,10 @@ function pushPanel() {
       platforms: PLATFORMS,
       getDoc: () => ({ id: state.currentId, title: titleOr(state.title, "article") }), // UI-46
       getRawTitle: () => state.title,
-      getSelected: () => PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id),
+      getSelected: () => PLATFORMS.filter((p) => state.selection[p.id] && !platformDisabled(p.id)).map((p) => p.id),
+      isDisabled: (id) => platformDisabled(id),
       setSelected: (id, on) => {
+        if (on && platformDisabled(id)) return;
         state.selection[id] = on;
       },
       persistSelection: () => persistSelection(),
@@ -2419,8 +2499,15 @@ async function runPush(opts = {}) {
   let chosen = Array.isArray(opts.only)
     ? PLATFORMS.filter((p) => opts.only.includes(p.id))
     : PLATFORMS.filter((p) => state.selection[p.id]);
+  const asked = chosen.length;
+  chosen = chosen.filter((p) => !platformDisabled(p.id));
   if (!chosen.length) {
-    toast("先选一个平台", { tone: "error" });
+    if (asked) {
+      const reason = watchaArticleGateNow().reason;
+      toast(reason ? `观猹现在不能推：${reason}` : "先选一个平台", { tone: "error" });
+    } else {
+      toast("先选一个平台", { tone: "error" });
+    }
     return;
   }
   if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) {

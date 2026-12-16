@@ -339,10 +339,12 @@ export async function paintActionBadge(result) {
       return;
     }
     if (update && update.hasUpdate) {
-      await chrome.action.setBadgeText({ text: "●" });
-      await chrome.action.setBadgeBackgroundColor({ color: [0, 0, 0, 0] });
+      // 不能用「透明底 + 红点 ●」：Chrome 会把角标底画成白块，远看就是白底红点（像日本国旗）。
+      // 改成实心红底 + 白色箭头，有新版仍然一眼能看到，但不再是「白底红点」。
+      await chrome.action.setBadgeText({ text: "↑" });
+      await chrome.action.setBadgeBackgroundColor({ color: "#c8452c" });
       if (chrome.action.setBadgeTextColor) {
-        await chrome.action.setBadgeTextColor({ color: "#c8452c" });
+        await chrome.action.setBadgeTextColor({ color: "#ffffff" });
       }
       return;
     }

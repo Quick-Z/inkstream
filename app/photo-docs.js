@@ -26,7 +26,8 @@ export const PLATFORM_IMAGE_LIMITS = Object.freeze([
   { id: "wechat_photo", name: "公众号贴图", limit: 20 },
   { id: "instagram", name: "Instagram", limit: 10 },
   { id: "x", name: "X", limit: 4 },
-  { id: "facebook", name: "Facebook", limit: 10 }
+  { id: "facebook", name: "Facebook", limit: 10 },
+  { id: "watcha", name: "观猹", limit: 18 }
 ]);
 
 /**

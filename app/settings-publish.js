@@ -1,7 +1,7 @@
 /** 墨川 — 设置页「自动发布」
  *
- * 默认全部关闭。每个平台单独一个开关，打开后推送时才会在内容填好后
- * 继续点这个平台的发布按钮；关着就仍然只存草稿。
+ * 默认全部关闭。每个平台单独一张卡片、一个开关，打开后推送时才会在内容填好后
+ * 继续点这个平台的发布按钮；关着就仍然只存草稿或停在发布前。
  */
 
 import {
@@ -39,29 +39,38 @@ function makeSwitch(checked, onChange) {
   return { label, input };
 }
 
-function makeRow(def, map, onChange) {
-  const li = el("li", "inline-plat");
+function makeCard(def, map, onChange) {
+  const li = el("li", "auto-pub-card");
 
-  const icon = el("span", "inline-plat-icon");
+  const top = el("div", "auto-pub-top");
+
+  const icon = el("span", "auto-pub-icon");
   icon.innerHTML = platformIcon(def.id, 32);
 
-  const main = el("div", "inline-plat-main");
-  const title = el("div", "inline-plat-title");
+  const main = el("div", "auto-pub-main");
+  const title = el("div", "auto-pub-title");
   const badge = el("span", "option-badge");
-  const note = el("div", "inline-plat-desc auto-publish-note");
-  const syncRow = (on) => {
+  const desc = el("div", "auto-pub-desc", def.desc);
+
+  const note = el("div", "auto-pub-note");
+
+  const sync = (on) => {
+    li.classList.toggle("is-on", on);
     badge.textContent = on ? "已开启" : "默认关闭";
     badge.classList.toggle("is-danger", on);
     note.textContent = on ? "已开启：推送时会在内容填好后自动发布" : "";
     note.hidden = !on;
   };
-  syncRow(autoPublishOn(map, def.id));
-  title.append(document.createTextNode(def.name), badge);
-  const desc = el("div", "inline-plat-desc", def.desc);
-  main.append(title, desc, note);
+  sync(autoPublishOn(map, def.id));
 
-  const { label, input } = makeSwitch(autoPublishOn(map, def.id), (box) => onChange(def, box, note, badge));
-  li.append(icon, main, label);
+  title.append(document.createTextNode(def.name), badge);
+  main.append(title, desc);
+
+  const { label, input } = makeSwitch(autoPublishOn(map, def.id), (box) => onChange(def, box, sync));
+  input.setAttribute("aria-label", `${def.name} 自动发布`);
+  label.classList.add("auto-pub-switch");
+  top.append(icon, main, label);
+  li.append(top, note);
   return li;
 }
 
@@ -71,11 +80,11 @@ async function render(map = null) {
   const current = map || (await loadAutoPublishMap());
   listEl.innerHTML = "";
   AUTO_PUBLISH_PLATFORMS.forEach((def) => {
-    listEl.appendChild(makeRow(def, current, onToggle));
+    listEl.appendChild(makeCard(def, current, onToggle));
   });
 }
 
-async function onToggle(def, input, note, badge) {
+async function onToggle(def, input, sync) {
   const on = input.checked;
   if (on) {
     const ok = await confirmDialog({
@@ -92,17 +101,16 @@ async function onToggle(def, input, note, badge) {
   }
 
   const map = await loadAutoPublishMap();
+  const prev = autoPublishOn(map, def.id);
   map[def.id] = on;
   try {
     await saveAutoPublishMap(map);
-    note.hidden = !on;
-    note.textContent = on ? "已开启：推送时会在内容填好后自动发布" : "";
-    badge.textContent = on ? "已开启" : "默认关闭";
-    badge.classList.toggle("is-danger", on);
+    sync(on);
     toast(on ? `已开启 ${def.name} 自动发布` : `已关闭 ${def.name} 自动发布`);
   } catch (e) {
     input.checked = !on;
     input.setAttribute("aria-checked", input.checked ? "true" : "false");
+    sync(prev);
     toast("这个开关没保存上，再试一次", { tone: "error" });
   }
 }

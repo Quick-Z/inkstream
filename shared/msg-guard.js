@@ -138,6 +138,7 @@ const NAV_DOMAINS = {
   smzdm: ["smzdm.com"],
   xhs: ["xiaohongshu.com"],
   xhs_article: ["xiaohongshu.com"],
+  watcha: ["watcha.cn"],
   instagram: ["instagram.com"],
   x: ["x.com", "twitter.com"],
   facebook: ["facebook.com"],

@@ -24,6 +24,7 @@ export const TITLE_LIMITS = {
   toutiao: 30, // 取自适配器 slice(0, 30)
   smzdm: 100, // 取自适配器 fillRich 默认 maxTitle 100
   xhs_article: 64, // 2026-11 实测：长文标题 textarea 上限 64（适配器 slice(0, 64)）
+  watcha: 32, // 2026-12 实测：观猹标题框按 32 字限（后端校验 64）
 
   /* ---- 图文 ---- */
   wechat_photo: 20, // 2026-12 实测：贴图标题框计数 n/20（适配器 slice 同值）
@@ -41,7 +42,8 @@ export const NO_TITLE_FIELD = new Set(["instagram", "x", "facebook"]);
 export const TITLE_LIMIT_SOURCE = {
   xhs_article: "2026-11 实测",
   wechat_photo: "2026-12 实测",
-  reddit: "2026-12 实测"
+  reddit: "2026-12 实测",
+  watcha: "2026-12 实测"
 };
 
 /** 平台标题上限；查不到或不限时返回 null */

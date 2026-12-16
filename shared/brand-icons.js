@@ -99,7 +99,8 @@ const PLAIN = {
   toutiao: "toutiao.png",
   smzdm: "smzdm.png",
   feishu: "feishu.png",
-  douyin: "douyin.png"
+  douyin: "douyin.png",
+  watcha: "watcha.png"
 };
 
 /**

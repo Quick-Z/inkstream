@@ -48,6 +48,69 @@ function canReadCookies() {
 }
 
 /**
+ * 登录态不在 Cookie 里的站点：后台开一个隐藏标签页，在页面上下文里读 localStorage。
+ * 观猹用 watcha.accessToken（Bearer），页面的接口请求根本不带登录 Cookie。
+ */
+const PAGE_PROBES = {
+  watcha: {
+    url: "https://watcha.cn/square/discuss",
+    read: () => {
+      try {
+        return !!localStorage.getItem("watcha.accessToken");
+      } catch (e) {
+        return null;
+      }
+    }
+  }
+};
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** 返回 true / false；环境不支持或页面打不开时返回 null（= 不知道） */
+async function probePageLogin(probe) {
+  if (typeof chrome === "undefined" || !chrome.tabs || !chrome.scripting) return null;
+  let tabId = 0;
+  try {
+    const tab = await chrome.tabs.create({ url: probe.url, active: false });
+    tabId = tab && tab.id ? tab.id : 0;
+    if (!tabId) return null;
+    const deadline = Date.now() + 12000;
+    while (Date.now() < deadline) {
+      let status = "";
+      try {
+        const info = await chrome.tabs.get(tabId);
+        status = info ? info.status : "";
+      } catch (e) {
+        return null; // 标签页被关了
+      }
+      if (status === "complete") {
+        try {
+          const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: probe.read });
+          if (res && (typeof res.result === "boolean" || res.result === null)) return res.result;
+        } catch (e) {
+          /* 还在跳转，下一轮再看 */
+        }
+      }
+      await sleep(400);
+    }
+    return null;
+  } catch (e) {
+    return null;
+  } finally {
+    if (tabId) {
+      try {
+        const p = chrome.tabs.remove(tabId);
+        if (p && p.catch) p.catch(() => {});
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  }
+}
+
+/**
  * S9：按名字只问清单里那几个登录态 Cookie（chrome.cookies.get），不再 getAll 把整组 Cookie
  * （含 HttpOnly 的会话值）都取回来。返回 Cookie 对象 / null（没有）/ undefined（读不到：权限、环境）
  */
@@ -81,7 +144,15 @@ function cookieHasLogin(cookie) {
  * 只剩游客 Cookie 时如实返回 unknown（界面不提示也不拦，交给适配器认登录墙）。
  */
 export async function probeAccount(platform) {
-  if (!platform || !canReadCookies()) return { status: "unknown", matched: "" };
+  if (!platform) return { status: "unknown", matched: "" };
+  const pageProbe = PAGE_PROBES[platform.id];
+  if (pageProbe) {
+    const ok = await probePageLogin(pageProbe);
+    if (ok === true) return { status: "in", matched: "" };
+    if (ok === false) return { status: "out", matched: "" };
+    return { status: "unknown", matched: "" };
+  }
+  if (!canReadCookies()) return { status: "unknown", matched: "" };
   const names = Array.isArray(platform.cookies) ? platform.cookies : [];
   if (!names.length) return { status: "unknown", matched: "" };
   const guests = new Set(Array.isArray(platform.guestCookies) ? platform.guestCookies : []);
