@@ -250,6 +250,7 @@ async function init() {
     docId: state.currentId,
     title: els.titleInput.value,
     platforms: PLATFORMS,
+    blocked: (id) => (platformDisabled(id) ? watchaArticleGateNow().reason || "这篇暂时不能推" : ""),
     run: (ids) => runPush({ only: ids, auto: true })
   }).catch(() => {});
   /* @end-dev-only */

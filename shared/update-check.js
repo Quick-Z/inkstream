@@ -351,7 +351,9 @@ async function setDotIcon(on) {
       await chrome.action.setIcon({ imageData: dotImages });
     } else {
       const icons = (chrome.runtime.getManifest().action || {}).default_icon || {};
-      await chrome.action.setIcon({ path: icons });
+      // 从扩展页面调用时相对路径会按页面所在目录解析（app/assets/…），这里一律补成从根目录起
+      const path = Object.fromEntries(Object.entries(icons).map(([k, v]) => [k, "/" + String(v).replace(/^\/+/, "")]));
+      await chrome.action.setIcon({ path });
     }
     dotShown = on;
   } catch (e) {

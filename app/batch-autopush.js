@@ -42,10 +42,11 @@ async function takeTicket(docId) {
 }
 
 /**
- * @param {{kind: "article"|"photo", docId: string, title: string, platforms: {id: string, name: string}[], run: (ids: string[]) => Promise<void>}} opts
- *   platforms：这个编辑器能推的平台；run：编辑器自己的 runPush({ only, auto })
+ * @param {{kind: "article"|"photo", docId: string, title: string, platforms: {id: string, name: string}[], blocked?: (id: string) => string, run: (ids: string[]) => Promise<void>}} opts
+ *   platforms：这个编辑器能推的平台；blocked：这篇此刻不能推到某平台的原因（比如观猹长文门槛），能推返回空串；
+ *   run：编辑器自己的 runPush({ only, auto })
  */
-export async function maybeAutoPush({ kind, docId, title, platforms, run }) {
+export async function maybeAutoPush({ kind, docId, title, platforms, blocked = () => "", run }) {
   const ticket = await takeTicket(docId).catch(() => null);
   if (!ticket) return;
   const supported = platforms.map((p) => p.id);
@@ -56,6 +57,12 @@ export async function maybeAutoPush({ kind, docId, title, platforms, run }) {
   for (const id of ticket.platforms || []) {
     if (supported.includes(id)) ids.push(id);
     else skipped.push({ id, reason: `${kind === "photo" ? "图文" : "长文"}不能推到${nameOf(id)}` });
+  }
+  for (const id of [...ids]) {
+    const why = blocked(id);
+    if (!why) continue;
+    ids = ids.filter((x) => x !== id);
+    skipped.push({ id, reason: `${nameOf(id)}：${why}` });
   }
   if (ids.includes("reddit") && !redditSubreddit()) {
     ids = ids.filter((id) => id !== "reddit");

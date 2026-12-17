@@ -34,7 +34,8 @@ export const ARTICLE_TARGET_LIST = [
   { id: "toutiao", name: "头条号" },
   { id: "smzdm", name: "什么值得买" },
   { id: "xhs_article", name: "小红书写长文" },
-  { id: "reddit", name: "Reddit" }
+  { id: "reddit", name: "Reddit" },
+  { id: "watcha", name: "观猹" }
 ];
 export const PHOTO_TARGET_LIST = [
   { id: "xhs", name: "小红书" },
@@ -42,7 +43,8 @@ export const PHOTO_TARGET_LIST = [
   { id: "instagram", name: "Instagram" },
   { id: "x", name: "X" },
   { id: "facebook", name: "Facebook" },
-  { id: "reddit", name: "Reddit" }
+  { id: "reddit", name: "Reddit" },
+  { id: "watcha", name: "观猹" }
 ];
 const ARTICLE_TARGETS = ARTICLE_TARGET_LIST.map((t) => t.id);
 const PHOTO_TARGETS = PHOTO_TARGET_LIST.map((t) => t.id);
