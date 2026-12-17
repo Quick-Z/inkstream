@@ -41,6 +41,8 @@ export const ENTRIES = [
     note: "贴链接采集",
     plats: ["wechat", "xhs", "instagram", "x", "facebook", "reddit", "feishu"],
     href: "collect.html",
+    // 卡片右上角再挂一个小入口（首页用）
+    extra: { label: "批量采集", href: "batch.html" },
     fresh: false
   },
   /* @end-dev-only */

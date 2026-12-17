@@ -128,7 +128,12 @@ function renderEntries() {
         return `<span class="plat-ico plat-txt" style="background:${tone.bg || "rgba(55,53,47,.08)"};color:${tone.ink || "inherit"}">${escapeAttr(tone.text || p.name.slice(0, 1))}</span>`;
       })
       .join("");
+    // 卡片整块是一个链接，里面不能再套链接：附加入口放在卡片外面一层，叠到右上角
+    const extra = e.extra
+      ? `<a class="entry-extra" href="${e.extra.href}">${e.extra.label}${arrowIcon()}</a>`
+      : "";
     return `
+      <div class="entry-wrap">
       <a class="entry" href="${e.href}" title="${e.label} · ${names}">
         <span class="entry-head">
           <span class="entry-icon" aria-hidden="true">${ENTRY_ICONS[e.key] || ""}</span>
@@ -137,7 +142,8 @@ function renderEntries() {
         </span>
         <span class="entry-note">${e.note}</span>
         <span class="entry-plat" role="img" aria-label="${names}">${icons}</span>
-      </a>`;
+      </a>${extra}
+      </div>`;
   }).join("");
 }
 
