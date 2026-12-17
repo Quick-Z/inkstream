@@ -7,7 +7,6 @@
  * 叫法（UI-47）：库叫「素材库」，单条叫「素材」（量词「条」），动作叫「采集」。
  */
 
-import { saveDoc, updateDoc } from "./store.js";
 import { PLATFORM_LIST, PLATFORMS, extractUrl } from "../shared/platforms.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import {
@@ -39,14 +38,12 @@ import { isBusy } from "./busy.js";
 import { loadVideoDraft, saveVideoDraftFile, saveVideoDraftMeta, videoMimeFor } from "../shared/video-draft.js";
 // UI-36：粘贴校验和工具栏弹窗共用一份
 import { pasteIssue, keepUrlOnPaste, setLiveNote, COLLECTING_LABEL, STOPPED_TEXT } from "./paste-check.js";
-import { getDefaultThemeId } from "./themes.js";
-import { upsertPhotoEntry, notifyPhotoChange } from "./photo-index.js";
+import { createArticleFromRecord, createPhotoFromRecord, PHOTO_LIMIT } from "./collect-convert.js";
 // U12 进行中状态 / 已转过提示，R12 搜索与分批画，S12 链接只放行 http(s)
 import {
   safeHttpUrl,
   runBusy,
   findConverted,
-  rememberConverted,
   forgetConverted,
   askReuse,
   mountShelfSearch,
@@ -57,7 +54,6 @@ import {
   moreRowHtml
 } from "./collect-plus.js";
 
-const PHOTO_LIMIT = 18;
 const UNTITLED = untitledLabel("collect");
 
 /** UI-95：「没登录，读到的是公开摘要」那条备注（新旧两种写法都认） */
@@ -921,33 +917,7 @@ async function toVideoDraft(record, videos) {
 }
 
 async function toArticle(record, images) {
-  const now = Date.now();
-  const id = "a" + now.toString(36) + Math.random().toString(36).slice(2, 6);
-  const mdImages = [];
-  for (const img of images) {
-    const dataUrl = await assetDataUrl(img);
-    if (!dataUrl) continue;
-    mdImages.push({ id: img.id, filename: img.filename, path: img.filename, dataUrl });
-  }
-  await saveDoc(
-    {
-      title: record.title,
-      markdown: record.markdown || "",
-      theme: getDefaultThemeId(),
-      updatedAt: now,
-      source: { id: record.id, platform: record.platform, url: record.url, author: record.author }
-    },
-    "article:" + id
-  );
-  if (mdImages.length) await saveDoc(mdImages, "article-images:" + id);
-
-  // 同一事务里读最新索引、只加这一条：编辑器同时在存 / 删稿（挪进最近删除）时不会被整份覆盖
-  await updateDoc("article-index", (current) => {
-    const list = Array.isArray(current) ? current.filter((a) => a && a.id !== id) : [];
-    return [{ id, title: record.title, updatedAt: now }, ...list];
-  });
-  notifySync();
-  rememberConverted(record.id, "article", id);
+  const id = await createArticleFromRecord(record, images);
   // UI-40：新标签页打开，素材库留在原地
   await openConvertedDoc("article", id);
   toast(`已转成长文《${titleOr(record.title, "article")}》，在新标签页打开了`, { tone: "success" });
@@ -955,35 +925,8 @@ async function toArticle(record, images) {
 }
 
 async function toPhoto(record, images) {
-  const now = Date.now();
-  const id = "p" + now.toString(36) + Math.random().toString(36).slice(2, 6);
-  const picked = [];
-  for (const img of images.slice(0, PHOTO_LIMIT)) {
-    const dataUrl = await assetDataUrl(img);
-    if (!dataUrl) continue;
-    picked.push({ id: img.id, filename: img.filename, dataUrl, width: img.width, height: img.height });
-  }
-  await saveDoc(
-    {
-      title: record.title,
-      body: record.text || "",
-      updatedAt: now,
-      source: { id: record.id, platform: record.platform, url: record.url, author: record.author }
-    },
-    "photo:" + id
-  );
-  if (picked.length) await saveDoc(picked, "photo-images:" + id);
-
-  // R2：同一事务里只加这一条，开着的图文页不会再被覆盖掉
-  await upsertPhotoEntry(
-    { id, title: record.title, updatedAt: now, count: picked.length, cover: record.cover || null },
-    { front: true }
-  );
-  notifySync();
-  notifyPhotoChange("created", id);
-  rememberConverted(record.id, "photo", id);
-  // UI-96 / C3：超过 18 张时带上 trimmed=被截掉的张数，由图文页自己提示（以前 toast 刚出来页面就跳走了）
-  const dropped = Math.max(0, images.length - PHOTO_LIMIT);
+  const { id, dropped } = await createPhotoFromRecord(record, images);
+  // UI-96 / C3：超过上限时带上 trimmed=被截掉的张数，由图文页自己提示
   await openConvertedDoc("photo", id, dropped ? { trimmed: dropped } : {});
   toast(
     `已转成图文《${titleOr(record.title, "photo")}》，在新标签页打开了` +
@@ -1039,17 +982,6 @@ async function assetBlob(asset) {
 }
 /* @end-dev-only */
 
-async function assetDataUrl(asset) {
-  if (!asset) return "";
-  if (asset.dataUrl) return asset.dataUrl;
-  if (!asset.blob) return "";
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => resolve("");
-    reader.readAsDataURL(asset.blob);
-  });
-}
 
 /* @dev-only：素材库「下载图片和视频」，商店版没有 */
 /** 打包：原图 + 原视频 + post.md + meta.json */

@@ -16,6 +16,7 @@
 import { collectUrl, collectableInfo } from "./collect-core.js";
 import { readCollectIndex } from "./collect-db.js";
 import { PLATFORMS } from "./platforms.js";
+import { FEEDS as SCAN_FEEDS, scrollFeed } from "./feed-scan.js";
 import { AGENT_JOB_KEY as JOB_KEY, AGENT_STATUS_KEY, AGENT_UPDATE_TEXT, connectorOutdated } from "./agent-keys.js";
 
 const MAX_COUNT = 30;
@@ -39,14 +40,7 @@ const pause = (min, max) => sleep(min + Math.random() * (max - min));
  * idOf：从帖子链接取出帖子编号（和 card.key 同一口径），用来认出素材库里已经有的帖子；认不出返回 ""。
  */
 const FEEDS = {
-  xhs: {
-    home: "https://www.xiaohongshu.com/explore",
-    scan: scanXhsFeed,
-    idOf: (url) => {
-      const m = String(url || "").match(/xiaohongshu\.com\/(?:explore|discovery\/item)\/([0-9a-z]+)/i);
-      return m ? m[1] : "";
-    }
-  }
+  xhs: { home: SCAN_FEEDS.xhs.homeUrl(), scan: SCAN_FEEDS.xhs.scan, idOf: SCAN_FEEDS.xhs.idOf }
 };
 
 /** 素材库里这个平台已经有的帖子编号（只看素材库，不看回收站：用户删掉的允许再采） */
@@ -63,70 +57,6 @@ async function collectedIds(platform) {
 }
 
 export const AGENT_FEED_PLATFORMS = Object.keys(FEEDS);
-
-function scanXhsFeed() {
-  const AD_RE = /^(广告|赞助|推广|赞助内容|Sponsored|Ad|Promoted)$/i;
-  const text = (el) => (el ? String(el.textContent || "").replace(/\s+/g, " ").trim() : "");
-  const noteUrl = (card) => {
-    const hits = [];
-    for (const a of card.querySelectorAll("a[href]")) {
-      let u;
-      try {
-        u = new URL(a.getAttribute("href"), location.href);
-      } catch (e) {
-        continue;
-      }
-      if (!/(^|\.)xiaohongshu\.com$/i.test(u.hostname)) continue;
-      if (!/^\/(?:explore|discovery\/item)\/[0-9a-z]+/i.test(u.pathname)) continue;
-      hits.push(u);
-    }
-    // 首页链接带 xsec_token，丢了可能打不开；优先带 token 的
-    const hit = hits.find((u) => /[?&]xsec_token=/.test(u.search)) || hits[0];
-    return hit ? hit.href.split("#")[0] : "";
-  };
-  const adLabelOf = (card) => {
-    for (const el of card.querySelectorAll("span, div, i, em, p")) {
-      if (el.children.length > 1) continue;
-      const t = text(el);
-      // 只认整段文字正好是标签的小元素（AD_RE 首尾锚定）；长度上限放到 12，Sponsored / Promoted 也能认出来
-      if (t && t.length <= 12 && AD_RE.test(t)) return t;
-    }
-    const aria = card.querySelector('[aria-label="广告"], [aria-label="Sponsored"], [aria-label="Ad"]');
-    return aria ? aria.getAttribute("aria-label") : "";
-  };
-
-  let cards = [...document.querySelectorAll("section.note-item, div.note-item")];
-  if (!cards.length) {
-    const set = new Set();
-    document.querySelectorAll('a[href*="/explore/"], a[href*="/discovery/item/"]').forEach((a) => {
-      const box = a.closest("section, li, article") || a.parentElement;
-      if (box) set.add(box);
-    });
-    cards = [...set];
-  }
-  const out = [];
-  const seen = new Set();
-  for (const card of cards) {
-    const url = noteUrl(card);
-    if (!url) continue;
-    const m = url.match(/\/(?:explore|discovery\/item)\/([0-9a-z]+)/i);
-    const key = m ? m[1] : url;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const adLabel = adLabelOf(card);
-    out.push({
-      key,
-      url,
-      title: text(card.querySelector(".footer .title, a.title, .title")).slice(0, 120),
-      author: text(card.querySelector(".author .name, .author-wrapper .name, .name")).slice(0, 60),
-      ad: !!adLabel,
-      adLabel
-    });
-  }
-  // 没登录时小红书会盖一层登录框，首页卡片很少或没有
-  const loginWall = !!document.querySelector(".login-container, .login-modal, [class*='login-container']") && out.length < 3;
-  return { cards: out, loginWall };
-}
 
 /* ------------------------------------------------------------------ */
 /* 任务状态                                                            */
@@ -271,11 +201,6 @@ async function runInTab(tabId, func, args = []) {
   return res && res[0] ? res[0].result : null;
 }
 
-function scrollFeed(minRatio, maxRatio) {
-  const ratio = minRatio + Math.random() * (maxRatio - minRatio);
-  window.scrollBy({ top: Math.round(window.innerHeight * ratio), behavior: "smooth" });
-  return window.scrollY;
-}
 
 /* ------------------------------------------------------------------ */
 /* 采集                                                                */

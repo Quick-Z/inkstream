@@ -10,6 +10,9 @@
 
 import { isJobFresh } from "../shared/job.js";
 import { startPushJob } from "../shared/push-client.js";
+/* @dev-only */
+import { maybeAutoPush } from "./batch-autopush.js";
+/* @end-dev-only */
 import { createPushOptions, buildPushVariants } from "./push-options.js";
 import { loadBodyWrap, wrapTextVariants } from "../shared/body-wrap.js";
 import { loadDoc, saveDoc, deleteDoc } from "./store.js";
@@ -253,6 +256,15 @@ async function init() {
   await bootstrap();
   noticeTrimmed();
   pushPanel().restore().catch(() => {});
+  /* @dev-only */
+  maybeAutoPush({
+    kind: "photo",
+    docId: state.currentId,
+    title: els.titleInput.value,
+    platforms: PLATFORMS,
+    run: (ids) => runPush({ only: ids, auto: true })
+  }).catch(() => {});
+  /* @end-dev-only */
 }
 
 /**
@@ -1867,9 +1879,12 @@ async function runPush(opts = {}) {
   // U4：先看登录态，没登录的平台问一句（跳过 / 仍然推 / 先去登录）
   if (pushPreparing) return;
   pushPreparing = true;
+  // auto：开发者版自动推草稿时不弹对话框（要弹窗的平台在发起前已经跳过）
+  let auto = false;
+  /* @dev-only */ auto = opts.auto === true; /* @end-dev-only */
   let allowed = null;
   try {
-    allowed = await pushPanel().beforeStart(chosen.map((p) => p.id), { retry: !!opts.retryOf });
+    allowed = auto ? chosen.map((p) => p.id) : await pushPanel().beforeStart(chosen.map((p) => p.id), { retry: !!opts.retryOf });
   } finally {
     pushPreparing = false;
   }
@@ -1877,6 +1892,7 @@ async function runPush(opts = {}) {
   chosen = chosen.filter((p) => allowed.includes(p.id));
 
   const payload = await buildPayload(chosen.map((p) => p.id));
+  /* @dev-only */ if (auto) payload.batch = true; /* @end-dev-only */
   els.btnStartPush.disabled = true;
   els.btnStartPush.textContent = "启动中…";
   // 等后台回执期间 ⌘Enter 再按也不重复起任务

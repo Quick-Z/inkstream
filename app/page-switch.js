@@ -19,6 +19,12 @@ const PAGES = [
   { key: "home", label: "首页", file: "index.html", icon: HOME_ICON },
   /* @dev-only */
   { key: "collect", label: "素材库", file: "collect.html", icon: ENTRY_ICONS.collect },
+  {
+    key: "batch",
+    label: "批量采集",
+    file: "batch.html",
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/><path d="m3 17.5 9 5 9-5"/></svg>'
+  },
   /* @end-dev-only */
   { key: "long", label: "长文", file: "editor.html", icon: ENTRY_ICONS.long },
   { key: "photo", label: "图文", file: "photo.html", icon: ENTRY_ICONS.photo },

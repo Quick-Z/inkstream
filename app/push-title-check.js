@@ -47,6 +47,10 @@ function originOf(baseUrl) {
 }
 
 /** 超出上限的平台；已经有够短的短标题时不算 */
+export function titleOverLimit(ids, title, docId) {
+  return overLimit(ids, title, docId);
+}
+
 function overLimit(ids, title, docId) {
   const overrides = loadTitleOverrides(docId);
   const out = [];

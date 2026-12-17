@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>批量采集 · 墨川</title>
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="batch.css" />
+    <link rel="stylesheet" href="a11y.css" />
+    <link rel="stylesheet" href="dark.css" />
+  </head>
+  <body class="batch-body">
+    <header class="topbar">
+      <div class="brand">
+        <a class="brand-link" href="index.html" title="回到首页"><span class="brand-mark">墨川</span></a>
+        <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">批量采集</button>
+      </div>
+    </header>
+
+    <main class="batch-main">
+      <section class="batch-card">
+        <div class="batch-head">
+          <div>
+            <h1 class="batch-title">批量采集</h1>
+            <p id="batch-summary" class="batch-summary">今天已采 0 条</p>
+          </div>
+          <button id="batch-start" class="btn primary" type="button">开始采集</button>
+        </div>
+        <p id="batch-live" class="batch-live" role="status" aria-live="polite" hidden></p>
+
+        <ul id="batch-rows" class="batch-rows"></ul>
+        <p id="batch-warn" class="batch-warn" hidden>每天超过 50 条更容易被平台要求验证，遇到验证码墨川会暂停等你处理。</p>
+      </section>
+
+      <section class="batch-card">
+        <div class="batch-log-head">
+          <h2 class="batch-sub">结果</h2>
+          <button id="batch-log-clear" class="btn tiny" type="button">清空</button>
+        </div>
+        <ul id="batch-log" class="batch-log"></ul>
+        <p id="batch-log-empty" class="batch-empty">还没有记录。</p>
+      </section>
+    </main>
+
+    <div id="batch-drawer-mask" class="batch-mask" hidden></div>
+    <aside id="batch-drawer" class="batch-drawer" hidden aria-labelledby="drawer-title" role="dialog">
+      <div class="drawer-head">
+        <h2 id="drawer-title" class="batch-sub">小红书</h2>
+        <button id="drawer-close" class="btn tiny" type="button">完成</button>
+      </div>
+
+      <div class="drawer-group">
+        <h3>从哪采</h3>
+        <label class="drawer-radio"><input type="radio" name="source" value="home" /> 首页推荐</label>
+        <label class="drawer-radio"><input type="radio" name="source" value="search" /> 按关键词搜索</label>
+        <textarea id="f-keywords" class="drawer-input" rows="3" placeholder="一行一个关键词" hidden></textarea>
+      </div>
+
+      <div class="drawer-group">
+        <h3>怎么筛</h3>
+        <label class="drawer-check"><input id="f-skip-ads" type="checkbox" /> 跳过广告</label>
+        <label class="drawer-check"><input id="f-skip-collected" type="checkbox" /> 跳过已采过的</label>
+        <details class="drawer-more">
+          <summary>更多规则</summary>
+          <label class="drawer-field">最少点赞数 <input id="f-min-likes" class="drawer-num" type="number" min="0" step="1" /></label>
+          <label class="drawer-field">内容
+            <select id="f-media" class="drawer-select">
+              <option value="any">不限</option>
+              <option value="image">只要图文</option>
+              <option value="video">只要视频</option>
+            </select>
+          </label>
+          <label class="drawer-field drawer-field-col">标题含这些词就跳过
+            <textarea id="f-block" class="drawer-input" rows="2" placeholder="一行一个"></textarea>
+          </label>
+        </details>
+      </div>
+
+      <div class="drawer-group">
+        <h3>采完之后</h3>
+        <label class="drawer-radio"><input type="radio" name="after" value="save" /> 只存进素材库</label>
+        <label class="drawer-radio"><input type="radio" name="after" value="push" /> 再推到草稿箱</label>
+        <div id="f-push" class="drawer-push" hidden>
+          <p class="drawer-label">有图的转成图文，推到</p>
+          <div id="f-push-photo" class="drawer-chips"></div>
+          <p class="drawer-label">纯文字的转成长文，推到</p>
+          <div id="f-push-article" class="drawer-chips"></div>
+          <p class="drawer-note">只存草稿，不会发布；正文末尾自动带上原作者和原链接。转载前请取得授权。</p>
+        </div>
+      </div>
+    </aside>
+
+    <script type="module" src="batch.js"></script>
+    <script type="module" src="page-switch.js"></script>
+    <script type="module" src="a11y.js"></script>
+  </body>
+</html>

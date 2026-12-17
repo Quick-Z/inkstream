@@ -1,0 +1,387 @@
+/**
+ * 墨川 — 批量采集：设置、每天计数、结果记录和一次运行（开发者版）
+ *
+ * 跑在批量采集页里，页面要一直开着；一步一步让后台（shared/batch-worker.js）开页面、读列表、采集。
+ * 每个平台：
+ *   每天采几条（默认 10，最少 0 = 暂停，不设上限）→ 当天采够就停，第二天零点重新计数
+ *   从哪采：没填关键词就刷首页推荐，填了就轮流按关键词搜（最新优先）
+ *   怎么筛：跳过广告、跳过已采过的、最少点赞数、只要图文 / 视频、标题含屏蔽词就跳过
+ *   采完之后：只存素材库，或者再转成文稿推到指定平台的草稿箱（失败了也接着采下一条）
+ * 只读页面、只用现有采集引擎：不点赞、不评论、不关注、不私信。
+ */
+import { FEEDS } from "../shared/feed-scan.js";
+import { readCollectIndex, loadCollection } from "../shared/collect-db.js";
+import { createArticleFromRecord, createPhotoFromRecord } from "./collect-convert.js";
+import { AUTOPUSH_KEY, AUTOPUSH_RESULT_KEY } from "./batch-autopush.js";
+
+export const CONFIG_KEY = "inkstream:batch-config";
+export const DAY_KEY = "inkstream:batch-day";
+export const LOG_KEY = "inkstream:batch-log";
+const LOG_MAX = 300;
+
+/** 第一期支持的平台（顺序就是面板上的顺序） */
+export const BATCH_PLATFORMS = ["xhs", "x"];
+
+/** 推长文 / 推图文能选的平台（和 editor / photo 编辑器里的平台列表一致） */
+export const ARTICLE_TARGET_LIST = [
+  { id: "wechat", name: "微信公众号" },
+  { id: "juejin", name: "稀土掘金" },
+  { id: "segmentfault", name: "思否" },
+  { id: "csdn", name: "CSDN" },
+  { id: "cnblogs", name: "博客园" },
+  { id: "cto51", name: "51CTO" },
+  { id: "zhihu", name: "知乎" },
+  { id: "toutiao", name: "头条号" },
+  { id: "smzdm", name: "什么值得买" },
+  { id: "xhs_article", name: "小红书写长文" },
+  { id: "reddit", name: "Reddit" }
+];
+export const PHOTO_TARGET_LIST = [
+  { id: "xhs", name: "小红书" },
+  { id: "wechat_photo", name: "公众号贴图" },
+  { id: "instagram", name: "Instagram" },
+  { id: "x", name: "X" },
+  { id: "facebook", name: "Facebook" },
+  { id: "reddit", name: "Reddit" }
+];
+const ARTICLE_TARGETS = ARTICLE_TARGET_LIST.map((t) => t.id);
+const PHOTO_TARGETS = PHOTO_TARGET_LIST.map((t) => t.id);
+const TARGET_NAMES = Object.fromEntries([...ARTICLE_TARGET_LIST, ...PHOTO_TARGET_LIST].map((t) => [t.id, t.name]));
+
+export function defaultPlatformConfig() {
+  return {
+    daily: 10,
+    keywords: [],
+    skipAds: true,
+    skipCollected: true,
+    minLikes: 0,
+    media: "any", // any | image | video
+    blockWords: [],
+    after: "save", // save | push
+    pushArticle: [],
+    pushPhoto: []
+  };
+}
+
+const list = (v) =>
+  (Array.isArray(v) ? v : String(v || "").split(/[\n,，、]/))
+    .map((s) => String(s).trim())
+    .filter(Boolean)
+    .slice(0, 50);
+
+/** 把存储里读出来的东西整理成完整、合法的设置（字段缺了补默认值，数字不合法改回默认） */
+export function normalizeConfig(raw) {
+  const out = { platforms: {} };
+  for (const id of BATCH_PLATFORMS) {
+    const d = defaultPlatformConfig();
+    const c = (raw && raw.platforms && raw.platforms[id]) || {};
+    const daily = Number(c.daily);
+    const minLikes = Number(c.minLikes);
+    out.platforms[id] = {
+      daily: Number.isInteger(daily) && daily >= 0 ? daily : d.daily,
+      keywords: list(c.keywords),
+      skipAds: c.skipAds !== false,
+      skipCollected: c.skipCollected !== false,
+      minLikes: Number.isInteger(minLikes) && minLikes >= 0 ? minLikes : 0,
+      media: ["any", "image", "video"].includes(c.media) ? c.media : "any",
+      blockWords: list(c.blockWords),
+      after: c.after === "push" ? "push" : "save",
+      pushArticle: list(c.pushArticle).filter((x) => ARTICLE_TARGETS.includes(x)),
+      pushPhoto: list(c.pushPhoto).filter((x) => PHOTO_TARGETS.includes(x))
+    };
+  }
+  return out;
+}
+
+export async function loadConfig() {
+  const got = await chrome.storage.local.get(CONFIG_KEY).catch(() => ({}));
+  return normalizeConfig(got[CONFIG_KEY]);
+}
+
+export async function saveConfig(cfg) {
+  const clean = normalizeConfig(cfg);
+  await chrome.storage.local.set({ [CONFIG_KEY]: clean });
+  return clean;
+}
+
+/* ---------------- 每天的计数 ---------------- */
+
+export function today(now = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+function emptyDay() {
+  return { date: today(), counts: {}, skipped: 0, failed: 0, pushed: 0, pushFailed: 0 };
+}
+
+export async function loadDay() {
+  const got = await chrome.storage.local.get(DAY_KEY).catch(() => ({}));
+  const d = got[DAY_KEY];
+  return d && d.date === today() ? { ...emptyDay(), ...d, counts: { ...(d.counts || {}) } } : emptyDay();
+}
+
+async function bumpDay(mut) {
+  const d = await loadDay();
+  mut(d);
+  await chrome.storage.local.set({ [DAY_KEY]: d });
+  return d;
+}
+
+/* ---------------- 结果记录 ---------------- */
+
+export async function loadLog() {
+  const got = await chrome.storage.local.get(LOG_KEY).catch(() => ({}));
+  return Array.isArray(got[LOG_KEY]) ? got[LOG_KEY] : [];
+}
+
+async function addLog(entry) {
+  const log = await loadLog();
+  log.unshift({ at: Date.now(), ...entry });
+  await chrome.storage.local.set({ [LOG_KEY]: log.slice(0, LOG_MAX) });
+}
+
+export async function clearLog() {
+  await chrome.storage.local.remove(LOG_KEY);
+}
+
+/* ---------------- 规则 ---------------- */
+
+/**
+ * 这张卡片要不要跳过；要跳过返回原因，不跳过返回 ""。
+ * have：素材库里这个平台已有的帖子编号
+ */
+export function skipReason(card, rule, have) {
+  if (rule.skipAds && card.ad) return `广告（平台标了「${card.adLabel || "广告"}」）`;
+  if (rule.skipCollected && have.has(card.key)) return "已采过";
+  const title = String(card.title || "");
+  const hit = rule.blockWords.find((w) => title.toLowerCase().includes(w.toLowerCase()));
+  if (hit) return `标题含屏蔽词「${hit}」`;
+  if (rule.minLikes > 0 && card.likes >= 0 && card.likes < rule.minLikes) return `点赞 ${card.likes}，不到 ${rule.minLikes}`;
+  if (rule.media === "video" && card.media && card.media !== "video") return "不是视频";
+  if (rule.media === "image" && card.media === "video") return "是视频";
+  return "";
+}
+
+/* ---------------- 运行 ---------------- */
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const send = (msg) => chrome.runtime.sendMessage(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+
+async function collectedIds(platform) {
+  const feed = FEEDS[platform];
+  const ids = new Set();
+  const index = await readCollectIndex().catch(() => []);
+  for (const it of index) {
+    if (!it || (it.platform && it.platform !== platform)) continue;
+    const id = feed.idOf(it.url);
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * 一次运行。返回 { stop() } ；onStatus(text) 报告「正在做什么」，onChange() 计数 / 记录变了。
+ */
+export function startRun({ onStatus = () => {}, onChange = () => {}, onEnd = () => {} } = {}) {
+  let stopped = false;
+  const wait = async (min, max) => {
+    const until = Date.now() + min + Math.random() * (max - min);
+    while (!stopped && Date.now() < until) await sleep(300);
+  };
+
+  async function pushRecord(platform, rule, recordId) {
+    const got = await loadCollection(recordId).catch(() => null);
+    if (!got) return { ok: false, reason: "素材读不出来" };
+    const { record, images, videos } = got;
+    if ((videos || []).length) return { ok: false, reason: "视频帖暂不自动推草稿，已存进素材库" };
+    const photo = (images || []).length > 0;
+    const targets = photo ? rule.pushPhoto : rule.pushArticle;
+    if (!targets.length) return { ok: false, reason: `没选要推的${photo ? "图文" : "长文"}平台，已存进素材库` };
+
+    const docId = photo
+      ? (await createPhotoFromRecord(record, images, { credit: true })).id
+      : await createArticleFromRecord(record, images, { credit: true });
+    const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    await chrome.storage.session.remove(AUTOPUSH_RESULT_KEY).catch(() => {});
+    await chrome.storage.session.set({
+      [AUTOPUSH_KEY]: { token, docId, platforms: targets, createdAt: Date.now() }
+    });
+    const file = photo ? "photo.html" : "editor.html";
+    const tab = await chrome.tabs.create({
+      url: chrome.runtime.getURL(`app/${file}?doc=${encodeURIComponent(docId)}&autopush=${token}`),
+      active: false
+    });
+    try {
+      // 等编辑器接单
+      let result = null;
+      for (let i = 0; i < 60 && !stopped; i++) {
+        const r = (await chrome.storage.session.get(AUTOPUSH_RESULT_KEY).catch(() => ({})))[AUTOPUSH_RESULT_KEY];
+        if (r && r.token === token) {
+          result = r;
+          break;
+        }
+        await sleep(1000);
+      }
+      const skippedText = (result && result.skipped ? result.skipped : []).map((s) => s.reason).join("；");
+      if (!result) return { ok: false, reason: "编辑器没有响应，没推出去" };
+      if (!result.started) return { ok: false, reason: result.error || skippedText || "没有能推的平台" };
+
+      // 等后台推完这一篇
+      let job = null;
+      const deadline = Date.now() + 10 * 60 * 1000;
+      while (!stopped && Date.now() < deadline) {
+        const res = await send({ type: "inkstream:get-job" });
+        job = res && res.job;
+        if (job && job.doc && job.doc.id === docId && job.status !== "running") break;
+        // 推送迟迟没起来（编辑器整理内容失败）
+        if (Date.now() - result.startedAt > 60000 && !(job && job.doc && job.doc.id === docId)) {
+          return { ok: false, reason: "推送没启动起来，文稿已留在" + (photo ? "图文" : "长文") + "里" };
+        }
+        await sleep(2000);
+      }
+      if (!job || !job.doc || job.doc.id !== docId) return { ok: false, reason: "没等到推送结果" };
+      const plats = job.platforms || [];
+      const nameOf = (id) => TARGET_NAMES[id] || id;
+      const okNames = plats.filter((p) => p.status === "done").map((p) => nameOf(p.id));
+      const bad = plats.filter((p) => p.status !== "done").map((p) => `${nameOf(p.id)}：${p.message || "失败"}`);
+      const notes = [bad.join("；"), skippedText].filter(Boolean).join("；");
+      if (!okNames.length) return { ok: false, reason: notes || "推送失败" };
+      return { ok: true, to: okNames, note: notes };
+    } finally {
+      chrome.tabs.remove(tab.id).catch(() => {});
+    }
+  }
+
+  async function runPlatform(platform, rule) {
+    const label = FEEDS[platform].label;
+    let day = await loadDay();
+    const left = () => rule.daily - (day.counts[platform] || 0);
+    if (left() <= 0) return;
+    const have = rule.skipCollected ? await collectedIds(platform) : new Set();
+    const sources = rule.keywords.length ? [...rule.keywords].sort(() => Math.random() - 0.5) : [""];
+    let sinceRest = 0;
+
+    for (const kw of sources) {
+      if (stopped || left() <= 0) return;
+      onStatus(`${label}：打开${kw ? `「${kw}」的搜索结果` : "首页推荐"}`);
+      const opened = await send({ type: "inkstream:batch-open", platform, keyword: kw });
+      if (!opened || !opened.ok) {
+        await addLog({ platform, status: "failed", title: kw ? `搜索「${kw}」` : "首页推荐", reason: (opened && opened.error) || "页面没打开" });
+        continue;
+      }
+      const seen = new Set();
+      let idle = 0;
+      let first = true;
+      let looked = 0;
+      const lookLimit = left() * 8 + 30;
+      while (!stopped && left() > 0 && idle < 5 && looked < lookLimit) {
+        const res = await send({ type: "inkstream:batch-scan", platform, scroll: !first });
+        first = false;
+        if (!res || !res.ok) {
+          if (res && res.closed) throw new Error("采集窗口被关掉了，已停止");
+          idle += 1;
+          continue;
+        }
+        if (res.loginWall && !seen.size) {
+          await send({ type: "inkstream:batch-show" });
+          await addLog({ platform, status: "failed", title: label, reason: "要先登录：在弹出的窗口里登录后，再点开始" });
+          return;
+        }
+        const fresh = res.cards.filter((c) => !seen.has(c.key));
+        idle = fresh.length ? 0 : idle + 1;
+        for (const card of fresh) {
+          if (stopped || left() <= 0) break;
+          seen.add(card.key);
+          looked += 1;
+          const why = skipReason(card, rule, have);
+          if (why) {
+            // 「已采过」太常见，只计数不记一行
+            day = await bumpDay((d) => (d.skipped += 1));
+            if (why !== "已采过") await addLog({ platform, status: "skipped", title: card.title, url: card.url, reason: why });
+            onChange();
+            continue;
+          }
+          onStatus(`${label}：正在采第 ${(day.counts[platform] || 0) + 1} / ${rule.daily} 条`);
+          const got = await send({ type: "inkstream:batch-collect", url: card.url });
+          if (stopped) return;
+          if (!got || !got.ok) {
+            if (got && got.closed) throw new Error("采集窗口被关掉了，已停止");
+            day = await bumpDay((d) => (d.failed += 1));
+            await addLog({ platform, status: "failed", title: card.title, url: card.url, reason: (got && got.error) || "采集失败" });
+            onChange();
+            if (got && got.needLogin) {
+              await send({ type: "inkstream:batch-show" });
+              return;
+            }
+            await wait(3000, 8000);
+            continue;
+          }
+          have.add(card.key);
+          day = await bumpDay((d) => (d.counts[platform] = (d.counts[platform] || 0) + 1));
+          const title = (got.record && got.record.title) || card.title;
+          if (rule.after === "push") {
+            onStatus(`${label}：「${title || "这条"}」推到草稿箱`);
+            const pushed = await pushRecord(platform, rule, got.recordId).catch((e) => ({ ok: false, reason: String((e && e.message) || e) }));
+            if (pushed.ok) {
+              day = await bumpDay((d) => (d.pushed += 1));
+              await addLog({ platform, status: "pushed", title, url: card.url, reason: `已推到 ${pushed.to.join("、")}${pushed.note ? `；${pushed.note}` : ""}` });
+            } else {
+              day = await bumpDay((d) => (d.pushFailed += 1));
+              await addLog({ platform, status: "push-failed", title, url: card.url, reason: pushed.reason });
+            }
+          } else {
+            await addLog({ platform, status: "saved", title, url: card.url, reason: "" });
+          }
+          onChange();
+          sinceRest += 1;
+          if (left() <= 0 || stopped) break;
+          if (sinceRest >= 10) {
+            // 每采 10 条歇一会儿，别让平台觉得太频繁
+            sinceRest = 0;
+            onStatus(`${label}：歇一会儿再继续`);
+            await wait(45000, 90000);
+          } else {
+            await wait(4000, 12000);
+          }
+        }
+      }
+      if (stopped || left() <= 0) continue;
+      // 这个来源翻完了还没采够：说清楚为什么，别让人对着「跑完了」猜
+      const where = kw ? `搜索「${kw}」` : "首页推荐";
+      const reason = !seen.size
+        ? "页面上没读到帖子：可能没登录、要过验证码，或者平台改版了。先在浏览器里打开这个平台看看"
+        : `看了 ${seen.size} 条，能采的都采了（其余被规则跳过或采集失败）`;
+      await addLog({ platform, status: "failed", title: where, reason });
+      onChange();
+    }
+  }
+
+  (async () => {
+    const cfg = await loadConfig();
+    try {
+      for (const id of BATCH_PLATFORMS) {
+        if (stopped) break;
+        await runPlatform(id, cfg.platforms[id]);
+      }
+    } catch (e) {
+      await addLog({ platform: "", status: "failed", title: "批量采集", reason: String((e && e.message) || e) });
+    } finally {
+      await send({ type: "inkstream:batch-close" });
+      let msg = "已停止";
+      if (!stopped) {
+        const day = await loadDay();
+        const short = BATCH_PLATFORMS.reduce((n, id) => n + Math.max(0, cfg.platforms[id].daily - (day.counts[id] || 0)), 0);
+        msg = short ? `这一轮结束了，今天还差 ${short} 条没采到，原因见下面的结果` : "今天的都采够了";
+      }
+      onEnd(msg);
+    }
+  })();
+
+  return {
+    stop() {
+      stopped = true;
+      send({ type: "inkstream:batch-stop" });
+    }
+  };
+}

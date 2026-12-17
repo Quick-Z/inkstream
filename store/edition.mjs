@@ -89,7 +89,16 @@ export const STORE_DROP_FILES = [
   "shared/agent-tasks.js",
   "shared/agent-keys.js",
   "app/settings-agent.js",
-  "app/settings-agent.css"
+  "app/settings-agent.css",
+  // 批量采集
+  "shared/feed-scan.js",
+  "shared/batch-worker.js",
+  "app/batch.html",
+  "app/batch.js",
+  "app/batch.css",
+  "app/batch-run.js",
+  "app/batch-autopush.js",
+  "app/collect-convert.js"
 ];
 
 /** 商店版包里不能出现的东西：出现就说明没删干净，打包失败 */
@@ -125,6 +134,13 @@ export const STORE_FORBIDDEN = [
   "素材库",
   "Agent 连接",
   "墨川连接器",
+  // 批量采集
+  "batch.html",
+  "batch-worker",
+  "batch-autopush",
+  "inkstream:batch-",
+  "payload.batch",
+  "批量采集",
   // 不提「无水印」
   "水印"
 ];

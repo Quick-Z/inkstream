@@ -5,6 +5,9 @@ import { initSlashPreview } from "./slash-preview.js";
 import { initFold, resetFolds, toggleAllFolds } from "./fold.js";
 import { isJobFresh } from "../shared/job.js";
 import { startPushJob } from "../shared/push-client.js";
+/* @dev-only */
+import { maybeAutoPush } from "./batch-autopush.js";
+/* @end-dev-only */
 import { createPushOptions, buildPushVariants, slimSegments } from "./push-options.js";
 import { loadBodyWrap, groupWrapped, wrapText } from "../shared/body-wrap.js";
 import { getJuejinThemeId, withJuejinTheme } from "../shared/juejin-themes.js";
@@ -241,6 +244,15 @@ async function init() {
   pushPanel().restore().catch(() => {});
   // UI-35：从工具栏弹窗「写长文」（?new=1）进来，光标直接放进标题框
   if (fresh) els.titleInput.focus();
+  /* @dev-only */
+  maybeAutoPush({
+    kind: "article",
+    docId: state.currentId,
+    title: els.titleInput.value,
+    platforms: PLATFORMS,
+    run: (ids) => runPush({ only: ids, auto: true })
+  }).catch(() => {});
+  /* @end-dev-only */
 }
 
 /* ------------------------------------------------------------------ */
@@ -2518,9 +2530,12 @@ async function runPush(opts = {}) {
   // U4：先看登录态，没登录的平台问一句（跳过 / 仍然推 / 先去登录）
   if (pushPreparing) return;
   pushPreparing = true;
+  // auto：开发者版自动推草稿时不弹对话框（要弹窗的平台在发起前已经跳过）
+  let auto = false;
+  /* @dev-only */ auto = opts.auto === true; /* @end-dev-only */
   let allowed = null;
   try {
-    allowed = await pushPanel().beforeStart(chosen.map((p) => p.id), { retry: !!opts.retryOf });
+    allowed = auto ? chosen.map((p) => p.id) : await pushPanel().beforeStart(chosen.map((p) => p.id), { retry: !!opts.retryOf });
   } finally {
     pushPreparing = false;
   }
@@ -2535,6 +2550,7 @@ async function runPush(opts = {}) {
   let payload;
   try {
     payload = await buildPayload(chosen.map((p) => p.id));
+    /* @dev-only */ if (auto) payload.batch = true; /* @end-dev-only */
   } catch (e) {
     resetPushButton();
     toast("整理推送内容失败：" + String((e && e.message) || e), { tone: "error" });

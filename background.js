@@ -17,6 +17,7 @@ import {
 } from "./shared/collect-core.js";
 import { initAgentLink } from "./shared/agent-link.js";
 import { agentStopJob } from "./shared/agent-tasks.js";
+import { handleBatchMessage } from "./shared/batch-worker.js";
 import { acquireMediaReferer, releaseMediaReferer, clearMediaReferer } from "./shared/media-referer.js";
 import { makeZip } from "./shared/zip.js";
 /* @end-dev-only */
@@ -443,6 +444,7 @@ async function runJob() {
       delete per.variants;
       // 自动发布只由本机设置决定，不信任页面载荷里的同名字段
       per.autoPublish = autoPublishOn(autoPublishMap, p.id);
+      /* @dev-only */ if (payload.batch === true) per.autoPublish = false; /* @end-dev-only */
 
       const ctl = createPushControl(current.id, p.id);
       activePush = ctl;
@@ -1571,6 +1573,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   /* @dev-only：采集、页面按钮、Agent 连接的消息 */
+  if (String(msg.type).startsWith("inkstream:batch-")) return handleBatchMessage(msg, sendResponse);
+
   if (msg.type === "inkstream:collect-start") {
     startCollect(msg)
       .then((r) => sendResponse(r))

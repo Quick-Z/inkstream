@@ -1,0 +1,336 @@
+/* 墨川 — 批量采集页（开发者版） */
+
+.batch-body {
+  background: var(--canvas);
+  min-height: 100vh;
+}
+.batch-main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 16px 20px 48px;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+.batch-card {
+  background: var(--surface, var(--paper));
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-card);
+  padding: 20px 22px;
+}
+.batch-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.batch-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.batch-summary {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+.batch-live {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--info-bg);
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.batch-sub {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* 平台行 */
+.batch-rows {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--hairline);
+}
+.batch-row {
+  display: grid;
+  grid-template-columns: 88px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 13px;
+  color: var(--ink);
+}
+.batch-row-name {
+  font-weight: 600;
+}
+.batch-row-daily {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+.batch-row-daily input {
+  width: 58px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2, var(--paper));
+  color: var(--ink);
+  font: inherit;
+  text-align: right;
+}
+.batch-row-src {
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-row.is-paused .batch-row-src,
+.batch-row.is-paused .batch-row-name {
+  color: var(--faint);
+}
+.batch-gear {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--sub);
+  cursor: pointer;
+}
+.batch-gear:hover {
+  background: rgba(55, 53, 47, 0.06);
+  color: var(--ink);
+}
+.batch-gear svg {
+  width: 16px;
+  height: 16px;
+}
+.batch-warn {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+/* 结果 */
+.batch-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.batch-log {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  max-height: 420px;
+  overflow: auto;
+}
+.batch-log li {
+  display: grid;
+  grid-template-columns: 44px 64px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--hairline);
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.batch-log-time {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.batch-log-tag {
+  justify-self: start;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  background: var(--info-bg);
+  color: var(--sub);
+  white-space: nowrap;
+}
+.batch-log-tag.is-ok {
+  background: var(--ok-bg);
+  color: var(--ok-ink);
+}
+.batch-log-tag.is-bad {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.batch-log-main {
+  min-width: 0;
+}
+.batch-log-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  text-decoration: none;
+}
+a.batch-log-title:hover {
+  text-decoration: underline;
+}
+.batch-log-reason {
+  display: block;
+  margin-top: 2px;
+  color: var(--sub);
+}
+.batch-empty {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+
+/* 右侧设置抽屉 */
+.batch-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 15, 15, 0.18);
+  z-index: 40;
+}
+.batch-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(380px, 100vw);
+  overflow: auto;
+  padding: 20px 22px 32px;
+  background: var(--surface, var(--paper));
+  border-left: 1px solid var(--hairline);
+  box-shadow: var(--shadow-pop);
+  z-index: 41;
+}
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.drawer-group {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.drawer-group:last-child {
+  border-bottom: 0;
+}
+.drawer-group h3 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+}
+.drawer-radio,
+.drawer-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.drawer-input,
+.drawer-num,
+.drawer-select {
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2, var(--paper));
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.drawer-input {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  resize: vertical;
+  box-sizing: border-box;
+}
+.drawer-num {
+  width: 80px;
+  height: 28px;
+  padding: 0 8px;
+}
+.drawer-select {
+  height: 28px;
+  padding: 0 6px;
+}
+.drawer-more summary {
+  padding: 6px 0;
+  font-size: 12.5px;
+  color: var(--sub);
+  cursor: pointer;
+}
+.drawer-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+.drawer-field-col {
+  display: block;
+}
+.drawer-push {
+  margin-top: 6px;
+}
+.drawer-label {
+  margin: 10px 0 6px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.drawer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.drawer-chips label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.drawer-chips label:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--info-bg);
+}
+.drawer-chips input {
+  margin: 0;
+}
+.drawer-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--faint);
+  line-height: 1.6;
+}
+
+@media (max-width: 560px) {
+  .batch-row {
+    grid-template-columns: 1fr auto auto;
+  }
+  .batch-row-src {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
