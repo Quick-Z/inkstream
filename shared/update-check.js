@@ -312,6 +312,53 @@ export async function mountUpdateDot(el) {
   return cached;
 }
 
+/* ---------------- 工具栏图标右上角的红点 ---------------- */
+
+let dotImages = null; // { 16: ImageData, 32: ImageData }
+let dotShown = null;
+
+async function drawDotIcon(size) {
+  const icons = (chrome.runtime.getManifest().action || {}).default_icon || {};
+  // 取不小于目标尺寸的那张缩下来，边缘更清楚
+  const src = icons[size >= 32 ? "48" : "16"] || icons["128"] || Object.values(icons)[0];
+  const blob = await (await fetch(chrome.runtime.getURL(src))).blob();
+  const bmp = await createImageBitmap(blob);
+  const canvas = new OffscreenCanvas(size, size);
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(bmp, 0, 0, size, size);
+  const r = size * 0.19;
+  const cx = size - r - size * 0.03;
+  const cy = r + size * 0.03;
+  // 先在图标上挖出一圈透明的缝，红点和图标之间不会糊在一起，也没有白底
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.beginPath();
+  ctx.arc(cx, cy, r + size * 0.07, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#e5483a";
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  return ctx.getImageData(0, 0, size, size);
+}
+
+/** on：换成带红点的图标；否则换回 manifest 里的原图标 */
+async function setDotIcon(on) {
+  if (!chrome.action?.setIcon || dotShown === on) return;
+  try {
+    if (on) {
+      if (!dotImages) dotImages = { 16: await drawDotIcon(16), 32: await drawDotIcon(32) };
+      await chrome.action.setIcon({ imageData: dotImages });
+    } else {
+      const icons = (chrome.runtime.getManifest().action || {}).default_icon || {};
+      await chrome.action.setIcon({ path: icons });
+    }
+    dotShown = on;
+  } catch (e) {
+    /* 画不出来就算了，不影响功能 */
+  }
+}
+
 /**
  * 工具栏角标的唯一画笔（UI-71 / P1-2）：推送结果（用户看过之前）优先于更新红点。
  * 每次都同时设置文字、背景色、文字色——只改文字会留着上一次的红字/透明底。
@@ -331,6 +378,7 @@ export async function paintActionBadge(result) {
     const finished = job && job.status !== "running" && isJobFresh(job) && !job.badgeSeen;
     const sum = finished ? summarizeJob(job) : null;
     if (sum && sum.badge) {
+      await setDotIcon(false);
       await chrome.action.setBadgeText({ text: sum.badge.text });
       await chrome.action.setBadgeBackgroundColor({ color: sum.badge.color });
       if (chrome.action.setBadgeTextColor) {
@@ -339,23 +387,20 @@ export async function paintActionBadge(result) {
       return;
     }
     if (update && update.hasUpdate) {
-      // 不能用「透明底 + 红点 ●」：Chrome 会把角标底画成白块，远看就是白底红点（像日本国旗）。
-      // 改成实心红底 + 白色箭头，有新版仍然一眼能看到，但不再是「白底红点」。
-      await chrome.action.setBadgeText({ text: "↑" });
-      await chrome.action.setBadgeBackgroundColor({ color: "#c8452c" });
-      if (chrome.action.setBadgeTextColor) {
-        await chrome.action.setBadgeTextColor({ color: "#ffffff" });
-      }
+      // 不用 Chrome 的角标（只能在右下角、还带一块底色）：直接在图标右上角画一个红点
+      await chrome.action.setBadgeText({ text: "" });
+      await setDotIcon(true);
       return;
     }
     await chrome.action.setBadgeText({ text: "" });
+    await setDotIcon(false);
   } catch (e) {
     /* 角标画不上不影响功能 */
   }
 }
 
 /**
- * 有新版本时在工具栏图标角上点一个小红点，回到最新就撤掉。
+ * 有新版本时在工具栏图标右上角画一个红点，回到最新就换回原图标。
  * 现在只是 paintActionBadge 的旧名字：推送结果还没被看过时，推送角标优先。
  */
 export async function paintBadge(result) {
