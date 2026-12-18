@@ -33,10 +33,7 @@ const COLLECT_KEY = "inkstream:collect-job";
 const PUSH_HISTORY_KEY = "inkstream:push-history";
 
 /** 清理弹窗里「还会顺带清掉 / 保留」的说明文字 */
-let ALL_ALSO = "各平台短标题和短文案、推送记录、上一次推送的记录（含推送中断时留下的整篇内容）、各平台账号昵称和登录状态的缓存";
-/* @dev-only */
-ALL_ALSO = "各平台短标题和短文案、推送记录、上次推送和采集的记录（含推送中断时留下的整篇内容）、各平台账号昵称和登录状态的缓存";
-/* @end-dev-only */
+const ALL_ALSO = "各平台短标题和短文案、推送记录、上次推送和采集的记录（含推送中断时留下的整篇内容）、素材转换标记、各平台账号昵称和登录状态的缓存";
 export const RESIDUE_NOTES = {
   all: {
     also: ALL_ALSO,
@@ -44,7 +41,7 @@ export const RESIDUE_NOTES = {
   },
   articles: { also: "这些长文的各平台短标题、长文的推送记录、上一次推送的结果（正在推送时不动）", keep: "" },
   photos: { also: "这些图文的各平台短标题和短文案、图文的推送记录、上一次推送的结果（正在推送时不动）", keep: "" },
-  collect: { also: "最近一次采集的链接和标题记录、「已转成长文 / 图文」的标记", keep: "" }
+  collect: { also: "最近一次采集的链接和标题记录（正在采集时不动）、素材转换标记", keep: "已转入编辑器的文稿和视频" }
 };
 
 function removeLs(key) {
@@ -152,20 +149,15 @@ export async function clearTaskResidue({ push = true, collect = true, cancelRunn
     if (running && cancelRunning) await send({ type: "inkstream:cancel-job", reason: "本地数据已清理" });
     out.pushRunning = running && !cancelRunning;
   }
-  // 商店版没有采集：后台不认采集的消息，这里也不去问
-  let hasCollect = false;
-  /* @dev-only */
-  hasCollect = collect;
   if (collect) {
     const r = await send({ type: "inkstream:collect-status" });
     const running = !!(r && r.job && r.job.status === "running");
     if (running && cancelRunning) await send({ type: "inkstream:collect-cancel" });
     out.collectRunning = running && !cancelRunning;
   }
-  /* @end-dev-only */
 
   const wantPush = push && !out.pushRunning;
-  const wantCollect = hasCollect && !out.collectRunning;
+  const wantCollect = collect && !out.collectRunning;
   if (!wantPush && !wantCollect) return out;
 
   // 刚取消的任务要等循环收尾才能清：最多等 4 秒

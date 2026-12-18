@@ -35,12 +35,6 @@ body.home-body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
-/* 商店版没有采集库，只剩三张卡片：宽屏下排三列，右边不空一格 */
-@media (min-width: 981px) {
-  .entries:has(> :nth-child(3):last-child) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
 .entry {
   display: flex;
   flex-direction: column;
@@ -121,7 +115,7 @@ body.home-body {
   color: var(--sub);
 }
 
-/* 说明分两层：先做什么，再发去哪。平台图标贴底，三张卡的这一行才在同一基线 */
+/* 说明分两层：先做什么，再发去哪。平台图标贴底，各张卡的这一行才在同一基线 */
 .entry-wrap {
   position: relative;
   display: flex;

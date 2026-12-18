@@ -22,7 +22,7 @@ export function safeHttpUrl(url) {
 /** 取出合法的 source 对象；没有或内容全空时返回 null */
 export function normalizeSource(source) {
   if (!source || typeof source !== "object") return null;
-  const id = String(source.id || "").trim();
+  const id = String(source.id || source.collectId || "").trim();
   const platform = String(source.platform || "").trim();
   const url = String(source.url || "").trim();
   const author = String(source.author || "").trim();
@@ -32,7 +32,7 @@ export function normalizeSource(source) {
 
 /**
  * @param {HTMLElement|null} el  来源条容器（#source-bar）
- * @param {{platform?:string,url?:string,author?:string}|null} source
+ * @param {{id?:string,collectId?:string,platform?:string,url?:string,author?:string}|null} source
  */
 export function renderSourceBar(el, source) {
   if (!el) return;
@@ -67,7 +67,6 @@ export function renderSourceBar(el, source) {
     a.title = `${href}（新标签页打开）`;
     parts.push(a);
   }
-  /* @dev-only：商店版没有素材库 */
   // P2-6：回到素材库里这条记录
   if (src.id) {
     const back = document.createElement("a");
@@ -80,7 +79,6 @@ export function renderSourceBar(el, source) {
     });
     parts.push(back);
   }
-  /* @end-dev-only */
   parts.forEach((node, i) => {
     if (i) {
       const dot = document.createElement("span");

@@ -81,7 +81,7 @@ export const PLATFORMS = {
     full: "飞书文档",
     tone: { bg: "rgba(51, 112, 255, 0.1)", ink: "#245bdb", text: "飞" },
     // 企业子域名 <tenant>.feishu.cn；新版云文档 /wiki/、/docx/，旧版 /docs/
-    hosts: ["feishu.cn"]
+    hosts: [/* @dev-only */ "feishu.cn" /* @end-dev-only */]
   },
   kuaishou: {
     id: "kuaishou",

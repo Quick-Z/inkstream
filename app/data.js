@@ -4,12 +4,13 @@
  * 所有文稿都在 IndexedDB 的 inkstream/docs 里，按 key 前缀分三块：
  *   文章  article-index / article:<id> / article-images:<id>（以及旧版 current*）
  *   贴图  photo-index / photo-trash / photo:<id> / photo-images:<id>
- *   采集  collect-index / collect:<id> / collect-images:<id> / collect-videos:<id>
+ *   采集  collect-index / collect-trash / collect:<id> / collect-images:<id> / collect-videos:<id>
  *
  * 这里只负责数数和删，不碰界面；设置页和各个板块页都可以直接用。
  */
 
 import { forEachDoc, deleteDocs, clearDocsStore, ARTICLE_TRASH_KEY, PHOTO_TRASH_KEY } from "./store.js";
+import { INDEX_KEY as COLLECT_INDEX_KEY, COLLECT_TRASH_KEY } from "../shared/collect-db.js";
 import { clearLocalResidue, clearTaskResidue, clearPushRecords, clearPushRecordsOfKind } from "./local-residue.js";
 
 export const DATA_FAMILIES = [
@@ -49,21 +50,22 @@ export const DATA_FAMILIES = [
       key.startsWith("photo-images:"),
     doc: (key) => key.startsWith("photo:")
   },
-  /* @dev-only：商店版没有素材库 */
   {
     id: "collect",
     label: "素材",
     unit: "条",
-    desc: "从各个平台收下来的正文、图片和视频",
-    along: "图片和视频",
+    desc: "素材库和最近删除里的正文、来源、图片和视频",
+    along: "来源、图片和视频",
+    index: COLLECT_INDEX_KEY,
+    trash: COLLECT_TRASH_KEY,
     match: (key) =>
-      key === "collect-index" ||
+      key === COLLECT_INDEX_KEY ||
+      key === COLLECT_TRASH_KEY ||
       key.startsWith("collect:") ||
       key.startsWith("collect-images:") ||
       key.startsWith("collect-videos:"),
     doc: (key) => key.startsWith("collect:")
   }
-  /* @end-dev-only */
 ];
 
 export function familyById(id) {
@@ -132,7 +134,7 @@ export async function scanData() {
     if (fam.trash && key === fam.trash) lists[fam.id].trash = value;
     if (fam.doc(key)) {
       stats[fam.id].count += 1;
-      const m = /^(?:article|photo):(.+)$/.exec(String(key));
+      const m = /^(?:article|photo|collect):(.+)$/.exec(String(key));
       if (m) docIds[fam.id].add(m[1]);
     }
   });

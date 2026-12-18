@@ -174,9 +174,7 @@ export function renderVersionFooter(el, opts = {}) {
     addDot();
   }
   // UI-48：「文稿」是长文和图文的统称，这里分开写清楚
-  let backupTip = "把长文、图文和设置打包成一个 zip";
-  /* @dev-only */ backupTip = "把长文、图文、素材库和设置打包成一个 zip"; /* @end-dev-only */
-  addLink("备份", backupTip, () => openSettings("backup"));
+  addLink("备份", "备份长文、图文、素材库和设置", () => openSettings("backup"));
   addDot();
   addLink("关于", "如何更新、反馈、隐私说明", () => openSettings("about"));
 

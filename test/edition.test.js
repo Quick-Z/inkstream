@@ -39,7 +39,8 @@ test("商店版：去掉 @dev-only 后，包里不再有 YouTube 下载的代码
     for (const word of STORE_FORBIDDEN) assert.ok(!out.includes(word), `${rel} 在商店版里还有「${word}」，要放进 @dev-only 标记里`);
   }
   assert.ok(blocks >= 5, "YouTube 下载的标记不见了");
-  assert.ok(STORE_FORBIDDEN.includes("素材库"), "商店版禁词里要有「素材库」");
+  assert.ok(STORE_FORBIDDEN.includes("批量采集"));
+  assert.ok(STORE_FORBIDDEN.includes("collect-core.js"));
 });
 
 test("商店版去掉 Instagram 批量采集，保留 Instagram 发布", () => {
@@ -68,17 +69,22 @@ test("标记写法：JS 和 HTML 两种都能删，没配对就报错", () => {
   assert.throws(() => stripDevOnly("/* @dev-only */ 没有结束"));
 });
 
-test("商店版 manifest：不带 key，没有采集和下载，发布要用的网站都在", () => {
+test("商店版 manifest：不带 key，不注入全量采集器，保留转存按钮和发布平台", () => {
   const src = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   const m = storeManifest({ ...src, key: "abc" });
   assert.ok(!("key" in m));
   const text = JSON.stringify(m);
   assert.ok(!/youtu\.be|googlevideo|ytimg/.test(text));
-  // 采集脚本一个都不注入
+  // 开发者版采集器不注入，悬浮按钮只有五个平台
   const scripts = m.content_scripts.flatMap((c) => c.js);
   for (const f of STORE_DROP_SCRIPTS) assert.ok(!scripts.includes(f), `商店版还注入了 ${f}`);
   assert.ok(scripts.includes("content/adapter.js") && scripts.includes("content/bridge.js"));
-  // 采集、下载用的权限去掉
+  const buttons = m.content_scripts.find((c) => c.js.includes("content/inline-buttons.js"));
+  assert.deepEqual(buttons.matches, ["instagram.com", "xiaohongshu.com", "x.com", "twitter.com", "reddit.com", "facebook.com"].map((h) => `https://*.${h}/*`));
+  assert.deepEqual(m.permissions, ["tabs", "scripting", "storage", "unlimitedStorage", "alarms", "cookies"]);
+  assert.deepEqual(m.host_permissions, STORE_KEEP_HOSTS);
+  assert.deepEqual(m.optional_host_permissions, src.optional_host_permissions);
+  // 去掉批量下载和改请求头的权限
   for (const p of ["downloads", "offscreen", "declarativeNetRequestWithHostAccess"]) assert.ok(!m.permissions.includes(p), p);
   assert.ok(src.permissions.includes("downloads"), "开发者版的权限不能动");
   // 网站权限只留白名单里的；发布脚本注入的每个网站都要有权限

@@ -2,7 +2,7 @@
 
 **采集 → 编辑 → 分发，一条流水线。**
 
-[从 Chrome 应用商店安装墨川](https://chromewebstore.google.com/detail/cfiagbmajecaaojiainmeillihnnpddc) · **商店版暂不支持采集**。需要采集和素材库，请[安装开发者版](#开发者版安装)。
+[从 Chrome 应用商店安装墨川](https://chromewebstore.google.com/detail/cfiagbmajecaaojiainmeillihnnpddc) · **Chrome 商店版从 1.9.0 起支持单篇采集和本地素材库**。需要批量采集，请[安装开发者版](#开发者版安装)。
 
 **默认只到草稿，不会替你点发布**；只有你在 设置 →「自动发布」里单独打开了某个平台，推送时才会替你在那个平台点发布。
 
@@ -11,6 +11,8 @@
 文稿、图片、采集记录只存在这台电脑的浏览器里，不上传任何服务器（只有你主动用 AI 功能时，选中的文字、光标前后的上下文、正文节选或标题才会发给你自己配置的 AI 服务）。**但浏览器一清就没了**，写完记得用「下载」存一份到本地，详见「[数据只存在浏览器里](#数据只存在浏览器里)」。
 
 ## 采集
+
+Chrome 商店版 1.9.0 起可在帖子详情页点「采集本页」，或在素材库粘贴单条 HTTPS 地址。悬浮转存只保存可见文字与来源。以下完整采集、下载和自动化功能说明适用于开发者版。
 
 公众号、小红书、抖音、快手、微博、知乎、飞书、B 站、今日头条、豆瓣，以及 Instagram、X、Facebook、Reddit、TikTok、Threads、Pinterest、YouTube、Bluesky 的单条内容。正文转 Markdown，图片和视频存的是原图原视频（YouTube 存 1080p 以内、80MB 以内的视频）。
 
@@ -90,7 +92,7 @@ Reddit 要在推送面板里先填目标社区（subreddit，例如 `test`），
 
 Chrome / Edge / Brave / Arc，需要 116 以上内核。不用构建，不用装依赖。
 
-- **商店版**可在 [Chrome 应用商店](https://chromewebstore.google.com/detail/cfiagbmajecaaojiainmeillihnnpddc)直接安装，由 Chrome 自动更新。支持写作和推送草稿，**暂不支持采集**，也不包含素材库、Agent 连接、YouTube 视频下载和帖子「下载到本地」功能。
+- **商店版**可在 [Chrome 应用商店](https://chromewebstore.google.com/detail/cfiagbmajecaaojiainmeillihnnpddc)直接安装，由 Chrome 自动更新。从 1.9.0 起支持采集单篇可见内容、整理素材、写作和推送草稿。勾选有权使用的媒体后，才尝试保存页面图片和可直接保存的视频。支持的平台按需授权，不含飞书文档采集、批量采集、Agent 连接、YouTube 采集和整帖下载。
 - **开发者版**包含采集和素材库等完整功能，需要开启开发者模式安装。
 
 两个版本的数据不互通。换版本前，先在原版本的「设置 → 备份与恢复」导出备份，再到新版本的同一位置导入。
@@ -174,7 +176,7 @@ npm run check    # 两个一起跑
 
 - 语义化版本 `主.次.修`，唯一来源是 `manifest.json` 的 `version`，`store/package.sh` 从它读，别在别处手写版本号。
 - 一次发布 = 一个 tag（`vX.Y.Z`）+ 一条 `CHANGELOG` 章节 + 一个 Release。顺序固定：改 `manifest.json` → 补 `CHANGELOG` → 提交 → 打 tag → `npm run pack:dev` → 发 Release → 传网盘。
-- 打包分开发者版（`npm run pack:dev`，发 GitHub / 网盘）和商店版（`npm run pack:store`，只传 Chrome 应用商店，去掉采集和素材库等功能）。规则以 [`docs/打包规范.md`](docs/打包规范.md) 为准，Agent 打包也必须遵守。
+- 打包分开发者版（`npm run pack:dev`，发 GitHub / 网盘）和商店版（`npm run pack:store`，只传 Chrome 应用商店，保留单篇采集和素材库）。规则以 [`docs/打包规范.md`](docs/打包规范.md) 为准，Agent 打包也必须遵守。
 - 提交信息里只有**改版本号那一次**写数字（`chore: 版本号改为 X.Y.Z`），功能提交不写，免得历史上出现往回跳的编号。
 - 没发布的中间编号不单独开 `CHANGELOG` 章节，内容并进下一次发布。
 - `background.js` 的 `PROTOCOL`、`content/adapter.js` 的 `ADAPTER_VERSION`、`shared/collect-core.js` 的 `COLLECTOR_VERSION` 是内部契约号（页面脚本与后台对得上才工作），跟商店版本号无关。

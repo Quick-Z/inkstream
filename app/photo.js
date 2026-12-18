@@ -280,10 +280,7 @@ function noticeTrimmed() {
   url.searchParams.delete("trimmed");
   history.replaceState(history.state, "", url.pathname + url.search + url.hash);
   if (!(n > 0)) return;
-  let restNote = `其余 ${n} 张没有放进这篇图文`;
-  /* @dev-only */
-  restNote = `其余 ${n} 张还在素材库里`;
-  /* @end-dev-only */
+  const restNote = `其余 ${n} 张还在素材库里`;
   toast(
     `素材里有 ${LIMIT.images + n} 张图，图文最多 ${LIMIT.images} 张，已放入前 ${LIMIT.images} 张；${restNote}`,
     { ms: 8000, closable: true }

@@ -1,8 +1,7 @@
 /**
  * 墨川 — 设置页「页面采集按钮」
  *
- * 控制哪些平台的页面里直接出现「转存 / 下载」。没准备好的平台先列出来标明「即将支持」，
- * 开关结构不用再改。
+ * 按平台开启悬浮按钮，默认全部关闭。
  *
  * 设置存在 chrome.storage.local（内容脚本和后台都要读），打开开关后
  * 会让后台把脚本补注入已经开着的对应平台标签页，不用手动刷新。
@@ -23,7 +22,9 @@ const PLATFORMS = [
   { id: "x", name: "X (Twitter)", desc: "时间线和单条帖子", ready: true },
   { id: "facebook", name: "Facebook", desc: "动态流和单条帖子", ready: true },
   { id: "reddit", name: "Reddit", desc: "首页、社区和时间线", ready: true },
+  /* @dev-only */
   { id: "feishu", name: "飞书", desc: "知识库和云文档", ready: true }
+  /* @end-dev-only */
 ];
 
 function refreshTabs() {
@@ -39,7 +40,11 @@ export async function mountInlineButtons() {
   master.title = "一键开启或关闭全部平台的" + BUTTONS_TEXT;
   const ready = PLATFORMS.filter((def) => def.ready);
   const stored = await chrome.storage.local.get(KEY).catch(() => ({}));
-  let saved = stored[KEY] && typeof stored[KEY] === "object" ? stored[KEY] : {};
+  // 从其他版本导入或切换设置时，只保留本版支持的平台开关。
+  function knownSettings(value) {
+    return Object.fromEntries(ready.filter(({ id }) => typeof value?.[id] === "boolean").map(({ id }) => [id, value[id]]));
+  }
+  let saved = knownSettings(stored[KEY]);
   const cards = new Map();
 
   function sync(map) {
@@ -83,6 +88,12 @@ export async function mountInlineButtons() {
   }
   sync(saved);
   all.addEventListener("change", () => toggle(null, all.checked));
+  // 本页导入备份或在另一标签页修改后，同步卡片和后续切换所依据的设置。
+  chrome.storage.onChanged?.addListener((changes, area) => {
+    if (area !== "local" || !changes[KEY]) return;
+    saved = knownSettings(changes[KEY].newValue);
+    sync(saved);
+  });
   // 插件重载后，给已经打开的页面补上按钮。
   if (ready.some((def) => saved[def.id] === true)) refreshTabs();
 }

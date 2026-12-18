@@ -248,7 +248,7 @@
   }
 }
 
-/* @dev-only：按设置面板的可用宽度排布六个平台，侧栏收起时也能自适应。 */
+/* 页面按钮按面板的可用宽度排布。 */
 #inline .settings-card {
   container: inline-options / inline-size;
 }
@@ -264,7 +264,10 @@
   margin: 0;
 }
 #inline-platform-list {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* @dev-only：开发者版多一个平台 */
   grid-template-columns: repeat(6, minmax(0, 1fr));
+  /* @end-dev-only */
   gap: 16px;
 }
 #inline .settings-card > * {
@@ -346,4 +349,3 @@
     padding-inline: 12px;
   }
 }
-/* @end-dev-only */

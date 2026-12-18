@@ -94,6 +94,56 @@ export async function updateDoc(key, mutate) {
   });
 }
 
+/** 商店版重新采集只更新同一条记录。只选文字或本次媒体不全时保留之前已保存的媒体。 */
+export async function saveSinglePost(source, media, signal) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    const docs = tx.objectStore(STORE);
+    let saved;
+    const cancel = () => {
+      try { tx.abort(); } catch { /* 已提交 */ }
+    };
+    tx.onabort = () => {
+      signal?.removeEventListener("abort", cancel);
+      reject(signal?.aborted ? new Error("已停止") : idbError(tx.error, "保存素材失败"));
+    };
+    tx.oncomplete = () => {
+      signal?.removeEventListener("abort", cancel);
+      resolve(saved);
+    };
+    if (signal?.aborted) return cancel();
+    signal?.addEventListener("abort", cancel, { once: true });
+    const getIndex = docs.get(INDEX_KEY);
+    getIndex.onsuccess = () => {
+      const index = getIndex.result || [];
+      const old = index.find((row) => row.url === source.url);
+      const id = old?.id || source.id;
+      const commit = (images, keepImages) => {
+        const keepVideos = old?.videoCount > media.videos.length;
+        const videoCount = keepVideos ? old.videoCount : media.videos.length;
+        // 网页提供的是纯文本，禁止把字面上的 Markdown 图片变成新的远程请求。
+        const plain = source.text.replace(/[\\`*_[\]<>!#~|]/g, "\\$&");
+        const markdown = [plain, ...images.map((img) => `![](inkstream-img:${img.id})`)].filter(Boolean).join("\n\n");
+        const record = {
+          ...source, id, markdown, cover: keepImages ? old.cover : source.cover,
+          imageCount: images.length, videoCount, kind: videoCount ? "video" : images.length ? "gallery" : "article"
+        };
+        if (keepImages || keepVideos) record.notes = [...record.notes, "保留了上次存下的媒体"];
+        if (!keepImages) docs.put(images, imagesKey(id));
+        if (!keepVideos && videoCount) docs.put(media.videos, videosKey(id));
+        docs.put(record, recordKey(id));
+        docs.put([indexEntryOf(record), ...index.filter((it) => it.id !== id)], INDEX_KEY);
+        saved = { record, updated: !!old };
+      };
+      if (old?.imageCount > media.images.length) {
+        const previous = docs.get(imagesKey(id));
+        previous.onsuccess = () => commit(previous.result || [], true);
+      } else commit(media.images, false);
+    };
+  });
+}
+
 export async function readCollectIndex() {
   return (await getDoc(INDEX_KEY).catch(() => null)) || [];
 }
@@ -112,7 +162,7 @@ export async function listDocKeys(prefix = "") {
   });
 }
 
-/** 索引项的形态（和 shared/collect-core.js 的 indexEntry 同一口径） */
+/** 索引项的形态（素材库和采集任务共用） */
 export function indexEntryOf(record) {
   return {
     id: record.id,

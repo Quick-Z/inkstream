@@ -1,5 +1,5 @@
 /**
- * 墨川 — 三个入口的唯一定义
+ * 墨川 — 首页与工具栏入口的唯一定义
  *
  * 首页卡片、工具栏弹窗都从这里取图标和名称：
  * 同一个去处，图形、叫法、字号必须是同一套，别在页面里另抄一份。
@@ -34,18 +34,18 @@ export const ENTRY_ICONS = {
  *          不再写平台名文字，一排放得下
  */
 export const ENTRIES = [
-  /* @dev-only */
   {
     key: "collect",
     label: "素材库",
     note: "贴链接采集",
-    plats: ["wechat", "xhs", "instagram", "x", "facebook", "reddit", "feishu"],
+    plats: ["wechat", "xhs", "instagram", "x", "facebook", "reddit" /* @dev-only */, "feishu" /* @end-dev-only */],
     href: "collect.html",
+    /* @dev-only */
     // 卡片右上角再挂一个小入口（首页用）
     extra: { label: "批量采集", href: "batch.html" },
+    /* @end-dev-only */
     fresh: false
   },
-  /* @end-dev-only */
   {
     key: "long",
     label: "长文",

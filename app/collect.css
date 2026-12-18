@@ -1543,3 +1543,16 @@ body.collect-body {
   color: var(--meta);
   font-size: var(--fs-xs);
 }
+
+.collect-option:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  margin: 9px 2px 0;
+  color: var(--meta);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.collect-option input { margin: 0; accent-color: var(--accent); }

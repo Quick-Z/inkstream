@@ -343,14 +343,16 @@ function render() {
 
     const tags = document.createElement("div");
     tags.className = "account-tags";
-    // 商店版没有采集，「采集」这个用途标签不显示
-    let uses = p.uses.filter((u) => u !== "采集");
-    /* @dev-only */ uses = p.uses; /* @end-dev-only */
-    uses.forEach((use) => {
+    // 只在已有的推送账号卡片上说明用途，单篇采集不扩展登录检测范围。
+    p.uses.forEach((use) => {
       const badge = document.createElement("span");
       badge.className = "account-tag";
       badge.textContent = use;
-      if (ACCOUNT_USE_HINTS[use]) badge.title = ACCOUNT_USE_HINTS[use];
+      let hint = use === "采集"
+        ? "单篇采集默认保存可见正文、作者和来源，可勾选已获授权的图片和直连视频"
+        : ACCOUNT_USE_HINTS[use];
+      /* @dev-only */ hint = ACCOUNT_USE_HINTS[use]; /* @end-dev-only */
+      if (hint) badge.title = hint;
       tags.appendChild(badge);
     });
 
@@ -466,11 +468,10 @@ function renderSummary() {
 /* ------------------------------------------------------------------ */
 
 const PRIVACY_NOTE =
-  "检测会读取各平台的登录 Cookie（观猹读页面里的登录令牌）来判断是否已登录（个别平台直接从 Cookie 里取账号名）；" +
-  "已登录的平台，还会带着你的登录态请求平台自己的页面或接口，读取账号昵称用于在这里显示" +
-  "（个别平台会在后台临时打开一个标签页，读到昵称就关掉）。" +
-  "昵称和登录状态只存在本机，Cookie 和令牌不保存、不上传，也不碰账号密码。" +
-  "浏览器清过 Cookie 或平台登录过期时，这里会显示没检测到登录，重新登录即可。";
+  "点击检测后，墨川只检查上面列出的推送平台。检测时会按名称读取指定的登录 Cookie，判断有没有登录。" +
+  "观猹只检查站点本地存储中是否存在登录令牌，只返回检查结果。" +
+  "部分平台的账号昵称可直接从 Cookie 读取，其他平台可能需要用已有的登录态访问平台自己的接口或页面。" +
+  "个别平台会临时打开后台标签页，检测后关闭。昵称和登录状态只保存在本机，墨川不保存 Cookie 或令牌值，也不读取密码。";
 
 // 旧版页面上的说法（「只判断有无、不读内容」），与实际行为不符
 const STALE_NOTE = /只读取该平台是否存在登录\s*Cookie|只判断有无|不读内容/;

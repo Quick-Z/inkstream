@@ -53,12 +53,17 @@ async function refresh() {
 }
 
 function render() {
-  const est = state.estimate;
+  const est = state.estimate && { ...state.estimate };
+  if (est && els.includeHistory?.checked) {
+    est.bytes += est.trashBytes + est.versionBytes;
+    est.videos += est.trashVideos.videos;
+    est.videoBytes += est.trashVideos.videoBytes;
+    est.largestVideo = Math.max(est.largestVideo, est.trashVideos.largestVideo);
+  }
   if (est && els.total) {
-    const bits = [`长文 ${est.articles} 篇`, `图文 ${est.photos} 篇`];
-    /* @dev-only */ bits.push(`素材 ${est.collect} 条`); /* @end-dev-only */
-    // UI-50：和清理页同一个口径——列表里的篇数为主，「最近删除」单独说（默认不导出）
-    const trash = est.trashed ? `，另有最近删除 ${est.trashed} 篇（默认不带）` : "";
+    const bits = [`长文 ${est.articles} 篇`, `图文 ${est.photos} 篇`, `素材 ${est.collect} 条`];
+    // UI-50：和清理页同一个口径，文稿和素材的「最近删除」都默认不导出。
+    const trash = est.trashed ? `，另有最近删除 ${est.trashed} 项（${els.includeHistory?.checked ? "已包含" : "未包含"}）` : "";
     els.total.textContent = `${bits.join(" · ")}${trash} · 不含视频约 ${formatBytes(est.bytes)}`;
   }
   if (est && els.videoSize) {
@@ -66,16 +71,20 @@ function render() {
       ? `（${est.videos} 个，约 ${formatBytes(est.videoBytes)}${
           est.videos > 1 && est.largestVideo ? `，最大的一个 ${formatBytes(est.largestVideo)}` : ""
         }）`
-      : "（本机没有存下来的视频）";
+      : "（当前备份范围内没有已保存的视频）";
   }
   renderVideoHint(est);
   if (est && els.historySize) {
     const bits = [];
     if (est.versionDocs) bits.push(`${est.versionDocs} 篇有历史版本，约 ${formatBytes(est.versionBytes)}`);
-    if (est.trashed) bits.push(`最近删除 ${est.trashed} 篇`);
+    if (est.trashed) bits.push(`最近删除 ${est.trashed} 项`);
     els.historySize.textContent = bits.length ? `（${bits.join("，")}）` : "（现在还没有）";
   }
-  if (els.includeVideos) els.includeVideos.disabled = state.busy || (est && !est.videos);
+  if (els.includeVideos) {
+    els.includeVideos.disabled = state.busy || !est?.videos;
+    if (!est?.videos) els.includeVideos.checked = false;
+  }
+  if (els.includeHistory) els.includeHistory.disabled = state.busy;
   if (els.exportBtn) els.exportBtn.disabled = state.busy;
   if (els.importBtn) els.importBtn.disabled = state.busy;
 
@@ -127,12 +136,14 @@ function renderVideoHint(est) {
 
 async function onExport() {
   if (state.busy) return;
+  // render() 会锁住复选框，先取出用户的选择。
+  const includeVideos = !!(els.includeVideos?.checked && !els.includeVideos.disabled);
   state.busy = true;
   render();
   const original = els.exportBtn.textContent;
   try {
     const { blob, filename, meta } = await createBackup({
-      includeVideos: !!(els.includeVideos && els.includeVideos.checked && !els.includeVideos.disabled),
+      includeVideos,
       // P1-14 / P2-5：长文的历史版本和最近删除默认不带
       includeVersions: !!(els.includeHistory && els.includeHistory.checked),
       includeTrash: !!(els.includeHistory && els.includeHistory.checked),
@@ -149,10 +160,8 @@ async function onExport() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     const c = meta.counts;
-    let collectBit = "";
-    /* @dev-only */ collectBit = `、素材 ${c.collect} 条`; /* @end-dev-only */
     toast(
-      `已导出备份（${formatBytes(blob.size)}）：长文 ${c.articles} 篇、图文 ${c.photos} 篇${collectBit}` +
+      `已导出备份（${formatBytes(blob.size)}）：长文 ${c.articles} 篇、图文 ${c.photos} 篇、素材 ${c.collect} 条` +
         (c.videosSkipped ? `，${c.videosSkipped} 个视频没带` : ""),
       { tone: "success" }
     );
@@ -204,7 +213,7 @@ function li(label, item, unit) {
     if (item.update) bits.push(`用备份更新 ${item.update}`);
     if (item.keep) bits.push(`本机较新、保留 ${item.keep}`);
     // S2：「新增」里会顶掉本机同链接旧采集的，单独说出来
-    /* @dev-only */ if (item.replace) bits.push(`其中 ${item.replace} ${unit}会替换素材库里同链接的旧记录`); /* @end-dev-only */
+    if (item.replace) bits.push(`其中 ${item.replace} ${unit}会替换素材库里同链接的旧记录`);
     text.textContent = item.total ? `${item.total} ${unit}：${bits.join("，") || "无变化"}` : `0 ${unit}`;
   } else {
     const bits = [];
@@ -238,12 +247,13 @@ async function openModal(file) {
   els.modalMeta.textContent =
     `${file.name}（${formatBytes(file.size)}）· 备份于 ${when}` +
     (meta.version ? ` · 墨川 v${meta.version}` : "") +
-    (meta.includeVideos ? " · 含视频" : " · 不含视频");
+    (meta.includeVideos ? " · 含视频" : " · 不含视频") +
+    (meta.includeTrash ? " · 含最近删除" : "");
 
   els.modalList.textContent = "";
   const s = plan.summary;
   els.modalList.append(li("长文", s.articles, "篇"), li("图文", s.photos, "篇"));
-  /* @dev-only */ els.modalList.append(li("素材", s.collect, "条")); /* @end-dev-only */
+  els.modalList.append(li("素材", s.collect, "条"));
   els.modalList.append(li("设置", s.settings));
   if (s.skipped) {
     const row = document.createElement("li");
@@ -257,7 +267,7 @@ async function openModal(file) {
 
   const others = await otherAppTabs();
   if (others.length) {
-    els.modalWarn.textContent = `还开着 ${others.length} 个墨川页面（长文、图文、视频这些）。建议先关掉它们再导入，免得它们用旧的列表把导入的内容覆盖掉。`;
+    els.modalWarn.textContent = `还开着 ${others.length} 个墨川页面。建议先关掉素材库和编辑器再导入，免得它们用旧的列表把导入的内容覆盖掉。`;
     els.modalWarn.classList.remove("hidden");
   } else {
     els.modalWarn.classList.add("hidden");
@@ -328,7 +338,7 @@ function mountHistoryCheck() {
   input.type = "checkbox";
   input.id = "backup-include-history";
   const span = document.createElement("span");
-  span.textContent = "包含历史版本和最近删除的文稿（长文 / 图文）";
+  span.textContent = "包含长文历史版本和最近删除的文稿、素材";
   const em = document.createElement("em");
   em.id = "backup-history-size";
   span.appendChild(em);
@@ -338,6 +348,7 @@ function mountHistoryCheck() {
   (hint && hint.previousElementSibling === anchor ? hint : anchor).insertAdjacentElement("afterend", label);
   els.includeHistory = input;
   els.historySize = em;
+  input.addEventListener("change", render);
 }
 
 /* ------------------------------------------------------------------ */
@@ -385,9 +396,10 @@ export function mountBackup() {
     // 清理 / 恢复 / 采集这类会大改体积的消息照常重数；保存类消息最多一分钟数一次；页面不可见时不数（回来靠 focus）
     let lastSavedScan = 0;
     channel.addEventListener("message", (e) => {
-      if (!paneVisible() || document.visibilityState !== "visible") return;
       const type = e && e.data && e.data.type;
       const heavy = type === "wiped" || type === "restored" || type === "collect";
+      if (heavy) state.lastScanAt = 0;
+      if (!paneVisible() || document.visibilityState !== "visible") return;
       if (!heavy) {
         if (Date.now() - lastSavedScan < 60000) return;
         lastSavedScan = Date.now();

@@ -1,11 +1,5 @@
 /**
- * 墨川 — 页面内转存 / 下载按钮（Instagram / 小红书 / X / Facebook / Reddit / 飞书）
- *
- * 设置页「页面采集按钮」打开对应平台后，刷信息流时鼠标移到帖子上，右上角才会出现
- * 一组「转存」「下载」，移开自动收起；飞书文档页则在右上角直接显示这组按钮：
- *   · 转存 → 走后台采集，写进素材库；
- *   · 下载 → 后台读原图 / 原视频，打成一个用帖子标题命名的 zip 下载到本地，不写素材库。
- *
+ * 墨川 — 在已开启悬浮按钮的平台，用户点击才转存单条帖子。
  * 跑在隔离世界，只发消息给后台，不在页面里做任何写操作。DOM 用 Shadow DOM 隔离，
  * 免得平台自己的样式把按钮挤变形。
  */
@@ -31,7 +25,7 @@
     if (host === "x.com" || host.endsWith(".x.com") || host.endsWith("twitter.com")) return "x";
     if (host.endsWith("facebook.com")) return "facebook";
     if (host === "reddit.com" || host.endsWith(".reddit.com")) return "reddit";
-    if (host === "feishu.cn" || host.endsWith(".feishu.cn")) return "feishu";
+    /* @dev-only */ if (host === "feishu.cn" || host.endsWith(".feishu.cn")) return "feishu"; /* @end-dev-only */
     return "";
   }
 
@@ -39,7 +33,7 @@
   if (!PLATFORM) return;
 
   let enabled = false;
-  let started = false;
+  let observer = null;
   let scanTimer = null;
   let sweepTimer = null;
   const tasks = new Map(); // 后台任务 id -> { panel, mode, timer }
@@ -218,6 +212,7 @@
     return "";
   }
 
+  /* @dev-only */
   /** 飞书一页就是一篇文档，按钮指向当前知识库 / 云文档地址（去掉查询串和锚点，避免重复收藏） */
   function feishuDocUrl() {
     try {
@@ -240,6 +235,8 @@
       document.querySelector(".etherpad-container");
     return root ? [root] : [];
   }
+
+  /* @end-dev-only */
 
   function xhsPostUrl(node) {
     const hits = [];
@@ -384,6 +381,7 @@
       containers: () => outermost(document.querySelectorAll("shreddit-post")),
       postUrlOf: redditPostUrl
     },
+    /* @dev-only */
     feishu: {
       top: 76,
       right: 24,
@@ -392,6 +390,7 @@
       containers: feishuContainers,
       postUrlOf: feishuDocUrl
     }
+    /* @end-dev-only */
   }[PLATFORM];
 
   function ensurePositioned(node) {
@@ -410,8 +409,10 @@
 
   const SAVE_ICON =
     '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg>';
+  /* @dev-only */
   const DOWN_ICON =
     '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 20h15"/></svg>';
+  /* @end-dev-only */
   const CHECK_ICON =
     '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 
@@ -421,8 +422,12 @@
     btn.className = "btn";
     btn.dataset.mode = mode;
     btn.dataset.label = label;
+    btn.title = "转存可见文字和来源到本地素材库";
+    btn.setAttribute("aria-label", btn.title);
+    /* @dev-only */
     btn.setAttribute("aria-label", mode === "save" ? "转存到墨川素材库" : "下载到本地");
     btn.title = mode === "save" ? "存入墨川素材库" : "打包成 zip 下载到本地，不占素材库";
+    /* @end-dev-only */
     btn.innerHTML = `${icon}<span>${label}</span>`;
     return btn;
   }
@@ -507,6 +512,7 @@
 
   /** 每个平台可以给一个函数，按帖子当前的布局算按钮位置；没给就用固定的 top / 右边距 10 */
   function placeHost(host, article) {
+    /* @dev-only */
     if (CONFIG.fixed) {
       // 飞书文档页没有多条帖子的列表：直接固定在视口右上角，滚动正文时也看得到
       host.style.setProperty("position", "fixed");
@@ -515,6 +521,7 @@
       host.__inkstreamPlace = () => {};
       return;
     }
+    /* @end-dev-only */
     // Reddit 的 shreddit-post 会在水合后把 position 改回 static：每次定位都确认它是包含块，
     // 否则 absolute 的按钮会以 BODY 为参照，跑到页面右边去。
     ensurePositioned(article);
@@ -608,13 +615,11 @@
   }
 
   function resetButtons(host) {
-    const save = buttonOf(host, "save");
-    const down = buttonOf(host, "download");
-    [save, down].forEach((btn) => {
+    host.shadowRoot.querySelectorAll(".btn").forEach((btn) => {
       if (!btn) return;
       btn.disabled = false;
       delete btn.dataset.state;
-      setLabel(btn, btn.dataset.label || (btn.dataset.mode === "save" ? "转存" : "下载"));
+      setLabel(btn, btn.dataset.label || "转存");
     });
   }
 
@@ -626,9 +631,7 @@
   }
 
   function setBusy(host, mode, text) {
-    const save = buttonOf(host, "save");
-    const down = buttonOf(host, "download");
-    [save, down].forEach((btn) => {
+    host.shadowRoot.querySelectorAll(".btn").forEach((btn) => {
       if (!btn) return;
       btn.disabled = true;
       delete btn.dataset.state;
@@ -640,7 +643,7 @@
   async function onTaskClick(ev, host, mode) {
     ev.preventDefault();
     ev.stopPropagation();
-    if (!enabled || panelBusy(host)) return;
+    if (!ev.isTrusted || !enabled || panelBusy(host)) return;
     if (!alive()) {
       showToast("墨川刚更新过，刷新一下这个页面再试", "error");
       return;
@@ -652,7 +655,9 @@
       return;
     }
 
-    setBusy(host, mode, mode === "save" ? "转存中…" : "下载中…");
+    let busyText = "转存中…";
+    /* @dev-only */ if (mode === "download") busyText = "下载中…"; /* @end-dev-only */
+    setBusy(host, mode, busyText);
     // 从点下这一刻就锁住按钮：即使任务还没登记、鼠标已经移开，也不收起
     host.__inkstreamHold = true;
 
@@ -697,7 +702,7 @@
     tasks.delete(id);
     clearTimeout(row.timer);
     const btn = buttonOf(row.panel, row.mode);
-    // 结果（已转存 / 已下载 / 失败）至少露个脸：通知和按钮一起停 2.6 秒，
+    // 结果提示至少露个脸：通知和按钮一起停 2.6 秒，
     // 之后才交还给悬停逻辑；鼠标还停在帖子上就继续显示。
     setTimeout(() => {
       if (!row.panel || panelBusy(row.panel)) return;
@@ -709,7 +714,9 @@
       if (row.mode === "save") {
         setLabel(btn, "已转存", "done");
         showNotice(row.panel, "已存入素材库");
-      } else {
+      }
+      /* @dev-only */
+      else {
         setLabel(btn, "已下载", "done");
         const name = String(msg.zipName || "").trim() || "帖子.zip";
         const failed = Number(msg.failed) || 0;
@@ -719,6 +726,7 @@
           failed ? "warn" : "success"
         );
       }
+      /* @end-dev-only */
       setTimeout(() => {
         if (!row.panel || panelBusy(row.panel)) return;
         resetButtons(row.panel);
@@ -788,19 +796,27 @@
     }, 220);
   }
 
+  function scanVisible() {
+    if (document.visibilityState === "visible") scan();
+  }
+
   function start() {
-    if (started) return;
-    started = true;
-    const mo = new MutationObserver(scheduleScan);
-    mo.observe(document.documentElement, { childList: true, subtree: true });
-    sweepTimer = setInterval(scan, 4000);
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") scan();
-    });
+    if (observer) return;
+    observer = new MutationObserver(scheduleScan);
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    sweepTimer = setInterval(scanVisible, 4000);
+    document.addEventListener("visibilitychange", scanVisible);
     scan();
   }
 
   function cleanup() {
+    if (!observer) return;
+    observer.disconnect();
+    observer = null;
+    clearInterval(sweepTimer);
+    clearTimeout(scanTimer);
+    scanTimer = null;
+    document.removeEventListener("visibilitychange", scanVisible);
     document.querySelectorAll(`[${HOST_ATTR}]`).forEach(disposeHost);
     tasks.forEach((row) => clearTimeout(row.timer));
     tasks.clear();

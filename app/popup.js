@@ -2,14 +2,14 @@
  * 墨川 — 工具栏弹窗
  *
  * 顶上一行是上一次推送的结局（UI-71），编辑器以外也能看到；下面是长文 / 图文 / 视频的入口。
- * 开发者版还有采集：认当前页面、一键采、粘链接采，采集本体在 background 里跑，弹窗关掉也继续
- * （两条线各管各的反馈，UI-44）。商店版没有采集，那部分代码用开发者版标记圈起来。
+ * 单篇采集：认当前页面、一键采、粘链接采，采集本体在 background 里跑，弹窗关掉也继续
+ * （两条线各管各的反馈，UI-44）。
  */
 
-/* @dev-only：采集 */
+import { mountCollectOption, requestCollect } from "./collect-request.js";
 import { extractUrl } from "../shared/platforms.js";
 import { platformIcon } from "../shared/brand-icons.js";
-import { collectableInfo } from "../shared/collect-core.js";
+import { collectableInfo } from "../shared/collect-entry.js";
 // UI-36：粘贴校验和素材库共用一份（同一句原因、同一套判断）
 import {
   pasteIssue,
@@ -19,13 +19,11 @@ import {
   COLLECTING_LABEL,
   STOPPED_TEXT
 } from "./paste-check.js";
-/* @end-dev-only */
 import { mountUpdateDot } from "../shared/update-check.js";
 import { summarizeJob, isJobFresh } from "../shared/job.js";
 import { titleOr } from "../shared/text.js";
 import { ENTRIES, ENTRY_ICONS } from "./entries.js";
 import { openAppPage } from "./nav.js";
-/* @dev-only：采集 */
 /** 认不出平台时用的普通网页图标 */
 const PAGE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.2 12h17.6"/><path d="M12 3c3.4 4 3.4 14 0 18"/><path d="M12 3c-3.4 4-3.4 14 0 18"/></svg>`;
 
@@ -40,7 +38,6 @@ let urlJob = null;
 let urlView = "idle"; // idle | running | done | error — 粘贴链接这条线
 let urlJobId = "";
 let lastUrlRecordId = "";
-/* @end-dev-only */
 
 const els = {};
 /** 有新版时是 { latest, ... }，设置齿轮据此决定落到设置页哪一面 */
@@ -52,17 +49,16 @@ document.addEventListener("DOMContentLoaded", init);
 
 async function init() {
   [
-    /* @dev-only */
     "cur-icon", "cur-title",
     "btn-collect", "progress", "progress-bar", "progress-fill", "progress-label", "btn-cancel",
     "hint", "url-input", "btn-collect-url", "paste-note",
     "paste-progress", "paste-bar", "paste-fill", "paste-label", "btn-paste-cancel",
-    /* @end-dev-only */
     "btn-settings", "push-line"
   ].forEach((id) => {
     els[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = document.getElementById(id);
   });
 
+  mountCollectOption();
   renderEntries();
   bindBrand();
   // 有新版时给设置齿轮挂个小红点（只读缓存，不在弹窗里发请求）
@@ -77,7 +73,12 @@ async function init() {
     // 齿轮上有红点时直接落到「关于与支持」，那里有下载链接和更新步骤；其余不带 hash，设置页自己决定落在哪一面（C4）
     openAndClose("settings.html", { query: "from=popup", hash: updateInfo ? "about" : "" });
   });
-  /* @dev-only */
+  document.getElementById("collect-media")?.addEventListener("change", () => {
+    if (view === "done") {
+      view = "idle";
+      paintPrimary();
+    }
+  });
   els.btnCollect.addEventListener("click", onPrimary);
   els.btnCancel.addEventListener("click", onCancel);
   els.btnPasteCancel.addEventListener("click", onCancel);
@@ -118,10 +119,8 @@ async function init() {
 
   paint();
   renderPaste();
-  /* @end-dev-only */
   initPushLine();
 
-  /* @dev-only */
   const st = await chrome.runtime.sendMessage({ type: "inkstream:collect-status" }).catch(() => null);
   if (st && st.ok && st.job) {
     job = st.job;
@@ -145,7 +144,6 @@ async function init() {
       paintPrimary();
     }
   }
-  /* @end-dev-only */
 
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg && msg.type === "inkstream:job") {
@@ -154,7 +152,6 @@ async function init() {
       markPushSeen(msg.job || null);
       return;
     }
-    /* @dev-only */
     if (!msg || msg.type !== "inkstream:collect-job" || !msg.job) return;
     job = msg.job;
 
@@ -167,11 +164,9 @@ async function init() {
     else if (job.status === "done") view = "done";
     else if (job.status === "error" || job.status === "stopped") view = "error";
     paintPrimary();
-    /* @end-dev-only */
   });
 }
 
-/* @dev-only：采集 */
 /** 这条任务是从哪个入口起的：当前页面 还是 粘贴的链接 */
 function sourceOf(j) {
   if (j.id && j.id === urlJobId) return "url";
@@ -184,7 +179,8 @@ function sameUrl(a, b) {
     const ua = new URL(a);
     const ub = new URL(b);
     const trim = (p) => p.replace(/\/+$/, "");
-    return ua.hostname === ub.hostname && trim(ua.pathname) === trim(ub.pathname);
+    return ua.origin === ub.origin && trim(ua.pathname) === trim(ub.pathname) &&
+      ["mid", "__biz", "idx", "story_fbid", "fbid", "v", "modal_id"].every((k) => ua.searchParams.get(k) === ub.searchParams.get(k));
   } catch (e) {
     return a === b;
   }
@@ -198,7 +194,6 @@ function cleanTitle(title) {
     .trim();
 }
 
-/* @end-dev-only */
 
 /**
  * UI-26：墨川自己的页面先找已开的同类标签，没有才新开；弹窗马上要关，走 chrome.tabs.create（opener:false），
@@ -228,7 +223,6 @@ function bindBrand() {
   });
 }
 
-/* @dev-only：采集本页和粘贴链接 */
 /* ------------------------------------------------------------------ */
 /* 当前页面                                                            */
 /* ------------------------------------------------------------------ */
@@ -324,11 +318,11 @@ function notCollectableReason(rawUrl, found) {
     tiktok: "作品",
     kuaishou: "作品",
     zhihu: "回答或文章",
-    feishu: "文档",
+    /* @dev-only */ feishu: "文档", /* @end-dev-only */
     bilibili: "视频或动态",
     toutiao: "文章",
     douban: "日记或评论",
-    youtube: "视频",
+    /* @dev-only */ youtube: "视频", /* @end-dev-only */
     pinterest: "Pin",
     weibo: "微博"
   };
@@ -344,9 +338,11 @@ function notCollectableReason(rawUrl, found) {
     case "wechat":
       if (/^\/cgi-bin\//.test(path) || path === "/") return "这是公众号后台，采集要打开一篇已发出的文章。";
       break;
+    /* @dev-only */
     case "feishu":
       if (path === "/" || path === "/drive/home" || /^\/wiki\/?$/.test(path)) return `这是飞书首页，${tail}。`;
       break;
+    /* @end-dev-only */
     case "instagram":
       if (path === "/") return `这是 Instagram 首页，${tail}。`;
       if (/^\/explore/.test(path)) return `这是 Instagram 探索页，${tail}。`;
@@ -419,11 +415,7 @@ async function onPrimary() {
   job = { ratio: 0.02, label: "打开页面…" };
   paintPrimary();
 
-  const res = await chrome.runtime.sendMessage({
-    type: "inkstream:collect-start",
-    url: tab.url,
-    tabId: tab.id
-  }).catch((e) => ({ ok: false, error: String(e) }));
+  const res = await requestCollect(tab.url, tab.id).catch((e) => ({ ok: false, error: String(e) }));
 
   if (!res || !res.ok) {
     view = "error";
@@ -517,7 +509,7 @@ async function onCollectUrl() {
   urlJob = { status: "running", url, ratio: 0.02, label: "打开页面…" };
   applyUrlJob();
 
-  const res = await chrome.runtime.sendMessage({ type: "inkstream:collect-start", url, tabId: tab ? tab.id : null }).catch((e) => ({
+  const res = await requestCollect(url, tab?.id).catch((e) => ({
     ok: false,
     error: String((e && e.message) || e)
   }));
@@ -535,10 +527,9 @@ async function onCollectUrl() {
   applyUrlJob();
 }
 
-/* @end-dev-only */
 
 /**
- * 次级入口（采集库 / 写长文 / 发图文 / 传视频；商店版没有采集库）。图标、名称都来自 entries.js，和首页同一套。
+ * 次级入口（采集库 / 写长文 / 发图文 / 传视频）。图标、名称都来自 entries.js，和首页同一套。
  * UI-35：弹窗里的长文 / 图文是「新开一篇」（?new=1），名字写成动作，和首页「打开上次那篇」的卡片区分开。
  * UI-26：采集库复用已开的标签；新开一篇的一定新开（reuse:false）。
  */
@@ -564,7 +555,6 @@ function renderEntries() {
   });
 }
 
-/* @dev-only：采集 */
 function applyUrlJob() {
   paintPrimary();
   renderPaste();
@@ -592,7 +582,6 @@ function onUrlJob(j) {
   applyUrlJob();
 }
 
-/* @end-dev-only */
 
 /* ------------------------------------------------------------------ */
 /* 上一次推送（UI-71）                                                  */

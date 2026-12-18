@@ -314,7 +314,7 @@ function renderSource() {
     return;
   }
   try {
-    renderSourceBar(els.sourceBar, { platform: src.platform, url: src.url, author: src.author });
+    renderSourceBar(els.sourceBar, src);
   } catch (e) {
     els.sourceBar.hidden = true;
   }

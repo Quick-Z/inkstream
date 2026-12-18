@@ -1,7 +1,7 @@
 /**
  * 墨川 — 首页
  *
- * 只做三件事：分流到长文 / 图文 / 视频（开发者版还有采集库），列出最近的内容，第一次用时给一张四步上手卡（UI-90）。
+ * 分流到素材库 / 长文 / 图文 / 视频，列出最近的内容，第一次用时给一张四步上手卡（UI-90）。
  * 文稿索引仍然由两个编辑器各自维护（article-index / photo-index），采集库的是 collect-index。
  */
 
@@ -103,7 +103,7 @@ async function init() {
 }
 
 /**
- * 入口卡片：图标和名称同行，说明两行（动作 / 平台），三张卡高度和文字位置才对得齐。
+ * 入口卡片：图标和名称同行，说明两行（动作 / 平台），各张卡高度和文字位置才对得齐。
  * 平台那一行只放平台图标，不写名字——名字太多会折行，也读不过来；
  * 读屏器和鼠标悬停靠 aria-label / title 补回来。
  * 首页卡片打开的是上次那篇（不带 ?new=1，UI-35）；新开一篇在工具栏弹窗里。
@@ -158,12 +158,8 @@ async function readIndex(key) {
 // 采集库索引缓存：只有采集库变了才重读（R12）
 let postsCache = null;
 async function readPosts(fresh) {
-  let posts = [];
-  /* @dev-only：商店版没有素材库 */
   if (fresh || !postsCache) postsCache = await readIndex("collect-index");
-  posts = postsCache;
-  /* @end-dev-only */
-  return posts;
+  return postsCache;
 }
 
 /**
@@ -204,7 +200,6 @@ async function collect({ posts: freshPosts = true } = {}) {
       plat: null,
       href: `photo.html?doc=${encodeURIComponent(p.id)}`
     })),
-    /* @dev-only */
     ...posts.map((c) => {
       const kind = kindOf(c);
       const bits = [];
@@ -225,7 +220,6 @@ async function collect({ posts: freshPosts = true } = {}) {
         href: `collect.html?id=${encodeURIComponent(c.id)}`
       };
     })
-    /* @end-dev-only */
   ];
   rows.sort((a, b) => b.updatedAt - a.updatedAt);
   rows.counts = { articles: articles.length, photos: photos.length, posts: posts.length };
@@ -265,9 +259,7 @@ async function renderRecent(opts = {}) {
   if (!rows.length) {
     const li = document.createElement("li");
     li.className = "recent-empty";
-    let empty = "还没有长文或图文。";
-    /* @dev-only */ empty = "还没有长文、图文或素材。"; /* @end-dev-only */
-    li.textContent = empty;
+    li.textContent = "还没有长文、图文或素材。";
     els.recentList.appendChild(li);
     return;
   }
@@ -334,12 +326,10 @@ async function renderRecent(opts = {}) {
     // UI-48：本地文稿叫「本地」（以前写「编辑中」，像是每篇都没写完）；琥珀色照旧，用来和采集库区分
     srcChip.textContent = "本地";
     srcChip.title = "在长文 / 图文编辑器里写的，只存在这台电脑上";
-    /* @dev-only */
     if (row.source === "collect") {
       srcChip.textContent = "素材库";
-      srcChip.title = "素材库里采集来的";
+      srcChip.title = "在素材库查看这条素材";
     }
-    /* @end-dev-only */
     const rest = document.createElement("span");
     rest.className = "recent-meta-text";
     // UI-51：时间统一写法
@@ -448,30 +438,22 @@ async function paintOnboarding(rows) {
     return;
   }
 
-  let pinDesc = "点浏览器右上角的拼图图标，找到「墨川」点图钉。以后点它就能新建长文、图文、视频，也能看到上一次推送的结果。";
+  let pinDesc = "点浏览器右上角的拼图图标，找到「墨川」点图钉。在帖子页打开墨川，就能选择采集这一条。";
   /* @dev-only */ pinDesc = "点浏览器右上角的拼图图标，找到「墨川」点图钉。以后在帖子页点它就能一键采集。"; /* @end-dev-only */
-  let firstStep = {
-    key: "first",
-    title: "写第一篇",
-    desc: "长文用 Markdown 排版，图文是图配文，视频选好文件填上标题就行。",
-    actions: [
-      { label: "写长文", href: "editor.html?new=1" },
-      { label: "发图文", href: "photo.html?new=1" },
-      { label: "发视频", href: "video.html" }
-    ]
-  };
+  let firstDesc = "把帖子链接贴进素材库，默认保存可见正文、作者和来源。可以转成长文或图文，也可以把已保存的视频带入编辑器。";
   /* @dev-only */
-  firstStep = {
+  firstDesc = "长文用 Markdown 排版，图文是图配文；也可以把帖子链接贴进素材库，再转成长文或图文。";
+  /* @end-dev-only */
+  const firstStep = {
     key: "first",
     title: "写第一篇，或者采一条",
-    desc: "长文用 Markdown 排版，图文是图配文；也可以把帖子链接贴进素材库，再转成长文或图文。",
+    desc: firstDesc,
     actions: [
       { label: "写长文", href: "editor.html?new=1" },
       { label: "发图文", href: "photo.html?new=1" },
       { label: "采一条", href: "collect.html" }
     ]
   };
-  /* @end-dev-only */
   const steps = [
     {
       key: "pin",
@@ -490,7 +472,7 @@ async function paintOnboarding(rows) {
     {
       key: "push",
       title: "推到草稿箱",
-      desc: "在编辑器里点「推送到草稿箱」，选平台就行。墨川只填草稿，不会替你点发布。",
+      desc: "在编辑器里确认内容，点「推送」选择平台。默认只存草稿或停在发布前。",
       actions: [
         rows.some((r) => r.source === "local")
           ? { label: "打开最近一篇", href: rows.find((r) => r.source === "local").href }

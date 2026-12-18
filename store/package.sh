@@ -85,7 +85,7 @@ NODE
 fi
 
 # Release notes：截取 CHANGELOG 里当前版本的那一段（到下一个版本标题为止）
-# 读包里那份（已按版本裁剪过），商店版的说明里才不会混进采集这类开发者版功能
+# 读包里那份（已按版本裁剪过），商店版的说明里才不会混进批量采集这类开发者版功能
 node - "$VERSION" "$NOTES" "$STAGE/CHANGELOG.md" <<'NODE'
 const fs = require("fs");
 const [version, out, src] = process.argv.slice(2);

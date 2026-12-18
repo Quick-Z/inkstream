@@ -24,7 +24,7 @@ import { mountBackup, onBackupShown } from "./settings-backup.js";
 import { mountThemeCode, copyThemeCode } from "./settings-theme-code.js";
 import { mountJuejinTheme } from "./settings-juejin-theme.js";
 import { mountAbout } from "./settings-about.js";
-/* @dev-only */ import { mountInlineButtons } from "./settings-inline.js"; /* @end-dev-only */
+import { mountInlineButtons } from "./settings-inline.js";
 import { mountAutoPublish } from "./settings-publish.js";
 import { mountBodyWrap } from "./settings-wrap.js";
 import { revealStoreOnly } from "../shared/edition.js";
@@ -710,7 +710,7 @@ function mountThemeTabs() {
 /* ---------------- 启动 ---------------- */
 
 mountAccounts();
-/* @dev-only */ mountInlineButtons(); /* @end-dev-only */
+mountInlineButtons();
 mountAutoPublish();
 mountBodyWrap();
 revealStoreOnly();

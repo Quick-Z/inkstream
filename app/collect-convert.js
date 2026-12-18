@@ -1,5 +1,5 @@
 /**
- * 墨川 — 把一条素材转成长文 / 图文（开发者版：素材库和批量采集共用）
+ * 墨川 — 把一条素材转成长文 / 图文（从素材库手动转入编辑器）
  *
  * 只负责建文稿、写进索引、记下「这条素材转成过哪篇」，不开标签页、不弹提示；
  * 开页面和提示由调用方决定。
@@ -46,7 +46,7 @@ export function creditLine(record) {
 /**
  * @param {object} record 素材
  * @param {Array} images 素材的图片
- * @param {{credit?: boolean}} [opts] credit：正文末尾带上来源（批量采集推草稿时用）
+ * @param {{credit?: boolean}} [opts] credit：正文末尾带上来源
  * @returns {Promise<string>} 新长文的 id
  */
 export async function createArticleFromRecord(record, images, opts = {}) {

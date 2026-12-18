@@ -3,8 +3,8 @@
  *
  * 两个版本：
  *   dev   开发者版（GitHub Releases / 网盘）：源码原样，功能最全，含 YouTube 视频下载。
- *   store 商店版（Chrome 应用商店）：只有「写 + 推草稿」，去掉商店政策不允许 / 容易被拒的功能（清单见 docs/打包规范.md 第 5 节）：
- *         采集和素材库、Agent 连接、YouTube 视频下载、把别人帖子的原图原视频「下载到本地」、检查更新（商店自己会更新）。
+ *   store 商店版（Chrome 应用商店）：支持单篇采集、素材库、写作和推草稿，去掉商店政策不允许 / 容易被拒的功能（清单见 docs/打包规范.md 第 5 节）：
+ *         批量采集、Agent 连接、YouTube 视频下载、把别人帖子的原图原视频「下载到本地」、检查更新（商店自己会更新）。
  *
  * 源码里用成对的标记圈出「只在开发者版里有」的代码，商店版打包时连同标记一起删掉：
  *   JS / CSS：  /* @dev-only *\/ … /* @end-dev-only *\/      （开始标记里可以带说明文字）
@@ -24,8 +24,8 @@ const HTML_BLOCK = /<!--\s*@dev-only\b[\s\S]*?-->[\s\S]*?<!--\s*@end-dev-only\s*
 const ANY_MARK = /@(?:end-)?dev-only\b/;
 
 /**
- * 商店版只保留「写 + 推草稿」：manifest 的网站权限只留发布要用的平台（白名单），
- * 采集用的平台、图片视频 CDN、YouTube 下载用的地址一律不要。
+ * 商店版必需的网站权限只留发布要用的平台（白名单），
+ * 其他站点和媒体在用户选择采集时按需授权。
  * 新增发布平台时把它加进来；test/edition.test.js 会核对 content/adapter.js 注入的网站都在这里。
  */
 export const STORE_KEEP_HOSTS = [
@@ -55,15 +55,16 @@ export const STORE_KEEP_HOSTS = [
   "https://*.tiktok.com/*",
   "https://*.youtube.com/*"
 ];
-/** 采集用的内容脚本：商店版整段不注入 */
-export const STORE_DROP_SCRIPTS = ["content/collector.js", "content/collect-bridge.js", "content/inline-buttons.js"];
+/** 开发者版采集脚本不进商店版。单篇可见内容只在用户主动操作时注入读取。 */
+export const STORE_DROP_SCRIPTS = ["content/collector.js", "content/collect-bridge.js"];
+const INLINE_HOSTS = new Set(["instagram.com", "xiaohongshu.com", "x.com", "twitter.com", "facebook.com", "reddit.com"].map((h) => `https://*.${h}/*`));
 /**
  * 商店版不要的权限：
  *   downloads / offscreen —— 下载到本地；
  *   declarativeNetRequestWithHostAccess —— 采集时临时给图片 CDN 补 Referer（rules/media-referer.json）。
  */
 const STORE_DROP_PERMISSIONS = ["downloads", "offscreen", "declarativeNetRequestWithHostAccess"];
-/** 商店版整个删掉的文件：采集、素材库、页面按钮、Agent 连接（只用来让 Agent 控制采集）、下载到本地 */
+/** 商店版整个删掉的文件：开发者版采集器、Agent 连接和整帖下载 */
 export const STORE_DROP_FILES = [
   // 下载到本地
   "app/offscreen.html",
@@ -71,19 +72,10 @@ export const STORE_DROP_FILES = [
   // 采集引擎和网页里的采集脚本
   "content/collector.js",
   "content/collect-bridge.js",
-  "content/inline-buttons.js",
   "shared/collect-core.js",
   "shared/mp4-mux.js",
   "shared/media-referer.js",
   "rules/media-referer.json",
-  // 素材库、粘贴链接采集、页面按钮设置
-  "app/collect.html",
-  "app/collect.js",
-  "app/collect.css",
-  "app/collect-plus.js",
-  "app/collect-plus.css",
-  "app/paste-check.js",
-  "app/settings-inline.js",
   // Agent 连接
   "shared/agent-link.js",
   "shared/agent-tasks.js",
@@ -97,8 +89,7 @@ export const STORE_DROP_FILES = [
   "app/batch.js",
   "app/batch.css",
   "app/batch-run.js",
-  "app/batch-autopush.js",
-  "app/collect-convert.js"
+  "app/batch-autopush.js"
 ];
 
 /** 商店版包里不能出现的东西：出现就说明没删干净，打包失败 */
@@ -116,22 +107,17 @@ export const STORE_FORBIDDEN = [
   "async function downloadZip",
   "data-vdown",
   "素材库里单独下载",
-  // 采集、素材库、Agent 连接
-  "collectUrl",
-  "collectableInfo",
-  "collect.html",
-  "inkstream:collect-start",
-  "inkstream:collect-status",
-  "inkstream:collect-cancel",
-  "inkstream:inline-task",
-  "inkstream:inline-refresh",
+  "acquireMediaReferer",
+  "downloadMuxed",
+  "fetchLatestFromRaw",
+  "inkstream-update-check",
+  "inkstream-offscreen-download",
+  "feishuDocUrl",
+  "collect-core.js",
+  // Agent 连接
   "inkstream:agent-stop",
   "agent-link",
   "agent-tasks",
-  "采集本页",
-  "贴链接采集",
-  "页面采集按钮",
-  "素材库",
   "Agent 连接",
   "墨川连接器",
   // 批量采集
@@ -163,7 +149,7 @@ export function stripDevOnly(text, file = "") {
   return out.replace(/\n[ \t]+(?=\n)/g, "\n");
 }
 
-/** 商店版 manifest：只留发布要用的网站和权限，不注入采集脚本，不带固定 ID 的 key（商店首次上传不收这个字段） */
+/** 商店版 manifest：只保留发布所需的必需权限和五个平台的受控转存按钮，不带固定 ID 的 key（商店首次上传不收这个字段） */
 export function storeManifest(manifest) {
   const m = JSON.parse(JSON.stringify(manifest));
   delete m.key;
@@ -171,11 +157,14 @@ export function storeManifest(manifest) {
   m.permissions = (m.permissions || []).filter((p) => !STORE_DROP_PERMISSIONS.includes(p));
   m.host_permissions = (m.host_permissions || []).filter((h) => STORE_KEEP_HOSTS.includes(h));
   m.content_scripts = (m.content_scripts || []).filter((cs) => !(cs.js || []).some((f) => STORE_DROP_SCRIPTS.includes(f)));
+  for (const script of m.content_scripts) {
+    if (script.js?.includes("content/inline-buttons.js")) script.matches = script.matches.filter((host) => INLINE_HOSTS.has(host));
+  }
   return m;
 }
 
 /** 商店版 CHANGELOG 里要整行去掉的字眼：商店版没有的功能 */
-const STORE_CHANGELOG_DROP = /开发者版|采集|素材库|转存|页面按钮|Agent|连接器|下载到本地|检查更新|网盘/;
+const STORE_CHANGELOG_DROP = /开发者版|批量采集|Agent|连接器|下载到本地|检查更新|网盘/;
 
 /**
  * 商店版 CHANGELOG：只留开头说明和当前版本这一段。
@@ -301,6 +290,10 @@ export function applyEdition(edition, stageDir) {
     fs.writeFileSync(mf, JSON.stringify(manifest, null, 2) + "\n");
     const cl = path.join(stageDir, "CHANGELOG.md");
     if (fs.existsSync(cl)) fs.writeFileSync(cl, storeChangelog(fs.readFileSync(cl, "utf8"), manifest.version));
+    // 入口和实现必须同时存在，防止以后裁剪时回退成只有界面的空壳。
+    for (const rel of ["app/collect.html", "app/collect.js", "app/collect-convert.js", "shared/single-collect.js", "shared/visible-post.js", "content/inline-buttons.js"]) {
+      if (!fs.existsSync(path.join(stageDir, rel))) throw new Error(`商店版缺少单篇采集文件：${rel}`);
+    }
     // 最后整包再扫一遍
     for (const file of walk(stageDir).filter((f) => TEXT_EXT.has(path.extname(f)))) {
       const text = fs.readFileSync(file, "utf8");
@@ -319,7 +312,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
   const [edition, stageDir] = process.argv.slice(2);
   try {
     const r = applyEdition(edition, stageDir);
-    if (edition === "store") console.log(`商店版：删掉 ${r.files} 个文件里的 ${r.blocks} 段开发者版代码，已去掉采集和素材库、Agent 连接、YouTube 视频下载、下载到本地、检查更新`);
+    if (edition === "store") console.log(`商店版：删掉 ${r.files} 个文件里的 ${r.blocks} 段开发者版代码，保留单篇采集和素材库，已去掉批量采集、Agent 连接、YouTube 视频下载、整帖下载、检查更新`);
     else console.log("开发者版：功能完整，含采集和素材库、Agent 连接、YouTube 视频下载、下载到本地、检查更新");
   } catch (e) {
     console.error(String(e.message || e));

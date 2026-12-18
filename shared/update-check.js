@@ -20,9 +20,11 @@ import { formatWhen } from "./text.js";
 
 export const REPO = "Quick-Z/inkstream";
 export const RELEASES_URL = `https://github.com/${REPO}/releases`;
+/* @dev-only */
 const API_URL = `https://api.github.com/repos/${REPO}/releases?per_page=20`;
 /** 备用来源：仓库 main 分支里的 manifest.json 版本号（raw 是 CDN，没有 API 那套匿名额度） */
 const RAW_MANIFEST_URL = `https://raw.githubusercontent.com/${REPO}/main/manifest.json`;
+/* @end-dev-only */
 const CACHE_KEY = "inkstream:update-check:v1";
 const JOB_KEY = "inkstream:job";
 
@@ -110,6 +112,7 @@ function storeResult() {
 /* 请求                                                                */
 /* ------------------------------------------------------------------ */
 
+/* @dev-only */
 function normalizeRelease(rel) {
   const tag = String(rel.tag_name || "").trim();
   const assets = Array.isArray(rel.assets) ? rel.assets : [];
@@ -214,6 +217,8 @@ function errorText(e) {
   return String(e.message || e);
 }
 
+/* @end-dev-only */
+
 /** 这次失败是不是「GitHub 匿名额度用完了」（同一个出口 IP 每小时 60 次，共享网络常见） */
 export function isRateLimited(result) {
   return !!(result && !result.ok && /限流/.test(String(result.error || "")));
@@ -250,6 +255,7 @@ function shape(payload) {
  */
 export async function checkForUpdate(opts = {}) {
   if (IS_STORE) return storeResult();
+  /* @dev-only */
   const force = !!opts.force;
   const cached = await readCache();
   const local = localVersion();
@@ -294,6 +300,7 @@ export async function checkForUpdate(opts = {}) {
   const result = shape(payload);
   paintBadge(result);
   return result;
+  /* @end-dev-only */
 }
 
 /**

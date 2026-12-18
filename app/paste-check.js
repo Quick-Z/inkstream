@@ -11,16 +11,18 @@
  */
 
 import { extractUrl } from "../shared/platforms.js";
-import { collectableInfo } from "../shared/collect-core.js";
+import { collectableInfo } from "../shared/collect-entry.js";
 
 /** 墨川能采哪些（UI-91：弹窗在不支持的网站上也用这一句说明原因） */
 export const SUPPORTED_SITES_TEXT =
-  "墨川能采公众号、小红书、抖音、快手、微博、知乎、飞书、B 站、今日头条、豆瓣，以及 Instagram / X / Facebook / Reddit / TikTok / Threads / Pinterest / " +
+  "墨川能采公众号、小红书、抖音、快手、微博、知乎、" +
+  /* @dev-only */ "飞书、" + /* @end-dev-only */
+  "B 站、今日头条、豆瓣，以及 Instagram / X / Facebook / Reddit / TikTok / Threads / Pinterest / " +
   /* @dev-only */ "YouTube / " + /* @end-dev-only */
   "Bluesky 的单条内容";
 
 /** 工具栏弹窗：当前网站不支持时，「采集本页」下面的那一句 */
-export const UNSUPPORTED_SITE_HINT = `${SUPPORTED_SITES_TEXT}；别的网站可以把链接粘到下面试试。`;
+export const UNSUPPORTED_SITE_HINT = `${SUPPORTED_SITES_TEXT}。也可以在下方粘贴帖子链接。`;
 
 /** 进行中的统一文案（弹窗、素材库同一个字） */
 export const COLLECTING_LABEL = "采集中…";

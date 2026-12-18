@@ -17,8 +17,8 @@ const CHECK_ICON =
 
 const PAGES = [
   { key: "home", label: "首页", file: "index.html", icon: HOME_ICON },
-  /* @dev-only */
   { key: "collect", label: "素材库", file: "collect.html", icon: ENTRY_ICONS.collect },
+  /* @dev-only */
   {
     key: "batch",
     label: "批量采集",

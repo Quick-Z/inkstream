@@ -6,7 +6,7 @@
  *      key 按前缀分族：
  *        文章  article-index / article:<id> / article-images:<id>（以及旧版 current / current-images）
  *        图文  photo-index / photo:<id> / photo-images:<id> / photo-trash
- *        采集  collect-index / collect:<id> / collect-images:<id> / collect-videos:<id>
+ *        采集  collect-index / collect:<id> / collect-images:<id> / collect-videos:<id> / collect-trash
  *      值里可能夹着 Blob（采集的原图、原视频），其余是普通 JSON。
  *   2. localStorage 里白名单内的设置键（主题、默认主题、偏好、各平台短标题……，见 backup-schema.js）。
  *      账号昵称、上次打开哪篇、平台勾选这类本机状态不导出（S7）。
@@ -30,6 +30,7 @@
  */
 
 import { forEachDoc, forEachDocBatched, loadDoc, saveDoc, deleteDoc, isQuotaError } from "./store.js";
+import { INDEX_KEY as COLLECT_INDEX_KEY, COLLECT_TRASH_KEY } from "../shared/collect-db.js";
 import { makeZip } from "../shared/zip.js";
 import { openZip } from "../shared/unzip.js";
 import { appVersion } from "./version.js";
@@ -95,17 +96,18 @@ const MAX_DOC_FILES = 300000;
 const INDEX_KEYS = {
   articles: "article-index",
   photos: "photo-index",
-  collect: "collect-index"
+  collect: COLLECT_INDEX_KEY
 };
+const TRASH_KEYS = { articles: ARTICLE_TRASH_KEY, photos: PHOTO_TRASH_KEY, collect: COLLECT_TRASH_KEY };
+const FAMILIES = Object.keys(INDEX_KEYS);
 
 /** 一个 key 属于哪一篇：{ fam, id, part } / { index: fam } / { trash: fam } / null（其他键） */
 function unitOf(key) {
   const k = String(key);
-  for (const [fam, indexKey] of Object.entries(INDEX_KEYS)) {
-    if (k === indexKey) return { index: fam };
+  for (const fam of FAMILIES) {
+    if (k === INDEX_KEYS[fam]) return { index: fam };
+    if (k === TRASH_KEYS[fam]) return { trash: fam };
   }
-  if (k === ARTICLE_TRASH_KEY) return { trash: "articles" };
-  if (k === PHOTO_TRASH_KEY) return { trash: "photos" };
   const rules = [
     ["article-images:", "articles", "images"],
     [ARTICLE_VERSIONS_PREFIX, "articles", "versions"],
@@ -158,7 +160,7 @@ function roughSize(value, depth = 0) {
 
 /** 在「最近删除」里的 id（已经回到索引的不算） */
 async function trashedIdsFor(fam) {
-  const trashKey = fam === "photos" ? PHOTO_TRASH_KEY : ARTICLE_TRASH_KEY;
+  const trashKey = TRASH_KEYS[fam];
   const [trash, index] = await Promise.all([
     loadDoc(trashKey).catch(() => null),
     loadDoc(INDEX_KEYS[fam]).catch(() => null)
@@ -169,10 +171,9 @@ async function trashedIdsFor(fam) {
   );
 }
 
-/** 长文和图文各自的最近删除 id（采集没有回收站） */
+/** 长文、图文和素材各有自己的「最近删除」。 */
 async function trashedIdSets() {
-  const [articles, photos] = await Promise.all([trashedIdsFor("articles"), trashedIdsFor("photos")]);
-  return { articles, photos };
+  return Object.fromEntries(await Promise.all(FAMILIES.map(async (fam) => [fam, await trashedIdsFor(fam)])));
 }
 
 /**
@@ -188,9 +189,10 @@ export async function backupEstimate() {
     videoBytes: 0,
     largestVideo: 0,
     bytes: 0,
-    // 默认不导出的两类（勾选才带）：最近删除的文稿、历史版本
+    // 默认不导出最近删除的文稿和素材、历史版本。已删除的视频单独统计，两个开关都选中才带。
     trashed: 0,
     trashBytes: 0,
+    trashVideos: { videos: 0, videoBytes: 0, largestVideo: 0 },
     versionDocs: 0,
     versionBytes: 0,
     limit: ZIP_LIMIT,
@@ -199,28 +201,31 @@ export async function backupEstimate() {
   const trashed = await trashedIdSets();
   await forEachDoc((key, value) => {
     const u = unitOf(key);
-    if (u && u.trash) return;
-    if (u && u.fam && u.fam !== "collect" && trashed[u.fam].has(u.id)) {
-      if (u.part === "doc") out.trashed += 1;
-      out.trashBytes += roughSize(value);
-      return;
-    }
-    if (u && u.part === "versions") {
-      out.versionDocs += 1;
-      out.versionBytes += roughSize(value);
-      return;
-    }
-    if (u && u.part === "doc") out[u.fam] += 1;
-    if (u && u.part === "videos" && Array.isArray(value)) {
+    if (!u && !LEGACY_IDB_KEYS.has(key)) return;
+    if (u?.trash) return;
+    const deleted = u?.fam && trashed[u.fam].has(u.id);
+    if (u?.part === "videos" && Array.isArray(value)) {
+      const target = deleted ? out.trashVideos : out;
       value.forEach((v) => {
         if (v && isBlob(v.blob)) {
-          out.videos += 1;
-          out.videoBytes += v.blob.size || 0;
-          out.largestVideo = Math.max(out.largestVideo, v.blob.size || 0);
+          target.videos += 1;
+          target.videoBytes += v.blob.size;
+          target.largestVideo = Math.max(target.largestVideo, v.blob.size);
         }
       });
       return;
     }
+    if (deleted) {
+      if (u.part === "doc") out.trashed += 1;
+      out.trashBytes += roughSize(value);
+      return;
+    }
+    if (u?.part === "versions") {
+      out.versionDocs += 1;
+      out.versionBytes += roughSize(value);
+      return;
+    }
+    if (u?.part === "doc") out[u.fam] += 1;
     out.bytes += roughSize(value);
   });
   return out;
@@ -363,7 +368,7 @@ async function readChromeStorage() {
     const out = {};
     Object.keys(all || {}).forEach((key) => {
       const value = cleanCsValue(key, all[key]);
-      if (value !== undefined) out[key] = value;
+      if (value != null) out[key] = value;
     });
     return out;
   } catch (e) {
@@ -464,7 +469,7 @@ export async function createBackup(opts = {}) {
     if (u && u.trash) {
       if (!includeTrash) return;
       value = cleanTrashList(raw).filter((e) => trashed[u.trash].has(e.id));
-    } else if (u && u.fam && u.fam !== "collect" && trashed[u.fam].has(u.id)) {
+    } else if (u && u.fam && trashed[u.fam].has(u.id)) {
       if (!includeTrash) {
         if (u.part === "doc") counts.trashSkipped += 1;
         return;
@@ -541,8 +546,9 @@ export async function createBackup(opts = {}) {
     "同一篇文稿两边都有时，保留修改时间较新的那份；本机已有的设置不会被覆盖。",
     "",
     `包含的设置：${settingNames.join("、") || "无"}。`,
-    "不包含：各平台的账号昵称和登录状态、进行中的推送任务、上次打开哪篇、平台勾选等本机状态。",
-    `长文的历史版本：${includeVersions ? "包含" : "不包含"}；最近删除的文稿（长文 / 图文）：${includeTrash ? "包含" : "不包含"}。`,
+    "不包含视频编辑器的草稿、账号昵称、登录状态、进行中的推送或采集任务、上次打开哪篇、平台勾选等本机状态。",
+    `素材库的视频文件${includeVideos ? "已勾选" : "未勾选"}，备份包含 ${counts.videos} 个视频。`,
+    `长文的历史版本${includeVersions ? "已勾选" : "未勾选"}，最近删除的文稿和素材${includeTrash ? "已勾选" : "未勾选"}。`,
     "",
     "请不要解压后改动里面的文件，改过的备份可能导不回去。",
     // UI-51：日期统一写法；README 是留着以后看的文件，不能写「今天」，一律写全年月日
@@ -725,7 +731,7 @@ export async function planRestore(backup) {
   const others = [];
   let skipped = 0;
   // P2-5：备份里带了「最近删除」时，那几篇恢复后仍然放回回收站，不进文稿列表
-  const backupTrash = { articles: null, photos: null };
+  const backupTrash = { articles: null, photos: null, collect: null };
 
   for (const name of docFiles) {
     const row = await readJson(zip, name, null);
@@ -798,18 +804,15 @@ export async function planRestore(backup) {
   };
   const list = [];
   const docIds = new Set();
-  const backupLive = {
-    articles: new Set((indexes.articles || []).map((e) => e.id)),
-    photos: new Set((indexes.photos || []).map((e) => e.id))
-  };
-  const backupTrashed = {
-    articles: new Set((backupTrash.articles || []).map((e) => e.id).filter((id) => !backupLive.articles.has(id))),
-    photos: new Set((backupTrash.photos || []).map((e) => e.id).filter((id) => !backupLive.photos.has(id)))
-  };
+  const backupTrashed = {};
+  for (const fam of FAMILIES) {
+    const live = new Set((indexes[fam] || []).map((e) => e.id));
+    backupTrashed[fam] = new Set((backupTrash[fam] || []).map((e) => e.id).filter((id) => !live.has(id)));
+  }
 
   for (const unit of units.values()) {
     if (!unit.parts.doc) continue; // 只有图片没有正文的残片，不导
-    if (unit.fam !== "collect" && backupTrashed[unit.fam].has(unit.id)) unit.trashed = true;
+    if (backupTrashed[unit.fam].has(unit.id)) unit.trashed = true;
     const s = summary[unit.fam];
     s.total += 1;
     if (unit.fam !== "collect") docIds.add(unit.id);
@@ -823,7 +826,8 @@ export async function planRestore(backup) {
     } else {
       unit.action = "add";
       const url = typeof unit.parts.doc.url === "string" && /^https?:\/\//i.test(unit.parts.doc.url) ? unit.parts.doc.url : "";
-      if (unit.fam === "collect" && url) {
+      // 最近删除里的旧素材不应替换同链接的在用素材。
+      if (unit.fam === "collect" && !unit.trashed && url) {
         const dup = localByUrl.get(url);
         if (dup && dup.id !== unit.id) {
           const dupStamp = Number(dup.collectedAt) || 0;
@@ -898,7 +902,7 @@ export async function planRestore(backup) {
   const csKeys = isPlainObject(csRaw) ? Object.keys(csRaw).slice(0, 500) : [];
   for (const key of csKeys) {
     const value = cleanCsValue(key, csRaw[key]);
-    if (value === undefined) {
+    if (value == null) {
       settingsSkipped += 1;
       continue;
     }
@@ -920,7 +924,6 @@ export async function planRestore(backup) {
     others,
     ls,
     cs,
-    localCs,
     skipped,
     summary: {
       ...summary,
@@ -938,7 +941,7 @@ export async function planRestore(backup) {
 /** 一句话描述计划（确认弹窗里用） */
 export function describePlan(plan) {
   const s = plan.summary;
-  const bits = ["articles", "photos", "collect"].map((fam) => {
+  const bits = FAMILIES.map((fam) => {
     const item = s[fam];
     const unit = fam === "collect" ? "条" : "篇";
     return `${FAM_LABEL[fam]} ${item.total} ${unit}`;
@@ -1121,9 +1124,9 @@ export async function applyRestore(plan, opts = {}) {
 
   progress("合并列表…");
   // P2-5：备份里在「最近删除」的稿子，本机列表里又没有的，恢复后放回回收站而不是文稿列表
-  const toTrash = { articles: [], photos: [] };
+  const toTrash = { articles: [], photos: [], collect: [] };
   // 索引：写完文稿后再读一次本机最新的索引，合并后写回（read-merge-write）
-  for (const fam of ["articles", "photos", "collect"]) {
+  for (const fam of FAMILIES) {
     if (!written[fam].length && !(fam === "collect" && removedCollect.size)) continue;
     const indexKey = INDEX_KEYS[fam];
     const backupIndex = Array.isArray(plan.indexes[fam]) ? plan.indexes[fam] : [];
@@ -1135,7 +1138,7 @@ export async function applyRestore(plan, opts = {}) {
     // 恢复期间别的图文页 / 后台采集刚写进索引的条目不会被这里读到的旧列表整份覆盖（R2）
     const patches = [];
     for (const unit of written[fam]) {
-      if (fam !== "collect" && unit.trashed && !localIds.has(unit.id)) {
+      if (unit.trashed && !localIds.has(unit.id)) {
         toTrash[fam].push(unit);
         continue;
       }
@@ -1174,11 +1177,11 @@ export async function applyRestore(plan, opts = {}) {
   }
 
   // 最近删除（P2-5）：备份里在回收站的放回本机回收站；这次作为正常文稿导回来的，从本机回收站拿掉
-  for (const fam of ["articles", "photos"]) {
+  for (const fam of FAMILIES) {
     const trashedUnits = toTrash[fam];
     const liveRestored = new Set(written[fam].filter((u) => !trashedUnits.includes(u)).map((u) => u.id));
     if (result.quota || (!trashedUnits.length && !liveRestored.size)) continue;
-    const trashKey = fam === "photos" ? PHOTO_TRASH_KEY : ARTICLE_TRASH_KEY;
+    const trashKey = TRASH_KEYS[fam];
     const backupTrashById = new Map(((plan.trash && plan.trash[fam]) || []).map((e) => [e.id, e]));
     try {
       await updateDocs([INDEX_KEYS[fam], trashKey], ([idx, tr]) => {
@@ -1190,8 +1193,11 @@ export async function applyRestore(plan, opts = {}) {
         trashedUnits.forEach((unit) => {
           if (live.has(unit.id) || have.has(unit.id)) return;
           const fromBackup = backupTrashById.get(unit.id) || {};
+          const entry = unit.indexEntry || indexEntryFor(unit, {});
           list.push({
-            ...(unit.indexEntry || indexEntryFor(unit, {})),
+            ...entry,
+            // shared/collect-db.js 按 entry 和 pos 恢复素材，索引内容以清洗过的正文为准。
+            ...(fam === "collect" ? { entry, pos: fromBackup.pos || 0 } : {}),
             id: unit.id,
             deletedAt: clampStamp(fromBackup.deletedAt, now) || now
           });
@@ -1237,20 +1243,23 @@ export async function applyRestore(plan, opts = {}) {
     }
   });
 
-  // chrome.storage.local：只补白名单里、本机没有的
-  const csAdd = {};
-  Object.keys(plan.cs).forEach((key) => {
-    const value = cleanCsValue(key, plan.cs[key]);
-    if (value === undefined) return;
-    if (key in plan.localCs) result.settings.keep += 1;
-    else {
-      csAdd[key] = value;
-      result.settings.add += 1;
-    }
-  });
-  if (Object.keys(csAdd).length) {
+  // 确认时再查一次，避免用备份覆盖预览后在其他标签页改过的开关。
+  const csKeys = Object.keys(plan.cs);
+  if (csKeys.length) {
     try {
-      await chrome.storage.local.set(csAdd);
+      const current = await chrome.storage.local.get(csKeys);
+      const csAdd = {};
+      for (const key of csKeys) {
+        const value = cleanCsValue(key, plan.cs[key]);
+        if (value == null) continue;
+        if (key in current) result.settings.keep += 1;
+        else csAdd[key] = value;
+      }
+      const count = Object.keys(csAdd).length;
+      if (count) {
+        await chrome.storage.local.set(csAdd);
+        result.settings.add += count;
+      }
     } catch (e) {
       result.errors += 1;
     }
@@ -1305,7 +1314,7 @@ function notifyOtherPages(result) {
 /** 恢复结果的一句话（toast 用） */
 export function describeResult(r) {
   const parts = [];
-  ["articles", "photos", "collect"].forEach((fam) => {
+  FAMILIES.forEach((fam) => {
     const item = r[fam];
     const bits = [];
     if (item.add) bits.push(`新增 ${item.add}`);
@@ -1314,6 +1323,8 @@ export function describeResult(r) {
     if (bits.length) parts.push(`${FAM_LABEL[fam]} ${bits.join("、")}`);
   });
   if (r.themes) parts.push(`主题 新增 ${r.themes}`);
+  const addedSettings = (r.settings?.add || 0) - (r.themes ? 1 : 0);
+  if (addedSettings > 0) parts.push(`设置 新增 ${addedSettings} 项`);
   const kept = r.articles.keep + r.photos.keep + r.collect.keep;
   let text = parts.length ? `已导入：${parts.join("；")}` : r.quota || r.tooLarge ? "没能导入" : "没有需要导入的新内容";
   if (kept) text += `。本机较新的 ${kept} 份已保留`;

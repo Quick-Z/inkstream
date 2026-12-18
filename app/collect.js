@@ -1,12 +1,13 @@
 /**
  * 墨川 — 素材库
  *
- * 采集本体在 background（shared/collect-core.js）里跑，这个页面只负责：
+ * 采集本体在 background（shared/collect-entry.js）里跑，这个页面只负责：
  * 贴链接、看进度、翻素材、转成长文/图文、把图片和视频下载下来。
  * 弹窗里点「采集本页」和这里点「采集」走的是同一条链路（同一个后台任务，两边都能取消）。
  * 叫法（UI-47）：库叫「素材库」，单条叫「素材」（量词「条」），动作叫「采集」。
  */
 
+import { mountCollectOption, requestCollect } from "./collect-request.js";
 import { PLATFORM_LIST, PLATFORMS, extractUrl } from "../shared/platforms.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import {
@@ -24,7 +25,7 @@ import {
 } from "../shared/collect-db.js";
 import { useInkstreamSyntax } from "../shared/md-syntax.js";
 import { normalizeXhsTags, formatWhen, untitledLabel, titleOr, escapeHtml, escapeAttr } from "../shared/text.js";
-import { makeZip } from "../shared/zip.js";
+/* @dev-only */ import { makeZip } from "../shared/zip.js"; /* @end-dev-only */
 // 形态口径和首页「最近」共用一份，别在这里另写一套
 import { kindOf } from "../shared/kinds.js";
 import { TRASH_ICON, ENTRY_ICONS } from "./entries.js";
@@ -71,14 +72,14 @@ const LOGIN_URL = {
   tiktok: "https://www.tiktok.com/login",
   weibo: "https://weibo.com/",
   zhihu: "https://www.zhihu.com/signin",
-  feishu: "https://accounts.feishu.cn/accounts/page/login",
+  /* @dev-only */ feishu: "https://accounts.feishu.cn/accounts/page/login", /* @end-dev-only */
   kuaishou: "https://www.kuaishou.com/",
   bilibili: "https://passport.bilibili.com/login",
   toutiao: "https://www.toutiao.com/",
   douban: "https://accounts.douban.com/passport/login",
   threads: "https://www.threads.com/login",
   pinterest: "https://www.pinterest.com/login/",
-  youtube: "https://accounts.google.com/ServiceLogin?service=youtube",
+  /* @dev-only */ youtube: "https://accounts.google.com/ServiceLogin?service=youtube", /* @end-dev-only */
   bluesky: "https://bsky.app/"
 };
 
@@ -132,6 +133,7 @@ async function init() {
     els[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = document.getElementById(id);
   });
 
+  mountCollectOption();
   bindLightbox();
   bindFilterMenu();
   bindListToggle();
@@ -155,7 +157,8 @@ async function init() {
   if (els.grabCancel) els.grabCancel.addEventListener("click", cancelCollect);
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg && msg.type === "inkstream:collect-job" && msg.job) onJob(msg.job);
+    if (msg?.type === "inkstream:inline-saved") refresh(state.currentId);
+    if (msg?.type === "inkstream:collect-job" && msg.job) onJob(msg.job);
   });
 
   renderFilters();
@@ -256,7 +259,7 @@ async function start(urlOverride) {
   paintBusy(true);
   setStatus("打开页面…", 0.03);
 
-  const res = await chrome.runtime.sendMessage({ type: "inkstream:collect-start", url }).catch((e) => ({
+  const res = await requestCollect(url).catch((e) => ({
     ok: false,
     error: String(e)
   }));
@@ -394,13 +397,12 @@ async function openDetail(id, { scroll = true } = {}) {
   if (record.imageCount) metaBits.push(isVideoPost && record.imageCount === 1 ? "封面" : `${record.imageCount} 张图`);
   if (record.videoCount) metaBits.push(`${record.videoCount} 个视频`);
 
-  // UI-47：下载的其实是图片和视频，按这条有什么来写
-  const hasImages = images.length > 0;
   const hasVideos = videos.some((v) => v.blob);
-  const hasMedia = hasImages || hasVideos;
   // 「下载图片和视频」只在开发者版里有，商店版打包时整段删掉（docs/打包规范.md）
   let downloadBtn = "";
   /* @dev-only */
+  const hasImages = images.length > 0;
+  const hasMedia = hasImages || hasVideos;
   const downloadLabel = hasImages && hasVideos ? "下载图片和视频" : hasVideos ? "下载视频" : "下载图片";
   if (hasMedia) downloadBtn = `<button class="btn" data-act="download" title="原图、原视频和正文打包成一个 zip">${ICON.download}${downloadLabel}</button>`;
   /* @end-dev-only */
@@ -444,7 +446,7 @@ async function openDetail(id, { scroll = true } = {}) {
     <div class="detail-scroll">
       <p class="detail-converted" hidden></p>
       ${notesHtml(record, srcUrl)}
-      <div class="detail-body${imageFirst ? " is-gallery" : ""}">${body || `<p class="detail-body-empty">这条素材只有图片或视频，没有正文。</p>`}</div>
+      <div class="detail-body${imageFirst ? " is-gallery" : ""}">${body || `<p class="detail-body-empty">这条素材没有可见正文，可打开原帖查看。</p>`}</div>
       ${sideVideos.length ? `<div class="detail-videos"><p class="detail-section-title">视频</p>${sideVideos.map((v, i) => videoBlock(v, `视频 ${i + 1}`)).join("")}</div>` : ""}
     </div>
   `;
@@ -647,7 +649,7 @@ function videoStage(video, coverUrl) {
 function videoBar(video, label) {
   const bits = [];
   if (video.size) bits.push(`${(video.size / 1048576).toFixed(1)} MB`);
-  if (!video.blob) bits.push("只存了地址");
+  if (!video.blob) bits.push(video.url ? "只存了地址" : "未备份视频文件，请打开原帖查看");
   // 单个视频的「下载」只在开发者版里有
   let vdown = "";
   /* @dev-only */
@@ -1041,7 +1043,6 @@ async function downloadZip(record, images, videos) {
   downloadBlob(zip, `${safeFileName(record.title)}.zip`);
   toast(`已导出 ${entries.length} 个文件`, { tone: "success" });
 }
-/* @end-dev-only */
 
 function buildArchiveMarkdown(record, images) {
   const byId = new Map(images.map((img, idx) => [img.id, `images/${String(idx + 1).padStart(2, "0")}_${img.filename || "image.jpg"}`]));
@@ -1061,6 +1062,8 @@ function buildArchiveMarkdown(record, images) {
     .join("\n");
   return `${head}\n\n${body}\n`;
 }
+
+/* @end-dev-only */
 
 /* ------------------------------------------------------------------ */
 /* 同步                                                                */

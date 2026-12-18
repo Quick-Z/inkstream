@@ -1,7 +1,7 @@
 /**
  * 墨川 — 消息鉴权（S1 / S3 / S5）
  *
- * 只在 service worker 里用（background.js、shared/collect-core.js）。三件事：
+ * 只在 service worker 里用（后台和页面消息）。三件事：
  *
  * 1. 认来源（S3）：特权指令只收扩展自己页面发来的；hello / progress 只收内容脚本（顶层框架、网页地址）发来的。
  *

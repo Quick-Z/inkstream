@@ -108,7 +108,7 @@ function renderStats() {
     const total = stats.total || { count: 0, bytes: 0, trashed: 0 };
     const trashed = total.trashed || 0;
     totalEl.textContent = total.count
-      ? `共 ${total.count - trashed} 项${trashed ? `，另有最近删除 ${trashed} 篇` : ""} · 约 ${formatBytes(total.bytes)}`
+      ? `共 ${total.count - trashed} 项${trashed ? `，另有最近删除 ${trashed} 项` : ""} · 约 ${formatBytes(total.bytes)}`
       : "本地没有可清理的数据";
   }
   if (clearAllBtn) {

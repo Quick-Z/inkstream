@@ -6,8 +6,8 @@
  *     账号昵称、上次打开哪篇、平台勾选、侧栏开合这类「这台电脑自己的状态」不导出也不恢复。
  *   · chrome.storage.local：CS_RULES 里的键；进行中的推送 / 采集任务永远不进备份。
  *   · IndexedDB：文章 / 图文 / 采集三族 + 旧版 current、current-images；其他键一律丢弃。
- *     文章族另有 article-versions:<id>（历史版本，cleanVersionList 在 versions-store.js）和
- *     article-trash / photo-trash（最近删除，cleanTrashList）：默认不导出，导出时勾选才带。
+ *     另有 article-versions:<id>（长文历史版本，cleanVersionList 在 versions-store.js）和
+ *     article-trash / photo-trash / collect-trash（最近删除，cleanTrashList）：默认不导出，导出时勾选才带。
  *   · 封面只接受 data:image/(png|jpeg|webp|gif)，正文图片只接受 data:image/*；时间戳截到不超过现在。
  *
  * 新增一个需要随备份走的设置键：在 LS_RULES / CS_RULES 里加一行（label + validate），别处不用改。
@@ -228,19 +228,17 @@ export function cleanLsValue(key, raw) {
 /* ------------------------------------------------------------------ */
 
 export const CS_RULES = {
-  /* @dev-only：页面按钮开关，商店版没有 */
   "inkstream:inline-platforms": {
     label: "页面采集按钮开关",
     validate(value) {
       if (!isPlainObject(value)) return null;
       const out = {};
-      for (const id of ["instagram", "xhs", "x", "facebook", "reddit"]) {
+      for (const id of ["instagram", "xhs", "x", "facebook", "reddit" /* @dev-only */, "feishu" /* @end-dev-only */]) {
         if (typeof value[id] === "boolean") out[id] = value[id];
       }
       return Object.keys(out).length ? out : null;
     }
   },
-  /* @end-dev-only */
   [AUTO_PUBLISH_KEY]: {
     label: "自动发布开关",
     validate(value) {
@@ -362,7 +360,7 @@ export function cleanIndexEntry(entry, now = Date.now()) {
 }
 
 /**
- * 长文 / 图文「最近删除」article-trash、photo-trash（P2-5）：每项按索引项清洗，再收 deletedAt（截到现在）和 pos（插回位置）。
+ * 长文、图文和素材的「最近删除」列表：每项按索引项清洗，再收 deletedAt（截到现在）和 pos（插回位置）。
  * 最多 5000 项，同一个 id 只认第一项。
  */
 export function cleanTrashList(list, now = Date.now()) {
