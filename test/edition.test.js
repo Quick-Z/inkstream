@@ -43,11 +43,18 @@ test("商店版：去掉 @dev-only 后，包里不再有 YouTube 下载的代码
   assert.ok(STORE_FORBIDDEN.includes("collect-core.js"));
 });
 
-test("商店版去掉 Instagram 批量采集，保留 Instagram 发布", () => {
+test("商店版去掉批量采集和专用图标，保留 Instagram 发布", () => {
   for (const file of ["shared/feed-scan.js", "shared/batch-worker.js", "app/batch-run.js", "app/batch.html", "app/batch.js"]) {
     assert.ok(STORE_DROP_FILES.includes(file), file);
   }
   assert.ok(STORE_FORBIDDEN.includes("scanInstagramFeed"));
+  for (const name of ["Facebook", "Pinterest", "Threads", "Douyin", "Kuaishou"]) {
+    assert.ok(STORE_DROP_FILES.includes(`shared/feed-${name.toLowerCase()}.js`), name);
+    assert.ok(STORE_FORBIDDEN.includes(`scan${name}Feed`), name);
+  }
+  for (const icon of ["pinterest.png", "threads.webp", "kuaishou.ico"]) {
+    assert.ok(STORE_DROP_FILES.includes(`assets/plat/${icon}`), icon);
+  }
   const src = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.ok(storeManifest(src).host_permissions.includes("https://*.instagram.com/*"));
 });

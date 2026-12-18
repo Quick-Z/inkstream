@@ -30,6 +30,29 @@ async function loadPage(t, data) {
   return (selector) => window.document.querySelector(selector);
 }
 
+test("原有计划升级后五个新增平台默认关闭，图标、开关和来源说明齐全", async (t) => {
+  const data = { [CONFIG_KEY]: { platforms: { xhs: { enabled: false }, x: { daily: 0 }, instagram: { daily: 5 } } } };
+  const find = await loadPage(t, data);
+  assert.equal(find("#batch-rows").children.length, 8);
+  assert.equal(find("#batch-summary").textContent, "0 / 5 条");
+  for (const id of ["facebook", "pinterest", "threads", "douyin", "kuaishou"]) {
+    const row = find(`[data-id="${id}"]`);
+    assert.ok(row.querySelector(".inline-plat-icon :is(img, svg)"), id);
+    const toggle = row.querySelector('[role="switch"]');
+    assert.equal(toggle.checked, false);
+    toggle.click();
+    await tick();
+    assert.equal(data[CONFIG_KEY].platforms[id].enabled, true);
+    assert.equal(row.querySelector("input[type=number]").disabled, false);
+    row.querySelector(".batch-gear").click();
+    assert.ok(find("#source-note").textContent);
+    find('.modal-actions button[data-id="done"]').click();
+    await tick();
+  }
+  assert.equal(find("#batch-summary").textContent, "0 / 55 条");
+  assert.equal(find("#batch-warn").hidden, true, "高额度提示按单个平台判断");
+});
+
 test("批量页按平台显示进度，暂停后不挤占额度，采集设置独立保存", async (t) => {
   const data = {
     [CONFIG_KEY]: { platforms: { xhs: { daily: 0 }, x: { daily: 0 }, instagram: { daily: 5 } } },

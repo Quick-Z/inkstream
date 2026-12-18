@@ -8,9 +8,16 @@
  *                      { cards: [{ key, url, title, author, ad, adLabel, likes, media }], loginWall }
  *                      likes：认不出是 -1；media："video" | "image" | "text" | ""（认不出）
  *   idOf(url)          从帖子链接取出帖子编号（和 card.key 同一口径），用来认出素材库里已经有的帖子
+ *   cardSelector       可选，用作品卡片定位页面内的滚动容器
+ *   world              默认隔离环境。快手搜索需要读取已渲染卡片对应的组件属性。
  *
  * scan 函数会被 chrome.scripting 序列化后注入，不能引用外面的变量，工具函数都写在函数里面。
  */
+import { facebookFeed } from "./feed-facebook.js";
+import { pinterestFeed } from "./feed-pinterest.js";
+import { threadsFeed } from "./feed-threads.js";
+import { douyinFeed } from "./feed-douyin.js";
+import { kuaishouFeed } from "./feed-kuaishou.js";
 
 /* ------------------------------------------------------------------ */
 /* 小红书                                                              */
@@ -301,7 +308,12 @@ export const FEEDS = {
       const m = String(url || "").match(/^https?:\/\/(?:(?:www|m)\.)?instagram\.com\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]+)\/?(?:[?#]|$)/i);
       return m ? m[1] : "";
     }
-  }
+  },
+  facebook: facebookFeed,
+  pinterest: pinterestFeed,
+  threads: threadsFeed,
+  douyin: douyinFeed,
+  kuaishou: kuaishouFeed
 };
 
 /** 列表和单帖共用的内容筛选。平台隐藏赞数时，沿用未知值 -1，不按零赞处理。 */
@@ -316,8 +328,17 @@ export function contentSkipReason(card, rule) {
 }
 
 /** 注入页面：往下翻 [min, max] 屏之间的随机距离 */
-export function scrollFeed(minRatio, maxRatio) {
+export function scrollFeed(minRatio, maxRatio, cardSelector) {
   const ratio = minRatio + Math.random() * (maxRatio - minRatio);
+  // 抖音精选、快手搜索等页面滚动的是中间的作品区，window 本身可能固定不动。
+  let box = cardSelector && document.querySelector(cardSelector)?.parentElement;
+  while (box && box !== document.body && box !== document.documentElement) {
+    if (box.clientHeight && box.scrollHeight > box.clientHeight && /^(auto|scroll|overlay)$/.test(getComputedStyle(box).overflowY)) {
+      box.scrollBy({ top: Math.round(box.clientHeight * ratio), behavior: "smooth" });
+      return box.scrollTop;
+    }
+    box = box.parentElement;
+  }
   window.scrollBy({ top: Math.round(window.innerHeight * ratio), behavior: "smooth" });
   return window.scrollY;
 }

@@ -100,6 +100,11 @@ const PLAIN = {
   smzdm: "smzdm.png",
   feishu: "feishu.png",
   douyin: "douyin.png",
+  /* @dev-only */
+  pinterest: "pinterest.png",
+  threads: "threads.webp",
+  kuaishou: "kuaishou.ico",
+  /* @end-dev-only */
   watcha: "watcha.png"
 };
 

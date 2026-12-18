@@ -46,7 +46,7 @@ const POST_PATTERNS = {
   toutiao: [/toutiao\.com\/(?:article\/|w\/|group\/|item\/|a)\d+/, /m\.toutiao\.com\/is\/[A-Za-z0-9_-]+/],
   douban: [/douban\.com\/note\/\d+/, /douban\.com\/review\/\d+/, /douban\.com\/(?:people\/[^/]+\/)?status\/\d+/],
   threads: [/\/@[^/]+\/post\/[A-Za-z0-9_-]+/, /threads\.(?:net|com)\/t\/[A-Za-z0-9_-]+/],
-  pinterest: [/\/pin\/\d+/, /pin\.it\/[A-Za-z0-9]+/],
+  pinterest: [/\/pin\/(?:[^/?#]*--)?\d+\/?(?:[?#]|$)/, /pin\.it\/[A-Za-z0-9]+/],
   /* @dev-only */ youtube: [/youtube\.com\/watch\?(?:.*&)?v=[A-Za-z0-9_-]{6,}/, /youtu\.be\/[A-Za-z0-9_-]{6,}/, /youtube\.com\/(?:shorts|live)\/[A-Za-z0-9_-]{6,}/], /* @end-dev-only */
   bluesky: [/bsky\.app\/profile\/[^/]+\/post\/[A-Za-z0-9]+/],
   tiktok: [/\/@[^/]+\/(video|photo)\/\d{8,}/, /\/\/(vm|vt)\.tiktok\.com\/[A-Za-z0-9_-]+/i, /tiktok\.com\/t\/[A-Za-z0-9_-]+/i, /\/v\/\d{8,}/, /\/embed\/(v2\/)?\d{8,}/]
@@ -182,7 +182,7 @@ async function resolveTab(url, tabId, info, windowId = null) {
 /* 页面脚本                                                            */
 /* ------------------------------------------------------------------ */
 
-const COLLECTOR_VERSION = 13; // 与 content/collector.js 里的 VERSION 保持一致
+const COLLECTOR_VERSION = 14; // 与 content/collector.js 里的 VERSION 保持一致
 // content/collect-bridge.js 的 BRIDGE_PROTOCOL：4 起请求 / 回包都带一次性密钥（S5）
 const BRIDGE_PROTOCOL = 4;
 
@@ -1014,8 +1014,11 @@ export async function collectUrl(url, options = {}) {
     onProgress({ step: "read", label: "读取页面内容", ratio: 0.2 });
     // 复用「能代读」的标签页（Reddit 首页 / 社区页）时，必须把目标帖子地址交给采集器；
     // 用标签页自己的地址会读成当前信息流。正常打开 / 跳转过的页面仍用落点地址，保留短链跳转后的 canonical。
-    // Instagram 还会按目标编号检查落点，避免链接失效跳回首页时误收推荐帖。
-    const checkPost = info.platform?.id === "instagram" && info.collectable;
+    // 这些采集器会比对目标编号和实际落点，避免链接失效跳回首页时误收推荐帖。
+    // 分享短链本身没有作品编号，仍然使用落点地址。
+    const checkPost = info.collectable &&
+      ["instagram", "facebook", "pinterest", "threads", "douyin", "kuaishou"].includes(info.platform.id) &&
+      !/^https?:\/\/(?:pin\.it|v\.(?:douyin|kuaishou)\.com|(?:www\.)?kuaishou\.com\/f)\//i.test(url);
     const readUrl = checkPost || canReadFromTab(ready.url, url, info) ? url : ready.url || url;
     let res = await readPage(tab.id, readUrl);
     if (!res || !res.ok) {

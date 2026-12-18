@@ -215,13 +215,23 @@ async function renderLog() {
 
 /* ---------------- 平台设置 ---------------- */
 
+const SOURCE_NOTES = {
+  instagram: "请先在当前浏览器登录 Instagram。支持图文、轮播和 Reels，搜索结果按平台顺序采集。",
+  facebook: "从首页动态或帖子搜索结果中采集。请先在当前浏览器登录 Facebook。",
+  pinterest: "从首页推荐或搜索结果中采集 Pin。请先在当前浏览器登录 Pinterest。",
+  threads: "从首页或搜索结果中采集串文。未登录时，只能读取公开可见的内容。",
+  douyin: "首页推荐来自抖音精选。按关键词搜索视频前，请先在当前浏览器登录抖音。",
+  kuaishou: "首页推荐来自快手发现。未登录时，搜索结果可能只显示部分作品。"
+};
+
 function openOptions(id) {
   const c = cfg.platforms[id];
   const form = $("batch-options").content.firstElementChild.cloneNode(true);
   const field = (name) => form.querySelector("#" + name);
   const keywords = field("f-keywords");
   const push = field("f-push");
-  field("instagram-note").hidden = id !== "instagram";
+  field("source-note").textContent = SOURCE_NOTES[id] || "";
+  field("source-note").hidden = !SOURCE_NOTES[id];
   keywords.value = c.keywords.join("\n");
   field("f-block").value = c.blockWords.join("\n");
   field("f-skip-ads").checked = c.skipAds;

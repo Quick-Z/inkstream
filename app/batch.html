@@ -44,7 +44,7 @@
             <span class="batch-note">只采集已开启的平台</span>
           </div>
           <ul id="batch-rows" class="inline-plat-list"></ul>
-          <p id="batch-warn" class="batch-note" hidden>每天超过 50 条更容易触发平台验证。遇到验证时，请在采集窗口中处理。</p>
+          <p id="batch-warn" class="batch-note" hidden>单个平台每天超过 50 条更容易触发验证。遇到验证时，请在采集窗口中处理。</p>
         </section>
       </div>
 
@@ -99,7 +99,7 @@
             </div>
           </div>
           <textarea id="f-keywords" class="input" rows="3" aria-label="搜索关键词" placeholder="每行一个关键词，留空则采集首页推荐" hidden></textarea>
-          <p id="instagram-note" class="batch-note" hidden>请先在当前浏览器登录 Instagram。支持图文、轮播和 Reels。搜索结果按平台顺序采集。单帖也未显示赞数时，跳过点赞数筛选。</p>
+          <p id="source-note" class="batch-note" hidden></p>
         </div>
 
         <div class="batch-group">
@@ -118,6 +118,7 @@
             </label>
             <label class="batch-field">最少点赞数 <input id="f-min-likes" class="input" type="number" min="0" step="1" /></label>
           </div>
+          <p class="batch-note">平台未显示点赞数时，跳过点赞数筛选。</p>
           <label>标题屏蔽词
             <textarea id="f-block" class="input" rows="2" placeholder="每行一个词，标题中含有任一词就跳过"></textarea>
           </label>

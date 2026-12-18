@@ -2,12 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeConfig, skipReason, defaultPlatformConfig, today, BATCH_PLATFORMS } from "../app/batch-run.js";
 import { JSDOM } from "jsdom";
-import { FEEDS, scanXhsFeed, scanXFeed } from "../shared/feed-scan.js";
+import { FEEDS, scanXhsFeed, scanXFeed, scrollFeed } from "../shared/feed-scan.js";
 import { collectableInfo } from "../shared/collect-core.js";
 
 test("批量采集设置：缺的字段补默认值，每天条数默认 10、最少 0、不设上限", () => {
   const empty = normalizeConfig(null);
-  assert.ok(BATCH_PLATFORMS.every((id) => empty.platforms[id].enabled));
+  assert.deepEqual(BATCH_PLATFORMS, ["xhs", "x", "instagram", "facebook", "pinterest", "threads", "douyin", "kuaishou"]);
+  assert.deepEqual(BATCH_PLATFORMS.filter((id) => empty.platforms[id].enabled), ["xhs", "x", "instagram"]);
   assert.equal(empty.platforms.xhs.daily, 10);
   assert.equal(empty.platforms.x.after, "save");
 
@@ -55,6 +56,36 @@ test("批量采集规则：广告、已采过、屏蔽词、点赞数、内容�
 
 test("批量采集：每天计数按本地日期", () => {
   assert.equal(today(new Date(2026, 0, 5, 23, 59)), "2026-01-05");
+});
+
+test("翻页能滚动作品区，普通页面仍然滚动窗口", () => {
+  const { window } = new JSDOM('<div style="overflow-y:auto"><section></section></div>', {
+    runScripts: "outside-only"
+  });
+  try {
+    const list = window.document.querySelector("div");
+    const calls = [];
+    Object.defineProperties(list, { clientHeight: { value: 600 }, scrollHeight: { value: 1800 } });
+    list.scrollBy = ({ top }) => calls.push(["list", top]);
+    window.scrollBy = ({ top }) => calls.push(["window", top]);
+    const scroll = window.eval(`(${scrollFeed})`);
+    const cards = {
+      facebook: '<div role="feed"><article role="article"></article></div>',
+      pinterest: '<div data-test-id="pin"></div>',
+      threads: '<div data-pressable-container="true"></div>',
+      douyin: '<div class="discover-video-card-item"></div>',
+      kuaishou: '<div class="photo-card"></div>'
+    };
+    for (const [id, html] of Object.entries(cards)) {
+      list.querySelector("section").innerHTML = html;
+      scroll(0.75, 0.75, FEEDS[id].cardSelector);
+      assert.deepEqual(calls.pop(), ["list", 450], id);
+    }
+    scroll(1, 1);
+    assert.deepEqual(calls, [["window", window.innerHeight]]);
+  } finally {
+    window.close();
+  }
 });
 
 test("平台表：搜索地址和帖子编号", () => {

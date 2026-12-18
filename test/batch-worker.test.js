@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 let workerId = 0;
+const card = { key: "post", url: "https://www.xiaohongshu.com/explore/post" };
 
 async function openBatch(t) {
   const original = globalThis.chrome;
@@ -37,7 +38,7 @@ async function openBatch(t) {
     },
     scripting: { async executeScript({ target }) {
       events.push(["scan", target.tabId]);
-      return [{ result: { cards: [{ key: "post" }] } }];
+      return [{ result: { cards: [card] } }];
     } }
   };
 
@@ -58,12 +59,22 @@ async function openBatch(t) {
 test("批量采集后台重启后能接着扫描原标签页，收尾时关闭原窗口", async (t) => {
   const { send, restart, events } = await openBatch(t);
   await restart();
-  assert.deepEqual((await send("scan")).cards, [{ key: "post" }]);
+  assert.deepEqual((await send("scan")).cards, [card]);
   await restart();
   await send("close");
   await restart();
   await send("close");
   assert.deepEqual(events, [["open", 1], ["scan", 11], ["close", 1]]);
+});
+
+test("扫描结果只接受所属平台且编号正确的帖子", async (t) => {
+  const { send } = await openBatch(t);
+  globalThis.chrome.scripting.executeScript = async () => [{ result: { cards: [
+    { key: "post", url: "https://www.instagram.com/p/post/" },
+    { key: "post", url: "https://example.org/?www.xiaohongshu.com/explore/post" },
+    { ...card, key: "other" }, {}, null, card
+  ] } }];
+  assert.deepEqual((await send("scan")).cards, [card]);
 });
 
 for (const moved of [false, true]) {

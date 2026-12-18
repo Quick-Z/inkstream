@@ -8,7 +8,7 @@
  * 不写任何东西回页面，不点关注、不点赞；只有 Instagram 多图会点「下一张」把图翻完。
  */
 (() => {
-  const VERSION = 13;
+  const VERSION = 14;
   // S5 / S6：版本号和 teardown 不再挂在 window 上（页面可写、可零成本识别），也不再替换全局 postMessage。
   // 改成私有探测事件：已有实例在捕获阶段回 { version, teardown } 并拦下事件。
   // 版本一样或更新就跳过；旧的先摘掉监听再装新的，老标签页不用刷新也能用上新采集器（后台按版本号补注入）。
@@ -418,7 +418,7 @@
       case "x":
         return collectX();
       case "facebook":
-        return collectFacebook();
+        return collectFacebook(url);
       case "reddit":
         return collectReddit(url);
       case "douyin":
@@ -986,28 +986,67 @@
     };
   }
 
-  async function collectFacebook() {
-    await waitFor(() => $('div[role="article"]') || meta("og:description"), 15000);
-    const arts = $$('div[role="article"]');
-    if (!arts.length) return fbFromMeta();
+  async function collectFacebook(url = location.href) {
+    const article = 'article, [role="article"]';
+    const message = '[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"], [data-testid="post_message"]';
+    const keyOf = (href) => {
+      if (!/^https?:\/\/(?:[\w-]+\.)*facebook\.com\//i.test(href)) return "";
+      const { pathname, searchParams } = new URL(href);
+      if (/^\/(?:permalink|story)\.php\/?$/.test(pathname)) return searchParams.get("story_fbid");
+      if (/^\/photo(?:\.php)?\/?$/.test(pathname)) return searchParams.get("fbid");
+      if (/^\/(?:watch|video\.php)\/?$/.test(pathname)) return searchParams.get("v");
+      return pathname.match(/\/(?:posts|permalink|photos|videos|reel)\/(?:[^/]+\/)?(\d+|pfbid[\w-]+)\/?$/)?.[1] || "";
+    };
+    const target = keyOf(url);
+    const loginPage = () =>
+      /^\/(?:login(?:\.php)?|checkpoint|challenge|two_step_verification)(?:\/|$)/.test(location.pathname) ||
+      /Facebook\s*[-–—|]\s*(?:登录或注册|登入或註冊|Log in or sign up)/i.test(document.title) ||
+      !!$('input[type="password"], form[action*="/login/"], #login_form');
+    await waitFor(() => loginPage() || !keyOf(location.href) || $(article) || $(message) || $("video") || meta("og:description") || meta("og:image"), 15000);
+    const landed = keyOf(location.href);
+    const preview = keyOf(meta("og:url"));
+    // 公开帖有时带页头登录框，仍可用明确指向该帖的公开摘要。
+    if (loginPage()) {
+      if (target && target === landed && target === preview && !$(article)) return fbFromMeta();
+      return { loggedOut: true };
+    }
+    if (!target || !landed || landed !== target) {
+      throw new Error("没有打开目标 Facebook 帖子，可能已删除或不可见");
+    }
 
-    const post =
-      arts.find((a) =>
-        $('a[href*="/posts/"], a[href*="story_fbid"], a[href*="/videos/"], a[href*="/photo"]', a)
-      ) || arts[0];
+    // 详情页也会加载其他帖子，评论又会嵌套 article。只按帖头的链接匹配，不从引用和评论里找。
+    const arts = $$(article).filter((a) => !a.parentElement.closest(article) && !a.closest('aside, [role="complementary"]'));
+    const own = (box, sel) => {
+      const parent = box.closest(article);
+      return $$(sel, box).filter((el) => el.closest(article) === parent && !el.closest("blockquote"));
+    };
+    const mediaPage = /\/(?:photos?|videos?|reel|watch)(?:[./]|$)/.test(location.pathname);
+    const root = $('[role="dialog"]') || $('main, [role="main"]');
+    if (root && (own(root, message).length === 1 || (mediaPage && own(root, "video").length === 1))) arts.push(root);
+    let post;
+    for (const art of arts) {
+      const links = own(art, "a[href]").filter((a) => !a.closest(message) && !/[?&](?:reply_)?comment_id=/.test(a.search));
+      if (links.some((a) => keyOf(a.href) === target)) {
+        post = art;
+        break;
+      }
+      // 时间链接有时等到悬停才会填上地址。仅有一篇、也没有指向别帖的永久链接时可以读。
+      const other = links.some((a) => keyOf(a.href) && (mediaPage || /\/posts\/|story_fbid=|\/permalink\//.test(a.href) || $("time", a)));
+      if (arts.length === 1 && !other) post = art;
+    }
+    if (!post) {
+      const title = meta("og:title");
+      if (preview === target || (!preview && !arts.length && title && title !== "Facebook")) return fbFromMeta();
+      throw new Error("没有读到目标 Facebook 帖子的内容");
+    }
+    const first = (sel) => own(post, sel)[0];
 
     // 正文：优先 FB 自己的正文容器，其次取最长的一段 dir=auto
-    let text = "";
-    const msgBox = $('[data-ad-preview="message"], [data-ad-comet-preview="message"]', post);
-    if (msgBox) {
-      text = $$('div[dir="auto"]', msgBox)
-        .map((el) => String(el.innerText || "").trim())
-        .filter((t) => t && !FB_NOISE.test(t))
-        .join("\n\n");
-    }
+    let text = textOf(first(message));
     if (!text) {
-      const blocks = $$('div[dir="auto"]', post)
-        .map((el) => String(el.innerText || "").trim())
+      const blocks = own(post, 'div[dir="auto"]')
+        .filter((el) => !el.querySelector(article))
+        .map((el) => textOf(el))
         .filter((t) => t.length > 2 && !FB_NOISE.test(t));
       blocks.sort((a, b) => b.length - a.length);
       text = blocks[0] || meta("og:description") || "";
@@ -1015,7 +1054,7 @@
 
     const images = [];
     const seen = new Set();
-    $$('a[href*="/photo"] img, [data-imgperflogname] img', post).forEach((img) => {
+    own(post, 'a[href*="/photo"] img, [data-imgperflogname] img, img[data-imgperflogname]').forEach((img) => {
       const url = abs(img.currentSrc || img.getAttribute("src"));
       if (!url || isJunkImage(url, img.naturalWidth)) return;
       if (!/fbcdn/i.test(hostOf(url))) return;
@@ -1030,24 +1069,43 @@
     }
 
     const videos = [];
-    const videoEl = $("video", post);
-    const perf = performance
-      .getEntriesByType("resource")
-      .map((e) => e.name)
-      .filter((n) => /\.mp4(\?|$)/i.test(n) && /fbcdn/i.test(n));
-    if (videoEl || perf.length) {
+    const videoEl = first("video");
+    if (videoEl) {
+      // 推荐视频也会预载，优先用本帖播放器地址。只有播放器和资源都唯一时才用性能记录补全。
+      const direct = abs(videoEl.currentSrc || videoEl.src || $("source", videoEl)?.src);
+      let videoUrl = /(^|\.)fbcdn\.net$/i.test(hostOf(direct)) ? direct : "";
+      if (!videoUrl && $$("video").length === 1) {
+        const perf = (performance.getEntriesByType?.("resource") || [])
+          .map((e) => e.name)
+          .filter((n) => /\.mp4(\?|$)/i.test(n) && /(^|\.)fbcdn\.net$/i.test(hostOf(n)));
+        if (perf.length === 1) videoUrl = perf[0];
+      }
       videos.push({
-        url: perf[0] || "",
+        url: videoUrl,
         kind: "video",
-        poster: videoEl ? abs(videoEl.getAttribute("poster")) : images[0] ? images[0].url : "",
-        note: perf.length ? "" : "视频地址需要登录后重新采集"
+        poster: abs(videoEl.getAttribute("poster")) || images[0]?.url || "",
+        note: videoUrl ? "" : "视频地址需要登录后重新采集"
       });
     }
 
     const author =
-      textOf("h2 a, h3 a, strong a", post) ||
-      textOf('a[role="link"] span', post) ||
+      textOf(first('h2 a, h3 a, h4 a, strong a, [role="heading"] a, [data-ad-rendering-role="profile_name"]')) ||
+      textOf(first('a[role="link"] span')) ||
       meta("og:title");
+
+    let likes = -1;
+    for (const el of own(post, '[aria-label], [role="button"], span')) {
+      if (el.closest(message)) continue;
+      const raw = (el.getAttribute("aria-label") || textOf(el)).replace(/,/g, "");
+      const number = raw.replace(/^(?:All reactions|Reactions?|Likes?|所有心情|心情|点赞|赞|讚)\s*[:：]?\s*/i, "")
+        .replace(/\s*(?:reactions?|likes?|个赞|次赞|个心情|個心情|次讚|人赞了|赞|讚)$/i, "");
+      if (number === raw) continue;
+      const count = (number || textOf(el).replace(/,/g, "")).match(/^(\d+(?:\.\d+)?)\s*(万|萬|千|K|M)?$/i);
+      if (!count) continue;
+      const unit = (count[2] || "").toUpperCase();
+      likes = Math.round(Number(count[1]) * (unit === "M" ? 1000000 : /[万萬]/.test(unit) ? 10000 : /[千K]/.test(unit) ? 1000 : 1));
+      break;
+    }
 
     const markdown = cleanMarkdown(
       [escapeLeadingHash(text), images.map((img) => `![](${img.url})`).join("\n\n")].filter(Boolean).join("\n\n")
@@ -1058,10 +1116,11 @@
       title: text.split("\n")[0].slice(0, 100) || meta("og:title"),
       author,
       authorUrl: "",
-      publishedAt: textOf("a[aria-label][href*='/posts/'] span", post) || "",
+      publishedAt: textOf(first("a[aria-label][href*='/posts/'] span")) || "",
       text,
       markdown,
       videos,
+      extras: { likes },
       loggedOut: false
     };
   }
@@ -1490,6 +1549,11 @@
     return { url, poster };
   }
 
+  /** 批量采集用 -1 表示未显示，只有明确的零赞才按零赞筛选。 */
+  function shortVideoLikes(n) {
+    return /^\d+$/.test(String(n)) ? Number(n) : -1;
+  }
+
   function dyFromItem(item, id) {
     const desc = String(item.desc || "").trim();
     const author = item.author || item.authorInfo || {};
@@ -1520,7 +1584,7 @@
       videos: video.url || video.poster ? [{ url: video.url, kind: "video", poster: video.poster, title }] : [],
       extras: {
         awemeId,
-        likes: Number(stats.digg_count || stats.diggCount || 0) || 0,
+        likes: shortVideoLikes(stats.digg_count ?? stats.diggCount),
         comments: Number(stats.comment_count || stats.commentCount || 0) || 0,
         collects: Number(stats.collect_count || stats.collectCount || 0) || 0,
         shares: Number(stats.share_count || stats.shareCount || 0) || 0
@@ -1568,15 +1632,21 @@
 
   /** 抖音弹出的登录框（没登录时网页版常常盖一层；能看到作品就不算没登录） */
   function dyLoginWall() {
-    return !!$('[id^="login-pannel"], [class*="login-pannel"], [class*="loginContainer"], #login-panel-new');
+    return /^\/(?:login|passport|verify|captcha)(?:\/|$)/.test(location.pathname) ||
+      !!$('[id^="login-pannel"], [class*="login-pannel"], [class*="loginContainer"], #login-panel-new, #captcha_container');
   }
 
   async function collectDouyin(url) {
     const id = dyAwemeId(url) || dyAwemeId(location.href);
+    const redirected = () => id && (detectPlatform(location.href) !== "douyin" || dyAwemeId(location.href) !== id);
     await waitFor(
-      () => dyEmbedded(id) || $('[data-e2e="detail-video-info"]') || $('[data-e2e="video-desc"]') || $("video"),
+      () => redirected() || dyLoginWall() || dyEmbedded(id) || $('[data-e2e="detail-video-info"], [data-e2e="video-desc"], video'),
       15000
     );
+    if (redirected()) {
+      if (dyLoginWall()) return { loggedOut: true };
+      throw new Error("没有打开目标抖音作品，可能已删除或不可见");
+    }
 
     // 1) 抖音自己的详情接口（信息最全：播放地址、多档码率、图文原图）
     const fromApi = await dyDetailApi(id);
@@ -1585,6 +1655,8 @@
     const embedded = dyEmbedded(id);
     if (embedded) return dyFromItem(embedded, id);
     // 3) 页面结构
+    if (dyLoginWall() && !$('[data-e2e="detail-video-info"], [data-e2e="video-desc"]')) return { loggedOut: true };
+    if (redirected()) throw new Error("没有打开目标抖音作品，可能已删除或不可见");
     const dom = dyFromDom(id);
     if (!dom.text && !dom.videos.length && !/!\[/.test(dom.markdown)) dom.loggedOut = dyLoginWall();
     return dom;
@@ -2155,28 +2227,35 @@
     }
     const client = state && (state.defaultClient || state);
     if (!client || typeof client !== "object") return null;
-    let photo = null;
+    // 推荐作品也会出现在缓存里。只接受完整编号相同的作品，作者按这条作品的引用取。
+    const resolve = (v) => {
+      const ref = v?.__ref || (v?.type === "id" && v.id);
+      return ref ? client[ref] : v;
+    };
+    let hit = null;
     for (const [key, val] of Object.entries(client)) {
       if (!val || typeof val !== "object") continue;
-      if (/Photo/i.test(key) && (val.caption !== undefined || val.photoUrl) && (!id || String(val.id || key).includes(id))) {
-        photo = val;
-        break;
-      }
+      const photo = val.photo ? resolve(val.photo) : /Photo/i.test(key) ? val : null;
+      if (!photo || (photo.caption === undefined && !photo.photoUrl)) continue;
+      const photoKey = val.photo?.__ref || val.photo?.id || key;
+      if (id && String(photo.id || String(photoKey).split(":").pop()) !== id) continue;
+      const author = resolve(val.author || photo.author);
+      if (author?.name) return { photo, author };
+      hit ||= { photo, author: null };
     }
-    if (!photo) return null;
-    let author = null;
-    for (const [key, val] of Object.entries(client)) {
-      if (/Author/i.test(key) && val && typeof val === "object" && val.name) {
-        author = val;
-        break;
-      }
-    }
-    return { photo, author };
+    return hit;
   }
 
   async function collectKuaishou(url) {
     const id = ksPhotoId(url) || ksPhotoId(location.href);
-    await waitFor(() => ksFromApollo(id) || $("video"), 15000);
+    const redirected = () => id && (detectPlatform(location.href) !== "kuaishou" || ksPhotoId(location.href) !== id);
+    const login = () => /^\/(?:login|passport|verify|captcha)(?:\/|$)/.test(location.pathname) ||
+      !!$(".login-modal, .login-dialog, .login-container, .captcha-container");
+    await waitFor(() => redirected() || login() || ksFromApollo(id) || $("video"), 15000);
+    if (redirected()) {
+      if (login()) return { loggedOut: true };
+      throw new Error("没有打开目标快手作品，可能已删除或不可见");
+    }
     const hit = ksFromApollo(id);
     if (hit) {
       const p = hit.photo;
@@ -2200,9 +2279,10 @@
         text: caption,
         markdown: cleanMarkdown(escapeLeadingHash(caption)),
         videos: [{ url: dyUrl(videoUrl), kind: "video", poster: dyUrl(p.coverUrl || "") }],
-        extras: { likes: Number(p.realLikeCount || p.likeCount || 0) || 0, views: Number(p.viewCount || 0) || 0 }
+        extras: { likes: shortVideoLikes(p.realLikeCount ?? p.likeCount), views: Number(p.viewCount || 0) || 0 }
       };
     }
+    if (login()) return { loggedOut: true };
     const caption = textOf(".video-info-title") || textOf('[class*="video-info-title"]') || meta("description");
     const v = $("video");
     const src = v ? v.currentSrc || v.getAttribute("src") || "" : "";
@@ -3180,7 +3260,7 @@
   /* ------------------------------------------------------------------ */
 
   function thCode(url) {
-    const m = String(url || location.href).match(/\/(?:post|t)\/([A-Za-z0-9_-]+)/);
+    const m = String(url || "").match(/^https?:\/\/(?:www\.)?threads\.(?:com|net)\/(?:@[\w.]+\/post|t)\/([\w-]+)(?:\/media)?\/?(?:[?#]|$)/i);
     return m ? m[1] : "";
   }
 
@@ -3191,15 +3271,21 @@
   }
 
   async function collectThreads(url) {
-    const code = thCode(url) || thCode(location.href);
+    const code = thCode(url);
+    const loginPage = () => /^\/(?:login|accounts\/login|challenge|checkpoint)(?:\/|$)/.test(location.pathname) ||
+      !!$('input[type="password"], [role="dialog"] a[href*="/login"]');
+    const atPost = () => code && thCode(location.href) === code;
     const find = () => {
       for (const root of jsonScripts('script[type="application/json"][data-sjs], script[type="application/json"]')) {
-        const hit = deepFind(root, (o) => o.code === code && o.user && ("caption" in o || "image_versions2" in o), 40);
+        const hit = deepFind(root, (o) => o.code === code && o.user &&
+          ("caption" in o || o.image_versions2 || o.video_versions || o.carousel_media), 40);
         if (hit) return hit;
       }
       return null;
     };
-    const post = await waitFor(find, 15000);
+    const post = await waitFor(() => loginPage() || !atPost() || find(), 15000);
+    if (loginPage()) return { loggedOut: true };
+    if (!atPost()) throw new Error("没有打开目标 Threads 帖子，可能已删除或不可见");
     if (post) {
       const text = String((post.caption && post.caption.text) || "").trim();
       const media = Array.isArray(post.carousel_media) && post.carousel_media.length ? post.carousel_media : [post];
@@ -3222,9 +3308,12 @@
         text,
         markdown: cleanMarkdown([escapeLeadingHash(text), imagesToMarkdown(images)].filter(Boolean).join("\n\n")),
         videos,
-        extras: { likes: Number(post.like_count || 0) || 0 }
+        extras: { likes: !post.like_and_view_counts_disabled && Number.isInteger(post.like_count) ? post.like_count : -1 }
       };
     }
+    // 找不到目标帖的 JSON 时，只有能确认属于这条帖子的分享摘要才可用。
+    const canonical = meta("og:url") || $('link[rel="canonical"]')?.href;
+    if (thCode(abs(canonical)) !== code) throw new Error("没有读到目标 Threads 帖子的内容");
     const text = meta("og:description") || meta("description");
     const img = dyUrl(meta("og:image"));
     return {
@@ -3245,7 +3334,7 @@
   /* ------------------------------------------------------------------ */
 
   function pinId(url) {
-    const m = String(url || location.href).match(/\/pin\/(\d+)/);
+    const m = String(url || "").match(/^https?:\/\/(?:[\w-]+\.)*pinterest\.com\/pin\/(?:[^/?#]*--)?(\d+)\/?(?:[?#]|$)/i);
     return m ? m[1] : "";
   }
 
@@ -3294,10 +3383,15 @@
   }
 
   async function collectPinterest(url) {
-    const id = pinId(url) || pinId(location.href);
+    // pin.it 短链要等页面跳转后才有作品编号。
+    const id = pinId(hostOf(url) === "pin.it" ? location.href : url);
+    const loginPage = () => /^\/(?:login|signup|challenge|checkpoint)(?:\/|$)/.test(location.pathname) ||
+      !!$('input[type="password"], [data-test-id="login-modal"], [data-test-id="signup-modal"], [role="dialog"][data-test-id="giftWrap"]');
+    const atPin = () => id && pinId(location.href) === id;
     const isPin = (o) =>
       String(o.entityId || o.id || "") === id &&
-      !!(o.images_orig || o.images || o.imageSpec_orig || o.imageLargeUrl || o.videos || o.storyPinData || o.story_pin_data);
+      !!(o.images_orig || o.images || o.imageSpec_orig || o.images_736x || o.imageSpec_736x || o.imageLargeUrl ||
+        o.videos || o.storyPinData || o.story_pin_data || o.carouselData || o.carousel_data);
     const find = () => {
       for (const root of pinDataRoots()) {
         const hit = deepFind(root, isPin, 30);
@@ -3305,7 +3399,9 @@
       }
       return null;
     };
-    const pin = await waitFor(find, 12000);
+    const pin = await waitFor(() => loginPage() || !atPin() || find(), 12000);
+    if (loginPage()) return { loggedOut: true };
+    if (!atPin()) throw new Error("没有打开目标 Pinterest 作品，可能已删除或不可见");
     const images = [];
     const videos = [];
     let text = "";
@@ -3340,13 +3436,17 @@
       if (video) videos.push({ url: video, kind: "video", poster: cover });
       else if (!images.length && cover) images.push({ url: cover });
     } else {
+      const canonical = meta("og:url") || $('link[rel="canonical"]')?.href;
+      if (pinId(abs(canonical)) !== id) throw new Error("没有读到目标 Pinterest 作品的内容");
       title = meta("og:title");
       const img = meta("og:image");
       if (img && !/default_open_graph/.test(img)) images.push({ url: pinOriginal(img) });
     }
+    if (!images.length && !videos.length) throw new Error("没有读到这条 Pinterest 作品的图片或视频");
     // 没写描述的 Pin，平台会给一句「Discover (and save!) your own Pins」之类的套话，不要
     if (/Discover \(and save!\)/i.test(text)) text = "";
     const body = text;
+    const likes = pin?.likeCount ?? pin?.like_count;
     return {
       kind: videos.length ? "video" : "gallery",
       permalink: id ? `https://www.pinterest.com/pin/${id}/` : "",
@@ -3357,7 +3457,7 @@
       text: body || title,
       markdown: cleanMarkdown([escapeLeadingHash(body), imagesToMarkdown(uniqImages(images))].filter(Boolean).join("\n\n")),
       videos,
-      extras: pin && pin.link ? { link: pin.link } : {}
+      extras: { ...(pin?.link ? { link: pin.link } : {}), likes: Number.isInteger(likes) ? likes : -1 }
     };
   }
 

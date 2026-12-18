@@ -77,6 +77,33 @@ body.batch-body {
 }
 .batch-platforms .inline-plat {
   gap: 8px;
+  padding-block: 10px;
+}
+/* 八个平台在矮窗口里可以单独滚动，开始 / 停止和进度始终可见。 */
+@media (min-width: 821px) and (min-height: 540px) {
+  .batch-controls {
+    padding-bottom: 0;
+  }
+  .batch-platforms {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 170px;
+  }
+  .batch-platforms .inline-plat-list {
+    overflow-y: auto;
+    margin-inline-end: -12px;
+    padding-inline-end: 12px;
+  }
+}
+@media (min-width: 821px) and (max-height: 830px) {
+  .batch-platforms .inline-plat {
+    padding-block: clamp(6px, 6.25vh - 39px, 12px);
+  }
+  .batch-platforms .inline-plat-desc {
+    margin-top: 0;
+    line-height: 1.35;
+  }
 }
 .batch-platforms .inline-plat-title {
   flex-wrap: wrap;

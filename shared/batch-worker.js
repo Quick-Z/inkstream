@@ -12,7 +12,7 @@
  *
  * 只读页面、只用现有采集引擎，不点帖子里的任何按钮（不点赞、不评论、不关注）。
  */
-import { collectUrl } from "./collect-core.js";
+import { collectableInfo, collectUrl } from "./collect-core.js";
 import { FEEDS, contentSkipReason, scrollFeed } from "./feed-scan.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -83,16 +83,26 @@ async function scanPage(runId, platform, scroll) {
   const win = await windowFor(runId);
   if (!(await feedTab(win))) return CLOSED;
   if (scroll) {
-    await chrome.scripting.executeScript({ target: { tabId: win.tabId }, func: scrollFeed, args: [0.6, 1.2] });
+    await chrome.scripting.executeScript({
+      target: { tabId: win.tabId }, func: scrollFeed, args: [0.6, 1.2, feed.cardSelector || ""]
+    });
     await pause(1800, 4000);
   }
-  const res = await chrome.scripting.executeScript({ target: { tabId: win.tabId }, func: feed.scan });
+  const res = await chrome.scripting.executeScript({
+    target: { tabId: win.tabId }, func: feed.scan, world: feed.world || "ISOLATED"
+  });
   const out = res && res[0] ? res[0].result : null;
   if (!Array.isArray(out?.cards)) return { ok: false, error: "列表页没有返回扫描结果" };
-  return { ok: true, cards: out.cards, loginWall: !!out.loginWall };
+  // 页面返回的链接只允许指向当前平台的具体作品。尤其快手搜索在页面主世界读取。
+  const cards = out.cards.filter((card) => {
+    if (!card?.key || typeof card.url !== "string" || !card.url.startsWith("https://")) return false;
+    const info = collectableInfo(card.url);
+    return info.collectable && info.platform.id === platform && feed.idOf(card.url) === card.key;
+  });
+  return { ok: true, cards, loginWall: !!out.loginWall };
 }
 
-async function collectOne(runId, url, filters) {
+async function collectOne(runId, platform, url, filters) {
   let win;
   try {
     win = await windowFor(runId);
@@ -108,11 +118,14 @@ async function collectOne(runId, url, filters) {
       windowId: win.windowId,
       signal: mine.signal,
       skipBeforeDownload(post) {
-        if (!filters || post.platform !== "instagram") return "";
+        if (!filters) return "";
+        if (platform && (post.platform !== platform || (post.url && FEEDS[platform].idOf(post.url) !== FEEDS[platform].idOf(url)))) {
+          throw new Error("详情页与列表中的作品不一致，未保存");
+        }
         return contentSkipReason({
           title: post.title,
           likes: post.extras?.likes ?? -1,
-          media: post.videos?.length ? "video" : "image"
+          media: post.videos?.length || post.kind === "video" ? "video" : post.images?.length ? "image" : "text"
         }, filters);
       },
       shouldStop: () => mine.signal.aborted
@@ -177,7 +190,7 @@ export function handleBatchMessage(msg, sendResponse) {
       reply(scanPage(runId, String(msg.platform || ""), !!msg.scroll));
       return true;
     case "inkstream:batch-collect":
-      reply(collectOne(runId, String(msg.url || ""), msg.filters));
+      reply(collectOne(runId, msg.platform, String(msg.url || ""), msg.filters));
       return true;
     case "inkstream:batch-stop":
       if (collecting?.runId === runId) collecting.controller.abort();

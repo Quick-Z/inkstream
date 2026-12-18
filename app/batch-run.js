@@ -20,7 +20,8 @@ export const LOG_KEY = "inkstream:batch-log";
 const LOG_MAX = 300;
 
 /** 顺序就是面板上的顺序 */
-export const BATCH_PLATFORMS = ["xhs", "x", "instagram"];
+export const BATCH_PLATFORMS = Object.keys(FEEDS);
+const DEFAULT_ENABLED = ["xhs", "x", "instagram"];
 
 /** 推长文 / 推图文能选的平台（和 editor / photo 编辑器里的平台列表一致） */
 export const ARTICLE_TARGET_LIST = [
@@ -51,9 +52,9 @@ const ARTICLE_TARGETS = ARTICLE_TARGET_LIST.map((t) => t.id);
 const PHOTO_TARGETS = PHOTO_TARGET_LIST.map((t) => t.id);
 const TARGET_NAMES = Object.fromEntries([...ARTICLE_TARGET_LIST, ...PHOTO_TARGET_LIST].map((t) => [t.id, t.name]));
 
-export function defaultPlatformConfig() {
+export function defaultPlatformConfig(id = "xhs") {
   return {
-    enabled: true,
+    enabled: DEFAULT_ENABLED.includes(id),
     daily: 10,
     keywords: [],
     skipAds: true,
@@ -77,13 +78,13 @@ const list = (v) =>
 export function normalizeConfig(raw) {
   const out = { platforms: {} };
   for (const id of BATCH_PLATFORMS) {
-    const d = defaultPlatformConfig();
+    const d = defaultPlatformConfig(id);
     const c = (raw && raw.platforms && raw.platforms[id]) || {};
     const daily = Number(c.daily);
     const minLikes = Number(c.minLikes);
     out.platforms[id] = {
-      // 旧设置用 0 条表示暂停，升级时保持关闭。
-      enabled: c.enabled !== false && daily !== 0,
+      // 旧设置用 0 条表示暂停。新增平台须手动开启，不改变已有计划。
+      enabled: (typeof c.enabled === "boolean" ? c.enabled : d.enabled) && daily !== 0,
       daily: Number.isInteger(daily) && daily >= 0 ? daily : d.daily,
       keywords: list(c.keywords),
       skipAds: c.skipAds !== false,
@@ -295,7 +296,9 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
     const left = () => rule.daily - (day.counts[platform] || 0);
     if (left() <= 0) return;
     const have = rule.skipCollected ? await collectedIds(platform) : new Set();
-    const filters = platform === "instagram" ? { minLikes: rule.minLikes, blockWords: rule.blockWords, media: rule.media } : null;
+    const filters = platform === "xhs" || platform === "x" ? null : {
+      minLikes: rule.minLikes, blockWords: rule.blockWords, media: rule.media
+    };
     const sources = rule.keywords.length ? [...rule.keywords].sort(() => Math.random() - 0.5) : [""];
     let sinceRest = 0;
 
@@ -335,8 +338,11 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
           if (stopped || left() <= 0 || looked >= lookLimit) break;
           seen.add(card.key);
           looked += 1;
-          // Instagram 搜索网格上是图片描述或帖子编号，等单帖的真实标题再筛屏蔽词。
-          const preview = platform === "instagram" && kw ? { ...card, title: "" } : card;
+          // Instagram 搜索网格只有图片描述或帖子编号。Pinterest 视频也可能只显示静态封面。
+          // 不可靠的字段等打开单帖后再筛。
+          let preview = card;
+          if (platform === "instagram" && kw) preview = { ...card, title: "" };
+          if (platform === "pinterest" && card.media === "image") preview = { ...card, media: "" };
           const why = skipReason(preview, rule, have);
           if (why) {
             // 「已采过」太常见，只计数不记一行
@@ -346,7 +352,7 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
             continue;
           }
           onStatus(`${label}：正在采第 ${(day.counts[platform] || 0) + 1} / ${rule.daily} 条`);
-          const got = await request({ type: "inkstream:batch-collect", url: card.url, filters }, `${label}：连接采集窗口`);
+          const got = await request({ type: "inkstream:batch-collect", platform, url: card.url, filters }, `${label}：连接采集窗口`);
           if (stopped) return;
           if (got?.skipped) {
             day = await bumpDay((d) => (d.skipped += 1));
