@@ -18,65 +18,91 @@ import { FEEDS, contentSkipReason, scrollFeed } from "./feed-scan.js";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pause = (min, max) => sleep(min + Math.random() * (max - min));
 
-let win = null; // { windowId, tabId }
-let controller = null;
+// 批量页持有本轮编号。后台重启后只接回这一轮的原标签页，不能靠网址猜窗口。
+const WINDOW_KEY = "inkstream:batch-window";
+const CLOSED = { ok: false, closed: true, error: "采集窗口已关闭或标签页已移出" };
+let collecting = null;
 
-async function windowAlive() {
-  if (!win) return false;
-  const tab = await chrome.tabs.get(win.tabId).catch(() => null);
-  if (!tab || tab.windowId !== win.windowId) {
-    win = null;
-    return false;
-  }
-  return true;
+async function windowFor(runId) {
+  const win = (await chrome.storage.session.get(WINDOW_KEY))[WINDOW_KEY];
+  return win && win.runId === runId ? win : null;
 }
 
-async function waitTabLoaded(tabId, timeout = 45000) {
+async function feedTab(win) {
+  if (!win) return null;
+  try {
+    const tab = await chrome.tabs.get(win.tabId);
+    return tab?.windowId === win.windowId ? tab : null;
+  } catch (error) {
+    if (/No tab with id|Invalid tab ID/i.test(error.message)) return null;
+    throw error; // 临时查询失败不等于用户关窗
+  }
+}
+
+async function waitTabLoaded(win, timeout = 45000) {
   const start = Date.now();
   while (Date.now() - start < timeout) {
-    const tab = await chrome.tabs.get(tabId).catch(() => null);
-    if (!tab) return false;
-    if (tab.status === "complete") return true;
+    const tab = await feedTab(win);
+    if (!tab) return CLOSED;
+    if (tab.status === "complete") return { ok: true };
     await sleep(500);
   }
-  return false;
+  return { ok: false, error: "页面一直没打开，可能网络太慢" };
 }
 
-async function openPage(platform, keyword) {
+async function openPage(runId, platform, keyword) {
   const feed = FEEDS[platform];
   if (!feed) return { ok: false, error: `暂不支持「${platform}」` };
   const url = keyword ? feed.searchUrl(keyword) : feed.homeUrl();
-  if (await windowAlive()) {
+  let win = await windowFor(runId);
+  if (win) {
+    if (!(await feedTab(win))) return CLOSED;
     await chrome.tabs.update(win.tabId, { url });
   } else {
     // 单独一个普通窗口、不抢焦点：看得见墨川在干什么，随时可以关掉
     const w = await chrome.windows.create({ url, focused: false, type: "normal", width: 1200, height: 900 });
     const tab = w.tabs && w.tabs[0];
-    if (!tab) return { ok: false, error: "没能打开采集窗口" };
-    win = { windowId: w.id, tabId: tab.id };
+    win = { runId, windowId: w.id, tabId: tab?.id };
+    try {
+      if (!tab) throw new Error("没能打开采集窗口");
+      await chrome.storage.session.set({ [WINDOW_KEY]: win });
+    } catch (error) {
+      await chrome.windows.remove(w.id).catch(() => {});
+      throw error;
+    }
   }
-  if (!(await waitTabLoaded(win.tabId))) return { ok: false, error: "页面一直没打开，可能网络太慢" };
+  const loaded = await waitTabLoaded(win);
+  if (!loaded.ok) return loaded;
   await pause(2500, 4500);
   return { ok: true };
 }
 
-async function scanPage(platform, scroll) {
+async function scanPage(runId, platform, scroll) {
   const feed = FEEDS[platform];
   if (!feed) return { ok: false, error: `暂不支持「${platform}」` };
-  if (!(await windowAlive())) return { ok: false, error: "采集窗口被关掉了", closed: true };
+  const win = await windowFor(runId);
+  if (!(await feedTab(win))) return CLOSED;
   if (scroll) {
     await chrome.scripting.executeScript({ target: { tabId: win.tabId }, func: scrollFeed, args: [0.6, 1.2] });
     await pause(1800, 4000);
   }
   const res = await chrome.scripting.executeScript({ target: { tabId: win.tabId }, func: feed.scan });
   const out = res && res[0] ? res[0].result : null;
-  return { ok: true, cards: (out && out.cards) || [], loginWall: !!(out && out.loginWall) };
+  if (!Array.isArray(out?.cards)) return { ok: false, error: "列表页没有返回扫描结果" };
+  return { ok: true, cards: out.cards, loginWall: !!out.loginWall };
 }
 
-async function collectOne(url, filters) {
-  if (!(await windowAlive())) return { ok: false, error: "采集窗口被关掉了", closed: true };
-  controller = new AbortController();
-  const mine = controller;
+async function collectOne(runId, url, filters) {
+  let win;
+  try {
+    win = await windowFor(runId);
+    if (!(await feedTab(win))) return CLOSED;
+  } catch (e) {
+    // 尚未调用采集引擎，重试不会导致重复写入素材库。
+    return { ok: false, retryable: true, error: String(e.message || e) };
+  }
+  const mine = new AbortController();
+  collecting = { runId, controller: mine };
   try {
     const res = await collectUrl(url, {
       windowId: win.windowId,
@@ -113,28 +139,31 @@ async function collectOne(url, filters) {
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   } finally {
-    if (controller === mine) controller = null;
+    if (collecting?.controller === mine) collecting = null;
   }
 }
 
-async function closeWindow() {
-  if (controller) controller.abort();
-  if (win) await chrome.windows.remove(win.windowId).catch(() => {});
-  win = null;
+async function closeWindow(runId) {
+  if (collecting?.runId === runId) collecting.controller.abort();
+  const win = await windowFor(runId);
+  if (!win) return { ok: true };
+  if (await feedTab(win)) await chrome.windows.remove(win.windowId).catch(() => {});
+  await chrome.storage.session.remove(WINDOW_KEY);
   return { ok: true };
 }
 
-async function showLoginWindow() {
-  if (!(await windowAlive())) return { ok: false };
+async function showLoginWindow(runId) {
+  const win = await windowFor(runId);
+  if (!(await feedTab(win))) return CLOSED;
   // 这个窗口留给用户登录，后续平台换新窗口，收尾时也不要把登录页关掉。
-  const { windowId } = win;
-  win = null;
-  await chrome.windows.update(windowId, { focused: true, state: "normal" });
+  await chrome.storage.session.remove(WINDOW_KEY);
+  await chrome.windows.update(win.windowId, { focused: true, state: "normal" });
   return { ok: true };
 }
 
 /** background.js 的 onMessage 里调用；不是批量采集的消息返回 false */
 export function handleBatchMessage(msg, sendResponse) {
+  const runId = msg.runId || "";
   const reply = (p) =>
     p.then((r) => sendResponse(r)).catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
   switch (msg.type) {
@@ -142,23 +171,23 @@ export function handleBatchMessage(msg, sendResponse) {
       sendResponse({ ok: true });
       return false;
     case "inkstream:batch-open":
-      reply(openPage(String(msg.platform || ""), String(msg.keyword || "").trim()));
+      reply(openPage(runId, String(msg.platform || ""), String(msg.keyword || "").trim()));
       return true;
     case "inkstream:batch-scan":
-      reply(scanPage(String(msg.platform || ""), !!msg.scroll));
+      reply(scanPage(runId, String(msg.platform || ""), !!msg.scroll));
       return true;
     case "inkstream:batch-collect":
-      reply(collectOne(String(msg.url || ""), msg.filters));
+      reply(collectOne(runId, String(msg.url || ""), msg.filters));
       return true;
     case "inkstream:batch-stop":
-      if (controller) controller.abort();
+      if (collecting?.runId === runId) collecting.controller.abort();
       sendResponse({ ok: true });
       return false;
     case "inkstream:batch-close":
-      reply(closeWindow());
+      reply(closeWindow(runId));
       return true;
     case "inkstream:batch-show":
-      reply(showLoginWindow());
+      reply(showLoginWindow(runId));
       return true;
     default:
       return false;

@@ -84,13 +84,15 @@ test("失效的 Instagram 链接不采推荐帖、其他单帖或通用注册描
 });
 
 // 由批量页驱动后台开窗、扫描、切到前台或收尾。只替换 Chrome API 和下载入库这一步。
-async function runBatch(t, html, { keywords = [], details = {}, platforms } = {}) {
+async function runBatch(t, html, { keywords = [], details = {}, platforms, restartOnScan = false } = {}) {
+  let handle = handleBatchMessage;
   const rules = platforms ?? {
     xhs: { daily: 0 },
     x: { daily: 0 },
     instagram: { daily: 1, keywords, media: "video", minLikes: 100, blockWords: ["抽奖"] }
   };
   const store = { [CONFIG_KEY]: { platforms: rules } };
+  const session = {};
   const events = [];
   const messages = [];
   const original = globalThis.chrome;
@@ -106,6 +108,10 @@ async function runBatch(t, html, { keywords = [], details = {}, platforms } = {}
     storage: { local: {
       get: async (key) => ({ [key]: structuredClone(store[key]) }),
       set: async (data) => Object.assign(store, structuredClone(data))
+    }, session: {
+      get: async (key) => ({ [key]: structuredClone(session[key]) }),
+      set: async (data) => Object.assign(session, structuredClone(data)),
+      remove: async (key) => { delete session[key]; }
     } },
     windows: {
       async create(options) {
@@ -142,11 +148,16 @@ async function runBatch(t, html, { keywords = [], details = {}, platforms } = {}
     } },
     runtime: { async sendMessage(msg) {
       messages.push(msg.type);
+      if (restartOnScan && msg.type === "inkstream:batch-scan") {
+        restartOnScan = false;
+        handle = (await import("../shared/batch-worker.js?restart-on-scan")).handleBatchMessage;
+        throw new Error("后台重启，消息通道已断开");
+      }
       if (msg.type === "inkstream:batch-collect") {
         events.push(["collect", msg.url]);
         if (!details[FEEDS.instagram.idOf(msg.url)]) return { ok: true, record: { title: "测试视频" } };
       }
-      return new Promise((resolve) => handleBatchMessage(msg, resolve));
+      return new Promise((resolve) => handle(msg, resolve));
     } }
   };
   const summary = await new Promise((resolve) => startRun({ onEnd: resolve }));
@@ -154,14 +165,22 @@ async function runBatch(t, html, { keywords = [], details = {}, platforms } = {}
 }
 
 // 每个平台都有可采的帖子和剩余额度，只有开关决定这一次跑哪些平台。
-function runWithSwitches(t, enabled) {
+function runWithSwitches(t, enabled, options) {
   const platforms = Object.fromEntries(BATCH_PLATFORMS.map((id) => [id, { enabled: enabled.includes(id), daily: 1 }]));
   return runBatch(t, `<main>
     <section class="note-item"><a href="/explore/abc123"></a></section>
     <article data-testid="tweet"><a href="/demo/status/123"><time></time></a></article>
     <a href="/reel/first/"></a>
-  </main>`, { platforms });
+  </main>`, { platforms, ...options });
 }
+
+test("批量采集后台重启后，重试原列表并接着跑完下一个平台", async (t) => {
+  const { events, messages, day } = await runWithSwitches(t, ["xhs", "x"], { restartOnScan: true });
+  assert.equal(messages.filter((m) => m === "inkstream:batch-scan").length, 3);
+  assert.deepEqual(events.map(([op]) => op), ["open", "collect", "open", "collect", "close"]);
+  assert.deepEqual(day.counts, { xhs: 1, x: 1 });
+  assert.equal(day.failed, 0);
+});
 
 test("统一开始只运行开启的小红书和 X，关闭的 Instagram 不计入未完成数", async (t) => {
   const { events, day, summary } = await runWithSwitches(t, ["xhs", "x"]);

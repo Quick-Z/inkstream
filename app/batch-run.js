@@ -166,7 +166,6 @@ export function skipReason(card, rule, have) {
 /* ---------------- 运行 ---------------- */
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const send = (msg) => chrome.runtime.sendMessage(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
 
 async function collectedIds(platform) {
   const feed = FEEDS[platform];
@@ -184,11 +183,48 @@ async function collectedIds(platform) {
  * 一次运行。返回 { stop() } ；onStatus(text) 报告「正在做什么」，onChange() 计数 / 记录变了。
  */
 export function startRun({ config, onStatus = () => {}, onChange = () => {}, onEnd = () => {} } = {}) {
+  const runId = crypto.randomUUID();
   let stopped = false;
+  let stopReason = "已停止";
+  async function send(msg) {
+    try {
+      return await chrome.runtime.sendMessage({ ...msg, runId });
+    } catch (e) {
+      return { ok: false, error: String(e?.message || e) };
+    }
+  }
+
   const wait = async (min, max) => {
     const until = Date.now() + min + Math.random() * (max - min);
     while (!stopped && Date.now() < until) await sleep(300);
   };
+
+  // 列表读取可以安全重试。单帖只有后台确认尚未开始采集才重试，避免重复入库或推稿。
+  async function request(msg, label) {
+    const delays = [2000, 5000];
+    for (let attempt = 0; !stopped; attempt++) {
+      const res = await send(msg);
+      if (stopped || res?.skipped || res?.needLogin || res?.loginWall) return res;
+      if (res?.ok) {
+        if (attempt > 0) onStatus(`${label}成功，继续采集`);
+        return res;
+      }
+      if (res?.closed || res?.stopped) {
+        stopped = true;
+        if (res.closed) stopReason = "采集窗口已关闭或标签页已移出，已停止。再次开始会继续今天剩余的条数。";
+        return res;
+      }
+      if (msg.type === "inkstream:batch-collect" && !res?.retryable) return res;
+      if (attempt >= delays.length || res?.retryable === false) return res;
+      const delay = delays[attempt];
+      onStatus(`${label}暂时失败，${delay / 1000} 秒后重试（${attempt + 1}/${delays.length}）`);
+      await wait(delay, delay);
+      if (stopped) return;
+      onStatus(`${label}，正在重试（${attempt + 1}/${delays.length}）`);
+      // 上一次可能已经翻过一屏，只重读当前位置。
+      if (msg.scroll) msg = { ...msg, scroll: false };
+    }
+  }
 
   async function pushRecord(platform, rule, recordId) {
     const got = await loadCollection(recordId).catch(() => null);
@@ -265,28 +301,32 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
 
     for (const kw of sources) {
       if (stopped || left() <= 0) return;
-      onStatus(`${label}：打开${kw ? `「${kw}」的搜索结果` : "首页推荐"}`);
-      const opened = await send({ type: "inkstream:batch-open", platform, keyword: kw });
+      const where = kw ? `搜索「${kw}」` : "首页推荐";
+      onStatus(`${label}：打开${where}`);
+      const opened = await request({ type: "inkstream:batch-open", platform, keyword: kw }, `${label}：打开页面`);
+      if (stopped) return;
       if (!opened || !opened.ok) {
-        await addLog({ platform, status: "failed", title: kw ? `搜索「${kw}」` : "首页推荐", reason: (opened && opened.error) || "页面没打开" });
+        await addLog({ platform, status: "failed", title: where, reason: opened?.error || "页面没打开" });
+        onChange();
         continue;
       }
       const seen = new Set();
+      let scanError = "";
       let idle = 0;
       let first = true;
       let looked = 0;
       const lookLimit = left() * 8 + 30;
       while (!stopped && left() > 0 && idle < 5 && looked < lookLimit) {
-        const res = await send({ type: "inkstream:batch-scan", platform, scroll: !first });
+        const res = await request({ type: "inkstream:batch-scan", platform, scroll: !first }, `${label}：读取列表`);
+        if (stopped) return;
         first = false;
         if (!res || !res.ok) {
-          if (res && res.closed) throw new Error("采集窗口被关掉了，已停止");
-          idle += 1;
-          continue;
+          scanError = res?.error || "读取列表时后台没有响应";
+          break;
         }
         if (res.loginWall && (!seen.size || !res.cards.length)) {
           await send({ type: "inkstream:batch-show" });
-          await addLog({ platform, status: "failed", title: kw ? `搜索「${kw}」` : "首页推荐", reason: "请在弹出的窗口里完成登录或验证，再点「开始采集」" });
+          await addLog({ platform, status: "failed", title: where, reason: "请在弹出的窗口里完成登录或验证，再点「开始采集」" });
           return;
         }
         const fresh = res.cards.filter((c) => !seen.has(c.key));
@@ -306,7 +346,7 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
             continue;
           }
           onStatus(`${label}：正在采第 ${(day.counts[platform] || 0) + 1} / ${rule.daily} 条`);
-          const got = await send({ type: "inkstream:batch-collect", url: card.url, filters });
+          const got = await request({ type: "inkstream:batch-collect", url: card.url, filters }, `${label}：连接采集窗口`);
           if (stopped) return;
           if (got?.skipped) {
             day = await bumpDay((d) => (d.skipped += 1));
@@ -316,7 +356,6 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
             continue;
           }
           if (!got || !got.ok) {
-            if (got && got.closed) throw new Error("采集窗口被关掉了，已停止");
             day = await bumpDay((d) => (d.failed += 1));
             await addLog({ platform, status: "failed", title: card.title, url: card.url, reason: (got && got.error) || "采集失败" });
             onChange();
@@ -358,10 +397,9 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
       }
       if (stopped || left() <= 0) continue;
       // 这个来源翻完了还没采够：说清楚为什么，别让人对着「跑完了」猜
-      const where = kw ? `搜索「${kw}」` : "首页推荐";
-      const reason = !seen.size
+      const reason = scanError || (!seen.size
         ? "页面上没读到帖子：可能没登录、要过验证码，或者平台改版了。先在浏览器里打开这个平台看看"
-        : `看了 ${seen.size} 条，能采的都采了（其余被规则跳过或采集失败）`;
+        : `看了 ${seen.size} 条，能采的都采了（其余被规则跳过或采集失败）`);
       await addLog({ platform, status: "failed", title: where, reason });
       onChange();
     }
@@ -375,7 +413,7 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
       onEnd("请先开启至少一个采集平台");
       return;
     }
-    // 后台用内存记采集窗口。下载大视频和每十条的长休息期间也要让它保持运行。
+    // 下载大视频和每十条的长休息期间尽量让后台保持运行。
     const keepAlive = setInterval(() => send({ type: "inkstream:batch-ping" }), 20000);
     try {
       for (const id of active) {
@@ -387,7 +425,7 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
     } finally {
       clearInterval(keepAlive);
       await send({ type: "inkstream:batch-close" });
-      let msg = "已停止";
+      let msg = stopReason;
       if (!stopped) {
         const day = await loadDay();
         const short = active.reduce((n, id) => n + Math.max(0, cfg.platforms[id].daily - (day.counts[id] || 0)), 0);
