@@ -2,6 +2,8 @@
 
 **采集 → 编辑 → 分发，一条流水线。**
 
+[从 Chrome 应用商店安装墨川](https://chromewebstore.google.com/detail/cfiagbmajecaaojiainmeillihnnpddc) · **商店版暂不支持采集**。需要采集和素材库，请[安装开发者版](#开发者版安装)。
+
 **默认只到草稿，不会替你点发布**；只有你在 设置 →「自动发布」里单独打开了某个平台，推送时才会替你在那个平台点发布。
 
 ![墨川长文编辑器](docs/screenshot.png)
@@ -88,7 +90,12 @@ Reddit 要在推送面板里先填目标社区（subreddit，例如 `test`），
 
 Chrome / Edge / Brave / Arc，需要 116 以上内核。不用构建，不用装依赖。
 
-**两个版本**：这里（GitHub Releases / 网盘）发的是**开发者版**，功能最全，要用开发者模式安装。Chrome 应用商店上架的是**商店版**：只有写和推草稿，按商店政策去掉了采集和素材库、Agent 连接、YouTube 视频下载、把帖子「下载到本地」和检查更新，由 Chrome 自动更新。两个版本是两个独立的扩展，数据不互通，换版本前先在「设置 → 备份与恢复」导出。
+- **商店版**可在 [Chrome 应用商店](https://chromewebstore.google.com/detail/cfiagbmajecaaojiainmeillihnnpddc)直接安装，由 Chrome 自动更新。支持写作和推送草稿，**暂不支持采集**，也不包含素材库、Agent 连接、YouTube 视频下载和帖子「下载到本地」功能。
+- **开发者版**包含采集和素材库等完整功能，需要开启开发者模式安装。
+
+两个版本的数据不互通。换版本前，先在原版本的「设置 → 备份与恢复」导出备份，再到新版本的同一位置导入。
+
+### 开发者版安装
 
 **下载装**：去 [Releases](https://github.com/Quick-Z/inkstream/releases) 下最新的 `inkstream-x.y.z.zip`；GitHub 连不上时用百度网盘（[pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA](https://pan.baidu.com/s/1dyHgn7OX7cDZdwiMpi-hNA?pwd=lhsj)，提取码 `lhsj`），放的是同一份 zip。解压到一个不会被删的目录（解压后删了扩展就没了），然后：
 
@@ -104,7 +111,7 @@ shasum -a 256 inkstream-x.y.z.zip
 
 Windows 用 `certutil -hashfile inkstream-x.y.z.zip SHA256`。对不上就不要装。
 
-官方来源只有两处：[GitHub 仓库的 Releases](https://github.com/Quick-Z/inkstream/releases) 和作者自己的百度网盘（提取码 `lhsj`）。不要从 crx 镜像站、别人的网盘转存或二次打包的版本安装——开发者模式下的扩展能读你登录的平台页面，来源不明就不要给这个权限。
+开发者版的官方来源只有两处：[GitHub 仓库的 Releases](https://github.com/Quick-Z/inkstream/releases) 和作者自己的百度网盘（提取码 `lhsj`）。不要从 crx 镜像站、别人的网盘转存或二次打包的版本安装——开发者模式下的扩展能读你登录的平台页面，来源不明就不要给这个权限。
 
 **从源码装**：把仓库 clone 下来，第 2 步直接选仓库根目录即可。
 
