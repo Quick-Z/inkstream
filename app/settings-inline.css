@@ -129,7 +129,7 @@
   cursor: default;
 }
 
-/* 设置页「自动发布」：红色警示条 + 卡片式平台开关（宽屏多列，省得一行一行往下滚） */
+/* 「自动发布」的警示条 */
 .auto-publish-warn {
   margin: 12px 0 4px;
   padding: 10px 12px;
@@ -139,6 +139,7 @@
   font-size: 12px;
   line-height: 1.7;
 }
+/* 设置页共用的平台开关卡片 */
 .auto-publish-grid {
   list-style: none;
   margin: 16px 0 0;
@@ -246,3 +247,103 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* @dev-only：按设置面板的可用宽度排布六个平台，侧栏收起时也能自适应。 */
+#inline .settings-card {
+  container: inline-options / inline-size;
+}
+#inline .settings-desc {
+  margin-bottom: 4px;
+}
+#inline .settings-head {
+  flex-flow: row wrap;
+  gap: 4px 16px;
+  margin-bottom: 8px;
+}
+#inline .settings-h1 {
+  margin: 0;
+}
+#inline-platform-list {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 16px;
+}
+#inline .settings-card > * {
+  max-width: 1664px;
+}
+#inline .auto-pub-card {
+  padding: 0;
+  container-type: inline-size;
+}
+#inline .auto-pub-top {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding: 18px;
+  row-gap: 14px;
+}
+#inline .auto-pub-icon,
+#inline .auto-pub-icon > * {
+  width: 42px;
+  height: 42px;
+}
+#inline .auto-pub-switch {
+  margin-top: 0;
+}
+#inline .auto-pub-main {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+#inline .auto-pub-title {
+  font-size: 15px;
+}
+#inline .auto-pub-desc {
+  margin-top: 4px;
+  font-size: 12px;
+}
+@container inline-options (width < 1136px) {
+  #inline-platform-list {
+    gap: 12px;
+  }
+}
+@container inline-options (width < 924px) {
+  #inline-platform-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container inline-options (width < 560px) {
+  #inline-platform-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container inline-options (width < 294px) {
+  #inline-platform-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (width < 184px) {
+  #inline .auto-pub-top {
+    padding: 14px 11px;
+    row-gap: 12px;
+  }
+  #inline .auto-pub-title {
+    font-size: 13px;
+    column-gap: 4px;
+  }
+  #inline .option-badge {
+    padding-inline: 4px;
+  }
+  #inline .auto-pub-desc {
+    font-size: 11.5px;
+  }
+  #inline .auto-pub-icon,
+  #inline .auto-pub-icon > * {
+    width: 36px;
+    height: 36px;
+  }
+}
+@media (max-width: 520px) {
+  #inline .settings-card {
+    padding-inline: 12px;
+  }
+}
+/* @end-dev-only */

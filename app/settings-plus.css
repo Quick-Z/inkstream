@@ -4,6 +4,18 @@
  * 只补新类名，沿用 app.css 的变量、卡片、按钮、弹窗和 toast；不改已有规则。
  */
 
+/* 设置页只有一个文字返回按钮，窄屏也要给它留出完整宽度。 */
+@media (max-width: 960px) {
+  .settings-page .topbar .top-actions {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+  .settings-page .topbar #btn-back {
+    width: auto;
+    padding-inline: 12px;
+  }
+}
+
 .settings-note code {
   background: rgba(55, 53, 47, 0.06);
   padding: 1px 4px;

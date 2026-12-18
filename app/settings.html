@@ -254,13 +254,19 @@
               <div class="settings-head-text">
                 <h1 class="settings-h1">页面采集按钮</h1>
               </div>
-              <button id="btn-inline-toggle-all" class="btn" type="button" title="打开所有平台的页面采集按钮">全部开启</button>
+              <label class="auto-publish-all">
+                <span>全部平台</span>
+                <span class="inline-switch">
+                  <input type="checkbox" id="btn-inline-toggle-all" aria-label="全部平台的页面采集按钮" />
+                  <span class="inline-switch-track" aria-hidden="true"></span>
+                </span>
+              </label>
             </div>
-            <p class="settings-desc">打开后，刷这些平台时鼠标移到帖子上，右上角才会出现一组「转存」「下载」按钮，移开自动收起，不会一直挡住内容；飞书知识库和云文档页面会在右上角直接显示这组按钮。转存会把帖子存进墨川的素材库；下载会把原图、原视频和文案打成一个 zip 存到本地，不占素材库。</p>
+            <p class="settings-desc">开启后，鼠标移到帖子上，右上角会显示「转存」和「下载」，移开后自动收起。飞书文档的按钮始终显示在页面右上角。</p>
 
-            <ul id="inline-platform-list" class="inline-plat-list"></ul>
+            <ul id="inline-platform-list" class="auto-publish-grid"></ul>
 
-            <p class="settings-note">开关打开后，已经开着的这些平台标签页会自动补上按钮，其他标签页刷新一次即可。按钮只读取当前这条帖子，不会点赞、关注或修改任何内容；下载的 zip 用帖子标题做文件名，按平台放在浏览器下载目录的「墨川 / 平台名」文件夹里。</p>
+            <p class="settings-note">「转存」将当前内容保存到素材库。「下载」将原图、原视频和文案打包成以标题命名的 ZIP 文件，存到下载目录的「墨川 / 平台名」文件夹，不占用素材库空间。<br />按钮只读取当前内容，不会点赞、关注或修改帖子。已打开的标签页会自动更新，若没有看到按钮，请刷新页面。</p>
           </div>
         </section>
         <!-- @end-dev-only -->

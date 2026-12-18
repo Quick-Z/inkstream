@@ -11,7 +11,7 @@ import {
   saveAutoPublishMap,
   autoPublishOn
 } from "../shared/auto-publish.js";
-import { platformIcon } from "../shared/brand-icons.js";
+import { makePlatformCard } from "./settings-platform-card.js";
 import { toast } from "./delete-undo.js";
 
 const listEl = document.getElementById("auto-publish-list");
@@ -19,30 +19,6 @@ const allInput = document.getElementById("auto-publish-all");
 const allWrap = document.getElementById("auto-publish-all-wrap");
 
 let busyAll = false;
-
-function el(tag, cls, text) {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text != null) node.textContent = text;
-  return node;
-}
-
-function makeSwitch(checked, onChange) {
-  const label = el("label", "inline-switch");
-  const input = document.createElement("input");
-  input.type = "checkbox";
-  input.checked = !!checked;
-  input.setAttribute("role", "switch");
-  input.setAttribute("aria-checked", checked ? "true" : "false");
-  const track = el("span", "inline-switch-track");
-  track.setAttribute("aria-hidden", "true");
-  label.append(input, track);
-  input.addEventListener("change", () => {
-    input.setAttribute("aria-checked", input.checked ? "true" : "false");
-    onChange(input);
-  });
-  return { label, input };
-}
 
 function updateMaster(map) {
   if (!allInput) return;
@@ -54,41 +30,6 @@ function updateMaster(map) {
   if (allWrap) allWrap.classList.toggle("is-partial", anyOn && !allOn);
 }
 
-function makeCard(def, map, onChange) {
-  const li = el("li", "auto-pub-card");
-
-  const top = el("div", "auto-pub-top");
-
-  const icon = el("span", "auto-pub-icon");
-  icon.innerHTML = platformIcon(def.id, 32);
-
-  const main = el("div", "auto-pub-main");
-  const title = el("div", "auto-pub-title");
-  const badge = el("span", "option-badge", "已开启");
-  badge.hidden = true;
-  const desc = el("div", "auto-pub-desc", def.desc);
-
-  const note = el("div", "auto-pub-note");
-
-  const sync = (on) => {
-    li.classList.toggle("is-on", on);
-    badge.hidden = !on;
-    note.textContent = on ? "已开启：推送时会在内容填好后自动发布" : "";
-    note.hidden = !on;
-  };
-  sync(autoPublishOn(map, def.id));
-
-  title.append(document.createTextNode(def.name), badge);
-  main.append(title, desc);
-
-  const { label, input } = makeSwitch(autoPublishOn(map, def.id), (box) => onChange(def, box, sync));
-  input.setAttribute("aria-label", `${def.name} 自动发布`);
-  label.classList.add("auto-pub-switch");
-  top.append(icon, main, label);
-  li.append(top, note);
-  return li;
-}
-
 /** 读回存储并重画；切换失败时以存储里的值为准 */
 async function render(map = null) {
   if (!listEl) return;
@@ -96,7 +37,13 @@ async function render(map = null) {
   updateMaster(current);
   listEl.innerHTML = "";
   AUTO_PUBLISH_PLATFORMS.forEach((def) => {
-    listEl.appendChild(makeCard(def, current, onToggle));
+    const { card } = makePlatformCard(def, {
+      checked: autoPublishOn(current, def.id),
+      action: "自动发布",
+      enabledNote: "已开启：推送时会在内容填好后自动发布",
+      onChange: onToggle
+    });
+    listEl.appendChild(card);
   });
 }
 
@@ -112,8 +59,6 @@ async function onToggle(def, input, sync) {
     updateMaster(saved || map);
     toast(on ? `已开启 ${def.name} 自动发布` : `已关闭 ${def.name} 自动发布`);
   } catch (e) {
-    input.checked = !on;
-    input.setAttribute("aria-checked", input.checked ? "true" : "false");
     sync(autoPublishOn(before, def.id));
     updateMaster(before);
     toast("这个开关没保存上，再试一次", { tone: "error" });
