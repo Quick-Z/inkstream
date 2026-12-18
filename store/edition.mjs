@@ -138,6 +138,7 @@ export const STORE_FORBIDDEN = [
   "batch.html",
   "batch-worker",
   "batch-autopush",
+  "scanInstagramFeed",
   "inkstream:batch-",
   "payload.batch",
   "批量采集",

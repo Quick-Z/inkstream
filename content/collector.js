@@ -8,7 +8,7 @@
  * 不写任何东西回页面，不点关注、不点赞；只有 Instagram 多图会点「下一张」把图翻完。
  */
 (() => {
-  const VERSION = 11;
+  const VERSION = 13;
   // S5 / S6：版本号和 teardown 不再挂在 window 上（页面可写、可零成本识别），也不再替换全局 postMessage。
   // 改成私有探测事件：已有实例在捕获阶段回 { version, teardown } 并拦下事件。
   // 版本一样或更新就跳过；旧的先摘掉监听再装新的，老标签页不用刷新也能用上新采集器（后台按版本号补注入）。
@@ -414,7 +414,7 @@
       case "xhs":
         return collectXhs();
       case "instagram":
-        return collectInstagram();
+        return collectInstagram(url);
       case "x":
         return collectX();
       case "facebook":
@@ -678,8 +678,7 @@
    * 原图只在页面内嵌的 application/json 里（image_versions2.candidates）。
    * 按帖子 shortcode 定位到这一条，别捞到下面推荐流里的别的帖子。
    */
-  function igPostJson() {
-    const code = (location.pathname.match(/\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/) || [])[1] || "";
+  function igPostJson(code) {
     const scripts = $$('script[type="application/json"]').filter((s) => /image_versions2/.test(s.textContent || ""));
     if (!scripts.length) return null;
 
@@ -691,7 +690,7 @@
         return;
       }
       if (node.image_versions2 && Array.isArray(node.image_versions2.candidates)) {
-        if (!code || node.code === code || node.shortcode === code) {
+        if (node.code === code || node.shortcode === code) {
           hit = node;
           return;
         }
@@ -710,8 +709,8 @@
     return hit;
   }
 
-  function igFromPostJson() {
-    const media = igPostJson();
+  function igFromPostJson(code) {
+    const media = igPostJson(code);
     if (!media) return null;
 
     const slides =
@@ -753,6 +752,7 @@
       text: caption,
       markdown,
       videos,
+      extras: { likes: !media.like_and_view_counts_disabled && Number.isInteger(media.like_count) ? media.like_count : -1 },
       loggedOut: false
     };
   }
@@ -787,17 +787,32 @@
     };
   }
 
-  async function collectInstagram() {
-    await waitFor(() => $("article") || meta("og:title"), 12000);
+  async function collectInstagram(url) {
+    // 批量采集打开单帖时也可能被送到登录页，不能把登录页的描述当成帖子保存。
+    const loginPage = () =>
+      /^\/(?:accounts\/login|challenge|checkpoint)(?:\/|$)/.test(location.pathname) ||
+      !!$('input[type="password"], form[action*="/accounts/login"]');
+    const postCode = (path) => path.match(/^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]+)\/?$/)?.[1];
+    const code = postCode(new URL(url).pathname);
+    // 失效链接可能跳回首页或下一条推荐，不能从推荐流里拿第一条充数。
+    const atPost = () => code && postCode(location.pathname) === code && /(^|\.)instagram\.com$/.test(location.hostname);
+    await waitFor(() => loginPage() || !atPost() || $("article") || meta("og:title") ||
+      $$('script[type="application/json"]').some((s) => s.textContent.includes(code) && s.textContent.includes("image_versions2")), 12000);
+    if (loginPage()) return { loggedOut: true };
+    if (!atPost()) throw new Error("没有打开目标 Instagram 帖子，可能已删除或不可见");
 
     // 先读内嵌 JSON：DOM 里的 <img> 是 640×640 的方形裁切图，而且一次只有一张
-    const fromJson = igFromPostJson();
+    const fromJson = igFromPostJson(code);
     if (fromJson && (fromJson.videos.length || /!\[[^\]]*\]\(https?:/.test(fromJson.markdown))) {
       return fromJson;
     }
 
     const art = $("article");
-    if (!art) return igFromMeta();
+    if (!art) {
+      if (meta("og:image")) return igFromMeta();
+      if ($('a[href*="/accounts/login"]')) return { loggedOut: true };
+      throw new Error("没有读到这条 Instagram 帖子的图片或视频");
+    }
 
     const images = [];
     const seen = new Set();
@@ -3607,7 +3622,9 @@
     // 图文类：markdown 里只有图，正文从 text 补
     const text = String(data.text || textFromMarkdown(markdown)).trim();
 
-    if (!markdown && !text && !images.length) {
+    // 没有配文的 Reels 也可以只有视频。
+    const videos = (data.videos || []).filter((v) => v && (v.url || v.poster));
+    if (!markdown && !text && !images.length && !videos.some((v) => v.url)) {
       return {
         ok: false,
         platform,
@@ -3638,7 +3655,7 @@
       text,
       markdown,
       images: imagesOut,
-      videos: (data.videos || []).filter((v) => v && (v.url || v.poster)),
+      videos,
       extras: data.extras || {},
       loggedOut: !!data.loggedOut,
       collectedAt: Date.now(),

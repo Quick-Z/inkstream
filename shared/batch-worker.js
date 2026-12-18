@@ -5,6 +5,7 @@
  *   inkstream:batch-open     打开 / 复用采集窗口，跳到平台首页或搜索页
  *   inkstream:batch-scan     （可选先往下翻一屏）读出当前页面上的帖子卡片
  *   inkstream:batch-collect  用现有采集引擎把一条帖子存进素材库
+ *   inkstream:batch-ping     批量页在运行期间定时发来，避免后台休眠
  *   inkstream:batch-stop     停下正在采的那条
  *   inkstream:batch-close    关掉采集窗口
  *   inkstream:batch-show     把采集窗口切到前台（要登录、要过验证码时）
@@ -12,7 +13,7 @@
  * 只读页面、只用现有采集引擎，不点帖子里的任何按钮（不点赞、不评论、不关注）。
  */
 import { collectUrl } from "./collect-core.js";
-import { FEEDS, scrollFeed } from "./feed-scan.js";
+import { FEEDS, contentSkipReason, scrollFeed } from "./feed-scan.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pause = (min, max) => sleep(min + Math.random() * (max - min));
@@ -72,7 +73,7 @@ async function scanPage(platform, scroll) {
   return { ok: true, cards: (out && out.cards) || [], loginWall: !!(out && out.loginWall) };
 }
 
-async function collectOne(url) {
+async function collectOne(url, filters) {
   if (!(await windowAlive())) return { ok: false, error: "采集窗口被关掉了", closed: true };
   controller = new AbortController();
   const mine = controller;
@@ -80,9 +81,18 @@ async function collectOne(url) {
     const res = await collectUrl(url, {
       windowId: win.windowId,
       signal: mine.signal,
+      skipBeforeDownload(post) {
+        if (!filters || post.platform !== "instagram") return "";
+        return contentSkipReason({
+          title: post.title,
+          likes: post.extras?.likes ?? -1,
+          media: post.videos?.length ? "video" : "image"
+        }, filters);
+      },
       shouldStop: () => mine.signal.aborted
     });
     if (mine.signal.aborted) return { ok: false, stopped: true, error: "已停止" };
+    if (res?.skipped) return res;
     if (res && res.ok) {
       const r = res.record || {};
       return {
@@ -114,11 +124,23 @@ async function closeWindow() {
   return { ok: true };
 }
 
+async function showLoginWindow() {
+  if (!(await windowAlive())) return { ok: false };
+  // 这个窗口留给用户登录，后续平台换新窗口，收尾时也不要把登录页关掉。
+  const { windowId } = win;
+  win = null;
+  await chrome.windows.update(windowId, { focused: true, state: "normal" });
+  return { ok: true };
+}
+
 /** background.js 的 onMessage 里调用；不是批量采集的消息返回 false */
 export function handleBatchMessage(msg, sendResponse) {
   const reply = (p) =>
     p.then((r) => sendResponse(r)).catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
   switch (msg.type) {
+    case "inkstream:batch-ping":
+      sendResponse({ ok: true });
+      return false;
     case "inkstream:batch-open":
       reply(openPage(String(msg.platform || ""), String(msg.keyword || "").trim()));
       return true;
@@ -126,7 +148,7 @@ export function handleBatchMessage(msg, sendResponse) {
       reply(scanPage(String(msg.platform || ""), !!msg.scroll));
       return true;
     case "inkstream:batch-collect":
-      reply(collectOne(String(msg.url || "")));
+      reply(collectOne(String(msg.url || ""), msg.filters));
       return true;
     case "inkstream:batch-stop":
       if (controller) controller.abort();
@@ -136,12 +158,7 @@ export function handleBatchMessage(msg, sendResponse) {
       reply(closeWindow());
       return true;
     case "inkstream:batch-show":
-      reply(
-        windowAlive().then(async (alive) => {
-          if (alive) await chrome.windows.update(win.windowId, { focused: true, state: "normal" });
-          return { ok: alive };
-        })
-      );
+      reply(showLoginWindow());
       return true;
     default:
       return false;

@@ -3,7 +3,7 @@
  *
  * 每个平台一组：
  *   homeUrl()          首页推荐的地址
- *   searchUrl(kw)      按关键词搜索的地址（最新优先）
+ *   searchUrl(kw)      按关键词搜索的地址（顺序由平台决定）
  *   scan               注入页面执行的函数，只读 DOM、不点任何东西，返回
  *                      { cards: [{ key, url, title, author, ad, adLabel, likes, media }], loginWall }
  *                      likes：认不出是 -1；media："video" | "image" | "text" | ""（认不出）
@@ -158,6 +158,113 @@ export function scanXFeed() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Instagram                                                          */
+/* ------------------------------------------------------------------ */
+
+export function scanInstagramFeed() {
+  // 首页未登录时可能直接在 / 显示表单，搜索页则会重定向到 /accounts/login/。
+  if (
+    /^\/(?:accounts\/login|challenge|checkpoint)(?:\/|$)/.test(location.pathname) ||
+    document.querySelector('input[type="password"], form[action*="/accounts/login"]')
+  ) {
+    return { cards: [], loginWall: true };
+  }
+  const text = (el) => (el?.textContent || "").replace(/\s+/g, " ").trim();
+  const root = document.querySelector('main, [role="main"]') || document;
+  const grid = location.pathname.startsWith("/explore/");
+  const posts = new Map();
+  for (const link of root.querySelectorAll("a[href]")) {
+    if (typeof link.href !== "string" || link.closest('aside, nav, [role="navigation"]')) continue;
+    const match = link.href.match(/^https:\/\/(?:(?:www|m)\.)?instagram\.com\/(?:([\w.]+)\/)?(p|reels?|tv)\/([\w-]+)\/?(?:[?#]|$)/);
+    if (!match) continue;
+    // 首页一篇里会有时间、评论等多个链接，优先用时间指向的原帖。
+    // 搜索结果常把整片网格放在同一个 article 内，每个缩略图都是一篇。
+    const card = grid ? link : link.closest('article, [role="article"]') || link;
+    if (posts.has(card) && !link.querySelector("time")) continue;
+    const [, owner, kind, key] = match;
+    posts.set(card, { owner, kind: kind === "reels" ? "reel" : kind, key });
+  }
+
+  const adRe = /^(?:广告|廣告|赞助|贊助|推广|赞助内容|贊助商廣告|Sponsored|Ad|Paid partnership(?: with .+)?)$/i;
+  const videoRe = /^(?:Reels?|Clip|Video(?: player)?|视频|影片|短视频|短片|連續短片)$/i;
+  const heartRe = /^(?:likes?|unlike|赞|讚|点赞|取消赞|收回赞|取消讚)$/i;
+  const likesOf = (value, countOnly = false) => {
+    if (!value || !/\d/.test(value)) return -1;
+    const raw = value.trim().replace(/,/g, "");
+    const number = raw
+      .replace(/^(?:likes?|赞|讚|点赞)\s*[:：]?\s*/i, "")
+      .replace(/\s*(?:likes?|次点赞|次赞|个赞|人点赞|人赞了|赞|個讚|次讚|讚)$/i, "");
+    if (!countOnly && number === raw) return -1;
+    const m = number.match(/^(\d+(?:\.\d+)?)\s*(万|萬|千|K|M)?$/i);
+    if (!m) return -1;
+    const unit = (m[2] || "").toUpperCase();
+    const mul = unit === "M" ? 1000000 : /[万萬]/.test(unit) ? 10000 : /[千K]/.test(unit) ? 1000 : 1;
+    return Math.round(Number(m[1]) * mul);
+  };
+  // 赞和评论图标可能分别包了好几层，数字在图标容器的下一个兄弟节点。
+  // 只读相邻的一个数，隐藏赞数时不能越过评论图标取到评论数。
+  const heartCount = (icon, card) => {
+    for (let el = icon; el && el !== card; el = el.parentElement) {
+      const next = el.nextElementSibling;
+      if (!next) continue;
+      if (next.matches("svg, [aria-label]") || next.querySelector("svg")) break;
+      return likesOf(text(next), true);
+    }
+    return -1;
+  };
+  const titleOf = (card, author) => {
+    const caption = text(card.querySelector('h1, [data-testid="post-caption"], [data-testid="caption"]'));
+    if (caption) return caption;
+    // 首页配文紧跟互动栏。栏上方的用户名、时间分隔点、推荐理由和地点也都用 dir=auto。
+    const body = card.querySelector("section + div") || card;
+    for (const el of body.querySelectorAll('span[dir="auto"]')) {
+      if (el.closest('a, header, button, [role="button"], time')) continue;
+      if (el.querySelector('span[dir="auto"]') && el.querySelector('[role="button"]')) continue;
+      const t = text(el);
+      if (t && t !== author && !/^(?:[•·…]|为你推荐|Suggested for you)$/i.test(t) && !adRe.test(t) && likesOf(t, true) < 0) return t;
+    }
+    // 搜索页常只有缩略图和替代文字。
+    const img = card.querySelector('img[alt]:not(header img):not([alt*="profile picture" i]):not([alt*="头像"])');
+    return img?.alt || card.getAttribute("aria-label") || author;
+  };
+  const cards = [];
+  const seen = new Set();
+  for (const [card, { owner, kind, key }] of posts) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const profile = [...card.querySelectorAll('a[href^="/"]')].find((a) => /^\/[\w.]+\/?$/.test(a.pathname));
+    const author = owner || profile?.pathname.replaceAll("/", "") || "";
+    const cardLabel = card.getAttribute("aria-label") || "";
+    let adLabel = adRe.test(cardLabel) ? cardLabel : "";
+    let video = kind !== "p" || videoRe.test(cardLabel) || !!card.querySelector("video");
+    // 没有显示赞数时保留 -1，不能把隐藏赞数当成 0。
+    let likes = likesOf(cardLabel);
+    for (const el of card.querySelectorAll('a[href*="/liked_by"], span, div, [aria-label], svg title')) {
+      const label = el.getAttribute("aria-label") || "";
+      const likedBy = el.localName === "a" && /\/liked_by\/?$/.test(el.pathname);
+      const t = likedBy || !el.children.length || (el.children.length <= 2 && !el.querySelector("div, svg")) ? text(el) : "";
+      if (adRe.test(label)) adLabel = label;
+      else if (adRe.test(t)) adLabel = t;
+      if (videoRe.test(label) || (el.localName === "title" && videoRe.test(t))) video = true;
+      if (likes < 0) likes = Math.max(likesOf(label), likesOf(t, likedBy));
+      if (likes < 0 && heartRe.test(label)) likes = heartCount(el, card);
+    }
+    cards.push({
+      key,
+      url: `https://www.instagram.com/${kind}/${key}/`,
+      title: (titleOf(card, author).trim() || key).slice(0, 120),
+      author,
+      ad: !!adLabel,
+      adLabel,
+      likes,
+      media: video ? "video" : "image"
+    });
+  }
+  const loginWall = !cards.length && !!document.querySelector('a[href*="/accounts/login"]');
+  return { cards, loginWall };
+}
+
+/* ------------------------------------------------------------------ */
 /* 平台表                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -183,8 +290,30 @@ export const FEEDS = {
       const m = String(url || "").match(/(?:x|twitter)\.com\/[^/]+\/status\/(\d+)/i);
       return m ? m[1] : "";
     }
+  },
+  instagram: {
+    label: "Instagram",
+    homeUrl: () => "https://www.instagram.com/",
+    searchUrl: (kw) => `https://www.instagram.com/explore/search/keyword/?q=${encodeURIComponent(kw)}`,
+    scan: scanInstagramFeed,
+    idOf: (url) => {
+      // 同一条的 /p/ 和 /reel/ 链接共用 shortcode，带用户名、轮播页码或分享参数也算同一条。
+      const m = String(url || "").match(/^https?:\/\/(?:(?:www|m)\.)?instagram\.com\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]+)\/?(?:[?#]|$)/i);
+      return m ? m[1] : "";
+    }
   }
 };
+
+/** 列表和单帖共用的内容筛选。平台隐藏赞数时，沿用未知值 -1，不按零赞处理。 */
+export function contentSkipReason(card, rule) {
+  const title = String(card.title || "");
+  const hit = rule.blockWords.find((w) => title.toLowerCase().includes(w.toLowerCase()));
+  if (hit) return `标题含屏蔽词「${hit}」`;
+  if (rule.minLikes > 0 && card.likes >= 0 && card.likes < rule.minLikes) return `点赞 ${card.likes}，不到 ${rule.minLikes}`;
+  if (rule.media === "video" && card.media && card.media !== "video") return "不是视频";
+  if (rule.media === "image" && card.media === "video") return "是视频";
+  return "";
+}
 
 /** 注入页面：往下翻 [min, max] 屏之间的随机距离 */
 export function scrollFeed(minRatio, maxRatio) {

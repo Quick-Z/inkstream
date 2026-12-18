@@ -10,7 +10,7 @@ export const CONNECTOR_PORT = 52830;
  * 插件能正常配合的最低连接器版本。以后新增了要连接器配合的功能（新的 MCP 工具），把这里调到那个版本，
  * 旧连接器连上时设置页会提示「需要更新」，Agent 查状态时也会收到更新说明。
  */
-export const MIN_CONNECTOR_VERSION = "0.1.0";
+export const MIN_CONNECTOR_VERSION = "0.3.0";
 
 /** 比较 "1.2.3" 形式的版本号：a < b 返回负数，相等 0，a > b 正数；认不出的段当 0 */
 export function compareVersions(a, b) {

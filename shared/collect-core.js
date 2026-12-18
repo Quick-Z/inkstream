@@ -30,7 +30,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const POST_PATTERNS = {
   wechat: [/\/s\/[\w-]+/, /\/s\?/, /\/mp\/appmsg\/show/],
   xhs: [/\/explore\/[0-9a-z]+/i, /\/discovery\/item\//i, /xhslink\.com\//i],
-  instagram: [/\/(p|reel|tv)\/[A-Za-z0-9_-]+/],
+  instagram: [/^https?:\/\/(?:[\w-]+\.)*instagram\.com\/(?:[\w.]+\/)?(?:p|reels?|tv)\/[\w-]+\/?(?:[?#]|$)/i],
   x: [/\/status\/\d+/],
   facebook: [/\/posts\//, /permalink\.php/, /story_fbid=/, /\/photo/, /\/videos\//, /\/reel\//, /\/watch\/?\?v=/],
   reddit: [/\/comments\/[a-z0-9]+/i, /\/r\/[^/]+\/s\/[a-z0-9_-]+/i],
@@ -182,7 +182,7 @@ async function resolveTab(url, tabId, info, windowId = null) {
 /* 页面脚本                                                            */
 /* ------------------------------------------------------------------ */
 
-const COLLECTOR_VERSION = 11; // 与 content/collector.js 里的 VERSION 保持一致
+const COLLECTOR_VERSION = 13; // 与 content/collector.js 里的 VERSION 保持一致
 // content/collect-bridge.js 的 BRIDGE_PROTOCOL：4 起请求 / 回包都带一次性密钥（S5）
 const BRIDGE_PROTOCOL = 4;
 
@@ -1014,13 +1014,19 @@ export async function collectUrl(url, options = {}) {
     onProgress({ step: "read", label: "读取页面内容", ratio: 0.2 });
     // 复用「能代读」的标签页（Reddit 首页 / 社区页）时，必须把目标帖子地址交给采集器；
     // 用标签页自己的地址会读成当前信息流。正常打开 / 跳转过的页面仍用落点地址，保留短链跳转后的 canonical。
-    const readUrl = canReadFromTab(ready.url, url, info) ? url : ready.url || url;
+    // Instagram 还会按目标编号检查落点，避免链接失效跳回首页时误收推荐帖。
+    const checkPost = info.platform?.id === "instagram" && info.collectable;
+    const readUrl = checkPost || canReadFromTab(ready.url, url, info) ? url : ready.url || url;
     let res = await readPage(tab.id, readUrl);
     if (!res || !res.ok) {
       const error = new Error((res && res.error) || "没读到内容");
       error.needLogin = !!(res && res.needLogin);
       throw error;
     }
+
+    // 批量采集：缩略图上看不到的配文、赞数等，到单帖页才能筛。先筛再下载和入库。
+    const reason = options.skipBeforeDownload?.(res);
+    if (reason) return { ok: false, skipped: true, reason, title: res.title };
 
     refererHeld = true;
     await acquireMediaReferer();

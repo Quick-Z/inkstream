@@ -42,6 +42,15 @@ test("商店版：去掉 @dev-only 后，包里不再有 YouTube 下载的代码
   assert.ok(STORE_FORBIDDEN.includes("素材库"), "商店版禁词里要有「素材库」");
 });
 
+test("商店版去掉 Instagram 批量采集，保留 Instagram 发布", () => {
+  for (const file of ["shared/feed-scan.js", "shared/batch-worker.js", "app/batch-run.js", "app/batch.html", "app/batch.js"]) {
+    assert.ok(STORE_DROP_FILES.includes(file), file);
+  }
+  assert.ok(STORE_FORBIDDEN.includes("scanInstagramFeed"));
+  const src = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+  assert.ok(storeManifest(src).host_permissions.includes("https://*.instagram.com/*"));
+});
+
 test("商店版：除允许的名单数据外，不再出现「飞书」", () => {
   const allowed = new Set(["shared/platforms.js", "shared/brand-icons.js"]);
   for (const rel of SOURCES) {

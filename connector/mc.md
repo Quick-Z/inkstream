@@ -15,7 +15,7 @@ argument-hint: "[平台 首页/链接 数量 条件]"
 1. 先调用 inkstream_status，确认墨川插件已经连上，并看支持哪些平台。如果没连上，把返回的提示用简单的中文转告用户；返回里有 connector_update 时，也先转告用户。
 2. 按需求选择工具：
    - 「刷首页 / 推荐 / 信息流，采 N 条」→ inkstream_collect_feed。
-     - 平台名对应：小红书 / 红书 / xhs → xhs。
+     - 小红书 / 红书 / xhs 用 xhs，Instagram / ins 用 instagram。
      - 没说数量就采 10 条。
      - skip_ads 默认为 true；只有用户明确说广告也要时，才设为 false。
      - skip_collected 默认为 true：素材库里已经有的帖子跳过、不算数；只有用户明确说已经采过的也要重新采时，才设为 false。

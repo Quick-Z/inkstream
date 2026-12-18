@@ -10,13 +10,12 @@
  *   stop_job      停止任务
  *
  * 同一时间只跑一个 Agent 任务。任务状态存 chrome.storage.local，service worker 被回收后重启时标成「已中断」。
- * 第一步只接小红书首页；别的平台的卡片识别加在 FEEDS 里。
  */
 
 import { collectUrl, collectableInfo } from "./collect-core.js";
 import { readCollectIndex } from "./collect-db.js";
 import { PLATFORMS } from "./platforms.js";
-import { FEEDS as SCAN_FEEDS, scrollFeed } from "./feed-scan.js";
+import { FEEDS, scrollFeed } from "./feed-scan.js";
 import { AGENT_JOB_KEY as JOB_KEY, AGENT_STATUS_KEY, AGENT_UPDATE_TEXT, connectorOutdated } from "./agent-keys.js";
 
 const MAX_COUNT = 30;
@@ -33,15 +32,8 @@ const pause = (min, max) => sleep(min + Math.random() * (max - min));
 /* 各平台的信息流                                                      */
 /* ------------------------------------------------------------------ */
 
-/**
- * home：首页地址；scan：注入页面执行的函数（只读 DOM，不点任何东西），返回
- *   { cards: [{ key, url, title, author, ad, adLabel }], loginWall }
- * scan 函数会被 chrome.scripting 序列化后注入，不能引用外面的变量。
- * idOf：从帖子链接取出帖子编号（和 card.key 同一口径），用来认出素材库里已经有的帖子；认不出返回 ""。
- */
-const FEEDS = {
-  xhs: { home: SCAN_FEEDS.xhs.homeUrl(), scan: SCAN_FEEDS.xhs.scan, idOf: SCAN_FEEDS.xhs.idOf }
-};
+// 与批量采集共用扫描器，Agent 只开放连接器声明支持的平台。
+export const AGENT_FEED_PLATFORMS = ["xhs", "instagram"];
 
 /** 素材库里这个平台已经有的帖子编号（只看素材库，不看回收站：用户删掉的允许再采） */
 async function collectedIds(platform) {
@@ -55,8 +47,6 @@ async function collectedIds(platform) {
   }
   return ids;
 }
-
-export const AGENT_FEED_PLATFORMS = Object.keys(FEEDS);
 
 /* ------------------------------------------------------------------ */
 /* 任务状态                                                            */
@@ -262,9 +252,8 @@ async function collectList(list, ctx) {
 
 async function runFeed(params, ctx) {
   const feed = FEEDS[params.platform];
-  const { windowId, tabId } = await openAgentWindow(feed.home);
+  const { windowId, tabId } = await openAgentWindow(feed.homeUrl());
   ctx.windowId = windowId;
-  let keepWindow = false;
   try {
     if (tabId == null || !(await waitTabLoaded(tabId))) throw new Error("平台首页一直没打开，可能网络太慢");
     await pause(2500, 4000);
@@ -278,10 +267,9 @@ async function runFeed(params, ctx) {
       if (ctx.controller.signal.aborted) return;
       const res = await runInTab(tabId, feed.scan);
       const cards = (res && res.cards) || [];
-      if (res && res.loginWall && !picked.length && !seen.size) {
-        keepWindow = true;
+      if (res && res.loginWall && (!seen.size || !cards.length)) {
         patch({ needLogin: true }, ctx.job);
-        throw new Error("平台要求先登录：请在打开的窗口里登录，然后让 Agent 重试");
+        throw new Error("请在打开的窗口里完成登录或验证，然后让 Agent 重试");
       }
       let fresh = 0;
       for (const card of cards) {
@@ -328,7 +316,8 @@ async function runFeed(params, ctx) {
       finishedAt: Date.now()
     }, ctx.job);
   } finally {
-    if (!keepWindow) await closeWindow(windowId);
+    // 首页扫描和打开单帖时都有可能遇到登录页。
+    if (!ctx.job.needLogin) await closeWindow(windowId);
     else chrome.windows.update(windowId, { focused: true }).catch(() => {});
   }
 }
@@ -419,8 +408,9 @@ export async function agentStatus() {
 export async function agentCollectFeed(p = {}) {
   await restore();
   if (busy()) throw new Error(`已有任务在跑（${job.id}），等它结束或先停止`);
-  const platform = String(p.platform || "").trim();
-  if (!FEEDS[platform]) {
+  const id = String(p.platform || "").trim().toLowerCase();
+  const platform = id === "ins" ? "instagram" : id;
+  if (!AGENT_FEED_PLATFORMS.includes(platform)) {
     throw new Error(`暂不支持刷「${platform || "（没填）"}」的首页，现在支持：${AGENT_FEED_PLATFORMS.join(", ")}`);
   }
   const count = intParam(p.count, "count（采几条）", 1, MAX_COUNT, 10);

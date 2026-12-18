@@ -166,7 +166,7 @@ node ~/.inkstream/inkstream-connector.mjs doctor
 | 工具 | 作用 |
 |---|---|
 | `inkstream_status` | 查看插件是否连上、支持哪些平台、最近一次任务 |
-| `inkstream_collect_feed` | 打开平台首页往下刷，采集 `count` 条（目前支持 `xhs` 小红书）。默认跳过平台标了「广告 / 赞助」的帖子，也跳过素材库里已经有的（`skip_collected`，不算进 `count`） |
+| `inkstream_collect_feed` | 打开平台首页往下刷，采集 `count` 条（支持 `xhs` 小红书和 `instagram` Instagram）。默认跳过平台标了「广告 / 赞助」的帖子，也跳过素材库里已经有的（`skip_collected`，不算进 `count`） |
 | `inkstream_collect_urls` | 按链接采集，一次最多 20 条 |
 | `inkstream_job` | 带 `job_id` 查进度和结果。`wait_seconds` 最多 50 秒，会一直等到任务结束或超时再返回 |
 | `inkstream_stop_job` | 停止任务 |

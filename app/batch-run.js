@@ -3,13 +3,13 @@
  *
  * 跑在批量采集页里，页面要一直开着；一步一步让后台（shared/batch-worker.js）开页面、读列表、采集。
  * 每个平台：
- *   每天采几条（默认 10，最少 0 = 暂停，不设上限）→ 当天采够就停，第二天零点重新计数
- *   从哪采：没填关键词就刷首页推荐，填了就轮流按关键词搜（最新优先）
+ *   独立开关，关闭时保留每天条数（默认 10，填 0 也会关闭）→ 当天采够就停，第二天零点重新计数
+ *   从哪采：没填关键词就刷首页推荐，填了就轮流按关键词搜
  *   怎么筛：跳过广告、跳过已采过的、最少点赞数、只要图文 / 视频、标题含屏蔽词就跳过
  *   采完之后：只存素材库，或者再转成文稿推到指定平台的草稿箱（失败了也接着采下一条）
  * 只读页面、只用现有采集引擎：不点赞、不评论、不关注、不私信。
  */
-import { FEEDS } from "../shared/feed-scan.js";
+import { FEEDS, contentSkipReason } from "../shared/feed-scan.js";
 import { readCollectIndex, loadCollection } from "../shared/collect-db.js";
 import { createArticleFromRecord, createPhotoFromRecord } from "./collect-convert.js";
 import { AUTOPUSH_KEY, AUTOPUSH_RESULT_KEY } from "./batch-autopush.js";
@@ -19,8 +19,8 @@ export const DAY_KEY = "inkstream:batch-day";
 export const LOG_KEY = "inkstream:batch-log";
 const LOG_MAX = 300;
 
-/** 第一期支持的平台（顺序就是面板上的顺序） */
-export const BATCH_PLATFORMS = ["xhs", "x"];
+/** 顺序就是面板上的顺序 */
+export const BATCH_PLATFORMS = ["xhs", "x", "instagram"];
 
 /** 推长文 / 推图文能选的平台（和 editor / photo 编辑器里的平台列表一致） */
 export const ARTICLE_TARGET_LIST = [
@@ -53,6 +53,7 @@ const TARGET_NAMES = Object.fromEntries([...ARTICLE_TARGET_LIST, ...PHOTO_TARGET
 
 export function defaultPlatformConfig() {
   return {
+    enabled: true,
     daily: 10,
     keywords: [],
     skipAds: true,
@@ -81,6 +82,8 @@ export function normalizeConfig(raw) {
     const daily = Number(c.daily);
     const minLikes = Number(c.minLikes);
     out.platforms[id] = {
+      // 旧设置用 0 条表示暂停，升级时保持关闭。
+      enabled: c.enabled !== false && daily !== 0,
       daily: Number.isInteger(daily) && daily >= 0 ? daily : d.daily,
       keywords: list(c.keywords),
       skipAds: c.skipAds !== false,
@@ -157,13 +160,7 @@ export async function clearLog() {
 export function skipReason(card, rule, have) {
   if (rule.skipAds && card.ad) return `广告（平台标了「${card.adLabel || "广告"}」）`;
   if (rule.skipCollected && have.has(card.key)) return "已采过";
-  const title = String(card.title || "");
-  const hit = rule.blockWords.find((w) => title.toLowerCase().includes(w.toLowerCase()));
-  if (hit) return `标题含屏蔽词「${hit}」`;
-  if (rule.minLikes > 0 && card.likes >= 0 && card.likes < rule.minLikes) return `点赞 ${card.likes}，不到 ${rule.minLikes}`;
-  if (rule.media === "video" && card.media && card.media !== "video") return "不是视频";
-  if (rule.media === "image" && card.media === "video") return "是视频";
-  return "";
+  return contentSkipReason(card, rule);
 }
 
 /* ---------------- 运行 ---------------- */
@@ -186,7 +183,7 @@ async function collectedIds(platform) {
 /**
  * 一次运行。返回 { stop() } ；onStatus(text) 报告「正在做什么」，onChange() 计数 / 记录变了。
  */
-export function startRun({ onStatus = () => {}, onChange = () => {}, onEnd = () => {} } = {}) {
+export function startRun({ config, onStatus = () => {}, onChange = () => {}, onEnd = () => {} } = {}) {
   let stopped = false;
   const wait = async (min, max) => {
     const until = Date.now() + min + Math.random() * (max - min);
@@ -262,6 +259,7 @@ export function startRun({ onStatus = () => {}, onChange = () => {}, onEnd = () 
     const left = () => rule.daily - (day.counts[platform] || 0);
     if (left() <= 0) return;
     const have = rule.skipCollected ? await collectedIds(platform) : new Set();
+    const filters = platform === "instagram" ? { minLikes: rule.minLikes, blockWords: rule.blockWords, media: rule.media } : null;
     const sources = rule.keywords.length ? [...rule.keywords].sort(() => Math.random() - 0.5) : [""];
     let sinceRest = 0;
 
@@ -286,18 +284,20 @@ export function startRun({ onStatus = () => {}, onChange = () => {}, onEnd = () 
           idle += 1;
           continue;
         }
-        if (res.loginWall && !seen.size) {
+        if (res.loginWall && (!seen.size || !res.cards.length)) {
           await send({ type: "inkstream:batch-show" });
-          await addLog({ platform, status: "failed", title: label, reason: "要先登录：在弹出的窗口里登录后，再点开始" });
+          await addLog({ platform, status: "failed", title: kw ? `搜索「${kw}」` : "首页推荐", reason: "请在弹出的窗口里完成登录或验证，再点「开始采集」" });
           return;
         }
         const fresh = res.cards.filter((c) => !seen.has(c.key));
         idle = fresh.length ? 0 : idle + 1;
         for (const card of fresh) {
-          if (stopped || left() <= 0) break;
+          if (stopped || left() <= 0 || looked >= lookLimit) break;
           seen.add(card.key);
           looked += 1;
-          const why = skipReason(card, rule, have);
+          // Instagram 搜索网格上是图片描述或帖子编号，等单帖的真实标题再筛屏蔽词。
+          const preview = platform === "instagram" && kw ? { ...card, title: "" } : card;
+          const why = skipReason(preview, rule, have);
           if (why) {
             // 「已采过」太常见，只计数不记一行
             day = await bumpDay((d) => (d.skipped += 1));
@@ -306,8 +306,15 @@ export function startRun({ onStatus = () => {}, onChange = () => {}, onEnd = () 
             continue;
           }
           onStatus(`${label}：正在采第 ${(day.counts[platform] || 0) + 1} / ${rule.daily} 条`);
-          const got = await send({ type: "inkstream:batch-collect", url: card.url });
+          const got = await send({ type: "inkstream:batch-collect", url: card.url, filters });
           if (stopped) return;
+          if (got?.skipped) {
+            day = await bumpDay((d) => (d.skipped += 1));
+            await addLog({ platform, status: "skipped", title: got.title || card.title, url: card.url, reason: got.reason });
+            onChange();
+            await wait(3000, 8000);
+            continue;
+          }
           if (!got || !got.ok) {
             if (got && got.closed) throw new Error("采集窗口被关掉了，已停止");
             day = await bumpDay((d) => (d.failed += 1));
@@ -361,20 +368,29 @@ export function startRun({ onStatus = () => {}, onChange = () => {}, onEnd = () 
   }
 
   (async () => {
-    const cfg = await loadConfig();
+    // 点击开始时就确定本轮的平台，避免刚切换开关时读到尚未更新的存储。
+    const cfg = await (config ? normalizeConfig(config) : loadConfig());
+    const active = BATCH_PLATFORMS.filter((id) => cfg.platforms[id].enabled);
+    if (!active.length) {
+      onEnd("请先开启至少一个采集平台");
+      return;
+    }
+    // 后台用内存记采集窗口。下载大视频和每十条的长休息期间也要让它保持运行。
+    const keepAlive = setInterval(() => send({ type: "inkstream:batch-ping" }), 20000);
     try {
-      for (const id of BATCH_PLATFORMS) {
+      for (const id of active) {
         if (stopped) break;
         await runPlatform(id, cfg.platforms[id]);
       }
     } catch (e) {
       await addLog({ platform: "", status: "failed", title: "批量采集", reason: String((e && e.message) || e) });
     } finally {
+      clearInterval(keepAlive);
       await send({ type: "inkstream:batch-close" });
       let msg = "已停止";
       if (!stopped) {
         const day = await loadDay();
-        const short = BATCH_PLATFORMS.reduce((n, id) => n + Math.max(0, cfg.platforms[id].daily - (day.counts[id] || 0)), 0);
+        const short = active.reduce((n, id) => n + Math.max(0, cfg.platforms[id].daily - (day.counts[id] || 0)), 0);
         msg = short ? `这一轮结束了，今天还差 ${short} 条没采到，原因见下面的结果` : "今天的都采够了";
       }
       onEnd(msg);

@@ -27,7 +27,7 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const PORT = Number(process.env.INKSTREAM_PORT) || 52830;
 const HOST = "127.0.0.1";
 const HOME = process.env.INKSTREAM_HOME || path.join(os.homedir(), ".inkstream");
@@ -497,11 +497,11 @@ const TOOLS = [
   {
     name: "inkstream_collect_feed",
     description:
-      "Open a platform's home feed in a separate browser window, scroll like a human, pick posts (skipping ones the platform labels as ads/sponsored and ones already in the library), and save them into 墨川's material library. Returns a job_id immediately; poll with inkstream_job. Currently supported platform: xhs (小红书).",
+      "Open a platform's home feed in a separate browser window, scroll like a human, pick posts (skipping ones the platform labels as ads/sponsored and ones already in the library), and save them into 墨川's material library. Returns a job_id immediately; poll with inkstream_job. Supports Xiaohongshu (小红书) and Instagram.",
     inputSchema: {
       type: "object",
       properties: {
-        platform: { type: "string", enum: ["xhs"], description: "Platform id. xhs = 小红书 (Xiaohongshu)." },
+        platform: { type: "string", enum: ["xhs", "instagram"], description: "Use xhs for 小红书 and instagram for Instagram (ins)." },
         count: { type: "integer", minimum: 1, maximum: 30, default: 10, description: "How many posts to collect." },
         skip_ads: { type: "boolean", default: true, description: "Skip posts the platform labels as ads (广告/赞助/Sponsored)." },
         skip_collected: {
@@ -567,7 +567,7 @@ function mcPromptText(request) {
 做法：
 1. 先调 inkstream_status，确认墨川插件已连上，看支持哪些平台。没连上就把返回的提示用简单的中文转告用户；返回里有 connector_update 时也先转告用户。
 2. 按需求选工具：
-   - 「刷首页 / 推荐 / 信息流，采 N 条」→ inkstream_collect_feed。平台名对应：小红书 / 红书 / xhs → xhs。没说数量就采 10 条；skip_ads 默认 true，用户明确说广告也要时才设 false；skip_collected 默认 true（素材库已有的跳过、不算数），用户明确说已经采过的也要重新采时才设 false。
+   - 「刷首页 / 推荐 / 信息流，采 N 条」→ inkstream_collect_feed。小红书 / 红书 / xhs 用 xhs，Instagram / ins 用 instagram。没说数量就采 10 条；skip_ads 默认 true，用户明确说广告也要时才设 false；skip_collected 默认 true（素材库已有的跳过、不算数），用户明确说已经采过的也要重新采时才设 false。
    - 给了一条或几条帖子链接 → inkstream_collect_urls。
    - 「停止 / 别采了」→ inkstream_stop_job。
    - 需求里的平台或玩法现在还不支持（比如按关键词搜索），就直接告诉用户，不要改用别的办法。

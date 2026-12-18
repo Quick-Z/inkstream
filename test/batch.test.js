@@ -1,11 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeConfig, skipReason, defaultPlatformConfig, today } from "../app/batch-run.js";
+import { normalizeConfig, skipReason, defaultPlatformConfig, today, BATCH_PLATFORMS } from "../app/batch-run.js";
 import { JSDOM } from "jsdom";
 import { FEEDS, scanXhsFeed, scanXFeed } from "../shared/feed-scan.js";
+import { collectableInfo } from "../shared/collect-core.js";
 
 test("批量采集设置：缺的字段补默认值，每天条数默认 10、最少 0、不设上限", () => {
   const empty = normalizeConfig(null);
+  assert.ok(BATCH_PLATFORMS.every((id) => empty.platforms[id].enabled));
   assert.equal(empty.platforms.xhs.daily, 10);
   assert.equal(empty.platforms.x.after, "save");
 
@@ -16,14 +18,18 @@ test("批量采集设置：缺的字段补默认值，每天条数默认 10、�
     }
   });
   assert.equal(c.platforms.xhs.daily, 0);
+  assert.equal(c.platforms.xhs.enabled, false);
   assert.deepEqual(c.platforms.xhs.keywords, ["装修", "收纳", "厨房"]);
   assert.equal(c.platforms.xhs.after, "push");
   // 只留各自编辑器能推的平台
   assert.deepEqual(c.platforms.xhs.pushPhoto, ["xhs"]);
   assert.deepEqual(c.platforms.xhs.pushArticle, ["zhihu"]);
   assert.equal(c.platforms.x.daily, 500);
+  assert.equal(c.platforms.x.enabled, true);
   assert.equal(c.platforms.x.minLikes, 0);
   assert.equal(c.platforms.x.media, "any");
+  assert.ok(BATCH_PLATFORMS.includes("instagram"));
+  assert.deepEqual(c.platforms.instagram, defaultPlatformConfig());
 
   assert.equal(normalizeConfig({ platforms: { xhs: { daily: -1 } } }).platforms.xhs.daily, 10);
   assert.equal(normalizeConfig({ platforms: { xhs: { daily: 2.5 } } }).platforms.xhs.daily, 10);
@@ -120,4 +126,102 @@ test("读 X 列表：只取帖子自己的链接，认出点赞数、图片和�
   assert.equal(res.cards[1].ad, true);
   assert.equal(res.cards[1].media, "text");
   assert.equal(res.loginWall, false);
+});
+
+// 和 chrome.scripting.executeScript 一样，序列化后只能访问页面里的变量。
+function scanInstagram(html, url = FEEDS.instagram.homeUrl()) {
+  const { window } = new JSDOM(html, { url, runScripts: "outside-only" });
+  try {
+    return structuredClone(window.eval(`(${FEEDS.instagram.scan})()`));
+  } finally {
+    window.close();
+  }
+}
+
+test("Instagram 首页按发帖时间的链接定位，识别配文、广告、点赞数和视频", () => {
+  const { cards, loginWall } = scanInstagram(`<main>
+    <article>
+      <header><a href="/alice.h/"><img alt="alice.h 的头像"></a></header>
+      <a href="/p/other/">引用</a><a href="/p/Ab_C-1/?img_index=2"><time>2h</time></a>
+      <img alt="封面"><a href="/p/Ab_C-1/liked_by/"><span>1,234</span> likes</a>
+      <span dir="auto">厨房收纳 <a href="/explore/tags/home/">#home</a></span>
+    </article>
+    <article><a href="/alice.h/p/Ad2/"></a><div>Sponsored</div><video></video><span>1.2万次赞</span></article>
+    <article><a href="/reel/Ab_C-1/"></a></article>
+    <article><a href="/tv/TV3/"></a><span aria-label="广告"></span><span>8,123 views</span></article>
+    <aside><a href="/p/sidebar/"></a></aside>
+  </main>`);
+  assert.equal(loginWall, false);
+  assert.deepEqual(cards.map((c) => c.key), ["Ab_C-1", "Ad2", "TV3"]);
+  assert.deepEqual(cards[0], {
+    key: "Ab_C-1", url: "https://www.instagram.com/p/Ab_C-1/", title: "厨房收纳 #home",
+    author: "alice.h", ad: false, adLabel: "", likes: 1234, media: "image"
+  });
+  assert.equal(cards[1].author, "alice.h");
+  assert.equal(cards[1].likes, 12000);
+  assert.equal(cards[1].media, "video");
+  assert.equal(cards[1].adLabel, "Sponsored");
+  assert.equal(cards[2].media, "video");
+  assert.equal(cards[2].likes, -1);
+  assert.match(skipReason(cards[2], defaultPlatformConfig(), new Set()), /广告/);
+});
+
+test("Instagram 首页从互动栏后读配文，心形旁的赞数和评论数各自独立", () => {
+  const { cards } = scanInstagram(`<main>
+    <article>
+      <a href="/alice/">alice</a><span dir="auto">•</span><a href="/p/One/"><time>3天</time></a>
+      <span dir="auto">为你推荐</span><div aria-label="Video player"></div>
+      <section><div>
+        <span><div role="button"><svg aria-label="赞"><title>赞</title></svg></div></span>
+        <span>7.7万</span><span><svg aria-label="评论"></svg></span><span>110</span>
+      </div></section>
+      <div><a href="/alice/">alice</a><span dir="auto"><div><span dir="auto">旅行日记</span></div>
+        <span>...<div role="button">更多</div></span></span></div>
+    </article>
+    <article><a href="/p/Two/"></a><section>
+      <svg aria-label="Like"></svg><svg aria-label="Comment"></svg><span>602</span>
+    </section></article>
+    <article><a href="/p/Three/"></a><div><span>1,234</span><span> likes</span></div></article>
+  </main>`);
+  assert.equal(cards[0].title, "旅行日记");
+  assert.equal(cards[0].media, "video");
+  assert.deepEqual(cards.map((c) => c.likes), [77000, -1, 1234]);
+});
+
+test("Instagram 关键词结果逐格识别，过滤站外链接，去掉分享参数并按帖子编号去重", () => {
+  const feed = FEEDS.instagram;
+  const url = feed.searchUrl("收纳 & #home");
+  assert.equal(url, "https://www.instagram.com/explore/search/keyword/?q=%E6%94%B6%E7%BA%B3%20%26%20%23home");
+  const { cards } = scanInstagram(`<main><article>
+    <a href="/p/Alpha/"><img alt="日出"><svg aria-label="Carousel"></svg>
+      <ul><li><svg aria-label="Like"></svg><span>2.5K</span></li><li><svg aria-label="Comment"></svg>67</li></ul></a>
+    <a href="/demo/reels/Beta_2?igsh=test"><img alt="海边"></a>
+    <a href="/p/Gamma#x"><svg aria-label="Reel"></svg><img alt="旅行"></a>
+    <a href="/p/Alpha/?img_index=3"></a><a href="/stories/demo/123/"></a>
+    <a href="https://notinstagram.com/p/wrong/"></a><a href="/p/bad/liked_by/"></a>
+    <a href="/reels/audio/1234/"></a><a href="/explore/tags/ig/"></a>
+  </article></main>`, url);
+  assert.deepEqual(cards.map((c) => [c.key, c.media, c.title]), [
+    ["Alpha", "image", "日出"], ["Beta_2", "video", "海边"], ["Gamma", "video", "旅行"]
+  ]);
+  for (const c of cards) {
+    assert.equal(feed.idOf(c.url), c.key);
+    assert.equal(collectableInfo(c.url).collectable, true);
+  }
+  assert.equal(cards[0].likes, 2500);
+  assert.equal(cards[1].url, "https://www.instagram.com/reel/Beta_2/");
+  const have = new Set([feed.idOf("https://instagram.com/demo/p/Beta_2/?igsh=abc")]);
+  assert.equal(skipReason(cards[1], defaultPlatformConfig(), have), "已采过");
+  assert.equal(feed.idOf("https://notinstagram.com/p/Alpha/"), "");
+  assert.equal(feed.idOf(url), "");
+  assert.equal(collectableInfo("https://www.instagram.com/reels/Beta_2/").collectable, true);
+  assert.equal(collectableInfo("https://www.instagram.com/reels/audio/1234/").collectable, false);
+});
+
+test("Instagram 区分首页登录表单、登录重定向、验证页和空搜索结果", () => {
+  const wall = { cards: [], loginWall: true };
+  assert.deepEqual(scanInstagram('<form><input name="email"><input name="pass" type="password"></form>'), wall);
+  assert.deepEqual(scanInstagram("", "https://www.instagram.com/accounts/login/?next=%2F"), wall);
+  assert.deepEqual(scanInstagram("", "https://www.instagram.com/challenge/"), wall);
+  assert.deepEqual(scanInstagram("<main></main>", FEEDS.instagram.searchUrl("no matches")), { cards: [], loginWall: false });
 });

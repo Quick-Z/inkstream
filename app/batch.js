@@ -1,10 +1,11 @@
-/**
- * 墨川 — 批量采集页（开发者版）
- *
- * 一个开始按钮、每个平台一行（名字 / 每天几条 / 从哪采 / ⚙），⚙ 打开右侧抽屉改这个平台的细节；
- * 下面是结果记录。真正干活的在 batch-run.js。
- */
+/** 墨川 — 批量采集页（开发者版）。运行逻辑和持久化在 batch-run.js。 */
 import { FEEDS } from "../shared/feed-scan.js";
+import { platformIcon } from "../shared/brand-icons.js";
+import { formatWhen, titleOr } from "../shared/text.js";
+import { ICON, mountIcons } from "./icons.js";
+import { openAppPage } from "./nav.js";
+import { openModal } from "./push-dialog.js";
+import { confirmDialog, toast } from "./delete-undo.js";
 import {
   BATCH_PLATFORMS,
   ARTICLE_TARGET_LIST,
@@ -12,7 +13,9 @@ import {
   CONFIG_KEY,
   DAY_KEY,
   LOG_KEY,
+  defaultPlatformConfig,
   loadConfig,
+  normalizeConfig,
   saveConfig,
   loadDay,
   loadLog,
@@ -24,42 +27,34 @@ const GEAR =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 
 const STATUS = {
-  saved: { text: "已存", tone: "is-ok" },
-  pushed: { text: "已推草稿", tone: "is-ok" },
-  skipped: { text: "跳过", tone: "" },
-  failed: { text: "失败", tone: "is-bad" },
-  "push-failed": { text: "推送失败", tone: "is-bad" }
+  saved: { text: "已存", group: "success" },
+  pushed: { text: "已推草稿", group: "success" },
+  skipped: { text: "跳过", group: "skipped" },
+  failed: { text: "失败", group: "failed" },
+  "push-failed": { text: "推送失败", group: "failed" }
 };
 
 const $ = (id) => document.getElementById(id);
 const els = {
   start: $("batch-start"),
   summary: $("batch-summary"),
+  stats: $("batch-stats"),
+  progress: $("batch-progress"),
   live: $("batch-live"),
   rows: $("batch-rows"),
   warn: $("batch-warn"),
+  filters: $("batch-filters"),
   log: $("batch-log"),
   logEmpty: $("batch-log-empty"),
-  logClear: $("batch-log-clear"),
-  mask: $("batch-drawer-mask"),
-  drawer: $("batch-drawer"),
-  drawerTitle: $("drawer-title"),
-  drawerClose: $("drawer-close"),
-  keywords: $("f-keywords"),
-  skipAds: $("f-skip-ads"),
-  skipCollected: $("f-skip-collected"),
-  minLikes: $("f-min-likes"),
-  media: $("f-media"),
-  block: $("f-block"),
-  push: $("f-push"),
-  pushPhoto: $("f-push-photo"),
-  pushArticle: $("f-push-article")
+  logClear: $("batch-log-clear")
 };
 
-let cfg = null;
-let editing = null; // 抽屉里正在改的平台
-let run = null; // 正在跑的这一轮
+const idleHint = els.live.textContent;
+let cfg;
+let configRevision = 0;
+let run = null;
 let releaseLock = null;
+let filter = "all";
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -68,188 +63,227 @@ function el(tag, cls, text) {
   return n;
 }
 
-function sourceText(c) {
-  if (c.daily === 0) return "已暂停";
-  return c.keywords.length ? `关键词：${c.keywords.join("、")}` : "首页推荐";
+/* ---------------- 平台和进度 ---------------- */
+
+// 连续切换平台或在另一标签页改设置时，较早的读取结果不能覆盖新选择。
+async function reloadConfig() {
+  const revision = ++configRevision;
+  const saved = await loadConfig();
+  if (revision !== configRevision) return;
+  cfg = saved;
+  renderSummary(true);
 }
 
-/* ---------------- 平台行 ---------------- */
+async function update(id, patch) {
+  const revision = ++configRevision;
+  const { platforms } = cfg;
+  cfg = normalizeConfig({ platforms: { ...platforms, [id]: { ...platforms[id], ...patch } } });
+  renderSummary(true);
+  try {
+    await saveConfig(cfg);
+  } catch {
+    if (revision === configRevision) await reloadConfig();
+    toast("设置没有保存成功，请重试", { tone: "error" });
+  }
+}
 
-function renderRows() {
-  els.rows.textContent = "";
+// 输入时只更新数字和说明，不重建列表，避免失焦时刚要点的下一个控件被替换。
+function initRows() {
   for (const id of BATCH_PLATFORMS) {
-    const c = cfg.platforms[id];
-    const li = el("li", "batch-row" + (c.daily === 0 ? " is-paused" : ""));
-    li.dataset.id = id;
-    li.appendChild(el("span", "batch-row-name", FEEDS[id].label));
-
-    const daily = el("label", "batch-row-daily");
-    daily.append("每天");
-    const input = document.createElement("input");
-    input.type = "number";
-    input.min = "0";
-    input.step = "1";
-    input.value = String(c.daily);
-    input.setAttribute("aria-label", `${FEEDS[id].label}每天采几条`);
-    input.addEventListener("change", async () => {
-      const n = Math.floor(Number(input.value));
-      c.daily = Number.isFinite(n) && n >= 0 ? n : 10;
-      cfg = await saveConfig(cfg);
-      renderRows();
-      renderSummary();
+    const label = FEEDS[id].label;
+    const row = $("batch-row").content.firstElementChild.cloneNode(true);
+    row.dataset.id = id;
+    row.querySelector(".inline-plat-icon").innerHTML = platformIcon(id, 32);
+    row.querySelector(".inline-plat-title").prepend(label);
+    const input = row.querySelector(".batch-daily input");
+    input.setAttribute("aria-label", `${label}每天采几条`);
+    input.addEventListener("change", () => {
+      const daily = Math.floor(Number(input.value));
+      input.value = String(Number.isFinite(daily) && daily >= 0 ? daily : defaultPlatformConfig().daily);
+      update(id, { daily: Number(input.value) });
     });
-    daily.append(input, "条");
-    li.appendChild(daily);
-
-    li.appendChild(el("span", "batch-row-src", sourceText(c)));
-
-    const gear = el("button", "batch-gear");
-    gear.type = "button";
-    gear.title = `${FEEDS[id].label}的采集设置`;
+    const toggle = row.querySelector('[role="switch"]');
+    toggle.setAttribute("aria-label", `${label}自动采集`);
+    toggle.addEventListener("change", () => {
+      const patch = { enabled: toggle.checked };
+      if (toggle.checked && !cfg.platforms[id].daily) patch.daily = defaultPlatformConfig().daily;
+      update(id, patch);
+    });
+    const gear = row.querySelector(".batch-gear");
+    gear.title = `${label}的采集设置`;
     gear.setAttribute("aria-label", gear.title);
-    gear.innerHTML = GEAR;
-    gear.addEventListener("click", () => openDrawer(id));
-    li.appendChild(gear);
-    els.rows.appendChild(li);
+    gear.addEventListener("click", () => openOptions(id));
+    els.rows.appendChild(row);
   }
-  els.warn.hidden = !BATCH_PLATFORMS.some((id) => cfg.platforms[id].daily > 50);
 }
 
-async function renderSummary() {
+function setRowControls(row, enabled, running) {
+  row.querySelector(".batch-daily input").disabled = running || !enabled;
+  const toggle = row.querySelector('[role="switch"]');
+  toggle.checked = enabled;
+  toggle.disabled = running;
+  toggle.parentElement.classList.toggle("is-disabled", running);
+}
+
+async function renderSummary(configChanged = false) {
   const day = await loadDay();
-  const done = BATCH_PLATFORMS.reduce((n, id) => n + (day.counts[id] || 0), 0);
-  const target = BATCH_PLATFORMS.reduce((n, id) => n + cfg.platforms[id].daily, 0);
-  const parts = [`今天已采 ${done} / ${target} 条`];
-  if (day.pushed) parts.push(`推草稿 ${day.pushed}`);
-  if (day.skipped) parts.push(`跳过 ${day.skipped}`);
-  if (day.failed) parts.push(`失败 ${day.failed}`);
-  if (day.pushFailed) parts.push(`推送失败 ${day.pushFailed}`);
-  els.summary.textContent = parts.join(" · ");
+  // 其他标签页改动开关时，本轮仍按点击开始时的平台和额度显示。
+  const { platforms } = run?.config ?? cfg;
+  let total = 0, done = 0, target = 0;
+  for (const row of els.rows.children) {
+    const id = row.dataset.id;
+    const { enabled, daily, keywords, after } = platforms[id];
+    const count = day.counts[id] || 0;
+    // 暂停或调低额度后，多采的条数只计入今日总数，不能抵掉其他平台的额度。
+    total += count;
+    if (enabled) {
+      done += Math.min(daily, count);
+      target += daily;
+    }
+    setRowControls(row, enabled, !!run);
+    const input = row.querySelector(".batch-daily input");
+    if (input !== document.activeElement) input.value = String(daily);
+    row.classList.toggle("is-paused", !enabled);
+    const source = keywords.length ? `关键词：${keywords.join("、")}` : "首页推荐";
+    const desc = row.querySelector(".inline-plat-desc");
+    desc.textContent = [count ? `已采 ${count} 条` : "", enabled ? source : "已关闭"].filter(Boolean).join(" · ");
+    row.querySelector(".tag").hidden = !enabled || after !== "push";
+    desc.dataset.tip = `${source} · ${after === "push" ? "再推到草稿箱" : "只存素材库"}`;
+  }
+
+  els.warn.hidden = !Object.values(platforms).some((p) => p.enabled && p.daily > 50);
+  const complete = target > 0 && done === target;
+  const parts = [];
+  if (total > done) parts.push(`今天共采 ${total} 条`);
+  if (day.pushed) parts.push(`已推草稿 ${day.pushed} 条`);
+  if (day.skipped) parts.push(`跳过 ${day.skipped} 条`);
+  if (day.failed) parts.push(`失败 ${day.failed} 条`);
+  if (day.pushFailed) parts.push(`推送失败 ${day.pushFailed} 条`);
+  els.stats.textContent = parts.join(" · ");
+  els.stats.hidden = !parts.length;
+  els.summary.replaceChildren(el("strong", "", String(done)), ` / ${target} 条`);
+  els.progress.hidden = !target;
+  els.progress.setAttribute("aria-valuemax", String(target || 1));
+  els.progress.setAttribute("aria-valuenow", String(done));
+  els.progress.firstElementChild.style.width = `${target ? done / target * 100 : 0}%`;
   if (!run) {
-    els.start.disabled = target > 0 && done >= target;
-    els.start.title = els.start.disabled ? "今天的都采够了，明天再来；也可以调大每天的条数" : "";
+    els.start.disabled = !target || complete;
+    els.start.textContent = complete ? "今日已完成" : "开始采集";
+    els.start.dataset.tip = complete ? "今天已采够，可以调高每天的条数" : "";
+    if (!target) els.live.textContent = "请先开启至少一个采集平台。";
+    else if (configChanged) els.live.textContent = idleHint;
   }
 }
 
-/* ---------------- 结果 ---------------- */
+/* ---------------- 采集结果 ---------------- */
 
 async function renderLog() {
   const log = await loadLog();
-  els.log.textContent = "";
-  els.logEmpty.hidden = log.length > 0;
-  els.logClear.hidden = !log.length;
-  for (const it of log.slice(0, 200)) {
+  if (!log.length) filter = "all";
+  els.filters.hidden = els.logClear.hidden = !log.length;
+  for (const btn of els.filters.children) btn.setAttribute("aria-pressed", String(btn.dataset.filter === filter));
+  const items = log.filter((it) => filter === "all" || STATUS[it.status]?.group === filter);
+  els.log.hidden = !items.length;
+  els.logEmpty.hidden = !!items.length;
+  els.logEmpty.querySelector("p").textContent = log.length ? "没有符合条件的结果" : run ? "正在采集" : "还没有采集结果";
+  els.logEmpty.querySelector("span").textContent = log.length ? "换个筛选条件试试。" : run
+    ? "每条素材处理完成后，结果会显示在这里。"
+    : "开启要采集的平台，点击「开始采集」。";
+  const list = document.createDocumentFragment();
+  for (const it of items) {
     const li = el("li");
-    const d = new Date(it.at);
-    li.appendChild(el("span", "batch-log-time", `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`));
-    const st = STATUS[it.status] || { text: it.status, tone: "" };
-    li.appendChild(el("span", `batch-log-tag ${st.tone}`, st.text));
-    const main = el("span", "batch-log-main");
-    const label = [FEEDS[it.platform] ? FEEDS[it.platform].label : "", it.title || "（没有标题）"].filter(Boolean).join(" · ");
-    let title;
-    if (/^https:\/\//.test(it.url || "")) {
-      title = el("a", "batch-log-title", label);
+    const platform = FEEDS[it.platform];
+    const badge = el("span", "batch-origin");
+    badge.innerHTML = platform ? platformIcon(it.platform, 18) : ICON.collect;
+    badge.append(platform?.label || "批量采集");
+    const main = el("div", "batch-log-main");
+    const link = /^https:\/\//.test(it.url || "");
+    const title = el(link ? "a" : "span", "batch-log-title", titleOr(it.title, "collect"));
+    if (link) {
       title.href = it.url;
       title.target = "_blank";
       title.rel = "noopener";
-    } else {
-      title = el("span", "batch-log-title", label);
     }
     main.appendChild(title);
-    if (it.reason) main.appendChild(el("span", "batch-log-reason", it.reason));
-    li.appendChild(main);
-    els.log.appendChild(li);
+    if (it.reason) main.appendChild(el("span", "batch-note", it.reason));
+    const st = STATUS[it.status] || { text: it.status, group: "skipped" };
+    li.append(badge, main, el("span", `tag is-${st.group}`, st.text), el("time", "batch-note", formatWhen(it.at, { time: "always" })));
+    list.appendChild(li);
   }
+  els.log.replaceChildren(list);
 }
 
-/* ---------------- 抽屉 ---------------- */
+/* ---------------- 平台设置 ---------------- */
 
-function chips(box, list, selected, onChange) {
-  box.textContent = "";
-  for (const t of list) {
-    const label = el("label");
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.value = t.id;
-    cb.checked = selected.includes(t.id);
-    cb.addEventListener("change", () => onChange([...box.querySelectorAll("input:checked")].map((x) => x.value)));
-    label.append(cb, t.name);
-    box.appendChild(label);
+function openOptions(id) {
+  const c = cfg.platforms[id];
+  const form = $("batch-options").content.firstElementChild.cloneNode(true);
+  const field = (name) => form.querySelector("#" + name);
+  const keywords = field("f-keywords");
+  const push = field("f-push");
+  field("instagram-note").hidden = id !== "instagram";
+  keywords.value = c.keywords.join("\n");
+  field("f-block").value = c.blockWords.join("\n");
+  field("f-skip-ads").checked = c.skipAds;
+  field("f-skip-collected").checked = c.skipCollected;
+  field("f-min-likes").value = String(c.minLikes);
+  field("f-media").value = c.media;
+  form.addEventListener("submit", (e) => e.preventDefault());
+
+  function segment(name, selected, toggle) {
+    const buttons = form.querySelectorAll(`button[name="${name}"]`);
+    const select = (value) => {
+      for (const btn of buttons) btn.setAttribute("aria-pressed", String(btn.value === value));
+    };
+    select(selected);
+    for (const btn of buttons) btn.addEventListener("click", () => {
+      select(btn.value);
+      toggle(btn.value);
+    });
   }
-}
-
-function fillDrawer() {
-  const c = cfg.platforms[editing];
-  els.drawerTitle.textContent = FEEDS[editing].label;
-  const search = c.keywords.length > 0 || els.drawer.dataset.search === "1";
-  document.querySelector(`input[name="source"][value="${search ? "search" : "home"}"]`).checked = true;
-  els.keywords.hidden = !search;
-  els.keywords.value = c.keywords.join("\n");
-  els.skipAds.checked = c.skipAds;
-  els.skipCollected.checked = c.skipCollected;
-  els.minLikes.value = String(c.minLikes);
-  els.media.value = c.media;
-  els.block.value = c.blockWords.join("\n");
-  document.querySelector(`input[name="after"][value="${c.after}"]`).checked = true;
-  els.push.hidden = c.after !== "push";
-  chips(els.pushPhoto, PHOTO_TARGET_LIST, c.pushPhoto, (v) => update({ pushPhoto: v }));
-  chips(els.pushArticle, ARTICLE_TARGET_LIST, c.pushArticle, (v) => update({ pushArticle: v }));
-}
-
-async function update(patch) {
-  Object.assign(cfg.platforms[editing], patch);
-  cfg = await saveConfig(cfg);
-  renderRows();
-  renderSummary();
-}
-
-function openDrawer(id) {
-  editing = id;
-  els.drawer.dataset.search = "";
-  fillDrawer();
-  els.mask.hidden = false;
-  els.drawer.hidden = false;
-  els.drawerClose.focus();
-}
-
-function closeDrawer() {
-  if (els.drawer.hidden) return;
-  // 选了「按关键词搜索」却一个词都没填，就还是首页推荐
-  els.mask.hidden = true;
-  els.drawer.hidden = true;
-  const row = els.rows.querySelector(`[data-id="${editing}"] .batch-gear`);
-  editing = null;
-  if (row) row.focus();
-}
-
-function bindDrawer() {
-  els.drawerClose.addEventListener("click", closeDrawer);
-  els.mask.addEventListener("click", closeDrawer);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeDrawer();
+  keywords.hidden = !c.keywords.length;
+  segment("source", keywords.hidden ? "home" : "search", (value) => {
+    keywords.hidden = value === "home";
+    if (keywords.hidden) {
+      keywords.value = "";
+      update(id, { keywords: [] });
+    } else keywords.focus();
   });
-  document.querySelectorAll('input[name="source"]').forEach((r) =>
-    r.addEventListener("change", () => {
-      const search = r.value === "search" && r.checked;
-      els.drawer.dataset.search = search ? "1" : "";
-      els.keywords.hidden = !search;
-      if (search) els.keywords.focus();
-      else update({ keywords: [] });
-    })
-  );
-  els.keywords.addEventListener("change", () => update({ keywords: els.keywords.value }));
-  els.skipAds.addEventListener("change", () => update({ skipAds: els.skipAds.checked }));
-  els.skipCollected.addEventListener("change", () => update({ skipCollected: els.skipCollected.checked }));
-  els.minLikes.addEventListener("change", () => update({ minLikes: Math.max(0, Math.floor(Number(els.minLikes.value) || 0)) }));
-  els.media.addEventListener("change", () => update({ media: els.media.value }));
-  els.block.addEventListener("change", () => update({ blockWords: els.block.value }));
-  document.querySelectorAll('input[name="after"]').forEach((r) =>
-    r.addEventListener("change", () => {
-      if (!r.checked) return;
-      els.push.hidden = r.value !== "push";
-      update({ after: r.value });
-    })
-  );
+  push.hidden = c.after !== "push";
+  segment("after", c.after, (after) => {
+    push.hidden = after !== "push";
+    update(id, { after });
+  });
+
+  for (const [key, box, targets] of [
+    ["pushPhoto", field("f-push-photo"), PHOTO_TARGET_LIST],
+    ["pushArticle", field("f-push-article"), ARTICLE_TARGET_LIST]
+  ]) {
+    for (const t of targets) {
+      const label = el("label");
+      const cb = el("input");
+      cb.type = "checkbox";
+      cb.value = t.id;
+      cb.checked = c[key].includes(t.id);
+      label.append(cb, t.name);
+      box.appendChild(label);
+    }
+    box.addEventListener("change", () => update(id, { [key]: [...box.querySelectorAll("input:checked")].map((x) => x.value) }));
+  }
+  keywords.onchange = () => update(id, { keywords: keywords.value });
+  field("f-block").onchange = (e) => update(id, { blockWords: e.target.value });
+  field("f-skip-ads").onchange = (e) => update(id, { skipAds: e.target.checked });
+  field("f-skip-collected").onchange = (e) => update(id, { skipCollected: e.target.checked });
+  field("f-min-likes").onchange = (e) => update(id, { minLikes: Math.max(0, Math.floor(Number(e.target.value))) });
+  field("f-media").onchange = (e) => update(id, { media: e.target.value });
+  openModal({
+    title: `${FEEDS[id].label} 采集设置`,
+    size: "m",
+    className: "batch-options",
+    body: form,
+    footNote: run ? "修改自动保存，下次采集时生效" : "修改自动保存",
+    buttons: [{ id: "done", label: "完成", kind: "primary" }]
+  });
 }
 
 /* ---------------- 开始 / 停止 ---------------- */
@@ -258,8 +292,9 @@ function setRunning(on) {
   els.start.textContent = on ? "停止" : "开始采集";
   els.start.classList.toggle("primary", !on);
   els.start.disabled = false;
-  els.live.hidden = !on;
-  document.querySelectorAll(".batch-row-daily input").forEach((i) => (i.disabled = on));
+  els.progress.firstElementChild.classList.toggle("is-live", on);
+  els.live.classList.toggle("is-live", on);
+  for (const row of els.rows.children) setRowControls(row, cfg.platforms[row.dataset.id].enabled, on);
 }
 
 function startOrStop() {
@@ -269,27 +304,23 @@ function startOrStop() {
     run.stop();
     return;
   }
+  const config = cfg;
   // 同一时间只许一个批量采集页在跑（开了两个标签页时另一个点不动）
   navigator.locks.request("inkstream-batch", { ifAvailable: true }, (lock) => {
     if (!lock) {
-      els.live.hidden = false;
       els.live.textContent = "另一个批量采集页正在跑，先到那边停下";
       return undefined;
     }
     return new Promise((resolve) => {
       releaseLock = resolve;
       setRunning(true);
-      els.live.textContent = "准备中…（跑的时候请保持这个页面开着）";
-      run = startRun({
-        onStatus: (t) => (els.live.textContent = `${t}（请保持这个页面开着）`),
-        onChange: () => {
-          renderSummary();
-          renderLog();
-        },
+      els.live.textContent = "准备中…请保持本页打开。";
+      const task = startRun({
+        config,
+        onStatus: (t) => (els.live.textContent = `${t}（请保持本页打开）`),
         onEnd: (t) => {
           run = null;
           setRunning(false);
-          els.live.hidden = false;
           els.live.textContent = t;
           renderSummary();
           renderLog();
@@ -297,6 +328,8 @@ function startOrStop() {
           releaseLock = null;
         }
       });
+      run = { config, stop: task.stop };
+      renderLog();
     });
   });
 }
@@ -310,27 +343,38 @@ window.addEventListener("beforeunload", (e) => {
 /* ---------------- 启动 ---------------- */
 
 async function init() {
+  mountIcons();
+  $("btn-library").insertAdjacentHTML("afterbegin", ICON.collect);
+  $("btn-library").addEventListener("click", () => openAppPage("collect.html"));
+  $("btn-settings").innerHTML = GEAR;
+  $("btn-settings").addEventListener("click", () => openAppPage("settings.html", { hash: "accounts" }));
+  els.logClear.innerHTML = ICON.cleanup;
   cfg = await loadConfig();
-  renderRows();
-  await renderSummary();
-  await renderLog();
-  bindDrawer();
+  initRows();
+  await Promise.all([renderSummary(), renderLog()]);
   els.start.addEventListener("click", startOrStop);
-  els.logClear.addEventListener("click", async () => {
-    await clearLog();
+  els.filters.addEventListener("click", (e) => {
+    const next = e.target.closest("[data-filter]");
+    if (!next) return;
+    filter = next.dataset.filter;
+    els.log.scrollTop = 0;
     renderLog();
   });
-  // 别的页面（或另一个标签页）改了设置 / 计数 / 记录时跟着刷新
+  els.logClear.addEventListener("click", async () => {
+    if (await confirmDialog({
+      title: "清空全部采集结果？",
+      text: "只清空结果列表。素材库中的内容和今天的采集进度都会保留。",
+      confirmLabel: "清空"
+    })) {
+      await clearLog();
+      renderLog();
+    }
+  });
+  // 运行中以存储变更为准，跳过已采过的帖子只更新数量，不重复重绘整个结果列表。
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
-    if (changes[CONFIG_KEY] && !editing) {
-      loadConfig().then((c) => {
-        cfg = c;
-        renderRows();
-        renderSummary();
-      });
-    }
-    if (changes[DAY_KEY]) renderSummary();
+    if (changes[CONFIG_KEY]) reloadConfig();
+    else if (changes[DAY_KEY]) renderSummary();
     if (changes[LOG_KEY]) renderLog();
   });
 }
