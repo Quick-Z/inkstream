@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>墨川 inkstream — 写一次，推到多个平台的草稿箱</title>
-<meta name="description" content="墨川是给内容创作者用的 Chrome 扩展：长文、图文和视频写一次，推进各内容平台的草稿箱。默认只存草稿，数据只在你的浏览器里。" />
+<title>墨川 inkstream — 从本地素材库到多个平台的草稿箱</title>
+<meta name="description" content="墨川可编辑长文、图文和视频，推送到多个平台的草稿箱。默认只存草稿，可按平台开启自动发布。Chrome 商店版从 1.9.0 起支持单篇采集和本地素材库。" />
 <link rel="icon" type="image/png" href="assets/icon48.png" />
 <!--
   墨川的项目主页（GitHub Pages 直接发布仓库根目录，这个文件就是 https://quick-z.github.io/inkstream/ ）。
-  只介绍 Chrome 应用商店版有的功能：写 + 推草稿。不放其他平台的官方 logo，平台名只写文字。
+  以 Chrome 应用商店版为主，标明单篇采集的版本范围。不放其他平台的官方 logo，平台名只写文字。
   不引用任何外部字体、脚本或统计代码。
 -->
 <style>
@@ -17,7 +17,7 @@
     --card: #ffffff;
     --ink: #2f2d29;
     --text: #4a4740;
-    --meta: #8a867d;
+    --meta: #68655f;
     --line: rgba(55, 53, 47, 0.1);
     --accent: #2f2d29;
     --soft: #efede8;
@@ -88,8 +88,7 @@
   }
   .btn.primary { background: var(--accent); color: var(--bg); border-color: transparent; }
   .btn:hover { filter: brightness(0.96); }
-  .btn[aria-disabled="true"] { cursor: default; }
-  .cta-note { margin-top: 12px; font-size: 13px; color: var(--meta); }
+  .cta-note { margin-top: 12px; font-size: 13px; color: var(--text); }
 
   .shot {
     margin: 48px auto 0;
@@ -173,8 +172,10 @@
       <b>墨川</b><span>inkstream</span>
     </a>
     <nav class="top-links" aria-label="页面导航">
-      <a href="#features">功能</a>
-      <a href="#drafts">只到草稿</a>
+      <a href="#features">采集</a>
+      <a href="#write">写作</a>
+      <a href="#push">推送</a>
+      <a href="#drafts">发布设置</a>
       <a href="#privacy">数据与隐私</a>
       <a href="https://github.com/Quick-Z/inkstream" rel="noopener">GitHub</a>
     </nav>
@@ -185,13 +186,13 @@
   <section class="hero">
     <div class="wrap">
       <h1>写一次，推到多个平台的草稿箱</h1>
-      <p class="lede">墨川是给内容创作者用的 Chrome 扩展。长文、图文和视频在一个地方写好，墨川打开各平台自己的编辑器，把内容填进去，存成草稿。</p>
-      <div class="principle">默认只存草稿，最后的「发布」留给你自己按</div>
+      <p class="lede">用墨川编辑长文、图文和视频，确认后再推送。Chrome 商店版从 1.9.0 起还能把单篇帖子收进本地素材库，留好来源，随时接着写。</p>
+      <div class="principle">默认只存草稿，可按平台开启自动发布</div>
       <div class="cta">
-        <span class="btn primary" aria-disabled="true">即将上架 Chrome 应用商店</span>
+        <a class="btn primary" href="https://chromewebstore.google.com/detail/cfiagbmajecaaojiainmeillihnnpddc" rel="noopener">从 Chrome 应用商店安装</a>
         <a class="btn" href="https://github.com/Quick-Z/inkstream" rel="noopener">查看源码</a>
       </div>
-      <p class="cta-note">免费，没有内购，不需要注册墨川的账号。</p>
+      <p class="cta-note">免费，没有内购，无需墨川账号。<a href="#editions">查看各版本的区别</a></p>
       <div class="shot">
         <img src="docs/screenshot.png" alt="墨川的长文编辑器：左边是文稿列表，中间是编辑区，右上角是「推送到草稿」按钮" width="2240" height="1640" loading="lazy" />
       </div>
@@ -200,12 +201,50 @@
 
   <section class="block" id="features">
     <div class="wrap">
+      <h2>把单篇帖子收进本地素材库</h2>
+      <p class="sub">Chrome 商店版 1.9.0 起支持。只采集你指定的这一条，默认不保存媒体。</p>
+      <div class="steps">
+        <div class="card">
+          <h3>选一篇帖子</h3>
+          <p>在帖子详情页打开墨川的工具栏弹窗，点「采集本页」。也可以在弹窗或素材库粘贴一条 HTTPS 帖子链接，再点「采集」。</p>
+        </div>
+        <div class="card">
+          <h3>留好文字和来源</h3>
+          <p>墨川从正常打开的页面读取这条帖子的可见正文、标题和作者（可能是昵称），连同来源地址和采集时间保存在本机，方便以后查找原帖。</p>
+        </div>
+        <div class="card">
+          <h3>需要时再编辑</h3>
+          <p>选中素材，点「转成长文」或「转成图文」。有可用视频时也可以转到视频页。采集和转入编辑器都不会自动推送，选好平台并确认后才会发送。</p>
+        </div>
+      </div>
+      <div class="two" style="margin-top:18px">
+        <div class="card">
+          <h3>图片和视频，每次自己选</h3>
+          <p>每次勾选并确认有权使用后，墨川才会尝试保存帖子里已显示的图片和平台允许保存的直连视频。受限媒体会跳过。再次采集同一来源时，只存文字会保留以前已存的媒体。</p>
+        </div>
+        <div class="card">
+          <h3>悬浮「转存」只存文字和来源</h3>
+          <p>在「设置 → 页面采集按钮」可为小红书、Instagram、X、Facebook、Reddit 分别开启，默认关闭。开启后会在所选平台页面查找单帖容器和链接，鼠标移到帖子上就能看到按钮。只有点击「转存」才保存这一条。</p>
+        </div>
+      </div>
+      <p class="plats-label">支持单篇采集的 17 个站点</p>
+      <ul class="plats" aria-label="支持单篇采集的站点">
+        <li>公众号</li><li>小红书</li><li>抖音</li><li>快手</li><li>微博</li><li>知乎</li>
+        <li>B 站</li><li>头条</li><li>豆瓣</li><li>Instagram</li><li>X</li><li>Facebook</li>
+        <li>Reddit</li><li>TikTok</li><li>Threads</li><li>Pinterest</li><li>Bluesky</li>
+      </ul>
+      <p class="note">请遵守平台规则，只使用自己的作品或已获授权的素材。遇到登录或验证提示，请先在原平台完成。商店版不支持采集 YouTube 或飞书内容。</p>
+    </div>
+  </section>
+
+  <section class="block" id="write">
+    <div class="wrap">
       <h2>写</h2>
       <p class="sub">三种内容，各有各的编辑器。</p>
       <div class="grid">
         <div class="card">
           <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 3.4h6.4l4.8 4.8v12.4H6.4z"/><path d="M12.8 3.4v4.8h4.8"/><path d="M9.2 12.6h5.6"/><path d="M9.2 16h5.6"/></svg>长文</h3>
-          <p>用 Markdown 写，也能所见即所得地改，可以导入 Word。多套排版主题，编辑区看到的就是推出去的样子。</p>
+          <p>用 Markdown 写，也能所见即所得地改，还可以导入 Word（.docx）。在编辑区切换排版主题，推送前预览效果。</p>
         </div>
         <div class="card">
           <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.4" y="4.9" width="17.2" height="14.2" rx="2.4"/><circle cx="8.9" cy="9.9" r="1.7"/><path d="M4.4 17.5l4.1-3.8a1.7 1.7 0 0 1 2.2 0l3 2.8 1.9-1.7a1.7 1.7 0 0 1 2.2 0l2.1 2"/></svg>图文</h3>
@@ -222,8 +261,8 @@
           <p>给长文、图文、视频分别设一段固定的开头和结尾，所有平台共用，或者某个平台单独一套。</p>
         </div>
         <div class="card">
-          <h3>AI 写作（可选）</h3>
-          <p>选中一段让 AI 改写、续写、起标题，先看改了哪些词再决定要不要。用你自己填的 AI 服务，默认不开。</p>
+          <h3>AI 写作和翻译（可选）</h3>
+          <p>配置自己的 AI 服务后，可以改写选段、从光标处续写或根据正文拟标题。翻译可选 Google 翻译或已配置的 AI 服务，也能只翻译标题。</p>
         </div>
         <div class="card">
           <h3>标题超长提醒</h3>
@@ -233,41 +272,44 @@
     </div>
   </section>
 
-  <section class="block">
+  <section class="block" id="push">
     <div class="wrap">
-      <h2>推</h2>
-      <p class="sub">用你浏览器里已经登录的账号，墨川不碰账号密码。</p>
+      <h2>推送到所选平台</h2>
+      <p class="sub">使用你在浏览器里已经登录的账号。支持的目标因稿件类型而异。</p>
       <div class="steps">
-        <div class="card"><p>点「推送到草稿」，勾选要去的平台。设置页会告诉你哪些平台已经登录。</p></div>
-        <div class="card"><p>墨川在后台打开每个平台自己的编辑器，填好标题、正文、图片或视频。图片和视频走平台自己的上传器。</p></div>
-        <div class="card"><p>推送结束，结果里列出在每个平台实际点过的按钮，可以逐条核对，再去草稿箱里检查、发布。</p></div>
+        <div class="card"><p>在编辑器点「推送到草稿」（视频页点「推送」），勾选目标平台。核对账号和发布设置后，点「开始推送」。</p></div>
+        <div class="card"><p>墨川打开各平台的编辑器，填好标题、正文，使用平台自己的上传器发送图片或视频。请等任务完成再关闭页面。</p></div>
+        <div class="card"><p>查看推送结果，核对墨川在各平台点过的按钮。需要你补充标签、封面或确认保存时，请在平台页面完成。</p></div>
       </div>
-      <p class="plats-label">支持推送的平台</p>
+      <p class="plats-label">支持推送的 18 个平台</p>
       <ul class="plats" aria-label="支持推送的平台">
         <li>公众号</li><li>稀土掘金</li><li>思否</li><li>CSDN</li><li>博客园</li><li>51CTO</li>
         <li>知乎</li><li>头条号</li><li>什么值得买</li><li>小红书</li><li>观猹</li><li>抖音</li><li>TikTok</li>
         <li>Instagram</li><li>X</li><li>Facebook</li><li>Reddit</li><li>YouTube</li>
       </ul>
-      <p class="note">平台名称和商标归各自所有者，墨川与这些平台没有关联。平台改版可能让某个平台暂时推不进去，这时墨川会报错停下，不会乱点。</p>
+      <p class="note">平台名称和商标归各自所有者，墨川与这些平台没有关联。平台改版可能影响采集或推送，找不到编辑区时墨川会停止并提示你。</p>
     </div>
   </section>
 
   <section class="block" id="drafts">
     <div class="wrap">
-      <h2>只到草稿</h2>
-      <p class="sub">发不发、什么时候发，由你决定。</p>
+      <h2>默认只存草稿</h2>
+      <p class="sub">在「设置 → 自动发布」可以为支持的平台分别开启。默认全关，视频不参与自动发布。</p>
       <div class="two">
         <div class="card">
+          <h3>关闭自动发布时</h3>
           <ul>
-            <li>默认只点「保存草稿」一类的按钮。每次点之前核对按钮上的字，带「发布、发表、群发、提交、发送」的一律不点。</li>
-            <li>会自动存草稿的平台，一个按钮都不点。</li>
-            <li>视频一律只到草稿，不自动发布。</li>
+            <li>墨川会核对保存按钮的文字，只确认保存草稿或暂存。平台支持自动保存时，就交给平台保存。</li>
+            <li>Instagram 网页版、掘金沸点和观猹没有草稿箱，填好后停在发布前。请保留标签页，关闭或刷新可能丢失页面内容。</li>
+            <li>什么值得买的「发布新文章」入口只打开空白编辑器。Reddit 需要先填社区名，平台草稿不保存图片，发布前请手动补图。</li>
           </ul>
         </div>
         <div class="card">
+          <h3>开启自动发布时</h3>
           <ul>
-            <li>设置里可以给单个平台打开「自动发布」，默认全关。</li>
-            <li>例外写在明处：Instagram 网页版没有草稿箱，墨川填好后停在「分享」前一步；什么值得买要先点「发布新文章」才能打开空白编辑器，这一步不会发出任何内容。</li>
+            <li>只有你确认推送后，墨川才会尝试在已开启的平台点击发布。内容可能立即公开，请在推送前检查稿件和目标账号。</li>
+            <li>掘金长文与沸点分别设置。公众号文章和贴图需要扫码，不支持自动发布。</li>
+            <li>遇到平台要求手动确认、补充分类或声明时，墨川会停下并提示你继续操作。</li>
           </ul>
         </div>
       </div>
@@ -277,18 +319,48 @@
   <section class="block" id="privacy">
     <div class="wrap">
       <h2>数据与隐私</h2>
-      <p class="sub">墨川没有服务器，也不做统计。</p>
+      <p class="sub">墨川不做使用统计，不读取浏览历史库，也不跟踪你的点击。开发者不保存你的文稿和素材。</p>
       <div class="two">
         <div class="card">
-          <h3>存在你自己的浏览器里</h3>
-          <p>文稿、图片、视频和设置都只存在这台电脑的浏览器里，开发者看不到，也没有能力看到。换电脑前可以在「设置 → 备份与恢复」导出一个 zip。</p>
+          <h3>本地存储和备份</h3>
+          <p>文稿、素材和媒体保存在浏览器本地的 IndexedDB，设置和最近的任务状态也留在本机。换电脑或卸载前请到「设置 → 备份与恢复」导出备份。素材库视频默认不包含，可自行勾选。视频页的当前草稿请另行保留。</p>
         </div>
         <div class="card">
-          <h3>只在你主动用的时候发出去</h3>
-          <p>推送时，内容只发给你选中的平台。用 AI 写作或翻译时，只有你选中的那段文字会发给你自己配置的服务。</p>
+          <h3>删除和清理</h3>
+          <p>删除的素材可在「最近删除」中保留 30 天，也可立即彻底删除。「设置 → 清理」可按类别清理本机内容。单独清理素材库不会删除转入编辑器的副本、已导出的备份或平台上的草稿。</p>
+        </div>
+        <div class="card">
+          <h3>采集时的网站访问权限</h3>
+          <p>打开帖子和保存媒体会访问来源平台及其媒体域名。Chrome 商店版 1.9.0 沿用原有发布平台的必需权限。访问其他站点或相关媒体域名时，会按需申请可选的 HTTPS 权限。拒绝授权会停止本次采集，授权后每次保存媒体仍需勾选。</p>
+        </div>
+        <div class="card">
+          <h3>账号检测、推送和 AI</h3>
+          <p>墨川会读取指定的登录 Cookie 等信息来判断登录状态，并可能向平台查询昵称，不读取密码。确认推送后，所选平台会收到稿件。主动使用 AI 或翻译时，所选服务会按操作收到选段、光标前后文、正文节选、标题或指定的翻译内容。</p>
         </div>
       </div>
-      <p class="note">完整说明见 <a href="store/privacy.html">隐私政策</a>。</p>
+      <p class="note">有关存储、权限和数据去向的完整说明，请阅读<a href="store/privacy.html">隐私政策</a>。<a href="store/privacy.html#en" lang="en">Privacy Policy in English</a></p>
+    </div>
+  </section>
+
+  <section class="block" id="editions">
+    <div class="wrap">
+      <h2>我安装的版本支持采集吗？</h2>
+      <p class="sub">先在浏览器的扩展管理页查看安装来源和版本号。</p>
+      <div class="grid">
+        <div class="card">
+          <h3>Chrome 商店版</h3>
+          <p>从 1.9.0 起支持单篇采集和本地素材库。1.8.5 及更早版本可写作和推送，没有采集和素材库。由 Chrome 自动更新。</p>
+        </div>
+        <div class="card">
+          <h3>Edge 商店版</h3>
+          <p>当前 Microsoft Edge 加载项商店版可写作和推送，尚无采集和素材库。由 Edge 自动更新。</p>
+        </div>
+        <div class="card">
+          <h3>GitHub 开发者版</h3>
+          <p>另有批量采集、按设置自动推送草稿、Agent 连接、页面媒体 ZIP 下载和检查更新等功能。开发者版的采集方式和权限见<a href="store/privacy.html">隐私政策</a>。</p>
+        </div>
+      </div>
+      <p class="note">开发者版与商店版的数据不互通。切换前，请先在原版本的「设置 → 备份与恢复」导出备份，再到新版本导入。导入后请核对自动发布和页面采集按钮的设置。</p>
     </div>
   </section>
 </main>

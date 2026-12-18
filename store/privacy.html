@@ -3,12 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>墨川 inkstream · 隐私政策</title>
+<title>墨川 inkstream · 隐私政策 / Privacy Policy</title>
 <style>
   :root {
     --ink: #37352f;
-    --sub: #787774;
-    --faint: #9b9a97;
+    --sub: #64625e;
     --line: rgba(55, 53, 47, .12);
     --paper: #f7f7f5;
     --serif: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
@@ -19,132 +18,159 @@
     font: 16px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 720px; margin: 0 auto; padding: 72px 24px 96px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-size: 13px; letter-spacing: .16em; color: var(--faint); text-transform: uppercase; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 72px 24px 96px; overflow-wrap: anywhere; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 13px; letter-spacing: .16em; color: var(--sub); text-transform: uppercase; }
   .brand img { width: 22px; height: 22px; border-radius: 6px; }
   h1 { font-family: var(--serif); font-size: 34px; line-height: 1.3; font-weight: 600; margin: 22px 0 8px; }
-  .meta { color: var(--faint); font-size: 14px; margin-bottom: 40px; }
-  h2 { font-size: 17px; font-weight: 600; margin: 40px 0 10px; }
+  .meta { color: var(--sub); font-size: 14px; margin-bottom: 32px; }
+  h2 { font-size: 18px; font-weight: 600; margin: 36px 0 10px; }
   p, li { color: #4b4945; }
+  a { color: inherit; text-underline-offset: .2em; }
   ul { padding-left: 20px; }
-  li { margin-bottom: 6px; }
+  li { margin-bottom: 8px; }
   .lede { padding: 18px 20px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
   hr { border: 0; border-top: 1px solid var(--line); margin: 56px 0 40px; }
   code { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: .92em; background: rgba(55,53,47,.06); padding: 1px 5px; border-radius: 4px; }
-  .en h2 { font-size: 15px; }
-  .en p, .en li { color: var(--sub); font-size: 15px; }
 </style>
 </head>
 <body>
-<div class="wrap">
+<main class="wrap">
+<div class="brand"><img src="../assets/icon48.png" alt="">墨川 inkstream</div>
+<section id="zh" aria-labelledby="title-zh">
+<h1 id="title-zh">隐私政策</h1>
+<div class="meta">最后更新于 <time datetime="2026-12-18">2026 年 12 月 18 日</time> · <a href="#en" lang="en">English</a> · <a href="../">墨川官网</a></div>
+<p class="lede">墨川在你的浏览器里保存文稿、素材和设置。开发者没有接收这些数据的服务器，不提供云端同步，也不做使用统计。检测账号、打开帖子、保存媒体、推送或使用 AI 和翻译时，浏览器会直接访问相应的平台或服务。</p>
 
-<div class="brand"><img src="../assets/icon48.png" alt="" onerror="this.style.display='none'">墨川 inkstream</div>
-<h1>隐私政策</h1>
-<div class="meta">最后更新：2026 年 12 月 18 日 · 适用于「墨川 inkstream」的 Chrome 应用商店版、Microsoft Edge 加载项商店版和 GitHub 开发者版</div>
-<p>两个商店版使用相同的权限和数据处理方式。下文关于 Chrome 应用商店版的功能和数据处理说明同样适用于 Edge 商店版。Edge 商店版由 Microsoft Edge 自动更新。</p>
-
-<p class="lede">
-墨川没有服务器、没有账号体系，也不做任何统计。你的文稿、图片和视频只存在这台电脑的浏览器里，开发者看不到，也没有能力看到。只有你主动使用某些功能时，相应的内容才会发给你选择的服务，下面逐条写清楚。
-</p>
-
-<h2>1. 我们收集什么</h2>
-<p><strong>不收集。</strong>扩展不会把任何数据发到开发者的服务器（开发者没有服务器）。扩展里没有埋点、没有崩溃上报、没有广告 SDK。</p>
-
-<h2>2. 数据存在哪里</h2>
+<h2>适用版本</h2>
 <ul>
-<li>文稿、设置、主题、开头结尾文案：浏览器本地存储（<code>chrome.storage.local</code> / <code>localStorage</code>）。</li>
-<li>文稿里的图片、待发布的视频（开发者版还有素材库里的图片和视频）：浏览器本地 IndexedDB。</li>
-<li>卸载扩展或清除浏览器数据后，以上内容一并消失。我们无法帮你找回，因为我们从来没有副本。你可以用「设置 → 备份与恢复」自己导出一份。</li>
+<li><strong>Chrome 应用商店版从 1.9.0 起</strong>支持用户主动采集单篇帖子和本地素材库。第 2 节说明这项功能。</li>
+<li><strong>Chrome 应用商店版 1.8.5 及更早版本、当前 Microsoft Edge 加载项商店版</strong>没有帖子采集、页面转存和素材库，不会为这些功能读取或保存帖子。两个商店版分别由 Chrome 和 Edge 更新。</li>
+<li><strong>GitHub 开发者版</strong>的采集方式、额外功能和权限见第 5、6 节。账号检测、写作、推送、AI 和翻译的说明适用于提供相应功能的各版本。</li>
 </ul>
 
-<h2>3. 会读到的信息</h2>
-<p><strong>登录状态与账号昵称。</strong>设置页要告诉你「哪些平台已登录、可以直接推送」。做法是按名字读取各平台指定的几个登录 Cookie 判断是否已登录（个别平台直接从 Cookie 里取账号名；观猹的登录令牌存在它自己网站的 localStorage 里，扩展会临时打开一个后台标签页读取是否存在，不读取、不保存令牌内容），再带着浏览器里已有的登录态，请求该平台自己的页面或接口读出账号昵称显示给你。Cookie 不保存，昵称和登录状态只缓存在本机，都不上传。</p>
-<p><strong>你主动存进素材库的内容（仅 GitHub 开发者版）。</strong>开发者版里你点「采集」或「转存」时，扩展读取这条帖子页面上公开可见的正文、图片和视频，保存到本地素材库。Chrome 应用商店版没有采集和素材库，不读取任何网页内容。</p>
+<h2>1. 检测平台账号</h2>
+<p>为显示登录状态和账号昵称，墨川按名称读取平台指定的少量登录或账号 Cookie。部分平台的账号名可直接从 Cookie 读取，其他平台可能需要借助浏览器已有的登录态访问该平台的页面或接口，有时会临时打开后台标签页。对观猹，扩展在站点页面检查本地存储中是否存在登录令牌，只取得检查结果。</p>
+<p>墨川不读取账号密码，不另存登录 Cookie 或令牌值。登录状态和昵称只在本机缓存，供「平台账号」和推送提示使用。</p>
 
-<h2>4. 什么时候会把内容发出去</h2>
+<h2>2. 单篇采集和页面转存（Chrome 商店版 1.9.0 起）</h2>
 <ul>
-<li><strong>推送到平台。</strong>你选择的平台会收到你要发布的标题、正文、图片或视频：扩展在你已登录的平台页面里，把内容填进平台自己的编辑器并保存草稿。这和你自己手动发帖是一样的数据流向。</li>
-<li><strong>AI 写作、AI 起标题、翻译（可选，默认不用）。</strong>只有你主动点这些按钮时，你选中的那段文字（或标题）才会发给你在设置里配置的 AI 服务（例如 OpenAI、Anthropic、DeepSeek、智谱、Moonshot、硅基流动，或你自己填的兼容接口），翻译也可以选谷歌翻译。API Key 只保存在本机。这些服务如何处理数据，以它们各自的隐私政策为准。</li>
-<li><strong>Agent 连接（仅 GitHub 开发者版，可选，默认关闭）。</strong>打开后，墨川只和你这台电脑上的「墨川连接器」通信（<code>127.0.0.1</code>），双方用只存在本机的配对口令互相验证。Agent 只能让墨川采集帖子、查看任务进度，不能读取你的文稿。</li>
-<li><strong>检查更新（仅 GitHub 开发者版）。</strong>开发者版会向 GitHub 的公开接口读取最新版本号，不带任何本地数据。Chrome 应用商店版没有这个功能，由 Chrome 自动更新。</li>
+<li><strong>指定帖子。</strong>打开工具栏弹窗时，墨川读取当前标签页的标题和地址，用于显示当前页面并判断是否支持采集。你可以在帖子详情页点「采集本页」，或在弹窗、素材库粘贴一条 HTTPS 帖子链接后点「采集」。墨川打开或复用对应页面，只读取这条帖子正常可见的正文、标题和作者（有时是昵称），连同来源地址和采集时间保存到本地素材库。不会绕过登录、验证或付费限制。</li>
+<li><strong>每次选择是否保存媒体。</strong>默认不保存图片和视频。只有你本次主动勾选并确认有权使用时，墨川才尝试获取帖子里已显示的图片和平台允许保存的直连视频。受限制的媒体不会获取。再次采集同一来源时，若这次只选文字，已保存的媒体会保留。打开帖子时，浏览器会访问来源平台，可能使用你已有的登录态。墨川向该平台或其媒体域名请求保存媒体时，不附带登录 Cookie。</li>
+<li><strong>悬浮「转存」默认关闭。</strong>在「设置 → 页面采集按钮」中可选择小红书、Instagram、X、Facebook 或 Reddit。开启后，扩展会在所选平台页面查找单条帖子的容器和链接，以便悬停时显示按钮。只有点击「转存」才保存该条的文字和来源，不保存媒体。可随时在同一处关闭。</li>
+<li><strong>由你决定何时使用。</strong>商店版不会批量自动采集，也不会把采集结果自动推送。你可以从素材库把一条素材转入编辑器，检查稿件、选择目标平台，再确认推送。<a href="../#features">官网列出了支持单篇采集的 17 个站点</a>，不含 YouTube 和飞书。</li>
+</ul>
+<p>保存的链接、标题和时间对应你主动指定的帖子。墨川不读取 Chrome 或 Edge 的浏览历史库，不跟踪你日常浏览的网页、点击、滚动或按键。</p>
+
+<h2>3. 哪些内容会发送给平台或服务商</h2>
+<ul>
+<li><strong>推送。</strong>确认开始推送后，你选中的平台会通过自己的编辑器和上传器接收稿件的标题、正文、图片或视频。即使只存草稿，内容也已交给该平台。默认保存草稿或由平台自动保存。没有草稿箱或需手动确认时，墨川停在发布前。例如 Instagram 网页版、掘金沸点和观猹默认都停在最后一步。什么值得买的「发布新文章」只是打开空白编辑器。</li>
+<li><strong>自动发布。</strong>默认关闭。只有你在设置里为支持的平台开启后，墨川才会在推送时尝试点击该平台的发布按钮，稿件可能立即公开。视频不参与自动发布。</li>
+<li><strong>AI 写作。</strong>仅在你主动使用时向你配置的 AI 服务发送相应文字。改写会发送选段，续写会发送光标前后的上下文，起标题会发送正文节选，优化标题还会发送原标题。推送前拟短标题只发送原标题。</li>
+<li><strong>翻译。</strong>点击开始翻译后，所选的 Google 翻译或 AI 服务会收到指定范围内的标题、正文段落或整篇文字，以及语言选项。若稿件含有转入的素材，相关文字也可能包含在上述请求中。</li>
+<li><strong>AI 接口认证。</strong>API Key 存储在本机。获取模型列表、测试连接或调用 AI 时，墨川用它向你配置的接口认证。请选用可信的服务和加密的 HTTPS 地址。平台和服务商按各自的隐私政策处理收到的数据。</li>
 </ul>
 
-<h2>5. 与第三方平台的交互</h2>
-<p>推送时，扩展默认只点「保存草稿」一类的按钮：点击前核对按钮文字，带「发布 / 发表 / 群发 / 提交 / 发送」字样的一律不点；会自动存草稿的平台一个按钮都不点。只有你在设置里为某个平台打开「自动发布」后，扩展才会在填好后点那个平台的发布按钮。例外：Instagram 网页版没有草稿箱，扩展填好后停在分享前一步；什么值得买要先点「发布新文章」入口才能打开空白编辑器，这一步不会发出任何内容；观猹没有草稿箱，图文和长文都填好后停在「发布帖子」前，由你自己点发布。</p>
-
-<h2>6. 不做什么</h2>
+<h2>4. 本地存储、备份和删除</h2>
 <ul>
-<li>不出售、不共享、不转让任何用户数据。</li>
-<li>不把数据用于广告、用户画像或信用评估。</li>
-<li>不允许任何人（包括开发者本人）阅读你的文稿。</li>
-<li>不下载或执行远程代码，所有脚本都打包在扩展内。</li>
+<li>文稿、图片、待推送的视频和素材库记录保存在当前浏览器的 <code>IndexedDB</code>。设置、主题、账号缓存和任务数据使用 <code>localStorage</code> 或 <code>chrome.storage.local</code>。最近采集任务可包含链接、标题、时间和状态。推送时会暂存待发送的内容，推送记录可含稿件标题、目标平台、时间、结果和扩展点过的按钮。</li>
+<li>在「设置 → 备份与恢复」可导出和导入本地备份。备份可包含长文、图文、图片、素材及来源和部分设置。素材库的视频文件默认不包含，可以勾选加入。备份不含视频编辑器里的当前草稿、AI API Key、平台登录状态、账号昵称缓存或进行中的任务。备份文件未加密，请妥善保管。</li>
+<li>从素材库删除的条目可在「最近删除」中恢复，保留期为 30 天，也可以提前彻底删除。删除素材不会连带删除已转入编辑器的副本。</li>
+<li>任务结束后，可在「设置 → 清理」按类别清理。清理素材会一并移除对应媒体、最近删除中的素材和最近一次采集任务记录。「全部清理」还会移除文稿、推送记录和账号缓存，保留主题和偏好等设置。AI 密钥可在「设置 → AI 配置 → 清除配置」单独删除。</li>
+<li>卸载扩展或清除扩展的本地存储可能导致数据永久丢失。开发者没有副本可恢复。本机清理不会删除你导出的备份、平台草稿、已发布内容或服务商已收到的数据，这些需分别管理。</li>
 </ul>
 
-<h2>7. 权限与用途</h2>
+<h2>5. GitHub 开发者版的额外功能</h2>
+<p>开发者版使用独立的采集功能。商店版不提供下列批量任务、Agent 连接、页面媒体 ZIP 下载、YouTube 采集或自行检查更新。</p>
 <ul>
-<li><code>tabs</code> / <code>scripting</code>：打开目标平台页面，注入打包在扩展里的脚本，用于把你写好的内容填进编辑器（开发者版还用于读取你指定的帖子）。</li>
-<li><code>storage</code> / <code>unlimitedStorage</code>：在本地保存文稿、图片和视频。</li>
-<li><code>cookies</code>：按名字读取各平台的几个登录 Cookie 判断登录状态；不读取其他 Cookie，不保存 Cookie 的值，不上传。</li>
-<li><code>alarms</code>：推送任务进行中定时检查进度（开发者版还用于采集任务和 Agent 连接）。</li>
-<li><code>declarativeNetRequestWithHostAccess</code>（仅 GitHub 开发者版）：存素材时，给墨川后台自己发出的平台 CDN 图片、视频请求补上平台自己的来源（Referer），否则会被防盗链拒绝。规则只在存素材期间临时启用，不作用于你浏览网页时发出的请求。</li>
-<li>主机权限：Chrome 应用商店版仅限支持发布的内容平台；开发者版另含支持采集的平台及其图片 / 视频 CDN。</li>
-<li>可选主机权限：只有你配置了自己的 AI 服务地址时，才会针对那一个地址请求授权。</li>
+<li>使用开发者版的采集、转存或下载功能时，扩展会访问相应平台及其媒体服务，读取帖子的文字、作者、链接、图片和视频。内容可以保存到本地素材库，或通过页面下载功能保存到本机文件。支持的来源还包括 YouTube 和飞书。</li>
+<li>启动批量采集后，扩展按你设置的平台、推荐页或关键词读取帖子列表及匹配的帖子，本地记录任务进度和结果。若同时选择自动推送草稿，相应稿件会发给选定平台。</li>
+<li>「Agent 连接」默认关闭。开启后，墨川通过本机地址 <code>127.0.0.1</code> 连接「墨川连接器」，用保存在本机的配对口令相互验证。Agent 可发起或停止采集、查看进度和结果，包括帖子标题、作者、链接和正文摘要。该连接不提供读取编辑器文稿的功能。</li>
+<li>检查更新时会向 GitHub 公开接口查询版本信息，不附带稿件、素材或平台账号信息。</li>
 </ul>
 
-<h2>8. 联系方式</h2>
-<p>问题、建议或数据相关的请求：<a href="mailto:leihou2077@gmail.com">leihou2077@gmail.com</a></p>
+<h2>6. 浏览器权限</h2>
+<ul>
+<li><code>tabs</code> 和 <code>scripting</code> 用于识别、打开或复用标签页，在授权页面运行随扩展提供的脚本，检测账号、填入稿件，并在支持采集的版本中读取指定帖子。</li>
+<li><code>storage</code> 和 <code>unlimitedStorage</code> 用于保存设置、任务、文稿和较大的本地媒体文件。<code>cookies</code> 用于第 1 节的账号检测。<code>alarms</code> 用于检查任务进度和清除过期角标，在开发者版还用于连接和更新检查。</li>
+<li><strong>必需主机权限。</strong>Chrome 商店版 1.9.0 沿用原有发布平台的权限范围。单篇采集可以复用已授予的访问权限，不新增安装时必需的网站权限。</li>
+<li><strong>可选主机权限。</strong>Chrome 商店版采集单篇帖子时，如果来源站点未获授权，墨川会按需申请该站点的 HTTPS 权限。只有本次勾选了媒体，才会按需申请该平台相关媒体域名的 HTTPS 权限。拒绝授权会停止本次采集。即使已经授权，每次保存媒体仍需你主动勾选。</li>
+<li>配置或使用 AI 和翻译时，墨川会按需申请所选服务地址的访问权限，包括 Google 翻译的 <code>translate.googleapis.com</code>。可选 HTTP 权限用于自行配置的接口，例如本地服务。你可以在浏览器扩展设置中撤销网站授权，相关功能可能无法完成。</li>
+<li>开发者版另有采集平台和媒体域名的主机权限。<code>declarativeNetRequestWithHostAccess</code> 用于保存媒体时临时为扩展自己的请求补充平台来源。<code>downloads</code> 和 <code>offscreen</code> 用于生成和保存页面素材文件。</li>
+</ul>
 
-<h2>9. Chrome 应用商店有限使用声明</h2>
-<p>墨川对用户数据的处理遵守 Chrome 应用商店用户数据政策，包括其中的 Limited Use（有限使用）要求。扩展只在实现其单一用途所必需的范围内使用数据，不将数据用于个性化广告、不出售数据、不允许人工读取用户数据。</p>
+<h2>7. 有限使用和联系方式</h2>
+<p>墨川对用户数据（包括从 Google API 获得的信息）的使用遵守 <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome 应用商店用户数据政策</a>及其 Limited Use（有限使用）要求。墨川只为上述创作和分发功能处理必要的数据。开发者不出售数据，不将其用于广告、用户画像、信用评估或放贷，不允许人工查阅你的私有内容。扩展不包含广告、遥测或崩溃上报，不下载或执行远程代码。</p>
+<p>如有隐私问题或数据相关请求，请联系 <a href="mailto:leihou2077@gmail.com">leihou2077@gmail.com</a>。</p>
+</section>
 
 <hr />
 
-<div class="en">
-<h1 style="font-size:26px">Privacy Policy</h1>
-<div class="meta">Last updated: December 18, 2026 · Applies to the Chrome Web Store, Microsoft Edge Add-ons and GitHub developer editions of “墨川 inkstream”.</div>
-<p>Both store editions use the same permissions and handle data in the same way. Descriptions of Chrome Web Store features and data handling below also apply to the Microsoft Edge Add-ons edition. Microsoft Edge handles updates for its edition.</p>
+<section id="en" lang="en" aria-labelledby="title-en">
+<h1 id="title-en">Privacy Policy</h1>
+<div class="meta">Last updated <time datetime="2026-12-18">December 18, 2026</time> · <a href="#zh" lang="zh-CN">中文</a> · <a href="../">inkstream home</a></div>
+<p class="lede">inkstream stores your drafts, saved posts and settings in your browser. The developer runs no server that receives this data, offers no cloud sync and collects no usage analytics. Your browser contacts the relevant platforms or services directly to check accounts, open posts, save media, send drafts or use AI and translation.</p>
 
-<h2>Summary</h2>
-<p>inkstream has no server and no user accounts. Everything you write or import stays in your own browser. No analytics, no telemetry, no third-party SDKs. Content leaves your device only when you use a feature that needs it, as listed below.</p>
-
-<h2>Data we collect</h2>
-<p>None. The developer operates no server and receives no data.</p>
-
-<h2>Local storage</h2>
-<p>Documents, settings and templates are kept in <code>chrome.storage.local</code> / <code>localStorage</code>; images and videos (and, in the developer edition, collected media) are stored in IndexedDB. Removing the extension or clearing browser data deletes them permanently.</p>
-
-<h2>Login status and account nickname</h2>
-<p>To show which platforms you are signed in to, the extension reads a few named login cookies for each supported platform (for Watcha, whose login token lives in its own site's localStorage, it opens a temporary background tab only to check whether the token exists and does not read or store the token itself) and, using your existing session, requests the platform’s own page or API to read your nickname for display. Cookie values are not stored; the nickname and login status are cached locally only. Nothing is uploaded.</p>
-
-<h2>Saved posts (GitHub developer edition only)</h2>
-<p>In the developer edition, when you click “collect” on a post, the extension reads the publicly visible text, images and video of that post and saves them to a local library. The Chrome Web Store edition has no collection feature and does not read web page content.</p>
-
-<h2>When content is sent out</h2>
+<h2>Which editions this policy covers</h2>
 <ul>
-<li><strong>Publishing:</strong> the platforms you choose receive the title, text, images or video you are publishing, entered into their own editors in your signed-in session.</li>
-<li><strong>AI writing and translation (optional):</strong> only when you click these features, the selected text is sent to the AI service you configured (e.g. OpenAI, Anthropic, DeepSeek, Zhipu, Moonshot, SiliconFlow or your own compatible endpoint) or to Google Translate. API keys stay on your device.</li>
-<li><strong>Agent connector (GitHub developer edition only; optional, off by default):</strong> communicates only with the local connector on <code>127.0.0.1</code>, authenticated with a pairing code stored locally. It can collect posts and check task progress, not read your documents.</li>
-<li><strong>Update check (GitHub developer edition only):</strong> reads the latest version number from GitHub’s public API. The Chrome Web Store edition does not do this.</li>
+<li><strong>Chrome Web Store edition 1.9.0 and later</strong> lets you save individual posts to a local library as described in section 2.</li>
+<li><strong>Chrome Web Store edition 1.8.5 and earlier and the current Microsoft Edge Add-ons edition</strong> have no post collection, on-page save button or library. They do not read or save posts for those purposes. Chrome and Edge manage updates for their respective editions.</li>
+<li><strong>The GitHub developer edition</strong> has its own collection features and additional permissions, described in sections 5 and 6. The information about accounts, writing, sending drafts, AI and translation applies across editions where available.</li>
 </ul>
 
-<h2>Third-party platforms</h2>
-<p>By default the extension only clicks “Save draft”-type buttons; it checks each label and never clicks buttons containing words such as publish / post / send / submit. It publishes directly only on platforms where you turned on “auto publish” in settings. Exceptions: Instagram has no web drafts, so the extension stops right before “Share”; SMZDM requires clicking its “new article” entry to open an empty editor, which publishes nothing; Watcha has no drafts, so both posts and long-form articles stop right before its “发布帖子” button for you to publish.</p>
+<h2>1. Platform accounts</h2>
+<p>To show sign-in status and account names, inkstream reads a few specific login or account cookies by name. It may obtain a nickname directly from a cookie or request the platform’s own page or API using your existing session, sometimes in a temporary background tab. For Watcha (观猹), the extension checks the site’s local storage and receives only the result of a test for the presence of a login token.</p>
+<p>The extension does not read your passwords or keep copies of login cookies or token values. It caches sign-in status and nicknames locally for account settings and prompts before sending drafts.</p>
 
-<h2>What we never do</h2>
+<h2>2. Saving a single post (Chrome Web Store edition 1.9.0 and later)</h2>
 <ul>
-<li>Sell, share, or transfer user data.</li>
-<li>Use data for advertising, profiling, or credit assessment.</li>
-<li>Allow humans to read your documents.</li>
-<li>Download or execute remote code.</li>
+<li><strong>Choosing a post.</strong> When you open the toolbar popup, inkstream reads the current tab’s title and URL to show the page and check whether it is supported. Click “采集本页” on a post, or paste one HTTPS post URL into the popup or library and click “采集”. The extension opens or reuses the page and reads only that post’s visible text, title and author, which may be a nickname. It saves these with the source URL and the time you saved the post. It does not bypass sign-in, verification or paywalls.</li>
+<li><strong>Media is off by default.</strong> Each time, you must check the option confirming your right to use the media before inkstream tries to save images displayed in that post and directly linked videos the platform allows you to save. It skips restricted media. Saving only text from the same source again leaves previously saved media in place. Opening a post contacts the platform and may use your existing session. The extension’s requests to save media from that platform or its media hosts omit login cookies.</li>
+<li><strong>The floating save button is off by default.</strong> Under Settings → On-page collection buttons (页面采集按钮), you can enable it for Xiaohongshu, Instagram, X, Facebook or Reddit. On enabled sites the extension looks for individual post containers and links to show the button on hover. Only clicking “转存” saves the post’s text and source, without media. You can turn it off in the same settings.</li>
+<li><strong>You control reuse.</strong> The store edition does not collect posts in bulk or automatically forward saved items. You can move an item into an editor, review it, choose destinations and confirm sending. The <a href="../#features">17 supported source sites</a> exclude YouTube and Feishu.</li>
+</ul>
+<p>Stored URLs, titles and timestamps relate to posts you choose. inkstream does not read Chrome’s or Edge’s browsing history database or track your browsing, clicks, scrolling or keystrokes.</p>
+
+<h2>3. What leaves your browser and who receives it</h2>
+<ul>
+<li><strong>Sending drafts.</strong> Once you confirm, your chosen platforms receive the title, text, images or video through their editors and upload tools, even if you only save a draft. By default inkstream saves a draft or lets the site autosave. Where drafts are unavailable or manual confirmation is required, it stops before publication. This is the default on Instagram Web, Juejin Pins and Watcha. On SMZDM, the “发布新文章” button simply opens a blank editor.</li>
+<li><strong>Auto-publish.</strong> This is off by default. If you enable it for a supported platform, inkstream will try to publish there when you send the draft. The content may become public immediately. Videos are excluded from auto-publishing.</li>
+<li><strong>AI writing.</strong> When you request a rewrite, the configured AI service receives the selected passage. Continuation sends text before and after the cursor. Title generation sends an excerpt of the body, and title refinement also sends the original title. Shortening a title before sending a draft uses only the original title.</li>
+<li><strong>Translation.</strong> When you start a translation, Google Translate or your chosen AI provider receives your language choices and the requested text, which may be the title, body paragraphs or the entire document. Text you moved from the library may be included in these and other writing requests.</li>
+<li><strong>AI authentication.</strong> Your API key is stored locally and used to authenticate with your chosen endpoint when retrieving models, testing a connection or using AI. Choose a trusted service and an encrypted HTTPS endpoint. Each platform and provider handles the data it receives under its own privacy policy.</li>
 </ul>
 
-<h2>Chrome Web Store Limited Use disclosure</h2>
-<p>The use of information received from Google APIs will adhere to the <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome Web Store User Data Policy</a>, including the Limited Use requirements.</p>
+<h2>4. Local storage, backups and deletion</h2>
+<ul>
+<li>Documents, images, videos awaiting upload and library items are stored in <code>IndexedDB</code> in this browser. Settings, themes, cached account details and task data use <code>localStorage</code> or <code>chrome.storage.local</code>. The latest collection task can include a URL, title, time and status. Pending content is stored temporarily during sending. Local delivery records may include the title, destinations, times, results and buttons the extension clicked.</li>
+<li>Settings → Backup and restore (备份与恢复) lets you export and import local backups. These can include articles, photo posts, images, library items with their sources and selected settings. Library video files are optional and excluded by default. Backups exclude the current video editor draft, AI API keys, platform sign-in status, cached account nicknames and active tasks. Backup files are unencrypted. Keep them safe.</li>
+<li>Deleted library items can be restored from Recently deleted (最近删除) for 30 days or permanently removed sooner. Removing an item does not delete copies already moved into an editor.</li>
+<li>After tasks finish, use Settings → Clean up (清理) to remove data by category. Clearing the library removes its media, recently deleted items and latest collection task record. Clear all (全部清理) also removes documents, delivery records and cached account details. Themes and preferences are retained. Remove an AI key separately under Settings → AI configuration → Clear configuration (清除配置).</li>
+<li>Uninstalling the extension or clearing its local storage can permanently erase data. The developer has no copy to restore. Manage exported backups, platform drafts, published posts and data already received by service providers separately. Local cleanup cannot remove them.</li>
+</ul>
 
-<h2>Contact</h2>
-<p><a href="mailto:leihou2077@gmail.com">leihou2077@gmail.com</a></p>
-</div>
+<h2>5. Additional GitHub developer edition features</h2>
+<p>The developer edition uses its own collection tools. The store editions do not include batch tasks, the Agent connector, on-page media ZIP downloads, YouTube collection or independent update checks.</p>
+<ul>
+<li>When you collect, save or download a post in the developer edition, the extension accesses the platform and its media services to read text, author details, links, images and video. Items can be stored in the local library or saved to files using the on-page download feature. Sources also include YouTube and Feishu.</li>
+<li>When you start a batch, the extension reads feeds or search results and matching posts according to the platforms and keywords you choose. It keeps progress and results locally. If you enable automatic draft delivery, the designated platforms receive the resulting drafts.</li>
+<li>The optional Agent connection is off by default. When enabled, inkstream connects to a local connector on <code>127.0.0.1</code> with mutual authentication using a locally stored pairing secret. The Agent can start or stop collection and see progress and results, including post titles, authors, URLs and excerpts. This connection provides no access to editor documents.</li>
+<li>Update checks request version information from GitHub’s public API without including your drafts, library items or platform account details.</li>
+</ul>
 
-</div>
+<h2>6. Browser permissions</h2>
+<ul>
+<li><code>tabs</code> and <code>scripting</code> identify, open or reuse tabs and run packaged scripts on authorized pages to check accounts, fill editors and read specified posts in editions that support collection.</li>
+<li><code>storage</code> and <code>unlimitedStorage</code> support local settings, tasks, documents and large media files. <code>cookies</code> supports the account checks in section 1. <code>alarms</code> checks task progress and clears expired badges. In the developer edition it also supports the connector and update checks.</li>
+<li><strong>Required host access.</strong> Chrome Web Store edition 1.9.0 keeps the previous publishing platform permissions. Saving single posts reuses existing access where available and adds no required sites at installation.</li>
+<li><strong>Optional host access.</strong> When you save a post in the Chrome Web Store edition, inkstream requests HTTPS access to the source site if needed. It requests HTTPS access to the platform’s media hosts only if you opt in to saving media for that post. Declining permission stops that collection attempt. Even after you grant access, saving media requires a new opt-in each time.</li>
+<li>Configuring or using AI and translation may require access to the selected service, including <code>translate.googleapis.com</code> for Google Translate. Optional HTTP access supports custom endpoints such as local services. You can revoke site access in your browser’s extension settings. The affected operation may then be unavailable.</li>
+<li>The developer edition has additional source and media host permissions. <code>declarativeNetRequestWithHostAccess</code> temporarily adds the platform’s referrer to the extension’s own media requests. <code>downloads</code> and <code>offscreen</code> support creating and saving media files from posts.</li>
+</ul>
+
+<h2>7. Limited Use and contact</h2>
+<p>inkstream’s use of user data, including information received from Google APIs, adheres to the <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome Web Store User Data Policy</a>, including the Limited Use requirements. It processes only data needed for the user-facing writing and distribution features described here. The developer does not sell data, use it for advertising, profiling, credit assessment or lending, or allow people to read your private content. The extension contains no advertising, telemetry or crash reporting and does not download or execute remote code.</p>
+<p>For privacy questions or data requests, contact <a href="mailto:leihou2077@gmail.com">leihou2077@gmail.com</a>.</p>
+</section>
+</main>
 </body>
 </html>
