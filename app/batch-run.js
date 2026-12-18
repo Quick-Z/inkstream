@@ -40,6 +40,7 @@ export const ARTICLE_TARGET_LIST = [
 export const PHOTO_TARGET_LIST = [
   { id: "xhs", name: "小红书" },
   { id: "wechat_photo", name: "公众号贴图" },
+  { id: "juejin_pin", name: "掘金沸点" },
   { id: "instagram", name: "Instagram" },
   { id: "x", name: "X" },
   { id: "facebook", name: "Facebook" },

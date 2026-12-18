@@ -129,6 +129,7 @@ const NAV_DOMAINS = {
   wechat: ["mp.weixin.qq.com"],
   wechat_photo: ["mp.weixin.qq.com"],
   juejin: ["juejin.cn"],
+  juejin_pin: ["juejin.cn"],
   segmentfault: ["segmentfault.com"],
   csdn: ["csdn.net"],
   cnblogs: ["cnblogs.com"],

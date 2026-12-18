@@ -29,6 +29,7 @@ export const TITLE_LIMITS = {
   /* ---- 图文 ---- */
   wechat_photo: 20, // 2026-12 实测：贴图标题框计数 n/20（适配器 slice 同值）
   xhs: 20, // 取自适配器 slice(0, 20)，与平台图文标题上限一致
+  juejin_pin: null, // 标题和正文合计 1000 字
   instagram: null, // 没有标题栏
   x: null, // 没有标题栏
   facebook: null, // 没有标题栏
@@ -36,7 +37,7 @@ export const TITLE_LIMITS = {
 };
 
 /** 没有标题栏的平台：标题会并进正文第一行 */
-export const NO_TITLE_FIELD = new Set(["instagram", "x", "facebook"]);
+export const NO_TITLE_FIELD = new Set(["juejin_pin", "instagram", "x", "facebook"]);
 
 /** 每个上限的出处，界面上 hover 时可以显示 */
 export const TITLE_LIMIT_SOURCE = {

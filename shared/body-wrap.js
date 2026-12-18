@@ -46,6 +46,7 @@ export const WRAP_MODULES = [
     platforms: [
       { id: "wechat_photo", name: "公众号贴图" },
       { id: "xhs", name: "小红书" },
+      { id: "juejin_pin", name: "掘金沸点" },
       { id: "instagram", name: "Instagram" },
       { id: "x", name: "X" },
       { id: "facebook", name: "Facebook" },

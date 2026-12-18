@@ -5,6 +5,7 @@
  *   图片 18→4 张 · 文字 512→280 字      （超出的标黄）
  * 口径和真正推送时完全一致：
  *   - photo.js 的 buildPayload 先把正文统一截到 1000 字（小红书 / 公众号贴图的上限）；
+ *   - 掘金沸点截 9 张图、1000 字（含标题和开头结尾），没有标题时不带文稿占位名。
  *   - 适配器里 X 截 4 张图、280 字，Instagram / Facebook 截 10 张图，Instagram 配文 2200 字
  *     （content/adapter.js 的 x / instagram / facebook；X、IG、FB 没有标题栏，标题并进正文第一行）。
  *   - Reddit 有标题栏，但草稿不保存图片，适配器只带标题 + 文字（正文上限 40000，图文先截 1000）。
@@ -15,6 +16,8 @@
  *   localStorage "inkstream:text-overrides:<docId>" = { x: "短文案" }
  */
 
+import { wrapText } from "../shared/body-wrap.js";
+
 const TEXT_OVERRIDE_PREFIX = "inkstream:text-overrides:";
 
 /** photo.js buildPayload 对正文的统一截断 */
@@ -24,6 +27,7 @@ export const PHOTO_BODY_LIMIT = 1000;
 export const PHOTO_CLIP_LIMITS = {
   wechat_photo: { images: 20, body: 1000 },
   xhs: { images: 18, body: 1000 },
+  juejin_pin: { images: 9, text: 1000 },
   instagram: { images: 10, text: 2200 },
   x: { images: 4, text: 280 },
   facebook: { images: 10 },
@@ -44,10 +48,11 @@ function chars(text) {
   return [...String(text || "")].length;
 }
 
-/** 推送时 X / IG / FB 收到的整段文字：标题 + 空行 + 正文（正文已截到 1000，UTF-16 口径同 buildPayload） */
-export function composedText(title, body) {
+/** 没有标题栏时的整段文字。沸点合计上限就是 1000，预览时保留原长，空标题也能提示正文超限。 */
+export function composedText(title, body, platformId, wrap) {
   const t = String(title || "").trim();
-  const b = String(body || "").trim().slice(0, PHOTO_BODY_LIMIT);
+  const raw = String(body || "").trim();
+  const b = platformId === "juejin_pin" ? wrapText(raw, wrap) : raw.slice(0, PHOTO_BODY_LIMIT);
   return [t, b].filter(Boolean).join("\n\n");
 }
 
@@ -104,27 +109,29 @@ export function saveTextOverride(docId, platformId, value) {
 }
 
 /** 这个平台的全文会不会被截（决定短文案生不生效、输入框露不露出来） */
-function textOver(platformId, title, body) {
+function textOver(platformId, full) {
   const lim = PHOTO_CLIP_LIMITS[platformId];
   if (!lim || !lim.text) return false;
-  const full = composedText(title, body);
   if (full.length > lim.text) return true;
   return platformId === "x" && xWeightedLength(full) > lim.text;
 }
 
 /**
- * 把短文案并进 payload.variants（只有全文超限、并且填了短文案的平台才有）
+ * 把分平台文字差异并进 payload.variants（沸点空标题、X 超长时的短文案）
  * @param {object|null} variants  buildPushVariants 的结果
- * @param {{selected: string[], docId: string|null, title: string, body: string}} opts
+ * @param {{selected: string[], docId: string|null, title: string, rawTitle?: string, body: string}} opts
  * @returns {object|null}
  */
-export function photoTextVariants(variants, { selected, docId, title, body }) {
+export function photoTextVariants(variants, { selected, docId, title, rawTitle = title, body }) {
   const out = { ...(variants || {}) };
+  if (selected?.includes("juejin_pin") && !String(rawTitle || "").trim()) {
+    out.juejin_pin = { ...out.juejin_pin, title: "" };
+  }
   const overrides = loadTextOverrides(docId);
   for (const id of SHORT_TEXT_PLATFORMS) {
     if (!(selected || []).includes(id)) continue;
     const short = String(overrides[id] || "").trim();
-    if (!short || !textOver(id, title, body)) continue;
+    if (!short || !textOver(id, composedText(title, body))) continue;
     // 标题置空：适配器的 composeText 会把空标题跳过，整段只发短文案
     out[id] = { ...(out[id] || {}), title: "", body: short };
   }
@@ -137,10 +144,10 @@ export function photoTextVariants(variants, { selected, docId, title, body }) {
 
 /**
  * @param {string} platformId
- * @param {{title: string, body: string, imageCount: number, shortText?: string}} doc
+ * @param {{title: string, body: string, imageCount: number, shortText?: string, wrap?: object}} doc
  * @returns {{parts: Array<{text: string, over: boolean, tip?: string}>, textOver: boolean}|null}
  */
-export function photoClipPlan(platformId, { title, body, imageCount, shortText = "" }) {
+export function photoClipPlan(platformId, { title, body, imageCount, shortText = "", wrap }) {
   const lim = PHOTO_CLIP_LIMITS[platformId];
   if (!lim) return null;
   const parts = [];
@@ -157,12 +164,13 @@ export function photoClipPlan(platformId, { title, body, imageCount, shortText =
 
   const bodyLen = chars(String(body || "").trim());
   const bodyCut = bodyLen > PHOTO_BODY_LIMIT;
-  const isTextOver = textOver(platformId, title, body);
+  const combined = lim.text ? composedText(title, body, platformId, wrap) : "";
+  const isTextOver = textOver(platformId, combined);
 
   if (lim.text) {
     const short = String(shortText || "").trim();
     const useShort = !!short && isTextOver;
-    const full = useShort ? short : composedText(title, body);
+    const full = useShort ? short : combined;
     const len = full.length;
     const over = len > lim.text;
     const label = useShort ? "短文案" : "文字";
@@ -218,7 +226,7 @@ function el(tag, cls, text) {
  * @param {HTMLElement} extra   push-options 给每个勾选平台建的 .po-extra
  * @param {string} platformId
  * @param {{getTitle: ()=>string, getBody: ()=>string, getImageCount: ()=>number,
- *          getDocId: ()=>string|null, names?: Object<string,string>}} ctx
+ *          getDocId: ()=>string|null, names?: Object<string,string>, wrap?: object}} ctx
  */
 export function decoratePhotoClip(extra, platformId, ctx) {
   if (!extra || !ctx) return;
@@ -231,6 +239,7 @@ export function decoratePhotoClip(extra, platformId, ctx) {
     title,
     body,
     imageCount: ctx.getImageCount ? ctx.getImageCount() : 0,
+    wrap: ctx.wrap,
     shortText
   });
 

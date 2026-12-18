@@ -324,7 +324,7 @@ function el(tag, cls, text) {
  * @param {()=>{markdown:string, images:Array, theme:string}} [ctx.getArticle]  长文页才有：公众号外链选项 + 预览
  * @param {{buildSegments:Function, previewHtml:Function, inspectLinks:Function}} [ctx.pipeline]  长文页传 pipeline.js 的导出
  * @param {Object<string, ()=>{text:string, links?:number}>} [ctx.scan]  需要导流自查的平台
- * @param {(extra:HTMLElement, id:string)=>void} [ctx.decorate]  每次 sync 时给勾选平台的 .po-extra 补自己的行
+ * @param {(extra:HTMLElement, id:string, wrap:object)=>void} [ctx.decorate]  每次 sync 时给勾选平台的 .po-extra 补自己的行
  * @param {"article"|"photo"} [ctx.wrapModule]  设置 →「开头结尾」里对应的模块，勾选的平台会加上时提示一句
  */
 export function createPushOptions(ctx) {
@@ -412,12 +412,13 @@ export function createPushOptions(ctx) {
       updateTitleLine(extra, id);
       updateLinkNotice(extra, id);
       updateAutoPublishLine(extra, id);
-      updateWrapLine(extra, id);
+      const wrap = wrapFor(wrapCfg, ctx.wrapModule, id);
+      updateWrapLine(extra, wrap);
       // U4：没登录的平台在勾选时就提示，并给「去登录」（app/push-login.js）
       decorateLoginLine(extra, id);
       if (isArticle) updateSyntaxNote(extra, id, syntaxUsed);
       // 页面自己的附加行（图文页：各平台会截掉多少图 / 字，见 photo-clip.js）
-      if (typeof ctx.decorate === "function") ctx.decorate(extra, id);
+      if (typeof ctx.decorate === "function") ctx.decorate(extra, id, wrap);
       if (extra.querySelector(".po-drain")) refreshScan(extra, id);
     });
   }
@@ -595,9 +596,9 @@ export function createPushOptions(ctx) {
   }
 
   /** 设置里给这个平台配了开头 / 结尾：灰字提示一句，免得推出去才发现多了一段 */
-  function updateWrapLine(extra, id) {
+  function updateWrapLine(extra, wrap) {
     let line = extra.querySelector(".po-wrap-note");
-    const note = ctx.wrapModule && wrapCfg ? wrapNote(wrapFor(wrapCfg, ctx.wrapModule, id)) : "";
+    const note = wrapNote(wrap);
     if (!note) {
       if (line) line.remove();
       return;

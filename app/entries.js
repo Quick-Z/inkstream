@@ -73,7 +73,7 @@ export const ENTRIES = [
     key: "photo",
     label: "图文",
     note: "图配文",
-    plats: ["xhs", "wechat", "instagram", "x", "facebook", "reddit", "watcha"],
+    plats: ["xhs", "wechat", "juejin", "instagram", "x", "facebook", "reddit", "watcha"],
     href: "photo.html",
     fresh: true,
     freshLabel: "发图文"

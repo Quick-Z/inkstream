@@ -84,6 +84,7 @@ const LIMIT = {
 const PLATFORMS = [
   { id: "wechat_photo", name: "公众号贴图", desc: "图片消息，填好图片和描述后保存草稿" },
   { id: "xhs", name: "小红书", desc: "图文笔记，填好后自动存进草稿箱" },
+  { id: "juejin_pin", name: "掘金沸点", desc: "最多 9 张图，默认填好待发布（网页版没有草稿箱，请保留标签页）" },
   { id: "instagram", name: "Instagram", desc: "填好图片和配文，停在分享前（网页版没有草稿箱）" },
   { id: "x", name: "X", desc: "标题和正文 + 最多 4 张图，存进 Unsent posts 草稿" },
   { id: "facebook", name: "Facebook", desc: "填好正文和图片，能存草稿就存，否则停在发布前" },
@@ -94,6 +95,7 @@ const PLATFORMS = [
 const PLATFORM_TINT = {
   wechat_photo: { bg: "rgba(7, 193, 96, 0.14)", ink: "#0f7a45", text: "微" },
   xhs: { bg: "rgba(255, 36, 66, 0.12)", ink: "#b3112c", text: "红" },
+  juejin_pin: { bg: "rgba(30, 128, 255, 0.14)", ink: "#1a5fb4", text: "掘" },
   instagram: { bg: "rgba(225, 48, 108, 0.12)", ink: "#a82a58", text: "IG" },
   x: { bg: "rgba(15, 20, 25, 0.08)", ink: "#0f1419", text: "X" },
   facebook: { bg: "rgba(24, 119, 242, 0.12)", ink: "#0f5bbd", text: "f" },
@@ -1064,7 +1066,7 @@ function updateTitleNote(len) {
   if (len > LIMIT.title) {
     els.titleNote.textContent = `标题超出 ${LIMIT.title} 字上限（小红书、公众号贴图都是），推送时会截断。`;
   } else {
-    els.titleNote.textContent = `小红书和公众号贴图最多 ${LIMIT.title} 字；Instagram / X / Facebook 没有标题字段，标题会并进正文第一行；Reddit 的标题上限是 300 字。`;
+    els.titleNote.textContent = `小红书和公众号贴图最多 ${LIMIT.title} 字，Reddit 最多 300 字。掘金沸点、Instagram、X 和 Facebook 会把标题放在正文第一行。`;
   }
   els.titleNote.classList.toggle("is-over", len > LIMIT.title);
 }
@@ -1771,9 +1773,10 @@ function pushOptionsUi() {
         wechat_photo: () => ({ text: `${state.title}\n${state.body}` })
       },
       // U9：每个平台会截掉多少张图、多少字（app/photo-clip.js），X 可以填短文案
-      decorate: (extra, id) =>
+      decorate: (extra, id, wrap) =>
         decoratePhotoClip(extra, id, {
-          getTitle: () => state.title.trim() || "未命名图文",
+          getTitle: () => state.title.trim() || (id === "juejin_pin" ? "" : "未命名图文"),
+          wrap,
           getBody: () => state.body,
           getImageCount: () => state.images.length,
           getDocId: () => state.currentId,
@@ -1840,11 +1843,12 @@ async function buildPayload(ids = null) {
     title: payload.title,
     docId: state.currentId
   });
-  // X 的短文案（全文超 280 字且填了才有，photo-clip.js）
+  // X 的短文案、掘金沸点的空标题（不把「未命名图文」放进正文）
   const merged = photoTextVariants(variants, {
     selected,
     docId: state.currentId,
     title: payload.title,
+    rawTitle: state.title,
     body: state.body
   });
   // 设置 →「开头结尾」：按平台把开头、结尾接到正文前后（X 的短文案也会包上）

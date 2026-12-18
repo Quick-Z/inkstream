@@ -53,6 +53,7 @@ const PLATFORMS = {
   smzdm: { name: "什么值得买", start: "https://post.smzdm.com/tougao/" },
   // 图文（图片消息）：入口先落在公众号首页拿 token，再由适配器跳到贴图编辑器
   wechat_photo: { name: "公众号贴图", start: "https://mp.weixin.qq.com/" },
+  juejin_pin: { name: "掘金沸点", start: "https://juejin.cn/pins/new" },
   xhs: { name: "小红书", start: "https://creator.xiaohongshu.com/publish/publish" },
   // 长文：小红书写长文（target=article 会直接停在「写长文」标签上）
   xhs_article: {

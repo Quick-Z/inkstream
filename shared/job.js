@@ -186,6 +186,7 @@ function waitingAction(ids) {
   const hasShare = ids.some((id) => id === "instagram" || id === "facebook");
   if (hasCnb && hasShare) return "保存 / 发布 / 分享";
   if (hasCnb) return "保存或发布";
+  if (ids.includes("juejin_pin")) return hasShare ? "发布或分享" : "发布";
   return "分享";
 }
 
@@ -343,6 +344,7 @@ export const PUSH_PLATFORM_NAMES = {
   smzdm: "什么值得买",
   xhs_article: "小红书写长文",
   wechat_photo: "公众号贴图",
+  juejin_pin: "掘金沸点",
   xhs: "小红书",
   instagram: "Instagram",
   x: "X",

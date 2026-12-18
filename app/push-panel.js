@@ -408,7 +408,11 @@ export function createPushPanel(cfg) {
       titleHint.hidden = true;
       return;
     }
-    titleHint.textContent = `标题为空，将用《${titleOr("", kind)}》`;
+    const ids = cfg.getSelected();
+    const fallback = `标题为空，将用《${titleOr("", kind)}》`;
+    titleHint.textContent = ids.includes("juejin_pin")
+      ? (ids.length === 1 ? "标题为空，掘金沸点只带正文和图片" : fallback + "，掘金沸点除外")
+      : fallback;
     titleHint.hidden = false;
   }
 
@@ -580,14 +584,17 @@ export function createPushPanel(cfg) {
       cfg.toast("先选一个平台");
       return;
     }
-    const doneIds = current ? mineOf(current).filter((p) => p.status === "done").map((p) => p.id) : [];
-    const dup = selected.filter((id) => doneIds.includes(id));
+    const done = current ? mineOf(current).filter((p) => p.status === "done" && selected.includes(p.id)) : [];
+    const dup = done.map((p) => p.id);
     if (dup.length) {
       const fb = dup.includes("facebook") ? "Facebook 只能留一条草稿，已有草稿时会报错。" : "";
       dialogBusy = true;
       const choice = await openPushDialog({
-        title: "再推会多出重复草稿",
-        text: `${names(dup)} 上一次已经存好了，再推一次会在草稿箱里多一份。${fb}`,
+        title: "确认再次推送？",
+        text: `${names(dup)} 上一次已推送。` +
+          (done.some((p) => p.published) ? "已发布的内容可能会重复发布。" : "") +
+          (done.some((p) => p.waiting) ? "停在发布前的内容会重新填入新标签页。" : "") +
+          (done.some((p) => !p.waiting && !p.published) ? "已保存的平台可能会多一份草稿。" : "") + fb,
         buttons: [
           { id: "cancel", label: "取消", focus: true },
           ...(retryIds.length && current ? [{ id: "retry", label: `只重试失败的 ${retryIds.length} 个` }] : []),
@@ -1049,6 +1056,7 @@ export function createPushPanel(cfg) {
   /** 勾选变化：开始态更新主按钮；结束后只动按钮可用性，不覆盖结束文案（UI-74 / P1-5） */
   function refreshSelection() {
     const count = cfg.getSelected().length;
+    paintTitleHint();
     toggleAllLabel();
     if (state.running || mode === "running") {
       if (els.btnStartPush) els.btnStartPush.disabled = true;

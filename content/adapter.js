@@ -5,17 +5,16 @@
  * 1. 只用「粘贴」这一条最贴近真人的路径：先粘 HTML 段落，再逐张粘图片文件，
  *    让平台自己的上传器把图片传进它的图床。这样草稿里的图片一定是平台自己的地址。
  * 2. 顺序粘贴依赖编辑器把光标停在刚插入内容的末尾，所以每步之前都把光标推到末尾。
- * 3. 永远不点任何带「发布 / 发表 / 群发 / 提交」字样的按钮。所有保存类点击都走 safeClick：
+ * 3. 默认不点任何带「发布 / 发表 / 群发 / 提交」字样的按钮。所有保存类点击都走 safeClick：
  *    先读按钮文案，命中保存白名单且不含危险词才点，点过的文案随结果带回（clicked 回执）。
- *    唯一例外是什么值得买投稿页的「发布新文章」：它只是打开空白编辑器的入口，
- *    同样走 safeClick，并在回执里标注「仅打开编辑器」。
+ *    什么值得买的「发布新文章」只打开编辑器。显式开启自动发布后，发布按钮另走 publishClick。
  */
 (() => {
   // S1：bridge ↔ 适配器通道（协议 3）。来源字符串换了新名字：同一页面里残留的旧版实例收不到新请求，
   // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
   const SRC_BRIDGE = "inkstream-run";
   const SRC_PAGE = "inkstream-result";
-  const ADAPTER_VERSION = 33;
+  const ADAPTER_VERSION = 34;
   const PROBE_EVENT = "inkstream:adapter-probe";
   const ARM_EVENT = "inkstream:adapter-arm";
 
@@ -2107,6 +2106,112 @@
     return out;
   }
 
+  /* ---------------- 掘金沸点 ---------------- */
+
+  // 沸点广场同时展示其他人的帖子，不能在整页找「发布」或用整页文字判断成功。
+  // 掘金在点发布时才上传图片，上传期间编辑器会加遮罩。只点一次，等明确回执。
+  async function publishJuejinPin(root, editor, report) {
+    const button = root.querySelector(".pin-toolbar .submit button");
+    if (!isVisible(button) || !button.classList.contains("active") || root.querySelector(".cover")) {
+      return { ok: false, error: "沸点发布按钮未就绪，请在掘金检查内容" };
+    }
+    const messages = ".byte-message, .alert-list .alert";
+    const seen = new Set(document.querySelectorAll(messages));
+    report({ stage: "publish" });
+    const click = publishClick(button, /^发布$/, "自动发布沸点");
+    if (!click.ok) return click;
+    let success = false;
+    const keepAlive = setInterval(() => report({ stage: "publish" }), 6000);
+    try {
+      const result = await waitFor(() => {
+        for (const el of document.querySelectorAll(messages)) {
+          if (seen.has(el)) continue;
+          const text = el.textContent.trim();
+          if (/发布沸点成功|发布成功！恭喜达成首次发布沸点任务/.test(text)) success = true;
+          if (el.matches(".alert.error") || /图片上传失败|发布沸点失败/.test(text)) {
+            return { ok: false, error: `掘金提示「${text.slice(0, 100)}」，请先核对我的沸点再重试` };
+          }
+        }
+        if (success && !editor.textContent.trim() && !root.querySelector(".preview-image")) return { ok: true };
+        return null;
+      }, { timeout: 60000, interval: 250 });
+      return result || { ok: false, error: "已点发布，但未确认掘金沸点发布成功，请先核对我的沸点，避免重复发布" };
+    } finally {
+      clearInterval(keepAlive);
+    }
+  }
+
+  async function fillJuejinPin(payload, report = sendProgress) {
+    if (payload.kind !== "photo") return { ok: false, error: "掘金沸点只支持图文推送" };
+    const all = payload.images || [];
+    const images = all.slice(0, 9);
+    const full = composeText(payload).replace(/\r\n?/g, "\n");
+    // 掘金按 JS 字符串长度计数，截断时不要留下半个 emoji。
+    const text = full.slice(0, 1000).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+    if (!text || !images.length) return { ok: false, error: "掘金沸点需要文字和至少一张图片" };
+
+    const editor = await waitFor(() =>
+      [...document.querySelectorAll('.pin-editor .rich-editor[contenteditable="true"]')].find(isVisible)
+    );
+    if (!editor) return { ok: false, error: "没有找到掘金沸点编辑框，请确认已打开沸点广场" };
+    const root = editor.closest(".pin-editor");
+    // 等页面挂载完毕。新账号可能会异步插入默认的「#新人报道#」话题。
+    await waitDomQuiet(editor, { quiet: 500, timeout: 2500 });
+    checkAborted();
+    if (root.querySelector(".loginmask")) {
+      return { ok: false, loginRequired: true, error: "请先登录稀土掘金并按平台要求绑定手机号，再推送沸点" };
+    }
+    const existing = editor.textContent.trim();
+    const preset = existing === "#新人报道#" && editor.querySelector('[data-node="theme"]');
+    if ((existing && !preset) || root.querySelector(".preview-image, .preview-link")) {
+      return { ok: false, error: "掘金沸点编辑框已有内容，墨川没有覆盖，请先处理后再推" };
+    }
+
+    report({ stage: "text" });
+    editor.focus();
+    editor.textContent = text;
+    editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+    // 计数是掘金根据实际提交内容计算的，单看 contenteditable 的 DOM 无法确认平台收到了输入。
+    const textReady = () =>
+      editor.isConnected && editor.textContent === text &&
+      root.querySelector(".word-counter")?.textContent.trim() === `${text.length}/1000`;
+    if (!(await waitFor(textReady, { timeout: 3500, interval: 100 }))) {
+      return { ok: false, error: "掘金沸点正文或字数与原稿不符，请在页面检查" };
+    }
+
+    // 站点异步检查每个文件，逐张交给上传器并核对预览，避免图片乱序或漏图。
+    const previews = () => [...root.querySelectorAll(".editor-body .image .preview-image img")];
+    const ready = (img) => img?.complete && img.naturalWidth > 0;
+    report({ stage: "image", current: 0, total: images.length });
+    for (const [i, image] of images.entries()) {
+      const input = root.querySelector('.pin-toolbar .photo-uploader input[type="file"]');
+      if (!input || !image.dataUrl) return { ok: false, error: `无法添加第 ${i + 1} 张图片，请在沸点编辑框手动补图` };
+      const file = await dataUrlToFile(image.dataUrl, image.filename);
+      if (!file.size || file.size > 5 * 1024 * 1024 || !/^image\/(jpe?g|png|gif|webp)$/i.test(file.type)) {
+        return { ok: false, error: `第 ${i + 1} 张图片不符合掘金要求，请使用 5 MB 以内的 JPG、PNG、GIF 或 WebP` };
+      }
+      setFiles(input, [file]);
+      const loaded = await waitFor(() => ready(previews()[i]), { timeout: 10000, interval: 150 });
+      if (!loaded) return { ok: false, error: `掘金沸点第 ${i + 1} 张图片没有显示，请检查图片后再发布` };
+      report({ stage: "image", current: i + 1, total: images.length });
+    }
+    const shown = previews();
+    if (!textReady() || shown.length !== images.length || !shown.every(ready)) {
+      return { ok: false, error: "沸点编辑框里的文字或图片发生了变化，请手动核对后发布" };
+    }
+    const cut = full.length - text.length;
+    const message = `已填入掘金沸点，附图 ${shown.length} 张` +
+      (all.length > shown.length ? `，超过上限的 ${all.length - shown.length} 张没放` : "") +
+      (cut ? `，文字截掉 ${cut} 字` : "");
+    const detail = { images: shown.length, cut, saved: false };
+    if (payload.autoPublish !== true) {
+      return { ok: true, message, detail: { ...detail, waiting: true, waitingLabel: "已填好待发布" } };
+    }
+    const pub = await publishJuejinPin(root, editor, report);
+    if (!pub.ok) return { ok: false, error: pub.error, detail: { ...detail, published: false, autoPublishError: pub.error } };
+    return { ok: true, message: message + "，已自动发布", detail: { ...detail, published: true } };
+  }
+
   /* ---------------- 观猹（猹馆） ---------------- */
 
   const WATCHA_TITLE_MAX = 32;
@@ -2267,6 +2372,8 @@
   }
 
   const adapters = {
+    juejin_pin: fillJuejinPin,
+
     /* 微信公众号 */
     async wechat(payload, report = sendProgress) {
       if (!/appmsg_edit/.test(location.search)) {
@@ -4495,6 +4602,7 @@
     xhs: "小红书",
     xhs_article: "小红书",
     juejin: "掘金",
+    juejin_pin: "掘金",
     segmentfault: "思否",
     csdn: "CSDN",
     cnblogs: "博客园",

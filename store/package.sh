@@ -139,6 +139,8 @@ rm -f "$BODY"
 
 **怎么装**：解压 → 打开 \`chrome://extensions\` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选中解压出来的 \`inkstream\` 文件夹。需要 Chrome 116 以上。
 
+**切换到商店版前请先备份**。开发者版和商店版是两个独立的扩展，数据不互通。请先在开发者版「设置 → 备份与恢复」导出，再到商店版导入。
+
 更新说明见 [CHANGELOG.md](https://github.com/Quick-Z/inkstream/blob/main/CHANGELOG.md)。
 EOF
 

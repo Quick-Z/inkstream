@@ -11,7 +11,8 @@ export const AUTO_PUBLISH_KEY = "inkstream:auto-publish";
 
 /** 可以直接在网页里点发布的平台；公众号相关入口不在此列 */
 export const AUTO_PUBLISH_PLATFORMS = [
-  { id: "juejin", name: "稀土掘金", desc: "填好后自动点「发布」" },
+  { id: "juejin", name: "稀土掘金", desc: "长文填好后自动点「发布」" },
+  { id: "juejin_pin", name: "掘金沸点", desc: "图文填好后自动点「发布」，与掘金长文分开设置" },
   { id: "segmentfault", name: "思否", desc: "填好后自动点「提交」" },
   { id: "csdn", name: "CSDN", desc: "填好后自动点「发布文章」" },
   { id: "cnblogs", name: "博客园", desc: "填好后自动点「发布」" },
