@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="164" height="40" viewBox="0 0 164 40" role="img" aria-label="下载开发者版">
+  <rect width="164" height="40" rx="10" fill="#142b4c"/>
+  <path d="M30 11v12m-5-5 5 5 5-5m-13 5v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" stroke="#92dbff" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="96" y="25.5" fill="white" font-family="system-ui, sans-serif" font-size="15" font-weight="600" text-anchor="middle">下载开发者版</text>
+</svg>

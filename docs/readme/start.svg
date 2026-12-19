@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="40" viewBox="0 0 140 40" role="img" aria-label="快速开始">
+  <rect width="140" height="40" rx="10" fill="#1864dc"/>
+  <g fill="white" font-family="system-ui, sans-serif" font-size="15" font-weight="600">
+    <text x="56" y="25.5" text-anchor="middle">快速开始</text>
+  </g>
+  <path d="M99 20h15m-6-6 6 6-6 6" stroke="white" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
