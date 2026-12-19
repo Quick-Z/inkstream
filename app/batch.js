@@ -43,6 +43,7 @@ const els = {
   stats: $("batch-stats"),
   progress: $("batch-progress"),
   live: $("batch-live"),
+  issues: $("batch-issues"),
   rows: $("batch-rows"),
   warn: $("batch-warn"),
   filters: $("batch-filters"),
@@ -162,7 +163,7 @@ async function renderSummary(configChanged = false) {
   els.quiet.checked = quiet;
   els.quiet.disabled = !!run;
   els.modeNote.textContent = quiet
-    ? "静音运行，不另开窗口。请保持「墨川」标签组折叠。登录和验证提示见采集结果。"
+    ? "静音运行，不另开窗口。浏览器冻结折叠页时，墨川会展开自己的标签组。请勿手动切换组内页面。"
     : "单独打开采集窗口。需要登录或验证时，窗口会切到前台。";
   let total = 0, done = 0, target = 0;
   for (const row of els.rows.children) {
@@ -415,6 +416,18 @@ function openOptions(id) {
 
 /* ---------------- 开始 / 停止 ---------------- */
 
+// 本轮异常独立于结果筛选和滚动位置。切到后续平台后仍能看到跳过原因。
+function showIssue(id, reason) {
+  const platform = FEEDS[id];
+  const row = el("div");
+  const link = el("a", "", "打开平台");
+  link.href = platform.homeUrl();
+  link.target = "_blank";
+  link.rel = "noreferrer";
+  row.append(el("strong", "", `${platform.label} 已跳过`), el("span", "", reason), link);
+  els.issues.append(row);
+}
+
 function setRunning(on) {
   els.startLabel.textContent = on ? "停止" : "开始采集";
   els.start.dataset.tip = on ? "停止采集" : "开始采集";
@@ -444,11 +457,13 @@ function startOrStop() {
     }
     return new Promise((resolve) => {
       releaseLock = resolve;
+      els.issues.replaceChildren();
       setRunning(true);
       els.live.textContent = "准备中…请保持本页打开。";
       const task = startRun({
         config,
         onPlatform: setActivePlatform,
+        onIssue: showIssue,
         onStatus: (t) => (els.live.textContent = `${t}（请保持本页打开）`),
         onEnd: (t) => {
           run = null;
@@ -504,6 +519,7 @@ async function init() {
       confirmLabel: "清空"
     })) {
       await clearLog();
+        els.issues.replaceChildren();
       renderLog();
     }
   });

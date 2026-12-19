@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 let workerId = 0;
 const card = { key: "post", url: "https://www.xiaohongshu.com/explore/post" };
 
-async function openBatch(t, { quiet = false, failCollapse = false } = {}) {
+async function openBatch(t, { quiet = false, failCollapse = false, stayFrozen = false } = {}) {
   const original = globalThis.chrome;
   t.after(() => { globalThis.chrome = original; });
   t.mock.method(globalThis, "setTimeout", (fn, ms) => { if (ms < 10000) queueMicrotask(fn); });
@@ -37,9 +37,11 @@ async function openBatch(t, { quiet = false, failCollapse = false } = {}) {
         if (failCollapse) throw new Error("不能折叠");
         events.push(["collapse", id, props.collapsed]);
         Object.assign(group, props);
+        if (!props.collapsed && !stayFrozen) for (const tab of tabs.values()) tab.frozen = false;
       }
     },
     tabs: {
+      query: async ({ groupId }) => [...tabs.values()].filter((tab) => tab.groupId === groupId),
       async create(props) {
         const tab = { ...props, id: nextTab++, status: "complete" };
         tabs.set(tab.id, tab);
@@ -129,6 +131,54 @@ test("无法折叠时清理空白标签，不加载任何平台页面", async (t
   assert.match(opened.error, /不能折叠/);
   assert.equal(tabs.size, 0);
   assert.ok(events.every(([op]) => ["create", "mute", "remove"].includes(op)));
+});
+
+test("浏览器冻结折叠组时只恢复本轮的两个标签，后台重启后继续读取，不切换到前台", async (t) => {
+  const { send, tabs, group, events, restart } = await openBatch(t, { quiet: true });
+  tabs.get(20).frozen = true;
+  assert.deepEqual((await send("scan")).cards, [card]);
+  assert.equal(group.collapsed, false);
+  await restart();
+  assert.equal((await send("collect")).needLogin, true);
+  assert.equal((await send("open")).group.expanded, true);
+  assert.equal(events.filter(([op]) => op === "collapse").length, 2);
+  assert.ok(events.every(([op]) => !["activate", "show", "open"].includes(op)));
+  group.collapsed = true;
+  assert.equal((await send("scan")).closed, true);
+});
+
+test("冻结组含其他标签页时不展开，未能恢复也不会向冻结页注入脚本", async (t) => {
+  const { send, tabs, group, events } = await openBatch(t, { quiet: true, stayFrozen: true });
+  tabs.get(21).frozen = true;
+  tabs.set(57, { id: 57, groupId: group.id });
+  assert.match((await send("scan")).error, /其他页面/);
+  assert.equal(group.collapsed, true);
+  tabs.delete(57);
+  assert.match((await send("scan")).error, /冻结/);
+  assert.ok(!events.some(([op]) => op === "scan"));
+});
+
+test("打开页面的回包迟到，旧批次清理不影响新批次的标签组和会话", async (t) => {
+  const { send, tabs, restart } = await openBatch(t, { quiet: true });
+  const navigate = globalThis.chrome.tabs.update;
+  const pending = Promise.withResolvers();
+  const reached = Promise.withResolvers();
+  globalThis.chrome.tabs.update = async (id, props) => {
+    if (id === 20 && props.url) {
+      reached.resolve();
+      return pending.promise;
+    }
+    return navigate(id, props);
+  };
+  const old = send("open");
+  await reached.promise;
+  await send("close");
+  assert.equal((await send("open", "next")).ok, true);
+  pending.resolve();
+  assert.equal((await old).ok, false);
+  await restart();
+  assert.deepEqual((await send("scan", "next")).cards, [card]);
+  assert.deepEqual([...tabs.keys()], [22, 23]);
 });
 
 for (const [label, change] of [

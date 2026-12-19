@@ -319,6 +319,34 @@ test("切换开关后立即开始，即使设置还没写完也只运行当前�
   assert.match(find("#batch-live").textContent, /还差 5 条/);
 });
 
+test("小红书超时时显示常驻提醒，Instagram 继续，未回包时也能直接停止并释放控制页", async (t) => {
+  const data = { [CONFIG_KEY]: { platforms: { x: { enabled: false } } } };
+  const find = await loadPage(t, data);
+  mockLocks(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const calls = [];
+  globalThis.chrome.runtime = { async sendMessage(msg) {
+    calls.push(msg.type);
+    if (msg.type === "inkstream:batch-scan") return new Promise(() => {});
+    return { ok: true };
+  } };
+  find("#batch-start").click();
+  await tick();
+  assert.match(find("#batch-live").textContent, /小红书.*读取.*帖子列表/);
+  t.mock.timers.tick(15000);
+  await tick();
+  assert.match(find("#batch-issues").textContent, /小红书 已跳过.*读取帖子列表超时/);
+  assert.equal(find("#batch-issues a").href, "https://www.xiaohongshu.com/explore");
+  assert.match(find("#batch-live").textContent, /Instagram.*读取/);
+  assert.equal(find(".is-collecting").dataset.id, "instagram");
+  find("#batch-start").click();
+  await tick();
+  assert.equal(find("#batch-start-label").textContent, "开始采集");
+  assert.match(find("#batch-live").textContent, /已停止/);
+  assert.equal(calls.filter((type) => type === "inkstream:batch-open").length, 2);
+  assert.equal(data[LOG_KEY].length, 1);
+});
+
 test("另一标签页先前的设置读取延迟返回时，不覆盖本页刚关闭的平台", async (t) => {
   const data = {};
   const find = await loadPage(t, data);

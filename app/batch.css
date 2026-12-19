@@ -133,6 +133,19 @@ body.batch-body {
   border-radius: var(--r-sm);
 }
 
+#batch-issues:empty { display: none; }
+#batch-issues {
+  flex: none;
+  max-height: 116px;
+  overflow-y: auto;
+  color: var(--warn-ink);
+  background: var(--warn-bg);
+  padding: 10px var(--batch-pad);
+}
+#batch-issues > div { display: flex; align-items: baseline; gap: 10px; }
+#batch-issues > div + div { margin-top: 6px; }
+#batch-issues strong, #batch-issues a { flex: none; }
+#batch-issues a { color: var(--link-ink); margin-left: auto; }
 .batch-log {
   min-height: 0;
   margin: 0 0 8px;

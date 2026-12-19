@@ -168,6 +168,13 @@ export function skipReason(card, rule, have) {
 /* ---------------- 运行 ---------------- */
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 后台页被冻结时 executeScript / sendMessage 可能始终不回包。超时由独立的控制页计时。
+const REQUEST_LIMITS = {
+  "inkstream:batch-open": [25000, "打开平台页面"],
+  "inkstream:batch-scan": [15000, "读取帖子列表"],
+  "inkstream:batch-collect": [120000, "读取帖子或下载媒体"],
+  "inkstream:get-job": [15000, "查询推送进度"]
+};
 
 async function collectedIds(platform) {
   const feed = FEEDS[platform];
@@ -185,15 +192,33 @@ async function collectedIds(platform) {
  * 一次运行。stop() 主动停止，close() 在控制页退出时通知后台清理。
  * onPlatform(id) 标记当前平台，onStatus(text) 报告「正在做什么」，onChange() 计数 / 记录变了。
  */
-export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, onChange = () => {}, onEnd = () => {} } = {}) {
-  const runId = crypto.randomUUID();
+export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, onChange = () => {}, onIssue = () => {}, onEnd = () => {} } = {}) {
+  let runId = crypto.randomUUID();
   let stopped = false;
   let stopReason = "已停止";
+  const cancel = new AbortController();
   async function send(msg) {
+    const limit = REQUEST_LIMITS[msg.type];
+    if (limit && stopped) return { stopped: true };
+    const [ms, stage] = limit || [4000, "后台清理"];
+    let timer, interrupt;
     try {
-      return await chrome.runtime.sendMessage({ ...msg, runId });
+      const response = chrome.runtime.sendMessage({ ...msg, runId });
+      const deadline = new Promise((resolve) => {
+        timer = setTimeout(() => resolve({
+          ok: false, timedOut: true, error: `${stage}超时（${ms / 1000} 秒未响应）`
+        }), ms);
+        if (limit) {
+          interrupt = () => resolve({ stopped: true });
+          cancel.signal.addEventListener("abort", interrupt, { once: true });
+        }
+      });
+      return await Promise.race([response, deadline]);
     } catch (e) {
       return { ok: false, error: String(e?.message || e) };
+    } finally {
+      clearTimeout(timer);
+      if (interrupt) cancel.signal.removeEventListener("abort", interrupt);
     }
   }
 
@@ -208,6 +233,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     for (let attempt = 0; !stopped; attempt++) {
       const res = await send(msg);
       if (stopped || res?.skipped || res?.needLogin || res?.loginWall) return res;
+      if (res?.timedOut || res?.frozen) throw new Error(res.error);
       if (res?.ok) {
         if (attempt > 0) onStatus(`${label}成功，继续采集`);
         return res;
@@ -270,6 +296,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       const deadline = Date.now() + 10 * 60 * 1000;
       while (!stopped && Date.now() < deadline) {
         const res = await send({ type: "inkstream:get-job" });
+        if (res?.timedOut) return { ok: false, reason: res.error };
         job = res && res.job;
         if (job && job.doc && job.doc.id === docId && job.status !== "running") break;
         // 推送迟迟没起来（编辑器整理内容失败）
@@ -293,6 +320,11 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
 
   async function runPlatform(platform, rule, quiet) {
     const label = FEEDS[platform].label;
+    const problem = async (title, reason, url, notice = reason) => {
+      onIssue(platform, notice);
+      await addLog({ platform, status: "failed", title, reason, url });
+      onChange();
+    };
     const loginHint = quiet
       ? "点击标题打开平台，完成登录或验证后再点「开始采集」"
       : "请在弹出的窗口里完成登录或验证，再点「开始采集」";
@@ -310,34 +342,30 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     for (const kw of sources) {
       if (stopped || left() <= 0) return;
       const where = kw ? `搜索「${kw}」` : "首页推荐";
+      const sourceUrl = kw ? FEEDS[platform].searchUrl(kw) : FEEDS[platform].homeUrl();
       onStatus(`${label}：打开${where}`);
       const opened = await request({ type: "inkstream:batch-open", platform, keyword: kw, quiet }, `${label}：打开页面`);
       if (stopped) return;
       if (!opened || !opened.ok) {
-        await addLog({ platform, status: "failed", title: where, reason: opened?.error || "页面没打开" });
-        onChange();
-        continue;
+        return problem(where, opened?.error || "页面没打开", sourceUrl);
       }
       const seen = new Set();
-      let scanError = "";
       let idle = 0;
       let first = true;
       let looked = 0;
       const lookLimit = left() * 8 + 30;
       while (!stopped && left() > 0 && idle < 5 && looked < lookLimit) {
+        onStatus(first ? `${label}：读取${where}的帖子列表` : `${label}：翻页查找新帖子，已看 ${seen.size} 条`);
         const res = await request({ type: "inkstream:batch-scan", platform, scroll: !first }, `${label}：读取列表`);
         if (stopped) return;
         first = false;
         if (!res || !res.ok) {
-          scanError = res?.error || "读取列表时后台没有响应";
-          break;
+          return problem(where, res?.error || "读取列表时后台没有响应", sourceUrl);
         }
-        if (res.loginWall && (!seen.size || !res.cards.length)) {
+        if (res.loginWall) {
           if (!quiet) await send({ type: "inkstream:batch-show" });
-          const url = kw ? FEEDS[platform].searchUrl(kw) : FEEDS[platform].homeUrl();
-          await addLog({ platform, status: "failed", title: where, url, reason: loginHint });
-          onChange();
-          return;
+          const cause = res.verification ? "平台要求安全验证" : "平台要求登录";
+          return problem(where, `${cause}。${loginHint}`, sourceUrl, `${cause}，完成后可重新开始采集。`);
         }
         const fresh = res.cards.filter((c) => !seen.has(c.key));
         idle = fresh.length ? 0 : idle + 1;
@@ -370,10 +398,11 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
           }
           if (!got || !got.ok) {
             day = await bumpDay((d) => (d.failed += 1));
-            const reason = got?.needLogin ? loginHint : got?.error || "采集失败";
+            const reason = got?.needLogin ? `帖子需要登录或验证。${loginHint}` : got?.error || "采集失败";
             await addLog({ platform, status: "failed", title: card.title, url: card.url, reason });
             onChange();
             if (got && got.needLogin) {
+              onIssue(platform, "帖子需要登录或验证，完成后可重新开始采集。");
               if (!quiet) await send({ type: "inkstream:batch-show" });
               return;
             }
@@ -387,9 +416,10 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
           const saved = { platform, title, url: card.url, recordId: got.recordId };
           if (rule.after === "push") {
             onStatus(`${label}：「${title || "这条"}」推到草稿箱`);
-            const pushed = quiet && opened.group?.runId !== runId
+            const group = got.group || opened.group;
+            const pushed = quiet && group?.runId !== runId
               ? { ok: false, reason: "后台采集标签组已失效，已存进素材库" }
-              : await pushRecord(rule, got.recordId, opened.group).catch((e) => ({ ok: false, reason: String(e.message || e) }));
+              : await pushRecord(rule, got.recordId, group).catch((e) => ({ ok: false, reason: String(e.message || e) }));
             if (pushed.ok) {
               day = await bumpDay((d) => (d.pushed += 1));
               await addLog({ ...saved, status: "pushed", reason: `已推到 ${pushed.to.join("、")}${pushed.note ? `；${pushed.note}` : ""}` });
@@ -415,9 +445,10 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       }
       if (stopped || left() <= 0) continue;
       // 这个来源翻完了还没采够：说清楚为什么，别让人对着「跑完了」猜
-      const reason = scanError || (!seen.size
-        ? "页面上没读到帖子：可能没登录、要过验证码，或者平台改版了。先在浏览器里打开这个平台看看"
-        : `看了 ${seen.size} 条，能采的都采了（其余被规则跳过或采集失败）`);
+      const reason = !seen.size
+        ? "连续翻页仍未读到帖子，请检查登录状态或平台页面"
+        : `看了 ${seen.size} 条，能采的都采了（其余被规则跳过或采集失败）`;
+      if (!seen.size && !kw) return problem(where, reason, sourceUrl);
       await addLog({ platform, status: "failed", title: where, reason });
       onChange();
     }
@@ -436,7 +467,20 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     try {
       for (const id of active) {
         if (stopped) break;
-        await runPlatform(id, cfg.platforms[id], cfg.quiet);
+        try {
+          await runPlatform(id, cfg.platforms[id], cfg.quiet);
+        } catch (error) {
+          if (stopped) break;
+          const reason = String(error?.message || error);
+          onIssue(id, reason);
+          onStatus(`${FEEDS[id].label}：${reason}，正在跳过该平台`);
+          // 超时后先中止下载和旧标签页。下个平台用新编号，迟到的响应不能影响它。
+          const cleanup = send({ type: "inkstream:batch-close" });
+          await addLog({ platform: id, status: "failed", title: "本轮已跳过该平台", reason, url: FEEDS[id].homeUrl() });
+          onChange();
+          await cleanup;
+          runId = crypto.randomUUID();
+        }
       }
     } catch (e) {
       await addLog({ platform: "", status: "failed", title: "批量采集", reason: String((e && e.message) || e) });
@@ -447,7 +491,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       if (!stopped) {
         const day = await loadDay();
         const short = active.reduce((n, id) => n + Math.max(0, cfg.platforms[id].daily - (day.counts[id] || 0)), 0);
-        msg = short ? `这一轮结束了，今天还差 ${short} 条没采到，原因见下面的结果` : "今天的都采够了";
+        msg = short ? `本轮结束，今天还差 ${short} 条，原因见「采集结果」` : "今天的都采够了";
       }
       onEnd(msg);
     }
@@ -456,10 +500,12 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
   return {
     close() {
       stopped = true;
+      cancel.abort();
       send({ type: "inkstream:batch-close" });
     },
     stop() {
       stopped = true;
+      cancel.abort();
       send({ type: "inkstream:batch-stop" });
     }
   };

@@ -24,6 +24,20 @@ import { kuaishouFeed } from "./feed-kuaishou.js";
 /* ------------------------------------------------------------------ */
 
 export function scanXhsFeed() {
+  // 首页即使被登录框盖住也会预渲染几十张卡片。优先检查可见的遮挡层，忽略隐藏的登录模板。
+  const shown = (selector) => [...document.querySelectorAll(selector)].some((el) => {
+    if (el.closest('[hidden], [aria-hidden="true"]')) return false;
+    const style = el.ownerDocument.defaultView.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+    return el.getClientRects().length > 0 || el.classList.contains("reds-modal-open");
+  });
+  if (/^\/(?:captcha|verify|website-login\/captcha)(?:\/|$)/.test(location.pathname) ||
+      shown('.captcha, #captcha, .verify-modal, iframe[src*="captcha" i], iframe[src*="verify" i]')) {
+    return { cards: [], loginWall: true, verification: true };
+  }
+  if (shown(".login-modal, .login-container, [class*='login-container']")) {
+    return { cards: [], loginWall: true };
+  }
   const AD_RE = /^(广告|赞助|推广|赞助内容|Sponsored|Ad|Promoted)$/i;
   const text = (el) => (el ? String(el.textContent || "").replace(/\s+/g, " ").trim() : "");
   const num = (s) => {
@@ -95,9 +109,7 @@ export function scanXhsFeed() {
       media: card.querySelector(".play-icon, [class*='play-icon'], svg.play") ? "video" : "image"
     });
   }
-  // 没登录时小红书会盖一层登录框，卡片很少或没有
-  const loginWall = !!document.querySelector(".login-container, .login-modal, [class*='login-container']") && out.length < 3;
-  return { cards: out, loginWall };
+  return { cards: out, loginWall: false };
 }
 
 /* ------------------------------------------------------------------ */

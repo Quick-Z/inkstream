@@ -110,6 +110,17 @@ function runIn(html, url, fn) {
   }
 }
 
+test("小红书首页登录浮层挡住整页时不读取底下的 30 张卡片，隐藏模板不影响正常采集", () => {
+  const cards = Array.from({ length: 30 }, (_, i) =>
+    `<section class="note-item"><a href="/explore/n${i}">笔记</a></section>`).join("");
+  const modal = '<div class="reds-modal reds-modal-open login-modal"><div class="login-container">扫码登录</div></div>';
+  const scan = (layer) => runIn(cards + layer, FEEDS.xhs.homeUrl(), scanXhsFeed);
+  assert.deepEqual(scan(modal), { cards: [], loginWall: true });
+  for (const layer of [`<div hidden>${modal}</div>`, modal.replace('class=', 'style="display:none" class='), '<button>登录</button>']) {
+    assert.equal(scan(layer).cards.length, 30);
+  }
+});
+
 test("读小红书搜索结果：链接换成帖子地址，认出点赞数、视频和广告", () => {
   const html = `<body>
     <section class="note-item"><a href="/search_result/aaa111?xsec_token=t1"></a>

@@ -9,9 +9,9 @@ const cards = (...keys) => ({
 });
 
 // 只模拟扩展消息和本地存储，重试、去重、计数都走真实运行器。
-async function run(t, { daily = 1, alsoX = false, quiet, stopOnWait = false, open, scan, collect } = {}) {
+async function run(t, { daily = 1, alsoX = false, quiet, stopOnWait = false, open, scan, collect, close, keywords = ["旅行"] } = {}) {
   const platforms = {
-    xhs: { daily, keywords: ["旅行"], skipCollected: false },
+    xhs: { daily, keywords, skipCollected: false },
     x: { daily: 1, enabled: alsoX, skipCollected: false },
     instagram: { enabled: false }
   };
@@ -20,9 +20,11 @@ async function run(t, { daily = 1, alsoX = false, quiet, stopOnWait = false, ope
   let task;
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
-  t.mock.method(globalThis, "setTimeout", (fn, ms) => queueMicrotask(() => {
+  // 先让已完成的消息回包并清理超时器，只有挂起的消息才会到达截止时间。
+  t.mock.method(globalThis, "clearTimeout", clearImmediate);
+  t.mock.method(globalThis, "setTimeout", (fn, ms) => setImmediate(() => {
     now += ms;
-    if (stopOnWait) {
+    if (stopOnWait && ms === 300) {
       stopOnWait = false;
       task.stop();
     }
@@ -41,12 +43,48 @@ async function run(t, { daily = 1, alsoX = false, quiet, stopOnWait = false, ope
       if (op === "open") return open?.(n, msg) ?? ok;
       if (op === "scan") return scan?.(n, msg) ?? cards("a");
       if (op === "collect") return collect?.(n, msg) ?? ok;
+      if (op === "close") return close?.(n, msg) ?? ok;
       return ok;
     } }
   };
-  const summary = await new Promise((onEnd) => { task = startRun({ config: { platforms, quiet }, onEnd }); });
-  return { calls, summary, counts: store[DAY_KEY]?.counts ?? {}, log: store[LOG_KEY] ?? [] };
+  const issues = [];
+  const summary = await new Promise((onEnd) => {
+    task = startRun({ config: { platforms, quiet }, onEnd, onIssue: (id, reason) => issues.push({ id, reason }) });
+  });
+  return { calls, summary, issues, counts: store[DAY_KEY]?.counts ?? {}, log: store[LOG_KEY] ?? [] };
 }
+
+for (const [op, stage] of [["open", "打开平台页面"], ["scan", "读取帖子列表"], ["collect", "读取帖子或下载媒体"]]) {
+  test(`批量采集：${stage}不回包，提示阶段、跳过剩余关键词，清理也卡住仍能接着采`, async (t) => {
+    const pending = Promise.withResolvers();
+    const { calls, counts, issues, log } = await run(t, {
+      alsoX: true, keywords: ["海边", "旅行"],
+      [op]: (n) => n === 1 ? pending.promise : undefined,
+      close: () => new Promise(() => {})
+    });
+    assert.deepEqual(calls.open.map((m) => m.platform), ["xhs", "x"]);
+    assert.equal(calls[op].filter((m) => m.platform === "xhs").length, 1);
+    assert.equal(calls.close[0].runId, calls.open[0].runId);
+    assert.notEqual(calls.open[0].runId, calls.open[1].runId);
+    assert.equal(issues[0].id, "xhs");
+    assert.match(issues[0].reason, new RegExp(stage + "超时"));
+    assert.equal(log[1].reason, issues[0].reason);
+    pending.resolve({ ok: true, recordId: "late" });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(log.map((entry) => entry.status), ["saved", "failed"]);
+    assert.deepEqual(counts, { x: 1 });
+  });
+}
+
+test("同一平台已经读到过帖子，随后弹出安全验证也立即跳过该平台", async (t) => {
+  const { counts, calls, issues } = await run(t, {
+    alsoX: true, daily: 2,
+    scan: (n) => n === 2 ? { ...cards("blocked"), loginWall: true, verification: true } : cards("a")
+  });
+  assert.equal(calls.collect.length, 2);
+  assert.match(issues[0].reason, /安全验证/);
+  assert.deepEqual(counts, { xhs: 1, x: 1 });
+});
 
 test("打开页面超时后等待并重试原平台和关键词", async (t) => {
   const { calls, counts } = await run(t, { open: (n) => n === 1 ? { ok: false, error: "页面加载超时" } : ok });
