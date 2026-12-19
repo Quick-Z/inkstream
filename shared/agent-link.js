@@ -20,6 +20,7 @@ import { agentStatus, agentCollectFeed, agentCollectUrls, agentJob, agentStopJob
 import { AGENT_CONFIG_KEY, AGENT_STATUS_KEY, AGENT_ALARM, CONNECTOR_PORT } from "./agent-keys.js";
 const PROTOCOL = 1;
 const PING_MS = 20000;
+const PROBE_TIMEOUT_MS = 2500;
 const BACKOFF = [1000, 2000, 5000, 10000, 30000];
 
 const METHODS = {
@@ -31,6 +32,7 @@ const METHODS = {
 };
 
 let ws = null;
+let probe = null;
 let pingTimer = null;
 let retryTimer = null;
 let retries = 0;
@@ -106,9 +108,38 @@ function scheduleRetry() {
   }, delay);
 }
 
-function connect() {
-  if (!wanted || !token) return;
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+// 连接器只在 Agent 客户端运行时在线。直接拨离线的 WebSocket 即便处理了
+// onerror，Chromium 仍会在扩展管理页记录错误。先用无凭据的 GET 探测本机端口。
+async function connectorAvailable(signal) {
+  try {
+    const res = await fetch(`http://127.0.0.1:${CONNECTOR_PORT}/health`, {
+      mode: "no-cors",
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      signal
+    });
+    // 未授予本机站点权限时只能判断端口有响应，身份仍由后续双向配对验证。
+    if (res.type === "opaque") return true;
+    return res.ok && (await res.json()).app === "inkstream-connector";
+  } catch {
+    return false;
+  }
+}
+
+async function connect() {
+  if (!wanted || !token || ws || probe || retryTimer) return;
+  const current = new AbortController();
+  probe = current;
+  const timeout = setTimeout(() => current.abort(), PROBE_TIMEOUT_MS);
+  const available = await connectorAvailable(current.signal);
+  clearTimeout(timeout);
+  if (probe !== current) return; // 探测期间关闭了连接或更换了口令
+  probe = null;
+  if (!available || current.signal.aborted) {
+    scheduleRetry();
+    return;
+  }
   let sock;
   try {
     sock = new WebSocket(`ws://127.0.0.1:${CONNECTOR_PORT}/inkstream`);
@@ -205,6 +236,9 @@ function connect() {
 
 function disconnect() {
   clearTimers();
+  probe?.abort();
+  probe = null;
+  retries = 0;
   if (ws) {
     const s = ws;
     ws = null;
@@ -229,13 +263,10 @@ export async function syncAgentLink() {
     return;
   }
   chrome.alarms.create(AGENT_ALARM, { periodInMinutes: 1 });
-  if (changed) {
-    disconnect();
-    retries = 0;
-  }
-  if (!ws) {
+  if (changed) disconnect();
+  if (!ws && !probe && !retryTimer) {
     setStatus("waiting");
-    connect();
+    await connect();
   }
 }
 
@@ -246,7 +277,6 @@ export function initAgentLink() {
   });
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === AGENT_ALARM) {
-      retries = 0;
       syncAgentLink().catch(() => {});
     }
   });
