@@ -61,9 +61,10 @@ const INLINE_HOSTS = new Set(["instagram.com", "xiaohongshu.com", "x.com", "twit
 /**
  * 商店版不要的权限：
  *   downloads / offscreen —— 下载到本地；
+ *   tabGroups —— 批量采集时折叠后台标签页；
  *   declarativeNetRequestWithHostAccess —— 采集时临时给图片 CDN 补 Referer（rules/media-referer.json）。
  */
-const STORE_DROP_PERMISSIONS = ["downloads", "offscreen", "declarativeNetRequestWithHostAccess"];
+const STORE_DROP_PERMISSIONS = ["downloads", "offscreen", "tabGroups", "declarativeNetRequestWithHostAccess"];
 /** 商店版整个删掉的文件：开发者版采集器、Agent 连接和整帖下载 */
 export const STORE_DROP_FILES = [
   // 下载到本地
@@ -93,6 +94,7 @@ export const STORE_DROP_FILES = [
   "assets/plat/threads.webp",
   "assets/plat/kuaishou.ico",
   "shared/batch-worker.js",
+  "shared/quiet-tabs.js",
   "app/batch.html",
   "app/batch.js",
   "app/batch.css",
@@ -131,6 +133,8 @@ export const STORE_FORBIDDEN = [
   // 批量采集
   "batch.html",
   "batch-worker",
+  "quiet-tabs",
+  "chrome.tabGroups",
   "batch-autopush",
   "scanInstagramFeed",
   "scanFacebookFeed",
@@ -140,6 +144,7 @@ export const STORE_FORBIDDEN = [
   "scanKuaishouFeed",
   "inkstream:batch-",
   "payload.batch",
+  "batchRunId",
   "批量采集",
   // 不提「无水印」
   "水印"

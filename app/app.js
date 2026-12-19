@@ -251,7 +251,7 @@ async function init() {
     title: els.titleInput.value,
     platforms: PLATFORMS,
     blocked: (id) => (platformDisabled(id) ? watchaArticleGateNow().reason || "这篇暂时不能推" : ""),
-    run: (ids) => runPush({ only: ids, auto: true })
+    run: (ids, batchRunId) => runPush({ only: ids, auto: true, batchRunId })
   }).catch(() => {});
   /* @end-dev-only */
 }
@@ -2551,7 +2551,7 @@ async function runPush(opts = {}) {
   let payload;
   try {
     payload = await buildPayload(chosen.map((p) => p.id));
-    /* @dev-only */ if (auto) payload.batch = true; /* @end-dev-only */
+    /* @dev-only */ if (auto) Object.assign(payload, { batch: true, batchRunId: opts.batchRunId }); /* @end-dev-only */
   } catch (e) {
     resetPushButton();
     toast("整理推送内容失败：" + String((e && e.message) || e), { tone: "error" });

@@ -12,7 +12,7 @@ export async function runBatch(t, html, { keywords = [], details = {}, platforms
     x: { daily: 0 },
     instagram: { daily: 1, keywords, media: "video", minLikes: 100, blockWords: ["抽奖"] }
   };
-  const store = { [CONFIG_KEY]: { platforms: rules } };
+  const store = { [CONFIG_KEY]: { quiet: false, platforms: rules } };
   const session = {};
   const events = [];
   const messages = [];

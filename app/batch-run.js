@@ -10,6 +10,7 @@
  * 只读页面、只用现有采集引擎：不点赞、不评论、不关注、不私信。
  */
 import { FEEDS, contentSkipReason } from "../shared/feed-scan.js";
+import { openQuietTab } from "../shared/quiet-tabs.js";
 import { readCollectIndex, loadCollection } from "../shared/collect-db.js";
 import { createArticleFromRecord, createPhotoFromRecord } from "./collect-convert.js";
 import { AUTOPUSH_KEY, AUTOPUSH_RESULT_KEY } from "./batch-autopush.js";
@@ -76,7 +77,7 @@ const list = (v) =>
 
 /** 把存储里读出来的东西整理成完整、合法的设置（字段缺了补默认值，数字不合法改回默认） */
 export function normalizeConfig(raw) {
-  const out = { platforms: {} };
+  const out = { quiet: raw?.quiet !== false, platforms: {} };
   for (const id of BATCH_PLATFORMS) {
     const d = defaultPlatformConfig(id);
     const c = (raw && raw.platforms && raw.platforms[id]) || {};
@@ -181,9 +182,10 @@ async function collectedIds(platform) {
 }
 
 /**
- * 一次运行。返回 { stop() } ；onStatus(text) 报告「正在做什么」，onChange() 计数 / 记录变了。
+ * 一次运行。stop() 主动停止，close() 在控制页退出时通知后台清理。
+ * onPlatform(id) 标记当前平台，onStatus(text) 报告「正在做什么」，onChange() 计数 / 记录变了。
  */
-export function startRun({ config, onStatus = () => {}, onChange = () => {}, onEnd = () => {} } = {}) {
+export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, onChange = () => {}, onEnd = () => {} } = {}) {
   const runId = crypto.randomUUID();
   let stopped = false;
   let stopReason = "已停止";
@@ -212,7 +214,8 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
       }
       if (res?.closed || res?.stopped) {
         stopped = true;
-        if (res.closed) stopReason = "采集窗口已关闭或标签页已移出，已停止。再次开始会继续今天剩余的条数。";
+        if (res.closed) stopReason = `${res.error || "采集页已关闭"}，已停止。再次开始会继续今天剩余的条数。`;
+        else if (res.error) stopReason = res.error;
         return res;
       }
       if (msg.type === "inkstream:batch-collect" && !res?.retryable) return res;
@@ -227,7 +230,7 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
     }
   }
 
-  async function pushRecord(platform, rule, recordId) {
+  async function pushRecord(rule, recordId, group) {
     const got = await loadCollection(recordId).catch(() => null);
     if (!got) return { ok: false, reason: "素材读不出来" };
     const { record, images, videos } = got;
@@ -242,13 +245,11 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
     const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
     await chrome.storage.session.remove(AUTOPUSH_RESULT_KEY).catch(() => {});
     await chrome.storage.session.set({
-      [AUTOPUSH_KEY]: { token, docId, platforms: targets, createdAt: Date.now() }
+      [AUTOPUSH_KEY]: { token, docId, platforms: targets, createdAt: Date.now(), group }
     });
     const file = photo ? "photo.html" : "editor.html";
-    const tab = await chrome.tabs.create({
-      url: chrome.runtime.getURL(`app/${file}?doc=${encodeURIComponent(docId)}&autopush=${token}`),
-      active: false
-    });
+    const url = chrome.runtime.getURL(`app/${file}?doc=${encodeURIComponent(docId)}&autopush=${token}`);
+    const tab = group ? await openQuietTab(group, url) : await chrome.tabs.create({ url, active: false });
     try {
       // 等编辑器接单
       let result = null;
@@ -290,11 +291,15 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
     }
   }
 
-  async function runPlatform(platform, rule) {
+  async function runPlatform(platform, rule, quiet) {
     const label = FEEDS[platform].label;
+    const loginHint = quiet
+      ? "点击标题打开平台，完成登录或验证后再点「开始采集」"
+      : "请在弹出的窗口里完成登录或验证，再点「开始采集」";
     let day = await loadDay();
     const left = () => rule.daily - (day.counts[platform] || 0);
-    if (left() <= 0) return;
+    if (stopped || left() <= 0) return;
+    onPlatform(platform);
     const have = rule.skipCollected ? await collectedIds(platform) : new Set();
     const filters = platform === "xhs" || platform === "x" ? null : {
       minLikes: rule.minLikes, blockWords: rule.blockWords, media: rule.media
@@ -306,7 +311,7 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
       if (stopped || left() <= 0) return;
       const where = kw ? `搜索「${kw}」` : "首页推荐";
       onStatus(`${label}：打开${where}`);
-      const opened = await request({ type: "inkstream:batch-open", platform, keyword: kw }, `${label}：打开页面`);
+      const opened = await request({ type: "inkstream:batch-open", platform, keyword: kw, quiet }, `${label}：打开页面`);
       if (stopped) return;
       if (!opened || !opened.ok) {
         await addLog({ platform, status: "failed", title: where, reason: opened?.error || "页面没打开" });
@@ -328,8 +333,10 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
           break;
         }
         if (res.loginWall && (!seen.size || !res.cards.length)) {
-          await send({ type: "inkstream:batch-show" });
-          await addLog({ platform, status: "failed", title: where, reason: "请在弹出的窗口里完成登录或验证，再点「开始采集」" });
+          if (!quiet) await send({ type: "inkstream:batch-show" });
+          const url = kw ? FEEDS[platform].searchUrl(kw) : FEEDS[platform].homeUrl();
+          await addLog({ platform, status: "failed", title: where, url, reason: loginHint });
+          onChange();
           return;
         }
         const fresh = res.cards.filter((c) => !seen.has(c.key));
@@ -352,7 +359,7 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
             continue;
           }
           onStatus(`${label}：正在采第 ${(day.counts[platform] || 0) + 1} / ${rule.daily} 条`);
-          const got = await request({ type: "inkstream:batch-collect", platform, url: card.url, filters }, `${label}：连接采集窗口`);
+          const got = await request({ type: "inkstream:batch-collect", platform, url: card.url, filters }, `${label}：连接采集页`);
           if (stopped) return;
           if (got?.skipped) {
             day = await bumpDay((d) => (d.skipped += 1));
@@ -363,10 +370,11 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
           }
           if (!got || !got.ok) {
             day = await bumpDay((d) => (d.failed += 1));
-            await addLog({ platform, status: "failed", title: card.title, url: card.url, reason: (got && got.error) || "采集失败" });
+            const reason = got?.needLogin ? loginHint : got?.error || "采集失败";
+            await addLog({ platform, status: "failed", title: card.title, url: card.url, reason });
             onChange();
             if (got && got.needLogin) {
-              await send({ type: "inkstream:batch-show" });
+              if (!quiet) await send({ type: "inkstream:batch-show" });
               return;
             }
             await wait(3000, 8000);
@@ -375,18 +383,22 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
           have.add(card.key);
           day = await bumpDay((d) => (d.counts[platform] = (d.counts[platform] || 0) + 1));
           const title = (got.record && got.record.title) || card.title;
+          // 结果只记素材编号，缩略图读本地素材库，不把图片重复写入整份日志。
+          const saved = { platform, title, url: card.url, recordId: got.recordId };
           if (rule.after === "push") {
             onStatus(`${label}：「${title || "这条"}」推到草稿箱`);
-            const pushed = await pushRecord(platform, rule, got.recordId).catch((e) => ({ ok: false, reason: String((e && e.message) || e) }));
+            const pushed = quiet && opened.group?.runId !== runId
+              ? { ok: false, reason: "后台采集标签组已失效，已存进素材库" }
+              : await pushRecord(rule, got.recordId, opened.group).catch((e) => ({ ok: false, reason: String(e.message || e) }));
             if (pushed.ok) {
               day = await bumpDay((d) => (d.pushed += 1));
-              await addLog({ platform, status: "pushed", title, url: card.url, reason: `已推到 ${pushed.to.join("、")}${pushed.note ? `；${pushed.note}` : ""}` });
+              await addLog({ ...saved, status: "pushed", reason: `已推到 ${pushed.to.join("、")}${pushed.note ? `；${pushed.note}` : ""}` });
             } else {
               day = await bumpDay((d) => (d.pushFailed += 1));
-              await addLog({ platform, status: "push-failed", title, url: card.url, reason: pushed.reason });
+              await addLog({ ...saved, status: "push-failed", reason: pushed.reason });
             }
           } else {
-            await addLog({ platform, status: "saved", title, url: card.url, reason: "" });
+            await addLog({ ...saved, status: "saved", reason: "" });
           }
           onChange();
           sinceRest += 1;
@@ -424,7 +436,7 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
     try {
       for (const id of active) {
         if (stopped) break;
-        await runPlatform(id, cfg.platforms[id]);
+        await runPlatform(id, cfg.platforms[id], cfg.quiet);
       }
     } catch (e) {
       await addLog({ platform: "", status: "failed", title: "批量采集", reason: String((e && e.message) || e) });
@@ -442,6 +454,10 @@ export function startRun({ config, onStatus = () => {}, onChange = () => {}, onE
   })();
 
   return {
+    close() {
+      stopped = true;
+      send({ type: "inkstream:batch-close" });
+    },
     stop() {
       stopped = true;
       send({ type: "inkstream:batch-stop" });

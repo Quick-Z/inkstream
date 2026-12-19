@@ -19,7 +19,7 @@ import {
 } from "./shared/collect-core.js";
 import { initAgentLink } from "./shared/agent-link.js";
 import { agentStopJob } from "./shared/agent-tasks.js";
-import { handleBatchMessage } from "./shared/batch-worker.js";
+import { handleBatchMessage, openBatchDraft } from "./shared/batch-worker.js";
 import { acquireMediaReferer, releaseMediaReferer, clearMediaReferer } from "./shared/media-referer.js";
 import { makeZip } from "./shared/zip.js";
 /* @end-dev-only */
@@ -590,7 +590,14 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
   const platform = PLATFORMS[platformId];
   if (!platform) return { ok: false, error: "未知平台：" + platformId };
 
-  const tab = await chrome.tabs.create({ url: platform.start, active: true });
+  let tab;
+  /* @dev-only */
+  if (payload.batch === true && payload.batchRunId) {
+    tab = await openBatchDraft(payload.batchRunId, platform.start);
+    delete payload.batchRunId;
+  }
+  /* @end-dev-only */
+  if (!tab) tab = await chrome.tabs.create({ url: platform.start, active: true });
   // 自动发布要靠页面里的按钮走完最后一步：把窗口也带到前台，避免后台标签页被节流 / 按钮不响应
   if (payload.autoPublish && tab.windowId != null) {
     chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
@@ -1589,7 +1596,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   /* @dev-only：批量任务 */
-  if (String(msg.type).startsWith("inkstream:batch-")) return handleBatchMessage(msg, sendResponse);
+  if (String(msg.type).startsWith("inkstream:batch-")) return handleBatchMessage(msg, sendResponse, sender.tab);
   /* @end-dev-only */
 
   if (msg.type === "inkstream:collect-start") {

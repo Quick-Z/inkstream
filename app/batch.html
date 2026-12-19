@@ -35,6 +35,14 @@
             <span></span>
           </div>
           <p id="batch-stats" class="batch-note" hidden></p>
+          <div class="batch-head batch-mode">
+            <label for="batch-quiet">后台采集</label>
+            <label class="inline-switch">
+              <input id="batch-quiet" type="checkbox" role="switch" aria-describedby="batch-mode-note" checked disabled />
+              <span class="inline-switch-track" aria-hidden="true"></span>
+            </label>
+          </div>
+          <p id="batch-mode-note" class="batch-note"></p>
           <p id="batch-live" class="batch-note" role="status" aria-live="polite">采集时请保持本页打开，可以切换到其他标签页。</p>
         </section>
 
@@ -44,7 +52,7 @@
             <span class="batch-note">只采集已开启的平台</span>
           </div>
           <ul id="batch-rows" class="inline-plat-list"></ul>
-          <p id="batch-warn" class="batch-note" hidden>单个平台每天超过 50 条更容易触发验证。遇到验证时，请在采集窗口中处理。</p>
+          <p id="batch-warn" class="batch-note" hidden>单个平台每天超过 50 条更容易触发验证。遇到验证时，请按采集结果中的提示操作。</p>
         </section>
       </div>
 
@@ -74,6 +82,10 @@
         <div class="inline-plat-main">
           <div class="inline-plat-title"><span class="tag" hidden>推草稿</span></div>
           <div class="inline-plat-desc"></div>
+          <div class="batch-platform-progress" hidden>
+            <div class="ink-bar" role="progressbar" aria-valuemin="0"><span></span></div>
+            <span class="batch-amount" aria-hidden="true"></span>
+          </div>
         </div>
         <label class="batch-daily">每天<input class="input" type="number" min="0" step="1" />条</label>
         <button class="icon-btn batch-gear" type="button" aria-haspopup="dialog">

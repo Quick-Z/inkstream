@@ -1,0 +1,73 @@
+/** 开发者版：先将空白页静音、折叠，再加载内容。列表和详情各用一个固定标签页。 */
+async function blankTab(windowId) {
+  const tab = await chrome.tabs.create({ windowId, url: "about:blank", active: false });
+  try {
+    await chrome.tabs.update(tab.id, { muted: true, autoDiscardable: false });
+    return tab.id;
+  } catch (error) {
+    await chrome.tabs.remove(tab.id).catch(() => {});
+    throw error;
+  }
+}
+
+function belongsTo(tab, group) {
+  return tab.windowId === group.windowId && tab.groupId === group.groupId && !tab.active;
+}
+
+// 用户展开、分享或移走标签组后，不能继续往里面加载新内容。
+export async function quietFeedTab(group, extraId) {
+  const ids = [group.tabId, group.detailId];
+  if (extraId != null) ids.push(extraId);
+  const [state, ...tabs] = await Promise.all([
+    chrome.tabGroups.get(group.groupId),
+    ...ids.map((id) => chrome.tabs.get(id))
+  ]).catch((error) => {
+    if (/No (?:tab|group) with id|Invalid (?:tab|group) ID/i.test(error.message)) return [];
+    throw error;
+  });
+  if (!state?.collapsed || state.shared || state.windowId !== group.windowId) return null;
+  return tabs.every((tab) => belongsTo(tab, group) && tab.mutedInfo?.muted) ? tabs[0] : null;
+}
+
+export async function createQuietGroup(windowId) {
+  if (!Number.isInteger(windowId) || windowId < 0 || !chrome.tabGroups) {
+    throw new Error("无法在当前窗口折叠标签页，请在普通浏览器窗口中重新加载墨川");
+  }
+  const tabIds = [];
+  try {
+    tabIds.push(await blankTab(windowId));
+    tabIds.push(await blankTab(windowId));
+    const groupId = await chrome.tabs.group({ tabIds, createProperties: { windowId } });
+    const group = { windowId, groupId, tabId: tabIds[0], detailId: tabIds[1] };
+    await chrome.tabGroups.update(groupId, { title: "墨川", color: "grey", collapsed: true });
+    if (!(await quietFeedTab(group))) throw new Error("标签组未能折叠或静音");
+    return group;
+  } catch (error) {
+    await Promise.all(tabIds.map((id) => chrome.tabs.remove(id).catch(() => {})));
+    throw error;
+  }
+}
+
+// 推草稿另开标签页，部分平台的草稿只保存在页面中，采集结束后要留给用户。
+export async function openQuietTab(group, url) {
+  if (!(await quietFeedTab(group))) throw new Error("后台采集标签组已变更");
+  const id = await blankTab(group.windowId);
+  try {
+    await chrome.tabs.group({ groupId: group.groupId, tabIds: [id] });
+    if (!(await quietFeedTab(group, id))) throw new Error("未能将新页面放入折叠标签组");
+    const tab = await chrome.tabs.update(id, { url, autoDiscardable: true });
+    if (!tab) throw new Error("未能打开后台标签页");
+    return tab;
+  } catch (error) {
+    await chrome.tabs.remove(id).catch(() => {});
+    throw error;
+  }
+}
+
+export async function closeQuietGroup(group) {
+  // 只关本轮持有、仍在原组的两个采集页，用户的窗口和后来加入的标签页都要保留。
+  await Promise.all([group.tabId, group.detailId].map(async (id) => {
+    const tab = await chrome.tabs.get(id).catch(() => null);
+    if (tab && belongsTo(tab, group)) await chrome.tabs.remove(id).catch(() => {});
+  }));
+}

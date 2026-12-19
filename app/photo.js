@@ -264,7 +264,7 @@ async function init() {
     docId: state.currentId,
     title: els.titleInput.value,
     platforms: PLATFORMS,
-    run: (ids) => runPush({ only: ids, auto: true })
+    run: (ids, batchRunId) => runPush({ only: ids, auto: true, batchRunId })
   }).catch(() => {});
   /* @end-dev-only */
 }
@@ -1893,7 +1893,7 @@ async function runPush(opts = {}) {
   chosen = chosen.filter((p) => allowed.includes(p.id));
 
   const payload = await buildPayload(chosen.map((p) => p.id));
-  /* @dev-only */ if (auto) payload.batch = true; /* @end-dev-only */
+  /* @dev-only */ if (auto) Object.assign(payload, { batch: true, batchRunId: opts.batchRunId }); /* @end-dev-only */
   els.btnStartPush.disabled = true;
   els.btnStartPush.textContent = "启动中…";
   // 等后台回执期间 ⌘Enter 再按也不重复起任务

@@ -70,11 +70,11 @@ function sleep(ms) {
 }
 
 /** 返回 true / false；环境不支持或页面打不开时返回 null（= 不知道） */
-async function probePageLogin(probe) {
+async function probePageLogin(probe, openTab) {
   if (typeof chrome === "undefined" || !chrome.tabs || !chrome.scripting) return null;
   let tabId = 0;
   try {
-    const tab = await chrome.tabs.create({ url: probe.url, active: false });
+    const tab = openTab ? await openTab(probe.url) : await chrome.tabs.create({ url: probe.url, active: false });
     tabId = tab && tab.id ? tab.id : 0;
     if (!tabId) return null;
     const deadline = Date.now() + 12000;
@@ -144,11 +144,11 @@ function cookieHasLogin(cookie) {
  * 白等半分钟才失败。所以清单里可以标 guestCookies：只有「登录后才会有的」才算数，
  * 只剩游客 Cookie 时如实返回 unknown（界面不提示也不拦，交给适配器认登录墙）。
  */
-export async function probeAccount(platform) {
+export async function probeAccount(platform, openTab) {
   if (!platform) return { status: "unknown", matched: "" };
   const pageProbe = PAGE_PROBES[platform.id];
   if (pageProbe) {
-    const ok = await probePageLogin(pageProbe);
+    const ok = await probePageLogin(pageProbe, openTab);
     if (ok === true) return { status: "in", matched: "" };
     if (ok === false) return { status: "out", matched: "" };
     return { status: "unknown", matched: "" };
@@ -183,14 +183,14 @@ export function cachedLoginStatus(pushId) {
 }
 
 /** 探测一个推送平台的登录态，15 秒内复用上次结果 */
-export async function probePushLogin(pushId) {
+export async function probePushLogin(pushId, openTab) {
   const accId = accountIdForPush(pushId);
   const acc = accountById(accId);
   if (!acc) return { status: "unknown", matched: "" };
   const hit = cache.get(accId);
   if (hit && Date.now() - hit.at < CACHE_TTL) return hit.result;
   if (inflight.has(accId)) return inflight.get(accId);
-  const task = probeAccount(acc)
+  const task = probeAccount(acc, openTab)
     .catch(() => ({ status: "unknown", matched: "" }))
     .then((result) => {
       cache.set(accId, { at: Date.now(), result });
@@ -202,9 +202,9 @@ export async function probePushLogin(pushId) {
 }
 
 /** 批量探测：返回 Map(推送平台 id -> status) */
-export async function probePushLogins(pushIds) {
+export async function probePushLogins(pushIds, openTab) {
   const ids = [...new Set(pushIds || [])];
-  const results = await Promise.all(ids.map((id) => probePushLogin(id)));
+  const results = await Promise.all(ids.map((id) => probePushLogin(id, openTab)));
   return new Map(ids.map((id, i) => [id, results[i].status]));
 }
 

@@ -330,15 +330,17 @@ export function contentSkipReason(card, rule) {
 /** 注入页面：往下翻 [min, max] 屏之间的随机距离 */
 export function scrollFeed(minRatio, maxRatio, cardSelector) {
   const ratio = minRatio + Math.random() * (maxRatio - minRatio);
+  // 后台标签页可能暂停动画帧，平滑滚动会停在原处。
+  const behavior = document.hidden ? "instant" : "smooth";
   // 抖音精选、快手搜索等页面滚动的是中间的作品区，window 本身可能固定不动。
   let box = cardSelector && document.querySelector(cardSelector)?.parentElement;
   while (box && box !== document.body && box !== document.documentElement) {
     if (box.clientHeight && box.scrollHeight > box.clientHeight && /^(auto|scroll|overlay)$/.test(getComputedStyle(box).overflowY)) {
-      box.scrollBy({ top: Math.round(box.clientHeight * ratio), behavior: "smooth" });
+      box.scrollBy({ top: Math.round(box.clientHeight * ratio), behavior });
       return box.scrollTop;
     }
     box = box.parentElement;
   }
-  window.scrollBy({ top: Math.round(window.innerHeight * ratio), behavior: "smooth" });
+  window.scrollBy({ top: Math.round(window.innerHeight * ratio), behavior });
   return window.scrollY;
 }

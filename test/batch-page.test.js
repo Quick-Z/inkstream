@@ -7,6 +7,36 @@ import { CONFIG_KEY, DAY_KEY, LOG_KEY, today } from "../app/batch-run.js";
 const html = readFileSync(new URL("../app/batch.html", import.meta.url), "utf8");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+function mockLocks(t) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const locks = { request: (_name, _options, callback) => callback({}) };
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else delete globalThis.navigator;
+  });
+}
+
+// 只提供素材库读取。记录读过的键，防止渲染列表时把原图、视频也全部读出来。
+function mockLibrary(t, docs) {
+  const original = globalThis.indexedDB;
+  t.after(() => { globalThis.indexedDB = original; });
+  const reads = [];
+  const request = (result) => {
+    const req = { result };
+    queueMicrotask(() => req.onsuccess());
+    return req;
+  };
+  const store = { get(key) {
+    reads.push(key);
+    return request(docs[key]);
+  } };
+  globalThis.indexedDB = {
+    open: () => request({ transaction: () => ({ objectStore: () => store }) })
+  };
+  return reads;
+}
+
 async function loadPage(t, data) {
   const { window } = new JSDOM(html, { url: "http://localhost/app/batch.html" });
   const chrome = { storage: {
@@ -53,6 +83,23 @@ test("原有计划升级后五个新增平台默认关闭，图标、开关和�
   assert.equal(find("#batch-warn").hidden, true, "高额度提示按单个平台判断");
 });
 
+test("原有计划默认后台采集，可切回独立窗口，修改平台时保留选择", async (t) => {
+  const data = { [CONFIG_KEY]: { platforms: { xhs: { daily: 4 } } } };
+  const find = await loadPage(t, data);
+  const toggle = find("#batch-quiet");
+  assert.equal(toggle.checked, true);
+  assert.match(find("#batch-mode-note").textContent, /折叠/);
+  toggle.click();
+  await tick();
+  assert.equal(data[CONFIG_KEY].quiet, false);
+  assert.equal(data[CONFIG_KEY].platforms.xhs.daily, 4);
+  assert.match(find("#batch-mode-note").textContent, /前台/);
+  find('[aria-label="X自动采集"]').click();
+  await tick();
+  assert.equal(data[CONFIG_KEY].quiet, false);
+  assert.equal(toggle.checked, false);
+});
+
 test("批量页按平台显示进度，暂停后不挤占额度，采集设置独立保存", async (t) => {
   const data = {
     [CONFIG_KEY]: { platforms: { xhs: { daily: 0 }, x: { daily: 0 }, instagram: { daily: 5 } } },
@@ -61,11 +108,18 @@ test("批量页按平台显示进度，暂停后不挤占额度，采集设置�
   const find = await loadPage(t, data);
   assert.equal(find("#batch-summary").textContent, "2 / 5 条");
   assert.equal(find("#batch-progress").getAttribute("aria-valuenow"), "2");
+  const progress = find('[data-id="instagram"] .batch-platform-progress');
+  assert.equal(progress.hidden, false);
+  assert.equal(progress.querySelector(".batch-amount").textContent, "2 / 5");
+  assert.equal(progress.querySelector(".ink-bar > span").style.width, "40%");
+  assert.equal(progress.querySelector(".ink-bar").getAttribute("aria-valuemax"), "5");
+  assert.equal(find('[data-id="xhs"] .batch-platform-progress').hidden, true);
   const input = find('[data-id="instagram"] .batch-daily input');
   input.value = "0";
   input.dispatchEvent(new document.defaultView.Event("change"));
   await tick();
   assert.equal(find("#batch-start").disabled, true);
+  assert.equal(progress.hidden, true);
   assert.equal(find("#batch-log-clear").hidden, true);
   find('[data-id="instagram"] .batch-gear').click();
   find('button[value="search"]').click();
@@ -150,18 +204,85 @@ test("批量页筛选结果包含推送失败，清空前确认，不影响今�
   assert.equal(find("#batch-summary").textContent, "1 / 30 条");
 });
 
+test("采集时进度条跟随当前平台，达到目标后切换，停止后不保留运行标记", async (t) => {
+  mockLocks(t);
+  const data = { [CONFIG_KEY]: { platforms: {
+    xhs: { daily: 1, skipCollected: false }, x: { enabled: false }, instagram: { daily: 3, skipCollected: false }
+  } } };
+  const find = await loadPage(t, data);
+  const { chrome } = globalThis;
+  const set = chrome.storage.local.set;
+  chrome.storage.local.set = async (items) => {
+    await set(items);
+    chrome.storage.onChanged.emit(items, "local");
+  };
+  let finish;
+  chrome.runtime = { async sendMessage(msg) {
+    if (msg.type === "inkstream:batch-open" && msg.platform === "instagram") {
+      return new Promise((resolve) => { finish = resolve; });
+    }
+    if (msg.type === "inkstream:batch-scan") return { ok: true, cards: [{ key: "a", url: "https://www.xiaohongshu.com/explore/a" }] };
+    if (msg.type === "inkstream:batch-collect") {
+      assert.equal(find(".is-collecting").dataset.id, "xhs");
+      return { ok: true, recordId: "a", record: { title: "首帖" } };
+    }
+    return { ok: true };
+  } };
+  find("#batch-start").click();
+  await tick();
+  assert.equal(find(".is-collecting").dataset.id, "instagram");
+  assert.equal(find(".is-collecting .batch-amount").textContent, "0 / 3");
+  assert.ok(find(".is-collecting .ink-bar > .is-live"));
+  assert.equal(find('[data-id="xhs"] .is-complete .ink-bar > span').style.width, "100%");
+  assert.equal(find('[data-id="x"] .batch-platform-progress').hidden, true);
+  assert.equal(data[LOG_KEY][0].recordId, "a");
+  find("#batch-start").click();
+  finish({ ok: true });
+  await tick();
+  assert.equal(find(".is-collecting"), null);
+  assert.equal(find('[data-id="instagram"] .batch-platform-progress').hidden, true);
+  assert.equal(find('[data-id="xhs"] .batch-amount').textContent, "1 / 1");
+});
+
+test("采集结果按素材编号或旧链接显示首图和视频封面，缺图或损坏时保留平台图标", async (t) => {
+  const cover = "data:image/jpeg;base64,QUJD";
+  const poster = "data:image/png;base64,REVG";
+  const reads = mockLibrary(t, {
+    "collect:a": { id: "a", cover },
+    "collect:b": { id: "b", kind: "video", cover: poster },
+    "collect:c": { id: "c", cover: "https://example.org/remote.jpg" },
+    "collect-index": [{ id: "old", videoCount: 1, platform: "instagram", url: "https://www.instagram.com/reel/old/" }],
+    "collect-videos:old": [{ poster }]
+  });
+  const data = { [LOG_KEY]: [
+    { status: "saved", recordId: "a" },
+    { status: "pushed", recordId: "b" },
+    { status: "push-failed", url: "https://www.instagram.com/p/old/?ref=feed" },
+    { status: "saved", recordId: "c" },
+    { status: "skipped", recordId: "a" }
+  ].map((it) => ({ ...it, platform: "instagram", at: Date.now() })) };
+  const find = await loadPage(t, data);
+  const thumbs = () => [...find("#batch-log").querySelectorAll(".batch-thumb")];
+  assert.deepEqual(thumbs().map((node) => node.querySelector(":scope > img")?.src), [cover, poster, poster, undefined, undefined]);
+  assert.deepEqual(thumbs().map((node) => node.classList.contains("is-video")), [false, true, true, false, false]);
+  assert.ok(thumbs().every((node) => node.querySelector(".batch-badge")));
+  assert.deepEqual(reads.sort(), ["collect-index", "collect-videos:old", "collect:a", "collect:b", "collect:c"]);
+  find('[data-filter="failed"]').click();
+  await tick();
+  assert.equal(thumbs().length, 1);
+  assert.equal(find(".batch-thumb > img").src, poster);
+  assert.equal(reads.length, 5);
+  find(".batch-thumb > img").dispatchEvent(new document.defaultView.Event("error"));
+  assert.equal(find(".batch-thumb.has-cover"), null);
+  assert.ok(find(".batch-thumb .batch-badge"));
+});
+
 test("切换开关后立即开始，即使设置还没写完也只运行当前选中的平台", async (t) => {
   const data = {
     [CONFIG_KEY]: { platforms: { xhs: { daily: 3 }, x: { enabled: false }, instagram: { daily: 5 } } }
   };
   const find = await loadPage(t, data);
-  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-  const locks = { request: (_name, _options, callback) => callback({}) };
-  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks } });
-  t.after(() => {
-    if (original) Object.defineProperty(globalThis, "navigator", original);
-    else delete globalThis.navigator;
-  });
+  mockLocks(t);
   let finishSave;
   const saving = new Promise((resolve) => { finishSave = resolve; });
   const { chrome } = globalThis;
@@ -177,11 +298,13 @@ test("切换开关后立即开始，即使设置还没写完也只运行当前�
   } };
   find('[aria-label="小红书自动采集"]').click();
   find("#batch-start").click();
+  assert.equal(find("#batch-quiet").disabled, true);
   assert.equal(find('[aria-label="Instagram自动采集"]').disabled, true);
   await tick();
   finishSave();
   await tick();
   assert.deepEqual(opened, ["instagram"]);
+  assert.equal(find("#batch-quiet").disabled, false);
   assert.equal(find('[aria-label="Instagram自动采集"]').disabled, false);
   assert.equal(find('[aria-label="小红书每天采几条"]').disabled, true);
   assert.match(find("#batch-live").textContent, /还差 5 条/);

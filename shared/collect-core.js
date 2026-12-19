@@ -71,7 +71,7 @@ export function collectableInfo(url) {
 
 async function waitTabComplete(tabId, timeout = 45000) {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
-  if (tab && tab.status === "complete") return tab;
+  if (tab && tab.status === "complete" && !tab.pendingUrl) return tab;
   return new Promise((resolve) => {
     let done = false;
     const finish = async () => {
@@ -97,7 +97,7 @@ async function settleTab(tabId) {
     await sleep(800);
     const now = await chrome.tabs.get(tabId).catch(() => null);
     if (!now) return null;
-    if (now.status === "loading" || now.url !== before) {
+    if (now.status === "loading" || now.pendingUrl || now.url !== before) {
       tab = await waitTabComplete(tabId, 30000);
       continue;
     }
@@ -605,20 +605,21 @@ async function blobToDataUrl(blob) {
   return `data:${blob.type || "application/octet-stream"};base64,${btoa(binary)}`;
 }
 
-async function makeCover(assets) {
-  const first = assets[0];
-  if (!first || !first.blob) return "";
+async function makeCover(source) {
+  if (!source) return "";
+  let bmp;
   try {
-    const bmp = await createImageBitmap(first.blob);
+    bmp = await createImageBitmap(source);
     const w = 180;
     const h = Math.min(320, Math.round((bmp.height / bmp.width) * w) || 240);
     const canvas = new OffscreenCanvas(w, h);
     canvas.getContext("2d").drawImage(bmp, 0, 0, w, h);
-    if (bmp.close) bmp.close();
     const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.72 });
     return await blobToDataUrl(blob);
   } catch (e) {
     return "";
+  } finally {
+    bmp?.close?.();
   }
 }
 
@@ -737,6 +738,7 @@ async function downloadMuxed(video, label, onProgress, signal) {
 
 async function downloadVideos(list, platform, onProgress, shouldStop, signal = null) {
   const out = [];
+  let cover = "";
   const items = (list || []).slice(0, 4);
   for (let i = 0; i < items.length; i += 1) {
     if ((shouldStop && shouldStop()) || (signal && signal.aborted)) throw new Error("已停止");
@@ -756,7 +758,11 @@ async function downloadVideos(list, platform, onProgress, shouldStop, signal = n
     if (video.poster) {
       try {
         const poster = await fetchBinary(mediaCandidates(video.poster, platform), { signal });
-        if (/^image\//i.test(poster.blob.type)) asset.poster = await blobToDataUrl(poster.blob);
+        if (/^image\//i.test(poster.blob.type)) {
+          asset.poster = await blobToDataUrl(poster.blob);
+          // 直接用已下载的封面生成索引小图，列表无需再读取整条视频。
+          if (!cover) cover = await makeCover(poster.blob);
+        }
       } catch (e) {
         if (e && e.aborted) throw e;
         /* 封面拿不到就用正文第一张图 */
@@ -810,7 +816,7 @@ async function downloadVideos(list, platform, onProgress, shouldStop, signal = n
     }
     out.push(asset);
   }
-  return out;
+  return { videos: out, cover };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1001,7 +1007,10 @@ export async function collectUrl(url, options = {}) {
 
   try {
     onProgress({ step: "open", label: "打开页面", ratio: 0.04 });
-    const resolved = await resolveTab(url, tabId, info, windowId);
+    // 批量页已在折叠组内导航好专用标签页，由调用方负责复用和关闭，包括需要登录时。
+    const resolved = options.preparedTab
+      ? { tab: options.preparedTab, owned: false }
+      : await resolveTab(url, tabId, info, windowId);
     tab = resolved.tab;
     owned = resolved.owned;
     // 墨川自己开的后台标签页：抖音这类会自动播放的视频别突然出声
@@ -1068,9 +1077,9 @@ export async function collectUrl(url, options = {}) {
     /* @end-dev-only */
 
     const images = await downloadImages(res.images || [], platform, onProgress, shouldStop, signal);
-    const videos = await downloadVideos(res.videos || [], platform, onProgress, shouldStop, signal);
+    const { videos, cover: poster } = await downloadVideos(res.videos || [], platform, onProgress, shouldStop, signal);
     dropReferer();
-    const cover = await makeCover(images);
+    const cover = poster || await makeCover(images[0]?.blob);
 
     if (shouldStop()) throw new Error("已停止");
     onProgress({ step: "save", label: "写入素材库", ratio: 0.98 });

@@ -9,7 +9,7 @@ const cards = (...keys) => ({
 });
 
 // 只模拟扩展消息和本地存储，重试、去重、计数都走真实运行器。
-async function run(t, { daily = 1, alsoX = false, stopOnWait = false, open, scan, collect } = {}) {
+async function run(t, { daily = 1, alsoX = false, quiet, stopOnWait = false, open, scan, collect } = {}) {
   const platforms = {
     xhs: { daily, keywords: ["旅行"], skipCollected: false },
     x: { daily: 1, enabled: alsoX, skipCollected: false },
@@ -44,7 +44,7 @@ async function run(t, { daily = 1, alsoX = false, stopOnWait = false, open, scan
       return ok;
     } }
   };
-  const summary = await new Promise((onEnd) => { task = startRun({ config: { platforms }, onEnd }); });
+  const summary = await new Promise((onEnd) => { task = startRun({ config: { platforms, quiet }, onEnd }); });
   return { calls, summary, counts: store[DAY_KEY]?.counts ?? {}, log: store[LOG_KEY] ?? [] };
 }
 
@@ -102,15 +102,40 @@ for (const [op, label] of [["scan", "扫描列表"], ["collect", "采集单帖"]
     assert.equal(calls[op].length, 1);
   });
 
-  test(`${label}遇到登录或验证要求只展示一次窗口，不自动重试`, async (t) => {
+  test(`独立窗口模式下${label}遇到登录或验证要求只展示一次窗口，不自动重试`, async (t) => {
     const response = op === "scan" ? { ok: true, loginWall: true, cards: [] } : { ok: false, needLogin: true };
-    const { calls, counts } = await run(t, { [op]: () => response });
+    const { calls, counts } = await run(t, { quiet: false, [op]: () => response });
     assert.equal(calls.open.length, 1);
     assert.equal(calls[op].length, 1);
     assert.equal(calls.show.length, 1);
     assert.deepEqual(counts, {});
   });
+
+  test(`默认后台${label}需要登录时只留链接，继续下一平台`, async (t) => {
+    const response = op === "scan" ? { ok: true, loginWall: true, cards: [] } : { ok: false, needLogin: true };
+    const { calls, counts, log } = await run(t, {
+      alsoX: true,
+      [op]: (_, msg) => msg.platform === "xhs" ? response : undefined
+    });
+    assert.deepEqual(calls.open.map((m) => [m.platform, m.quiet]), [["xhs", true], ["x", true]]);
+    assert.equal(calls.show.length, 0);
+    assert.equal(calls.close.length, 1);
+    assert.deepEqual(counts, { x: 1 });
+    const row = log.find((item) => item.platform === "xhs");
+    assert.match(row.reason, /点击标题.*登录/);
+    assert.match(row.url, /^https:\/\/www\.xiaohongshu\.com\//);
+  });
 }
+
+test("折叠失败直接停止，显示实际原因，不能重试或退回独立窗口", async (t) => {
+  const { calls, summary } = await run(t, {
+    alsoX: true, open: () => ({ ok: false, stopped: true, error: "标签组未折叠" })
+  });
+  assert.equal(calls.open.length, 1);
+  assert.equal(calls.scan.length, 0);
+  assert.equal(calls.show.length, 0);
+  assert.equal(summary, "标签组未折叠");
+});
 
 test("采集响应丢失，不重复发送同一条采集请求", async (t) => {
   const { calls, counts, log } = await run(t, {

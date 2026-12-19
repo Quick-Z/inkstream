@@ -1,5 +1,6 @@
 /** 墨川 — 批量采集页（开发者版）。运行逻辑和持久化在 batch-run.js。 */
 import { FEEDS } from "../shared/feed-scan.js";
+import { getDoc, recordKey, videosKey, readCollectIndex } from "../shared/collect-db.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { formatWhen, titleOr } from "../shared/text.js";
 import { ICON, mountIcons } from "./icons.js";
@@ -37,6 +38,8 @@ const STATUS = {
 const $ = (id) => document.getElementById(id);
 const els = {
   start: $("batch-start"),
+  quiet: $("batch-quiet"),
+  modeNote: $("batch-mode-note"),
   summary: $("batch-summary"),
   stats: $("batch-stats"),
   progress: $("batch-progress"),
@@ -74,10 +77,14 @@ async function reloadConfig() {
   renderSummary(true);
 }
 
-async function update(id, patch) {
-  const revision = ++configRevision;
+function update(id, patch) {
   const { platforms } = cfg;
-  cfg = normalizeConfig({ platforms: { ...platforms, [id]: { ...platforms[id], ...patch } } });
+  return updateConfig({ platforms: { ...platforms, [id]: { ...platforms[id], ...patch } } });
+}
+
+async function updateConfig(patch) {
+  const revision = ++configRevision;
+  cfg = normalizeConfig({ ...cfg, ...patch });
   renderSummary(true);
   try {
     await saveConfig(cfg);
@@ -95,6 +102,7 @@ function initRows() {
     row.dataset.id = id;
     row.querySelector(".inline-plat-icon").innerHTML = platformIcon(id, 32);
     row.querySelector(".inline-plat-title").prepend(label);
+    row.querySelector('[role="progressbar"]').setAttribute("aria-label", `${label}今日采集进度`);
     const input = row.querySelector(".batch-daily input");
     input.setAttribute("aria-label", `${label}每天采几条`);
     input.addEventListener("change", () => {
@@ -125,10 +133,38 @@ function setRowControls(row, enabled, running) {
   toggle.parentElement.classList.toggle("is-disabled", running);
 }
 
+function setActivePlatform(id) {
+  for (const row of els.rows.children) {
+    const active = row.dataset.id === id;
+    row.classList.toggle("is-collecting", active);
+    row.querySelector(".ink-bar > span").classList.toggle("is-live", active);
+    // 只在换平台时滚动左侧列表，不移动窄屏下的整个页面。
+    if (active && els.rows.scrollHeight > els.rows.clientHeight) {
+      const box = els.rows.getBoundingClientRect();
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom > box.bottom) els.rows.scrollTop += rect.bottom - box.bottom;
+      else if (rect.top < box.top) els.rows.scrollTop -= box.top - rect.top;
+    }
+  }
+}
+
+function setProgress(bar, count, target) {
+  const done = Math.min(count, target);
+  bar.setAttribute("aria-valuemax", String(target || 1));
+  bar.setAttribute("aria-valuenow", String(done));
+  bar.setAttribute("aria-valuetext", `今日已采 ${count} 条，目标 ${target} 条`);
+  bar.firstElementChild.style.width = `${target ? done / target * 100 : 0}%`;
+}
+
 async function renderSummary(configChanged = false) {
   const day = await loadDay();
   // 其他标签页改动开关时，本轮仍按点击开始时的平台和额度显示。
-  const { platforms } = run?.config ?? cfg;
+  const { platforms, quiet } = run?.config ?? cfg;
+  els.quiet.checked = quiet;
+  els.quiet.disabled = !!run;
+  els.modeNote.textContent = quiet
+    ? "静音运行，不另开窗口。请保持「墨川」标签组折叠。登录和验证提示见采集结果。"
+    : "单独打开采集窗口。需要登录或验证时，窗口会切到前台。";
   let total = 0, done = 0, target = 0;
   for (const row of els.rows.children) {
     const id = row.dataset.id;
@@ -144,9 +180,14 @@ async function renderSummary(configChanged = false) {
     const input = row.querySelector(".batch-daily input");
     if (input !== document.activeElement) input.value = String(daily);
     row.classList.toggle("is-paused", !enabled);
+    const progress = row.querySelector(".batch-platform-progress");
+    progress.hidden = !enabled || (!run && !count);
+    progress.classList.toggle("is-complete", enabled && count >= daily);
+    progress.querySelector(".batch-amount").textContent = `${count} / ${daily}`;
+    setProgress(progress.querySelector(".ink-bar"), count, daily);
     const source = keywords.length ? `关键词：${keywords.join("、")}` : "首页推荐";
     const desc = row.querySelector(".inline-plat-desc");
-    desc.textContent = [count ? `已采 ${count} 条` : "", enabled ? source : "已关闭"].filter(Boolean).join(" · ");
+    desc.textContent = enabled ? source : count ? `已采 ${count} 条 · 已关闭` : "已关闭";
     row.querySelector(".tag").hidden = !enabled || after !== "push";
     desc.dataset.tip = `${source} · ${after === "push" ? "再推到草稿箱" : "只存素材库"}`;
   }
@@ -163,9 +204,7 @@ async function renderSummary(configChanged = false) {
   els.stats.hidden = !parts.length;
   els.summary.replaceChildren(el("strong", "", String(done)), ` / ${target} 条`);
   els.progress.hidden = !target;
-  els.progress.setAttribute("aria-valuemax", String(target || 1));
-  els.progress.setAttribute("aria-valuenow", String(done));
-  els.progress.firstElementChild.style.width = `${target ? done / target * 100 : 0}%`;
+  setProgress(els.progress, done, target);
   if (!run) {
     els.start.disabled = !target || complete;
     els.start.textContent = complete ? "今日已完成" : "开始采集";
@@ -177,8 +216,78 @@ async function renderSummary(configChanged = false) {
 
 /* ---------------- 采集结果 ---------------- */
 
+// 缩略图只读本地素材。旧日志没有素材编号，同平台按作品编号匹配，兼容链接参数变化。
+const previews = new Map();
+let previewKeys = new Set();
+let legacyIndex;
+let logRevision = 0;
+
+function postKey(item) {
+  return `${item.platform}:${FEEDS[item.platform]?.idOf(item.url) || item.url}`;
+}
+
+async function loadPreview(item) {
+  let record;
+  if (item.recordId) record = await getDoc(recordKey(item.recordId));
+  if (!record && item.url) {
+    legacyIndex ??= readCollectIndex().then((list) => {
+      const matching = new Map();
+      for (const row of list) {
+        const key = postKey(row);
+        if (previewKeys.has(key) && !matching.has(key)) matching.set(key, row);
+      }
+      return matching;
+    });
+    record = (await legacyIndex).get(postKey(item));
+  }
+  if (!record) return null;
+  const video = record.videoCount > 0 || record.kind === "video";
+  let src = record.cover;
+  if (!src && video) {
+    // 旧版的视频封面只存在视频附件上，读取时不播放视频。
+    const videos = await getDoc(videosKey(record.id));
+    src = videos?.find((v) => v.poster)?.poster;
+  }
+  return /^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(src) ? { src, video } : null;
+}
+
+function showPreview(node) {
+  const item = node.item;
+  const key = item.recordId || postKey(item);
+  if (!previews.has(key)) previews.set(key, loadPreview(item).catch(() => null));
+  previews.get(key).then((preview) => {
+    if (!node.isConnected || !preview) return;
+    const img = el("img");
+    img.alt = preview.video ? "视频封面" : "首图";
+    img.decoding = "async";
+    img.onerror = () => {
+      img.remove();
+      node.classList.remove("has-cover", "is-video");
+    };
+    img.src = preview.src;
+    node.prepend(img);
+    node.classList.add("has-cover");
+    node.classList.toggle("is-video", preview.video);
+  });
+}
+
+// 长列表只读取接近可视范围的封面。筛选与新增结果时复用已读的小图。
+const previewObserver = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    previewObserver.unobserve(target);
+    showPreview(target);
+  }
+}, { rootMargin: "180px" });
+
 async function renderLog() {
+  const revision = ++logRevision;
   const log = await loadLog();
+  if (revision !== logRevision) return;
+  previewObserver?.disconnect();
+  previewKeys = new Set(log.flatMap((it) => it.recordId ? [it.recordId, postKey(it)] : [postKey(it)]));
+  for (const key of previews.keys()) if (!previewKeys.has(key)) previews.delete(key);
+  if (!log.length) legacyIndex = null;
   if (!log.length) filter = "all";
   els.filters.hidden = els.logClear.hidden = !log.length;
   for (const btn of els.filters.children) btn.setAttribute("aria-pressed", String(btn.dataset.filter === filter));
@@ -193,9 +302,15 @@ async function renderLog() {
   for (const it of items) {
     const li = el("li");
     const platform = FEEDS[it.platform];
-    const badge = el("span", "batch-origin");
-    badge.innerHTML = platform ? platformIcon(it.platform, 18) : ICON.collect;
-    badge.append(platform?.label || "批量采集");
+    const thumb = el("span", "batch-thumb");
+    const badge = el("span", "batch-badge");
+    badge.innerHTML = platform ? platformIcon(it.platform, 24) : ICON.collect;
+    thumb.appendChild(badge);
+    if (["saved", "pushed", "push-failed"].includes(it.status) && (it.recordId || it.url)) {
+      thumb.item = it;
+      if (previewObserver && !previews.has(it.recordId || postKey(it))) previewObserver.observe(thumb);
+      else showPreview(thumb);
+    }
     const main = el("div", "batch-log-main");
     const link = /^https:\/\//.test(it.url || "");
     const title = el(link ? "a" : "span", "batch-log-title", titleOr(it.title, "collect"));
@@ -205,9 +320,9 @@ async function renderLog() {
       title.rel = "noopener";
     }
     main.appendChild(title);
-    if (it.reason) main.appendChild(el("span", "batch-note", it.reason));
+    main.appendChild(el("span", "batch-note", [platform?.label || "批量采集", it.reason].filter(Boolean).join(" · ")));
     const st = STATUS[it.status] || { text: it.status, group: "skipped" };
-    li.append(badge, main, el("span", `tag is-${st.group}`, st.text), el("time", "batch-note", formatWhen(it.at, { time: "always" })));
+    li.append(thumb, main, el("span", `tag is-${st.group}`, st.text), el("time", "batch-note", formatWhen(it.at, { time: "always" })));
     list.appendChild(li);
   }
   els.log.replaceChildren(list);
@@ -302,6 +417,8 @@ function setRunning(on) {
   els.start.textContent = on ? "停止" : "开始采集";
   els.start.classList.toggle("primary", !on);
   els.start.disabled = false;
+  els.quiet.disabled = on;
+  els.quiet.parentElement.classList.toggle("is-disabled", on);
   els.progress.firstElementChild.classList.toggle("is-live", on);
   els.live.classList.toggle("is-live", on);
   for (const row of els.rows.children) setRowControls(row, cfg.platforms[row.dataset.id].enabled, on);
@@ -327,9 +444,11 @@ function startOrStop() {
       els.live.textContent = "准备中…请保持本页打开。";
       const task = startRun({
         config,
+        onPlatform: setActivePlatform,
         onStatus: (t) => (els.live.textContent = `${t}（请保持本页打开）`),
         onEnd: (t) => {
           run = null;
+          setActivePlatform(null);
           setRunning(false);
           els.live.textContent = t;
           renderSummary();
@@ -338,7 +457,8 @@ function startOrStop() {
           releaseLock = null;
         }
       });
-      run = { config, stop: task.stop };
+      run = { config, ...task };
+      renderSummary();
       renderLog();
     });
   });
@@ -348,6 +468,9 @@ window.addEventListener("beforeunload", (e) => {
   if (!run) return;
   e.preventDefault();
   e.returnValue = "";
+});
+window.addEventListener("pagehide", () => {
+  if (run?.config.quiet) run.close();
 });
 
 /* ---------------- 启动 ---------------- */
@@ -362,6 +485,7 @@ async function init() {
   cfg = await loadConfig();
   initRows();
   await Promise.all([renderSummary(), renderLog()]);
+  els.quiet.addEventListener("change", () => updateConfig({ quiet: els.quiet.checked }));
   els.start.addEventListener("click", startOrStop);
   els.filters.addEventListener("click", (e) => {
     const next = e.target.closest("[data-filter]");

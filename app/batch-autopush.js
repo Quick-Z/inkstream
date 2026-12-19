@@ -2,7 +2,7 @@
  * 墨川 — 批量采集的「推到草稿箱」在编辑器这一侧（开发者版）
  *
  * 批量采集页把素材转成文稿后，在 chrome.storage.session 里写一张一次性的「委托单」
- *   { token, docId, platforms, createdAt }
+ *   { token, docId, platforms, createdAt, group }
  * 再打开 editor.html / photo.html?doc=<id>&autopush=<token>。编辑器打开这一篇后：
  *   1. 核对 token 和文稿 id，对不上或超过 10 分钟就不理（普通打开编辑器不会触发）；
  *   2. 把不弹窗就推不了的平台先挑出来跳过：没登录、标题超长、Reddit 没填社区；
@@ -12,6 +12,7 @@
  * 自动发布开关对这里不生效：后台按 payload.batch 标记强制只存草稿。
  */
 import { probePushLogins } from "../shared/account-probe.js";
+import { openQuietTab } from "../shared/quiet-tabs.js";
 import { titleOverLimit } from "./push-title-check.js";
 import { redditSubreddit } from "./push-options.js";
 
@@ -42,7 +43,7 @@ async function takeTicket(docId) {
 }
 
 /**
- * @param {{kind: "article"|"photo", docId: string, title: string, platforms: {id: string, name: string}[], blocked?: (id: string) => string, run: (ids: string[]) => Promise<void>}} opts
+ * @param {{kind: "article"|"photo", docId: string, title: string, platforms: {id: string, name: string}[], blocked?: (id: string) => string, run: (ids: string[], batchRunId?: string) => Promise<void>}} opts
  *   platforms：这个编辑器能推的平台；blocked：这篇此刻不能推到某平台的原因（比如观猹长文门槛），能推返回空串；
  *   run：编辑器自己的 runPush({ only, auto })
  */
@@ -73,7 +74,8 @@ export async function maybeAutoPush({ kind, docId, title, platforms, blocked = (
     skipped.push({ id: o.id, reason: `标题超过 ${o.limit} 字` });
   }
   try {
-    const statuses = await Promise.race([probePushLogins(ids), sleep(4000).then(() => null)]);
+    const openTab = ticket.group ? (url) => openQuietTab(ticket.group, url) : undefined;
+    const statuses = await Promise.race([probePushLogins(ids, openTab), sleep(4000).then(() => null)]);
     if (statuses) {
       for (const id of [...ids]) {
         if (statuses.get(id) !== "out") continue;
@@ -92,7 +94,7 @@ export async function maybeAutoPush({ kind, docId, title, platforms, blocked = (
   await sleep(1500);
   await writeResult({ token: ticket.token, docId, started: true, platforms: ids, skipped, startedAt: Date.now() });
   try {
-    await run(ids);
+    await run(ids, ticket.group?.runId);
   } catch (e) {
     await writeResult({ token: ticket.token, docId, started: false, platforms: ids, skipped, error: String((e && e.message) || e) });
   }

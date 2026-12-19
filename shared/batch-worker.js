@@ -2,7 +2,7 @@
  * 墨川 — 批量采集的后台部分（开发者版，跑在 service worker 里）
  *
  * 批量采集页（app/batch.html）一步一步地指挥这里：
- *   inkstream:batch-open     打开 / 复用采集窗口，跳到平台首页或搜索页
+ *   inkstream:batch-open     打开 / 复用后台标签组或采集窗口，跳到平台首页或搜索页
  *   inkstream:batch-scan     （可选先往下翻一屏）读出当前页面上的帖子卡片
  *   inkstream:batch-collect  用现有采集引擎把一条帖子存进素材库
  *   inkstream:batch-ping     批量页在运行期间定时发来，避免后台休眠
@@ -14,13 +14,14 @@
  */
 import { collectableInfo, collectUrl } from "./collect-core.js";
 import { FEEDS, contentSkipReason, scrollFeed } from "./feed-scan.js";
+import { createQuietGroup, closeQuietGroup, quietFeedTab, openQuietTab } from "./quiet-tabs.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pause = (min, max) => sleep(min + Math.random() * (max - min));
 
 // 批量页持有本轮编号。后台重启后只接回这一轮的原标签页，不能靠网址猜窗口。
 const WINDOW_KEY = "inkstream:batch-window";
-const CLOSED = { ok: false, closed: true, error: "采集窗口已关闭或标签页已移出" };
+const CLOSED = { ok: false, closed: true, error: "采集页已关闭、移出或标签组状态已改变" };
 let collecting = null;
 
 async function windowFor(runId) {
@@ -30,6 +31,7 @@ async function windowFor(runId) {
 
 async function feedTab(win) {
   if (!win) return null;
+  if (win.groupId != null) return quietFeedTab(win);
   try {
     const tab = await chrome.tabs.get(win.tabId);
     return tab?.windowId === win.windowId ? tab : null;
@@ -44,18 +46,28 @@ async function waitTabLoaded(win, timeout = 45000) {
   while (Date.now() - start < timeout) {
     const tab = await feedTab(win);
     if (!tab) return CLOSED;
-    if (tab.status === "complete") return { ok: true };
+    if (tab.status === "complete" && !tab.pendingUrl) return { ok: true };
     await sleep(500);
   }
   return { ok: false, error: "页面一直没打开，可能网络太慢" };
 }
 
-async function openPage(runId, platform, keyword) {
+async function openPage(runId, platform, keyword, quiet, windowId) {
   const feed = FEEDS[platform];
   if (!feed) return { ok: false, error: `暂不支持「${platform}」` };
   const url = keyword ? feed.searchUrl(keyword) : feed.homeUrl();
   let win = await windowFor(runId);
+  if (!win && quiet) {
+    try {
+      win = { runId, ...await createQuietGroup(windowId) };
+      await chrome.storage.session.set({ [WINDOW_KEY]: win });
+    } catch (error) {
+      if (win) await closeQuietGroup(win);
+      return { ok: false, stopped: true, error: `后台采集未启动，未打开平台页面。${error.message}` };
+    }
+  }
   if (win) {
+    if ((win.groupId != null) !== quiet) return CLOSED;
     if (!(await feedTab(win))) return CLOSED;
     await chrome.tabs.update(win.tabId, { url });
   } else {
@@ -74,7 +86,14 @@ async function openPage(runId, platform, keyword) {
   const loaded = await waitTabLoaded(win);
   if (!loaded.ok) return loaded;
   await pause(2500, 4500);
-  return { ok: true };
+  return quiet ? { ok: true, group: win } : { ok: true };
+}
+
+/** 自动推稿只能加入发起该任务的原标签组。停止后迟到的推送不能另开前台页面。 */
+export async function openBatchDraft(runId, url) {
+  const win = await windowFor(runId);
+  if (win?.groupId == null) throw new Error("后台采集已结束");
+  return openQuietTab(win, url);
 }
 
 async function scanPage(runId, platform, scroll) {
@@ -87,6 +106,7 @@ async function scanPage(runId, platform, scroll) {
       target: { tabId: win.tabId }, func: scrollFeed, args: [0.6, 1.2, feed.cardSelector || ""]
     });
     await pause(1800, 4000);
+    if (!(await feedTab(win))) return CLOSED;
   }
   const res = await chrome.scripting.executeScript({
     target: { tabId: win.tabId }, func: feed.scan, world: feed.world || "ISOLATED"
@@ -114,8 +134,12 @@ async function collectOne(runId, platform, url, filters) {
   const mine = new AbortController();
   collecting = { runId, controller: mine };
   try {
+    // 后台只导航本轮的详情页，不能复用用户的标签页或在登录时切到前台。
+    const preparedTab = win.groupId != null ? await chrome.tabs.update(win.detailId, { url }) : null;
+    if (win.groupId != null && !preparedTab) return CLOSED;
     const res = await collectUrl(url, {
       windowId: win.windowId,
+      preparedTab,
       signal: mine.signal,
       skipBeforeDownload(post) {
         if (!filters) return "";
@@ -160,13 +184,15 @@ async function closeWindow(runId) {
   if (collecting?.runId === runId) collecting.controller.abort();
   const win = await windowFor(runId);
   if (!win) return { ok: true };
-  if (await feedTab(win)) await chrome.windows.remove(win.windowId).catch(() => {});
+  if (win.groupId != null) await closeQuietGroup(win);
+  else if (await feedTab(win)) await chrome.windows.remove(win.windowId).catch(() => {});
   await chrome.storage.session.remove(WINDOW_KEY);
   return { ok: true };
 }
 
 async function showLoginWindow(runId) {
   const win = await windowFor(runId);
+  if (win?.groupId != null) return { ok: false, error: "后台采集不会弹出登录窗口" };
   if (!(await feedTab(win))) return CLOSED;
   // 这个窗口留给用户登录，后续平台换新窗口，收尾时也不要把登录页关掉。
   await chrome.storage.session.remove(WINDOW_KEY);
@@ -175,7 +201,7 @@ async function showLoginWindow(runId) {
 }
 
 /** background.js 的 onMessage 里调用；不是批量采集的消息返回 false */
-export function handleBatchMessage(msg, sendResponse) {
+export function handleBatchMessage(msg, sendResponse, senderTab) {
   const runId = msg.runId || "";
   const reply = (p) =>
     p.then((r) => sendResponse(r)).catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
@@ -184,7 +210,7 @@ export function handleBatchMessage(msg, sendResponse) {
       sendResponse({ ok: true });
       return false;
     case "inkstream:batch-open":
-      reply(openPage(runId, String(msg.platform || ""), String(msg.keyword || "").trim()));
+      reply(openPage(runId, String(msg.platform || ""), String(msg.keyword || "").trim(), msg.quiet !== false, senderTab?.windowId));
       return true;
     case "inkstream:batch-scan":
       reply(scanPage(runId, String(msg.platform || ""), !!msg.scroll));

@@ -48,6 +48,8 @@ test("商店版去掉批量采集和专用图标，保留 Instagram 发布", () 
     assert.ok(STORE_DROP_FILES.includes(file), file);
   }
   assert.ok(STORE_FORBIDDEN.includes("scanInstagramFeed"));
+  assert.ok(STORE_DROP_FILES.includes("shared/quiet-tabs.js"));
+  assert.ok(STORE_FORBIDDEN.includes("chrome.tabGroups"));
   for (const name of ["Facebook", "Pinterest", "Threads", "Douyin", "Kuaishou"]) {
     assert.ok(STORE_DROP_FILES.includes(`shared/feed-${name.toLowerCase()}.js`), name);
     assert.ok(STORE_FORBIDDEN.includes(`scan${name}Feed`), name);
@@ -56,6 +58,8 @@ test("商店版去掉批量采集和专用图标，保留 Instagram 发布", () 
     assert.ok(STORE_DROP_FILES.includes(`assets/plat/${icon}`), icon);
   }
   const src = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+  assert.ok(src.permissions.includes("tabGroups"));
+  assert.ok(!storeManifest(src).permissions.includes("tabGroups"));
   assert.ok(storeManifest(src).host_permissions.includes("https://*.instagram.com/*"));
 });
 
