@@ -1,8 +1,12 @@
 /** 运营规则（开发者版）。跟随默认的平台只记录选择，运行前才解析实际规则。 */
 import { xhsOperations } from "../shared/operations-xhs.js";
+import { instagramOperations } from "../shared/operations-instagram.js";
 
 // 新接入的平台默认跟随公共规则，用户勾选后才参与运行。
-export const OPERATIONS = { xhs: { ...xhsOperations, enabledByDefault: true } };
+export const OPERATIONS = {
+  xhs: { ...xhsOperations, enabledByDefault: true },
+  instagram: { ...instagramOperations, enabledByDefault: false }
+};
 export const MAX_LIKES = 20;
 export const fold = (s) => s.normalize("NFKC").toLowerCase();
 

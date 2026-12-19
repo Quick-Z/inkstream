@@ -64,8 +64,8 @@ test("商店版去掉批量采集和专用图标，保留 Instagram 发布", () 
   assert.ok(storeManifest(src).host_permissions.includes("https://*.instagram.com/*"));
 });
 
-test("商店版去掉运营页、关键词点赞及其入口，保留小红书发布", () => {
-  for (const file of ["app/home-art/operations.svg", "app/operations.html", "app/operations.js", "app/operations.css", "app/operations-run.js", "app/operations-rules.js", "shared/operations-xhs.js"]) {
+test("商店版去掉运营页、关键词点赞及其入口，保留小红书和 Instagram 发布", () => {
+  for (const file of ["app/home-art/operations.svg", "app/operations.html", "app/operations.js", "app/operations.css", "app/operations-run.js", "app/operations-rules.js", "shared/operations-xhs.js", "shared/operations-instagram.js"]) {
     assert.ok(STORE_DROP_FILES.includes(file), file);
     assert.ok(fs.existsSync(path.join(ROOT, file)), file);
   }
@@ -75,9 +75,11 @@ test("商店版去掉运营页、关键词点赞及其入口，保留小红书�
     assert.doesNotMatch(stripDevOnly(src), /operations|运营/);
   }
   assert.ok(STORE_FORBIDDEN.includes("xhsLikeStep"));
+  assert.ok(STORE_FORBIDDEN.includes("instagramLikeStep"));
   assert.ok(STORE_FORBIDDEN.includes("按关键词点赞"));
   const src = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.ok(storeManifest(src).host_permissions.includes("https://*.xiaohongshu.com/*"));
+  assert.ok(storeManifest(src).host_permissions.includes("https://*.instagram.com/*"));
 });
 
 test("商店版：除允许的名单数据外，不再出现「飞书」", () => {

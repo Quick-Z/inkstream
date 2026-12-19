@@ -16,6 +16,10 @@ const card = (id, title, icon = "#like_b", extra = "") => `<section class="note-
 
 // 只替换 Chrome 的标签页、脚本注入和时钟。实际扫描器和点赞函数在独立文档中按源码序列化运行。
 function fixture(t, html, options = {}) {
+  const keyword = (url) => {
+    const params = new URL(url).searchParams;
+    return params.get("keyword") ?? params.get("q");
+  };
   const saved = globalThis.chrome;
   const tabs = new Map();
   const queries = [], clicks = [], results = [], created = [];
@@ -33,13 +37,13 @@ function fixture(t, html, options = {}) {
     tabs: {
       async create({ url, active }) {
         assert.equal(active, false);
-        const key = new URL(url).searchParams.get("keyword");
+        const key = keyword(url);
         queries.push(key);
         const body = typeof html === "function" ? html(key) : html;
         const { window } = new JSDOM(body, { url, runScripts: "outside-only" });
         window.__active = active;
         window.__render = (nextUrl) => {
-          const nextKey = new URL(nextUrl).searchParams.get("keyword");
+          const nextKey = keyword(nextUrl);
           window.document.body.innerHTML = typeof html === "function" ? html(nextKey) : html;
           window.history.replaceState(null, "", nextUrl);
           window.scanned = false;
@@ -48,6 +52,12 @@ function fixture(t, html, options = {}) {
         window.HTMLElement.prototype.scrollIntoView = () => options.onScroll?.(window);
         window.setTimeout = (fn) => queueMicrotask(fn);
         window.document.addEventListener("click", (event) => {
+          const link = event.target.closest("main a[href]");
+          if (link && options.openDetail) {
+            event.preventDefault();
+            options.openDetail(window, link);
+            return;
+          }
           const btn = event.target.closest(".like-wrapper");
           clicks.push(btn?.closest(".note-item").dataset.key);
           if (options.onClick) options.onClick(window, btn);
@@ -66,7 +76,7 @@ function fixture(t, html, options = {}) {
         if (!tabs.has(id)) throw new Error("No tab with id");
         const win = tabs.get(id);
         if (patch.url) {
-          queries.push(new URL(patch.url).searchParams.get("keyword"));
+          queries.push(keyword(patch.url));
           win.__render(patch.url);
         }
         if (typeof patch.active === "boolean") win.__active = patch.active;
@@ -253,6 +263,127 @@ test("手动停止后不会点击下一条，收起本次搜索页", async (t) =
   assert.equal(demo.tabs.size, 0);
 });
 
+// Instagram 的网格只有替代文字，点开后在同一文档中出现详情浮层，评论也有独立的爱心。
+function instagramFixture(t, posts, options = {}) {
+  const opened = [];
+  const grid = (keyword) => `<main>${(typeof posts === "function" ? posts(keyword) : posts)
+    .map((key) => `<a href="/p/${key}/"><img alt="咖啡"></a>`).join("")}</main>`;
+  const demo = fixture(t, grid, {
+    openDetail(win, link) {
+      const key = link.pathname.split("/")[2];
+      const search = win.location.href;
+      opened.push(key);
+      const detail = options.detail?.(key) || {};
+      const icon = (label) => `<div class="like-wrapper" role="button"><span><svg aria-label="${label}"></svg></span></div>`;
+      win.history.replaceState(null, "", link.href);
+      win.document.body.insertAdjacentHTML("beforeend", `
+        <div role="dialog"><article>
+          <header><a href="/photographer/">photographer</a>${detail.ad ? "<span>Sponsored</span>" : ""}</header>
+          <section class="note-item" data-key="${key}">${detail.commentOnly ? "" : icon(detail.label || "Like")}
+            ${detail.duplicate ? icon("赞") : ""}<svg aria-label="评论"></svg>
+          </section>
+          <ul><li><h1>${detail.caption ?? "咖啡"}</h1></li>
+            <li class="note-item" data-key="comment">咖啡 ${icon("赞")}</li></ul>
+          <a href="/photographer/${detail.kind || "p"}/${detail.id || key}/"><time>昨天</time></a>
+        </article></div>`);
+      win.history.back = () => {
+        win.document.querySelector('[role="dialog"]').remove();
+        win.history.replaceState(null, "", search);
+      };
+    },
+    onClick(win, btn) {
+      btn.querySelector("svg").setAttribute("aria-label", "Unlike");
+      options.afterClick?.(win);
+    },
+    beforeInject: options.beforeInject
+  });
+  const runInstagram = (rules = {}, preview = false, approved = null) =>
+    demo.runPlan([{ platform: "instagram", ...operationRule({ ...defaults, ...rules }) }], preview, approved);
+  return { ...demo, opened, runInstagram };
+}
+
+test("Instagram 默认关闭，地址和短码必须是预期的搜索页与原帖", () => {
+  const ig = OPERATIONS.instagram;
+  assert.equal(operationConfig({ platform: "xhs", ...defaults }).platforms.instagram.enabled, false);
+  assert.ok(ig.isSearch(ig.searchUrl("#海边 & sky"), "#海边 & sky"));
+  assert.equal(ig.isSearch(ig.searchUrl("咖啡"), "茶"), false);
+  assert.ok(ig.isLoginWall("https://www.instagram.com/accounts/login/?next=/"));
+  assert.ok(ig.validCard({ key: "a-B_c", url: "https://www.instagram.com/reel/a-B_c/" }));
+  for (const url of ["https://fake.instagram.com/p/abc/", "https://user@www.instagram.com/p/abc/",
+    "https://www.instagram.com/p/ABC/", "https://www.instagram.com/p/abc/c/123/"]) {
+    assert.equal(ig.validCard({ key: "abc", url }), false);
+  }
+});
+
+test("Instagram 按完整配文与标签筛选，忽略缩略图和评论，跨关键词去重且只点正文", async (t) => {
+  const example = {
+    alt: { caption: "海边" }, empty: { caption: "" },
+    tags: { caption: "夏天".repeat(75) + " #ＣＯＦＦＥＥ", kind: "reel", label: "赞" },
+    ad: { ad: true }, blocked: { caption: "咖啡团购" },
+    liked: { label: "取消赞" }, unknown: { label: "喜爱" },
+    comment: { commentOnly: true }, duplicate: { duplicate: true }
+  };
+  const demo = instagramFixture(t, (kw) => kw === "咖啡" ? Object.keys(example) : ["tags", "fresh", "extra"],
+    { detail: (key) => example[key] });
+  assert.equal(await demo.runInstagram({ keywords: "咖啡,coffee", exclude: "团购" }), 2);
+  assert.deepEqual(demo.clicks, ["tags", "fresh"]);
+  assert.equal(demo.opened.filter((key) => key === "tags").length, 1);
+  assert.deepEqual(demo.results.filter((r) => r.status === "skipped").map((r) => r.key),
+    ["ad", "blocked", "liked", "unknown", "comment", "duplicate"]);
+  assert.equal(demo.results[0].author, "photographer");
+  assert.equal(demo.results[0].keyword, "coffee");
+  assert.equal(demo.created.length, 1);
+  assert.equal(demo.tabs.size, 0);
+});
+
+test("Instagram 仅预览不点赞，确认时跳过新帖、变更配文和刚刚点过赞的帖子", async (t) => {
+  let preview = true;
+  const demo = instagramFixture(t, () => preview ? ["a", "b", "c"] : ["new", "a", "b", "c"], {
+    detail: (key) => !preview && key === "a" ? { caption: "咖啡改文" } : {},
+    beforeInject(win, action) {
+      if (action === "like" && win.location.pathname === "/p/b/") {
+        win.document.querySelector("section svg").setAttribute("aria-label", "Unlike");
+      }
+    }
+  });
+  assert.equal(await demo.runInstagram({ limit: 3 }, true), 3);
+  assert.deepEqual(demo.clicks, []);
+  const approved = new Map([["instagram", new Map(demo.results.map((r) => [r.key, r.title]))]]);
+  preview = false;
+  assert.equal(await demo.runInstagram({ limit: 3 }, false, approved), 1);
+  assert.deepEqual(demo.clicks, ["c"]);
+  assert.ok(!demo.opened.includes("new"));
+});
+
+test("Instagram 详情编号不符、要求验证或用户中途停止时不会点击", async (t) => {
+  for (const mode of ["wrong", "verify", "stop"]) {
+    const demo = instagramFixture(t, ["a", "b"], {
+      detail: () => mode === "wrong" ? { id: "other" } : {},
+      beforeInject(win, action, controller) {
+        if (action === "guard" && mode === "verify") win.history.replaceState(null, "", "/challenge/");
+        if (action === "open" && mode === "stop") controller.abort();
+      }
+    });
+    await assert.rejects(demo.runInstagram(), mode === "stop" ? { name: "AbortError" } : /验证|确认帖子/);
+    assert.deepEqual(demo.clicks, []);
+    assert.equal(demo.tabs.size, mode === "stop" ? 0 : 1);
+  }
+});
+
+test("Instagram 点赞后提示限制或状态回滚会停止，不重试或继续下一帖", async (t) => {
+  for (const limited of [true, false]) {
+    const demo = instagramFixture(t, ["a", "b"], {
+      afterClick(win) {
+        if (limited) win.document.body.insertAdjacentHTML("beforeend", '<div role="alert">Try again later</div>');
+        else win.document.querySelector("section svg").setAttribute("aria-label", "Like");
+      }
+    });
+    await assert.rejects(demo.runInstagram(), limited ? /受限/ : /未确认/);
+    assert.deepEqual(demo.clicks, ["a"]);
+    assert.equal(demo.results[0].status, "failed");
+  }
+});
+
 test("运营页预览、取消、确认、改词和清理，结果不写入本地设置", async (t) => {
   const html = readFileSync(new URL("../app/operations.html", import.meta.url), "utf8");
   const { window } = new JSDOM(html, { url: "http://localhost/app/operations.html" });
@@ -265,8 +396,6 @@ test("运营页预览、取消、确认、改词和清理，结果不写入本�
   }
   t.after(() => window.close());
   const demo = fixture(t, card("a", "咖啡店") + card("b", "咖啡豆", "#liked"));
-  OPERATIONS.second = { ...OPERATIONS.xhs, label: "模拟平台", enabledByDefault: false };
-  t.after(() => { delete OPERATIONS.second; });
   const $ = (selector) => document.querySelector(selector);
   const tick = () => new Promise((resolve) => setImmediate(resolve));
   await import("../app/operations.js");
@@ -283,7 +412,7 @@ test("运营页预览、取消、确认、改词和清理，结果不写入本�
   assert.equal($("#op-welcome").hidden, true);
   change(keywords, "咖啡");
   assert.equal($("#op-welcome").hidden, false);
-  const second = $('#platforms [data-id="second"]');
+  const second = $('#platforms [data-id="instagram"]');
   assert.equal(second.querySelector("input").checked, false);
   $("#toggle-all").click();
   assert.match($("#total").textContent, /2 个平台.*10 条/);
@@ -337,7 +466,7 @@ test("运营页预览、取消、确认、改词和清理，结果不写入本�
   await tick();
   // 另一个页面刚保存了平台规则，本页随后的关键词输入不能覆盖它。
   const fromAnotherTab = JSON.parse(localStorage.getItem("inkstream:operations"));
-  fromAnotherTab.platforms.second = { enabled: false, useDefault: false, custom: { keywords: "别处修改", exclude: "", limit: "4" } };
+  fromAnotherTab.platforms.instagram = { enabled: false, useDefault: false, custom: { keywords: "别处修改", exclude: "", limit: "4" } };
   localStorage.setItem("inkstream:operations", JSON.stringify(fromAnotherTab));
   change(keywords, "咖啡豆");
   await tick();

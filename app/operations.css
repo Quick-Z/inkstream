@@ -90,8 +90,23 @@
 }
 .op-result[data-state="liked"] .tag { background: var(--ok-bg); color: var(--ok-ink); }
 .op-result[data-state="failed"] .tag { background: var(--danger-bg); color: var(--danger-ink); }
-.op-post { font-size: var(--fs-md); font-weight: 500; }
+.op-post {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
 .op-badge { display: flex; }
+/* 较矮的双栏窗口里，给两个平台的开关和独立规则留出空间。 */
+@media (min-width: 821px) and (max-height: 880px) {
+  .op-controls .op-fields { gap: 12px; padding-block: 12px; }
+  .op-controls textarea.input { min-height: 42px; margin-block: 5px 3px; }
+  .op-controls textarea[name="keywords"] { height: 58px; }
+  .op-controls textarea[name="exclude"] { height: 42px; }
+  .op-platform { padding-block: 10px; gap: 6px; }
+}
 @media (max-width: 960px) {
   .op-result { grid-template-columns: 26px minmax(0, 1fr) auto; gap: 4px 10px; }
   .op-result > :nth-child(-n+2) { grid-row: 1 / 3; }

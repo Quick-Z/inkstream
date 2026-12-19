@@ -51,7 +51,7 @@
             </div>
           </div>
           <ul id="platforms"></ul>
-          <p class="op-note op-login">点击平台名称可前往登录。运行时如遇登录提示，请在打开的页面扫码。</p>
+          <p class="op-note op-login">点击平台名称可前往登录。Instagram 会逐条打开搜索结果，读取配文和话题标签。</p>
         </section>
       </aside>
 
@@ -77,13 +77,13 @@
     </main>
 
     <template id="rule-fields">
-      <label>关键词 <span class="op-note">标题含任意一个</span>
+      <label>关键词 <span class="op-note">最多 10 个，用逗号或换行分隔</span>
         <textarea class="input" name="keywords" rows="3" maxlength="600" placeholder="例如 手冲咖啡、咖啡豆"></textarea>
-        <span class="op-note">用逗号或换行分隔，最多 10 个关键词。</span>
+        <span class="op-note">小红书标题或 Instagram 配文、话题含任一关键词即匹配。</span>
       </label>
       <label>排除词 <span class="op-note">选填</span>
         <textarea class="input" name="exclude" rows="2" maxlength="600" placeholder="例如 抽奖、团购"></textarea>
-        <span class="op-note">标题含任意排除词就跳过。广告、已点赞或状态不明的帖子也会跳过。</span>
+        <span class="op-note">跳过含排除词的帖子、广告、已赞或状态不明的帖子。</span>
       </label>
       <label class="op-limit">每个平台的点赞上限
         <span><input class="input" name="limit" type="number" min="1" step="1" required /> 条 / 次</span>

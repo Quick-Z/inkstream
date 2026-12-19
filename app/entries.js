@@ -96,7 +96,7 @@ export const ENTRIES = [
     key: "operations",
     label: "运营",
     note: "按关键词点赞",
-    plats: ["xhs"],
+    plats: ["xhs", "instagram"],
     href: "operations.html",
     fresh: false
   }

@@ -51,11 +51,11 @@
 </details>
 
 <details>
-<summary><strong>小红书运营</strong>　先看哪些帖子符合条件，再决定是否点赞</summary>
+<summary><strong>小红书和 Instagram 运营</strong>　先看哪些帖子符合条件，再决定是否点赞</summary>
 
-在「运营」里输入「海边」，排除「团购、抽奖」，把上限设为 5。点「仅预览」可以看到命中的标题和跳过的原因。下图的 7 条示例里有 2 条广告，剩下 5 条等你确认。
+在「运营」里给小红书设关键词「海边」，再给 Instagram 单独设「coast」。点「仅预览」，就能看到各平台命中的帖子和跳过的原因。
 
-![关键词点赞预览，列出可点赞的帖子和跳过的广告](docs/readme/operations.png)
+![小红书与 Instagram 分别配置关键词和点赞上限，右侧显示预览结果](docs/readme/operations.png)
 
 </details>
 
@@ -94,7 +94,7 @@
   </tr>
   <tr>
     <td align="center" width="110"><img src="app/home-art/operations.svg" width="34" alt="" /><br /><strong>运营</strong></td>
-    <td><strong>开发者版</strong> · 按标题筛选小红书帖子，跳过广告和已点赞的内容。预览后确认点赞，随时可以停止。</td>
+    <td><strong>开发者版</strong> · 按小红书标题或 Instagram 配文、话题筛选帖子。预览后确认点赞，随时可以停止。</td>
   </tr>
   <tr>
     <td align="center" width="110"><img src="app/home-art/long.svg" width="34" alt="" /><br /><strong>长文</strong></td>
@@ -117,7 +117,7 @@
 - **商店版**　[Chrome 应用商店](https://chromewebstore.google.com/detail/cfiagbmajecaaojiainmeillihnnpddc) · [Edge 加载项](https://microsoftedge.microsoft.com/addons/detail/gddhcfcknflndmkjbmnkmaodmoeaacnl)<br />
   采集单篇帖子、整理素材、编辑和推送。浏览器自动更新。
 - **开发者版**　[下载 ZIP](https://github.com/Quick-Z/inkstream/releases/latest) · [安装步骤](#开发者版安装)<br />
-  另含批量采集、小红书运营、Agent 连接、飞书和 YouTube 采集、整帖下载。
+  另含批量采集、小红书和 Instagram 运营、Agent 连接、飞书和 YouTube 采集、整帖下载。
 
 商店版的单篇采集与素材库从 Chrome 版 1.9.0、Edge 版 2.0.0 起提供。安装前可在商店核对当前版本。
 
@@ -193,7 +193,9 @@ Agent 可以采集小红书和 Instagram 首页，也可以按链接采集单篇
 <details>
 <summary><strong>运营</strong>　怎样控制关键词、排除词和点赞数量</summary>
 
-开发者版目前支持小红书。多个关键词用逗号或换行分隔，标题命中任一关键词即可。命中排除词、平台标为广告、已赞或状态不明的帖子会跳过。每个平台默认最多 5 条，可设为 1 到 20 条。
+开发者版支持小红书和 Instagram。Instagram 默认关闭，在「运营平台」里开启后可以沿用默认规则，或点「单独设置」。每个平台默认最多 5 条，可设为 1 到 20 条。
+
+小红书匹配标题。Instagram 会逐条打开搜索结果，匹配作者配文和话题标签，缩略图描述和评论不参与匹配。多个关键词用逗号或换行分隔，命中任意一个即可。命中排除词、平台标为广告、已赞或状态不明的帖子会跳过。
 
 先点「仅预览」，随后执行时只处理预览里出现过的帖子。也可以直接点「开始点赞」，核对平台和数量后确认。操作使用当前登录账号，请保持运营页打开。遇到验证或结果不明确时会停止，结果只保留在当前页。
 

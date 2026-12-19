@@ -73,7 +73,7 @@ async function withSearch(adapter, keyword, signal, visit, { session, onStatus =
       if (!prompted || prompted !== result.status) {
         prompted = result.status;
         await activateSearchTab(tabId);
-        const waitText = result.status === "verify" ? "请在已打开的小红书搜索页完成安全验证" : "请在已打开的小红书搜索页完成扫码登录";
+        const waitText = `请在已打开的${adapter.label}搜索页完成${result.status === "verify" ? "安全验证" : "登录"}`;
         onStatus(`${waitText}，完成后会自动继续（最多等待 2 分钟）`);
       }
       const until = Date.now() + loginWaitMs;
@@ -100,7 +100,13 @@ async function withSearch(adapter, keyword, signal, visit, { session, onStatus =
       signal.throwIfAborted();
       const tab = await chrome.tabs.get(tabId);
       if (tab.status === "complete" && !tab.pendingUrl && tab.url !== "about:blank") {
-        if (!adapter.isSearch(tab.url, keyword)) throw new Error("未进入预期搜索页，请检查登录或验证提示");
+        if (!adapter.isSearch(tab.url, keyword)) {
+          if (adapter.isLoginWall?.(tab.url)) {
+            await activateSearchTab(tabId);
+            throw new Error("请在已打开的页面登录或完成验证后重新开始");
+          }
+          throw new Error("未进入预期搜索页，请检查登录或验证提示");
+        }
         break;
       }
       if (Date.now() > deadline) throw new Error("搜索页加载超时，请检查网络");
@@ -140,7 +146,28 @@ export async function runOperations({ rules, preview, approved, signal, onStatus
   return count;
 }
 
-/** 预览和执行共用筛选逻辑。确认预览后用编号和标题限定范围，搜索顺序变化也不会补入新帖子。 */
+/** 只用作者写的标题或配文筛选。预览后的执行还要逐字核对原文，不能用其他搜索结果补足。 */
+async function processPost({ card, adapter, rule, approved, preview, step, onResult, onStatus }) {
+  const { key, title, url, author } = card;
+  if (!title || (approved && approved.get(key) !== title)) return false;
+  const content = fold(title);
+  const keyword = rule.keywords.find((word) => content.includes(fold(word)));
+  if (!keyword) return false;
+  const excluded = rule.exclude.find((word) => content.includes(fold(word)));
+  const post = { key, title, url, author, keyword };
+  if (card.ad || excluded) {
+    const reason = card.ad ? "平台标记为广告" : `${adapter.requiresDetail ? "配文" : "标题"}含「${excluded}」`;
+    onResult({ ...post, status: "skipped", reason });
+    return false;
+  }
+  const summary = title.length > 48 ? title.slice(0, 48) + "…" : title;
+  onStatus(`${preview ? "正在预览" : "正在检查并点赞"}「${summary}」`);
+  const result = await step(preview ? "preview" : "like", { key, title });
+  onResult({ ...post, ...result });
+  if (result.status === "failed") throw new Error(result.reason);
+  return result.status === "liked" || result.status === "preview";
+}
+
 async function runPlatform({ rule, adapter, preview, approved, signal, loginWaitMs, onStatus, onResult }) {
   const session = { tabId: null };
   const seen = new Set();
@@ -170,25 +197,22 @@ async function runPlatform({ rule, adapter, preview, approved, signal, loginWait
           for (const card of cards) {
             signal.throwIfAborted();
             if (seen.has(card.key) || !adapter.validCard(card)) continue;
-            if (approved && approved.get(card.key) !== card.title) continue;
-            const title = fold(card.title);
-            const hit = rule.keywords.find((word) => title.includes(fold(word)));
-            if (!hit) continue;
+            if (approved && !approved.has(card.key)) continue;
             seen.add(card.key);
-            const excluded = rule.exclude.find((word) => title.includes(fold(word)));
-            const reason = card.ad ? "平台标记为广告" : excluded ? `标题含「${excluded}」` : "";
-            const post = { key: card.key, title: card.title, url: card.url, author: card.author, keyword: hit };
-            if (reason) {
-              onResult({ ...post, status: "skipped", reason });
-              continue;
+            let post = card;
+            if (adapter.requiresDetail) {
+              // Instagram 网格只有缩略图。先打开详情，再回到运营页做筛选和停止检查。
+              if (card.ad) continue;
+              onStatus(`正在查看「${keyword}」的搜索结果，已检查 ${seen.size} 条`);
+              const detail = await step("open", { key: card.key });
+              if (detail.status !== "opened") continue;
+              post = { ...card, title: detail.title, author: detail.author, ad: detail.ad };
             }
-            onStatus(`${preview ? "正在预览" : "正在检查并点赞"}「${card.title}」`);
-            const result = await step(preview ? "preview" : "like", { key: card.key, title: card.title });
-            onResult({ ...post, ...result });
-            if (result.status === "failed") throw new Error(result.reason);
-            if (result.status === "liked" || result.status === "preview") matched++;
+            const accepted = await processPost({ card: post, adapter, rule, approved, preview, step, onResult, onStatus });
+            if (accepted) matched++;
             if (matched >= target) return;
-            if (result.status === "liked") await pause(2000, signal);
+            if (adapter.requiresDetail) await step("back", { key: card.key });
+            if (accepted && !preview) await pause(2000, signal);
           }
         }
       }, { session, onStatus, loginWaitMs });

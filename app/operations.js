@@ -236,6 +236,7 @@ function addResult(item) {
   const title = row.querySelector(".op-post");
   title.href = item.url;
   title.textContent = item.title;
+  title.title = item.title;
   row.querySelector(".op-note").textContent = [OPERATIONS[item.platform].label, item.author, `命中「${item.keyword}」`, item.reason].filter(Boolean).join(" · ");
   row.querySelector(".tag").textContent = labels[item.status];
   row.querySelector("time").textContent = formatWhen(Date.now());

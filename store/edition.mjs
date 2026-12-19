@@ -108,7 +108,8 @@ export const STORE_DROP_FILES = [
   "app/operations.css",
   "app/operations-run.js",
   "app/operations-rules.js",
-  "shared/operations-xhs.js"
+  "shared/operations-xhs.js",
+  "shared/operations-instagram.js"
 ];
 
 /** 商店版包里不能出现的东西：出现就说明没删干净，打包失败 */
@@ -161,6 +162,7 @@ export const STORE_FORBIDDEN = [
   "operations.html",
   "inkstream:operations",
   "xhsLikeStep",
+  "instagramLikeStep",
   "runOperations",
   "按关键词点赞",
   "自动点赞",

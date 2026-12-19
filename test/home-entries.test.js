@@ -39,8 +39,8 @@ test("首页和弹窗的入口使用同一组插画，运营与批量采集只�
   const { document: home } = await loadPage(t, "index");
   const platforms = home.querySelector('[data-entry="operations"] .entry-plat');
   assert.equal(platforms.textContent.trim(), "");
-  assert.equal(platforms.querySelectorAll(".plat-ico").length, 1);
-  assert.equal(platforms.getAttribute("aria-label"), "小红书");
+  assert.equal(platforms.querySelectorAll(".plat-ico").length, 2);
+  assert.equal(platforms.getAttribute("aria-label"), "小红书、Instagram");
   const steps = home.querySelectorAll(".onboard-toggle");
   assert.equal(steps[1].getAttribute("aria-expanded"), "true");
   steps[2].click();
