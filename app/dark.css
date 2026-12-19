@@ -18,6 +18,11 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
+    --shell-bg: #191918;
+    --shell-ink: #e3e2de;
+    --shell-meta: #b7bec8;
+    --shell-edge: rgba(255, 255, 255, .09);
+    --shell-shadow: 0 2px 4px rgb(0 0 0 / 12%);
     --ink: #e3e2de;
     --ink-soft: #d5d4d0;
     --sub: #a19f9a;
@@ -109,6 +114,10 @@
       .cover-head-wrap
     ) {
     color-scheme: light;
+    --shell-ink: #202938;
+    --shell-meta: #626e7f;
+    --shell-edge: #e6e9ee;
+    --shell-bg: #f6f8fa;
     --ink: #37352f;
     --ink-soft: #37352f;
     --sub: #787774;
@@ -203,11 +212,6 @@
   .card {
     background: var(--surface);
   }
-  /* .card 被上面改过，侧栏原本的透明底要重新声明一次 */
-  .sidebar,
-  .photo-sidebar {
-    background: transparent;
-  }
   .article-item:hover {
     background: var(--tint-1);
   }
@@ -250,21 +254,8 @@
   .settings-nav {
     background: var(--surface);
   }
-  .settings-nav-item:hover {
+  .settings-nav-item:not(.active):hover {
     background: var(--tint-1);
-  }
-  .settings-nav-item.active {
-    background: var(--tint-3);
-  }
-  .option-card {
-    background: var(--tint-1);
-  }
-  .option-card:hover {
-    background: var(--tint-2);
-  }
-  .option-card:has(input:checked) {
-    background: var(--tint-3);
-    border-color: var(--hairline-strong);
   }
   /* .option-badge / .option-badge-default 在 app.css 里走变量；这里原来单类覆盖了底色，把「默认」的墨底盖成了 1.27:1（UI-84） */
   .option-desc code,
@@ -308,17 +299,6 @@
   .has-update-dot::after {
     background: #e26450;
   }
-  .theme-row {
-    background: var(--tint-1);
-  }
-  .theme-row:hover {
-    background: var(--tint-2);
-  }
-  .theme-row.is-default,
-  .theme-row.editing {
-    background: var(--surface-2);
-    border-color: var(--hairline-strong);
-  }
   .te-color {
     background: var(--surface-2);
   }
@@ -332,23 +312,11 @@
   .te-preview {
     background: var(--tint-1);
   }
-  .account-card {
-    background: var(--tint-1);
-  }
-  .account-card:hover {
-    background: var(--tint-2);
-  }
   .account-open:hover {
     background: var(--tint-2);
   }
   .cleanup-total {
     background: var(--tint-1);
-  }
-  .cleanup-row {
-    background: var(--tint-1);
-  }
-  .cleanup-row:hover {
-    background: var(--tint-2);
   }
   .cleanup-icon {
     background: var(--tint-2);
@@ -360,12 +328,6 @@
   }
   .ti-swatch i {
     border-color: var(--hairline-strong);
-  }
-  .backup-block {
-    background: var(--tint-1);
-  }
-  .backup-block:hover {
-    background: var(--tint-2);
   }
   .backup-modal-body .cleanup-warn {
     color: var(--warn-ink);
@@ -649,12 +611,10 @@
   /* 9. 工具栏弹窗（popup.css）                                            */
   /* ------------------------------------------------------------------ */
   .pop-brand:hover,
-  .pop-icon:hover,
-  .pop-entry:hover {
+  .pop-icon:hover {
     background: var(--tint-2);
   }
-  .pop-brand:active,
-  .pop-entry:active {
+  .pop-brand:active {
     background: var(--tint-3);
   }
   /* 底色、主按钮、禁用态、提示字色在 popup.css 里都已走变量（UI-1 / UI-4），这里不再逐条覆盖 */

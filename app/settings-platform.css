@@ -19,9 +19,6 @@
 
 .plat-theme-card {
   padding: 18px 20px 20px;
-  border: 1px solid var(--hairline);
-  border-radius: 14px;
-  background: var(--surface-2);
 }
 
 .plat-theme-head {
@@ -36,18 +33,16 @@
   min-width: 0px;
 }
 .plat-theme-title {
-  margin: 0px;
-  font-family: var(--serif);
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  color: var(--ink);
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--shell-ink);
 }
 .plat-theme-desc {
   margin: 5px 0px 0px;
-  font-size: 12.2px;
-  line-height: 1.8;
-  color: var(--sub);
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+  color: var(--shell-meta);
 }
 
 .plat-theme-field {

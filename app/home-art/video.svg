@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 156">
+  <defs>
+    <linearGradient id="coral" x1=".1" y1="0" x2=".8" y2="1">
+      <stop stop-color="#ffbd78"/><stop offset=".48" stop-color="#ff9654"/><stop offset="1" stop-color="#f36d43"/>
+    </linearGradient>
+    <linearGradient id="top" x2=".2" y2="1">
+      <stop stop-color="#ffc48e"/><stop offset="1" stop-color="#ff8c4b"/>
+    </linearGradient>
+    <linearGradient id="shine" x2=".6" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#ffe5c9"/>
+    </linearGradient>
+    <filter id="shade" x="-55%" y="-70%" width="210%" height="240%">
+      <feDropShadow dx="0" dy="6" stdDeviation="5.5" flood-color="#a9491d" flood-opacity=".22"/>
+    </filter>
+    <clipPath id="stripe"><path d="M36 51V40Q36 32 44 32H139Q146 32 146 40V51Z"/></clipPath>
+  </defs>
+  <g transform="rotate(-6 91 82)" filter="url(#shade)">
+    <rect x="36" y="55" width="110" height="77" rx="12" fill="#dc6743"/>
+    <rect x="36" y="52" width="110" height="77" rx="12" fill="url(#coral)" stroke="#ffba80" stroke-width="1.6"/>
+    <path d="M36 72V60Q36 52 44 52H138Q146 52 146 60V72Z" fill="#ef7a42"/>
+    <path d="m50 52 13 20h15L65 52Zm30 0 13 20h15L95 52Zm30 0 13 20h15l-13-20Z" fill="url(#shine)"/>
+    <path d="M37 73H145" stroke="#ffe9c6" stroke-opacity=".48"/>
+    <g transform="rotate(-12 36 52)">
+      <path d="M36 54V42Q36 34 44 34H139Q146 34 146 42V54Z" fill="#de6944"/>
+      <g clip-path="url(#stripe)">
+        <path d="M36 32H147V52H36Z" fill="url(#top)"/>
+        <path d="m50 52 13-20h15L65 52Zm30 0 13-20h15L95 52Zm30 0 13-20h15l-13 20Z" fill="url(#shine)"/>
+        <path d="M36 33H146" stroke="white" stroke-opacity=".45" stroke-width="2"/>
+      </g>
+    </g>
+    <circle cx="45" cy="61" r="3.2" fill="#ffdcba"/>
+    <path d="M80 90Q80 85 85 87L106 99Q110 102 106 105L85 117Q80 120 80 114Z" fill="#dc6731"/>
+    <path d="M80 88Q80 83 85 85L106 97Q110 100 106 103L85 115Q80 118 80 112Z" fill="url(#shine)"/>
+  </g>
+</svg>

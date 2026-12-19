@@ -86,6 +86,8 @@ test("商店版首页、页面切换器、文稿来源条能定位素材，保�
   assert.ok($('#entries a[href="collect.html"]'));
   assert.ok($('#entries a[href="video.html"]'));
   assert.ok($('.brand-switch-menu [data-page="collect.html"]'));
+  assert.deepEqual([...$(".brand-switch-menu").children].map((el) => el.dataset.page || el.getAttribute("role")),
+    ["index.html", "separator", "collect.html", "separator", "editor.html", "photo.html", "video.html"]);
   assert.ok($('#recent-list a[href="collect.html?id=post_1"] [data-src="collect"]'));
   assert.doesNotMatch(document.body.textContent, /批量采集|飞书|检查更新/);
   const { renderSourceBar } = await import("../app/source-bar.js");

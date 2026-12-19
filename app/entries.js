@@ -1,8 +1,8 @@
 /**
  * 墨川 — 首页与工具栏入口的唯一定义
  *
- * 首页卡片、工具栏弹窗都从这里取图标和名称：
- * 同一个去处，图形、叫法、字号必须是同一套，别在页面里另抄一份。
+ * 首页和工具栏弹窗共用入口数据，由 entry-art.css 按 data-entry 选取同一张插画。
+ * 页面切换器和列表缩略图使用下面的线性图标。
  *
  * 图标统一 24 网格、stroke 1.6、圆角端点，视觉重量才一致。
  */
@@ -20,6 +20,10 @@ export const ENTRY_ICONS = {
   long: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 3.4h6.4l4.8 4.8v12.4H6.4z"/><path d="M12.8 3.4v4.8h4.8"/><path d="M9.2 12.6h5.6"/><path d="M9.2 16h5.6"/></svg>`,
   // 图文：画框里一张图
   photo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="4.9" width="17.2" height="14.2" rx="2.4"/><circle cx="8.9" cy="9.9" r="1.7"/><path d="M4.4 17.5l4.1-3.8a1.7 1.7 0 0 1 2.2 0l3 2.8 1.9-1.7a1.7 1.7 0 0 1 2.2 0l2.1 2"/></svg>`,
+  /* @dev-only */
+  batch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/><path d="m3 17.5 9 5 9-5"/></svg>',
+  operations: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5 4.3 13a5.4 5.4 0 0 1 7.7-7.6 5.4 5.4 0 0 1 7.7 7.6Z"/><path d="M3 11h5l2-3 3 6 2-3h6"/></svg>`,
+  /* @end-dev-only */
   // 视频：画框里一个播放三角
   video: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="4.9" width="17.2" height="14.2" rx="2.4"/><path d="M10.2 9.2v5.6l4.6-2.8z"/></svg>`
 };
@@ -37,12 +41,12 @@ export const ENTRIES = [
   {
     key: "collect",
     label: "素材库",
-    note: "贴链接采集",
+    note: "采集与管理素材",
     plats: ["wechat", "xhs", "instagram", "x", "facebook", "reddit" /* @dev-only */, "feishu" /* @end-dev-only */],
     href: "collect.html",
     /* @dev-only */
-    // 卡片右上角再挂一个小入口（首页用）
-    extra: { label: "批量采集", href: "batch.html" },
+    // 首页工具栏中与素材库相邻的独立入口
+    extra: { key: "batch", label: "批量采集", note: "关键词与首页推荐", plats: ["xhs", "x", "instagram", "facebook", "pinterest", "threads", "douyin", "kuaishou"], href: "batch.html" },
     /* @end-dev-only */
     fresh: false
   },
@@ -72,7 +76,7 @@ export const ENTRIES = [
   {
     key: "photo",
     label: "图文",
-    note: "图配文",
+    note: "编排图片与配文",
     plats: ["xhs", "wechat", "juejin", "instagram", "x", "facebook", "reddit", "watcha"],
     href: "photo.html",
     fresh: true,
@@ -81,13 +85,35 @@ export const ENTRIES = [
   {
     key: "video",
     label: "视频",
-    note: "传视频",
+    note: "上传与分发视频",
     plats: ["xhs", "wechat", "douyin", "tiktok", "instagram", "youtube"],
     href: "video.html",
     fresh: false,
     freshLabel: "发视频"
+  },
+  /* @dev-only */
+  {
+    key: "operations",
+    label: "运营",
+    note: "按关键词点赞",
+    plats: ["xhs"],
+    href: "operations.html",
+    fresh: false
   }
+  /* @end-dev-only */
 ];
+
+/** 首页和弹窗使用相同的分组与键盘顺序，附加入口只出现在首页。 */
+export function entryGroups({ includeExtra = false } = {}) {
+  const tools = [];
+  const editors = [];
+  for (const entry of ENTRIES) {
+    if (["long", "photo", "video"].includes(entry.key)) editors.push(entry);
+    else tools.push(entry);
+    if (includeExtra && entry.extra) tools.push(entry.extra);
+  }
+  return { tools, editors };
+}
 
 export function arrowIcon() {
   return ARROW;

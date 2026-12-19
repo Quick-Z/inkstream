@@ -1,0 +1,100 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+import { ENTRIES } from "../app/entries.js";
+import { FEEDS } from "../shared/feed-scan.js";
+import { stripDevOnly } from "../store/edition.mjs";
+
+const file = (name) => new URL("../app/" + name, import.meta.url);
+const source = (name) => readFileSync(file(name), "utf8");
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+async function loadPage(t, name) {
+  const { window } = new JSDOM(source(name + ".html"), { url: "http://localhost/app/" + name + ".html" });
+  t.after(() => window.close());
+  const { document } = window;
+  const messages = [];
+  Object.assign(globalThis, {
+    window, document, location: window.location, localStorage: window.localStorage,
+    BroadcastChannel: undefined, MutationObserver: window.MutationObserver,
+    chrome: {
+      tabs: { query: async () => [{ title: "测试页面", url: "https://example.com/" }] },
+      action: { getUserSettings: async () => ({ isOnToolbar: true }) },
+      runtime: { sendMessage: async () => null, onMessage: { addListener: (fn) => messages.push(fn) } },
+      // 让页脚复用缓存，测试不向 GitHub 发请求。
+      storage: { local: { get: async () => ({
+        "inkstream:update-check:v1": { ok: true, local: "", checkedAt: Date.now() }
+      }) } }
+    }
+  });
+  await import(file(name === "index" ? "home.js" : "popup.js"));
+  if (name === "index") await import(file("page-switch.js"));
+  document.dispatchEvent(new window.Event("DOMContentLoaded"));
+  await tick();
+  return { document, messages };
+}
+
+test("首页和弹窗的入口使用同一组插画，运营与批量采集只进开发者版", async (t) => {
+  const { document: home } = await loadPage(t, "index");
+  const platforms = home.querySelector('[data-entry="operations"] .entry-plat');
+  assert.equal(platforms.textContent.trim(), "");
+  assert.equal(platforms.querySelectorAll(".plat-ico").length, 1);
+  assert.equal(platforms.getAttribute("aria-label"), "小红书");
+  const steps = home.querySelectorAll(".onboard-toggle");
+  assert.equal(steps[1].getAttribute("aria-expanded"), "true");
+  steps[2].click();
+  assert.equal(steps[1].nextElementSibling.hidden, true);
+  assert.equal(steps[2].nextElementSibling.hidden, false);
+  assert.equal(home.querySelectorAll('.onboard-toggle[aria-expanded="true"]').length, 1);
+  const { document: popup, messages } = await loadPage(t, "popup");
+  const art = source("entry-art.css");
+  const keys = (root, selector) => [...root.querySelectorAll(selector)].map((el) => el.dataset.entry);
+  assert.deepEqual(keys(home, ".entry-row a"), ["collect", "batch", "operations"]);
+  assert.deepEqual(keys(home, ".home-tools a"), ["long", "photo", "video"]);
+  const pages = (selector) => [...home.querySelectorAll(selector)].map((item) => item.getAttribute("href"));
+  assert.deepEqual([...home.querySelector(".brand-switch-menu").children].map((item) =>
+    item.getAttribute("role") === "separator" ? "|" : item.dataset.page
+  ), ["index.html", "|", ...pages(".entry-row a"), "|", ...pages(".home-tools a")]);
+  const groups = [...popup.querySelectorAll('#entry-actions [role="group"]')];
+  assert.deepEqual(groups.map((group) => keys(group, "a")), [["collect", "operations"], ["long", "photo", "video"]]);
+  assert.deepEqual(ENTRIES.find((entry) => entry.key === "collect").extra.plats, Object.keys(FEEDS));
+  for (const doc of [home, popup]) {
+    assert.ok(doc.querySelector('link[rel="stylesheet"][href="entry-art.css"]'));
+    for (const el of doc.querySelectorAll("a[data-entry]")) {
+      const key = el.dataset.entry;
+      const svg = "home-art/" + key + ".svg";
+      assert.ok(art.split("\n").some((rule) => rule.includes(`[data-entry="${key}"]`) && rule.includes(svg)));
+      assert.ok(existsSync(file(svg)));
+    }
+  }
+  assert.doesNotMatch(stripDevOnly(art), /batch|operations/);
+  for (const entry of ENTRIES) {
+    const selector = 'a[data-entry="' + entry.key + '"]';
+    assert.equal(home.querySelector(selector).getAttribute("href"), entry.href);
+    assert.equal(popup.querySelector(selector).getAttribute("href"), entry.href + (entry.fresh ? "?new=1" : ""));
+  }
+  const hint = popup.getElementById("hint");
+  assert.equal(popup.getElementById("btn-collect").disabled, true);
+  assert.equal(hint.textContent, "");
+  assert.equal(hint.classList.contains("hidden"), true);
+  const input = popup.getElementById("url-input");
+  input.value = "https://example.com/invalid";
+  input.dispatchEvent(new popup.defaultView.Event("input"));
+  assert.equal(popup.getElementById("paste-note").textContent, "暂不支持这个网站的链接");
+  for (const notify of messages) {
+    notify({ type: "inkstream:collect-job", job: { status: "error", error: "请重新登录", url: "https://example.com/" } });
+  }
+  assert.equal(hint.textContent, "请重新登录");
+});
+
+test("三个编辑器共用推送入口，面板说明各自的发布行为", () => {
+  for (const page of ["editor", "photo", "video"]) {
+    const doc = JSDOM.fragment(source(page + ".html"));
+    assert.equal(doc.querySelector("#btn-push").textContent.trim(), "推送");
+    assert.equal(doc.querySelector("#push-modal-title").textContent, "选择推送平台");
+    const note = doc.querySelector("#push-modal .modal-head p").textContent;
+    assert.match(note, /草稿/);
+    assert.match(note, page === "video" ? /不会自动发布/ : /已开启自动发布的平台会直接发布/);
+  }
+});

@@ -95,11 +95,20 @@ export const STORE_DROP_FILES = [
   "assets/plat/kuaishou.ico",
   "shared/batch-worker.js",
   "shared/quiet-tabs.js",
+  "app/home-art/batch.svg",
   "app/batch.html",
   "app/batch.js",
   "app/batch.css",
   "app/batch-run.js",
-  "app/batch-autopush.js"
+  "app/batch-autopush.js",
+  // 运营
+  "app/home-art/operations.svg",
+  "app/operations.html",
+  "app/operations.js",
+  "app/operations.css",
+  "app/operations-run.js",
+  "app/operations-rules.js",
+  "shared/operations-xhs.js"
 ];
 
 /** 商店版包里不能出现的东西：出现就说明没删干净，打包失败 */
@@ -131,6 +140,8 @@ export const STORE_FORBIDDEN = [
   "Agent 连接",
   "墨川连接器",
   // 批量采集
+  "home-art/batch.svg",
+  "home-art/operations.svg",
   "batch.html",
   "batch-worker",
   "quiet-tabs",
@@ -146,6 +157,13 @@ export const STORE_FORBIDDEN = [
   "payload.batch",
   "batchRunId",
   "批量采集",
+  // 运营
+  "operations.html",
+  "inkstream:operations",
+  "xhsLikeStep",
+  "runOperations",
+  "按关键词点赞",
+  "自动点赞",
   // 不提「无水印」
   "水印"
 ];
@@ -182,7 +200,7 @@ export function storeManifest(manifest) {
 }
 
 /** 商店版 CHANGELOG 里要整行去掉的字眼：商店版没有的功能 */
-const STORE_CHANGELOG_DROP = /开发者版|批量采集|Agent|连接器|下载到本地|检查更新|网盘/;
+const STORE_CHANGELOG_DROP = /开发者版|批量采集|运营|关键词点赞|自动点赞|Agent|连接器|下载到本地|检查更新|网盘/;
 
 /**
  * 商店版 CHANGELOG：只留开头说明和当前版本这一段。
@@ -330,8 +348,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
   const [edition, stageDir] = process.argv.slice(2);
   try {
     const r = applyEdition(edition, stageDir);
-    if (edition === "store") console.log(`商店版：删掉 ${r.files} 个文件里的 ${r.blocks} 段开发者版代码，保留单篇采集和素材库，已去掉批量采集、Agent 连接、YouTube 视频下载、整帖下载、检查更新`);
-    else console.log("开发者版：功能完整，含采集和素材库、Agent 连接、YouTube 视频下载、下载到本地、检查更新");
+    if (edition === "store") console.log(`商店版：删掉 ${r.files} 个文件里的 ${r.blocks} 段开发者版代码，保留单篇采集和素材库，已去掉批量采集、运营、Agent 连接、YouTube 视频下载、整帖下载、检查更新`);
+    else console.log("开发者版：功能完整，含采集和素材库、运营、Agent 连接、YouTube 视频下载、下载到本地、检查更新");
   } catch (e) {
     console.error(String(e.message || e));
     process.exit(1);

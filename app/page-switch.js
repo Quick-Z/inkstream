@@ -1,12 +1,13 @@
 /**
- * 墨川 — 顶栏品牌胶囊的页面切换器（UI-27 / P2-6）
+ * 墨川 — 顶栏页面切换器（UI-27 / P2-6）
  *
- * 品牌胶囊（.brand-mode）现在不只是标签：点开可以切到首页 / 采集库 / 长文 / 图文。
+ * 首页、工具、内容编辑器分组。分隔线不进入键盘焦点。
  * 图标复用 entries.js 的 ENTRY_ICONS，跳转复用 nav.js 的 openAppPage（同类页面有开着的就切过去）。
  * 当前页在菜单里打勾，键盘和别的下拉一样（menu-keys.js）。
  */
 
 import { ENTRY_ICONS } from "./entries.js";
+import { ICON } from "./icons.js";
 import { openAppPage } from "./nav.js";
 import { attachMenuKeys } from "./menu-keys.js";
 
@@ -17,15 +18,15 @@ const CHECK_ICON =
 
 const PAGES = [
   { key: "home", label: "首页", file: "index.html", icon: HOME_ICON },
+  null,
   { key: "collect", label: "素材库", file: "collect.html", icon: ENTRY_ICONS.collect },
   /* @dev-only */
-  {
-    key: "batch",
-    label: "批量采集",
-    file: "batch.html",
-    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/><path d="m3 17.5 9 5 9-5"/></svg>'
-  },
+  { key: "batch", label: "批量采集", file: "batch.html", icon: ENTRY_ICONS.batch },
   /* @end-dev-only */
+  /* @dev-only */
+  { key: "operations", label: "运营", file: "operations.html", icon: ENTRY_ICONS.operations },
+  /* @end-dev-only */
+  null,
   { key: "long", label: "长文", file: "editor.html", icon: ENTRY_ICONS.long },
   { key: "photo", label: "图文", file: "photo.html", icon: ENTRY_ICONS.photo },
   { key: "video", label: "视频", file: "video.html", icon: ENTRY_ICONS.video }
@@ -44,6 +45,8 @@ function el(tag, cls, text) {
 }
 
 function init() {
+  const settings = document.querySelector(".topbar #btn-settings");
+  if (settings) settings.insertAdjacentHTML("afterbegin", ICON.settings);
   const trigger = document.querySelector(".brand-mode");
   if (!trigger) return;
   if (trigger.tagName !== "BUTTON") {
@@ -57,6 +60,12 @@ function init() {
   const here = currentFile();
 
   PAGES.forEach((page) => {
+    if (!page) {
+      const divider = el("div", "menu-sep");
+      divider.setAttribute("role", "separator");
+      menu.appendChild(divider);
+      return;
+    }
     const item = el("button", "menu-item");
     item.type = "button";
     item.setAttribute("role", "menuitem");
@@ -91,8 +100,8 @@ function init() {
   }
   function open() {
     close();
-    place();
     menu.classList.remove("hidden");
+    place();
     trigger.setAttribute("aria-expanded", "true");
     detach = attachMenuKeys(menu, {
       onClose: close,

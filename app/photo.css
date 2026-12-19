@@ -4,20 +4,14 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 226px minmax(0, 1fr) minmax(330px, 392px);
-  gap: 14px;
-  padding: 12px 16px;
+  gap: var(--shell-gap);
+  padding: var(--shell-gap) var(--shell-gutter);
 }
 .photo-workspace.no-sidebar {
   grid-template-columns: minmax(0, 1fr) minmax(330px, 392px);
 }
 .photo-workspace.no-sidebar .photo-sidebar {
   display: none;
-}
-.photo-sidebar {
-  padding: 0;
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
 }
 .photo-card {
   min-width: 0;
@@ -42,9 +36,9 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: var(--fs-md);
   font-weight: 600;
-  color: var(--ink-soft);
+  color: var(--shell-ink);
 }
 .block-hint {
   font-size: var(--fs-xs);
@@ -247,6 +241,25 @@
   background: rgba(35, 131, 226, 0.04);
 }
 
+/* 空稿给一个完整的拖放区域。第一张图片加入后恢复原来的 3:4 排序网格。 */
+.image-add:only-child {
+  grid-column: 1 / -1;
+  min-height: 164px;
+  aspect-ratio: auto;
+  border-color: color-mix(in srgb, var(--ok) 26%, var(--shell-edge));
+  background: color-mix(in srgb, var(--ok) 3%, var(--surface));
+}
+.image-add:only-child::before {
+  content: "";
+  width: 72px;
+  height: 62px;
+  background: url("home-art/photo.svg") center / contain no-repeat;
+}
+.image-add:only-child svg { display: none; }
+.image-add:only-child span { font-size: var(--fs-sm); opacity: 1; color: var(--shell-meta); }
+.image-add:only-child span:first-of-type { font-size: var(--fs-md); font-weight: 600; color: var(--shell-ink); }
+.image-add:only-child:hover { background: var(--ok-bg); border-color: var(--ok); }
+
 /* ---------------- 标题与正文 ---------------- */
 
 .fields-block {
@@ -262,10 +275,9 @@
   margin-bottom: 7px;
 }
 .field-head label {
-  font-size: 11.5px;
+  font-size: var(--fs-md);
   font-weight: 600;
-  letter-spacing: 0.4px;
-  color: var(--sub);
+  color: var(--shell-ink);
 }
 /* UI-76：标题超 20 / 64、正文超 1000 都是「推的时候截掉、仍能推」→ 一律琥珀；
    红色只留给推不出去的情况。.danger 是 photo.js 的类名（超得更多），这里只加粗不变红 */

@@ -1,0 +1,9 @@
+/* 首页与工具栏弹窗共用，插画以 CSS 背景显示，不重复朗读入口名称。 */
+[data-entry="long"] { --tone: #5095ff; --art: url("home-art/long.svg"); }
+[data-entry="photo"] { --tone: #28b596; --art: url("home-art/photo.svg"); }
+[data-entry="video"] { --tone: #ff995b; --art: url("home-art/video.svg"); }
+[data-entry="collect"] { --tone: #a18cf3; --art: url("home-art/collect.svg"); }
+/* @dev-only */
+[data-entry="batch"] { --tone: #27badd; --art: url("home-art/batch.svg"); }
+[data-entry="operations"] { --tone: #fc7291; --art: url("home-art/operations.svg"); }
+/* @end-dev-only */

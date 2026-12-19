@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 156">
+  <defs>
+    <linearGradient id="card" x2=".1" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#ffdfec"/>
+    </linearGradient>
+    <linearGradient id="pink" x2=".55" y2="1">
+      <stop stop-color="#ffb0c6"/><stop offset=".55" stop-color="#ff718e"/><stop offset="1" stop-color="#f44471"/>
+    </linearGradient>
+    <linearGradient id="heart" x2=".3" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#ffe5e5"/>
+    </linearGradient>
+    <filter id="shadow" x="-50%" y="-65%" width="200%" height="250%">
+      <feDropShadow dx="0" dy="6" stdDeviation="5" flood-color="#ac244e" flood-opacity=".2"/>
+    </filter>
+    <path id="bubble" d="M70 86V51Q70 32 89 32H134Q153 32 153 51V86Q153 105 134 105H117L103 117Q99 120 99 114V105H89Q70 105 70 86Z"/>
+    <path id="symbol" d="M112 89C106 84 90 74 90 61A12 12 0 0 1 112 55A12 12 0 0 1 134 61C134 74 118 84 112 89Z"/>
+  </defs>
+  <g transform="rotate(-10 75 90)" filter="url(#shadow)">
+    <rect x="32" y="49" width="85" height="79" rx="12" fill="#ffc0d1"/>
+    <rect x="32" y="46" width="85" height="79" rx="12" fill="url(#card)" stroke="white" stroke-width="1.4"/>
+    <circle cx="52" cy="65" r="8" fill="#ffb9ca"/>
+    <path d="M47 84H94M47 95H96M47 106H71" stroke="#ffc5d4" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g transform="rotate(10 110 68)" filter="url(#shadow)">
+    <use href="#bubble" y="4" fill="#e23564"/>
+    <use href="#bubble" fill="url(#pink)" stroke="#ff95b1" stroke-width="1.5"/>
+    <use href="#symbol" y="3" fill="#dc405c"/>
+    <use href="#symbol" fill="url(#heart)"/>
+  </g>
+  <path d="M51 18Q52 28 61 29Q52 30 51 40Q50 30 41 29Q50 28 51 18Z" fill="#ff95b4"/>
+</svg>

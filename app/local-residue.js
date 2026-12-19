@@ -91,6 +91,9 @@ export function clearLocalResidue(scope, docIds) {
   if (scope === "all" || scope === "collect") n += removeLs(COLLECT_CONVERTED_KEY) ? 1 : 0;
   if (scope === "all") n += removeLs(ACCOUNT_NAMES_KEY) ? 1 : 0;
   if (scope === "all") n += removeLs(ACCOUNT_STATUS_KEY) ? 1 : 0;
+  /* @dev-only */
+  if (scope === "all") n += removeLs("inkstream:operations") ? 1 : 0;
+  /* @end-dev-only */
   return n;
 }
 

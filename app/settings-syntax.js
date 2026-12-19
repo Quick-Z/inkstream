@@ -210,7 +210,7 @@ export const KEYS = [
   { group: "select", keys: [k("⌘/")], when: "块选中态", what: "打开块菜单，底部显示「已选 n 块 · n 字」；标题的块菜单里有「选中本节」" },
   { group: "other", keys: [k("⌘/")], when: "任何时候（块选中态除外）", what: "在「编辑」和「源码」之间切换" },
   { group: "other", keys: [k("⌘S")], when: "任何时候", what: "立即保存" },
-  { group: "other", keys: [k("⌘Enter")], when: "任何时候", what: "打开「推送到草稿」" },
+  { group: "other", keys: [k("⌘Enter")], when: "任何时候", what: "打开「推送」面板" },
   { group: "other", keys: [k("⌘⌥/")], when: "任何时候", what: "打开快捷键面板（也可以点编辑区右下角的 ?，或在斜杠菜单里选「快捷键」）" },
   { group: "other", keys: [k("⌘\\")], when: "任何时候", what: "显示 / 隐藏文稿列表" },
   { group: "other", keys: [k("⌘⇧\\")], when: "任何时候", what: "进入 / 退出专注模式；专注模式下按 Esc 也能退出（光标在正文里时，Esc 先用来选中块，再按会依次取消选中、退出专注）" }

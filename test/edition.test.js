@@ -47,6 +47,7 @@ test("商店版去掉批量采集和专用图标，保留 Instagram 发布", () 
   for (const file of ["shared/feed-scan.js", "shared/batch-worker.js", "app/batch-run.js", "app/batch.html", "app/batch.js"]) {
     assert.ok(STORE_DROP_FILES.includes(file), file);
   }
+  assert.ok(STORE_DROP_FILES.includes("app/home-art/batch.svg"));
   assert.ok(STORE_FORBIDDEN.includes("scanInstagramFeed"));
   assert.ok(STORE_DROP_FILES.includes("shared/quiet-tabs.js"));
   assert.ok(STORE_FORBIDDEN.includes("chrome.tabGroups"));
@@ -61,6 +62,22 @@ test("商店版去掉批量采集和专用图标，保留 Instagram 发布", () 
   assert.ok(src.permissions.includes("tabGroups"));
   assert.ok(!storeManifest(src).permissions.includes("tabGroups"));
   assert.ok(storeManifest(src).host_permissions.includes("https://*.instagram.com/*"));
+});
+
+test("商店版去掉运营页、关键词点赞及其入口，保留小红书发布", () => {
+  for (const file of ["app/home-art/operations.svg", "app/operations.html", "app/operations.js", "app/operations.css", "app/operations-run.js", "app/operations-rules.js", "shared/operations-xhs.js"]) {
+    assert.ok(STORE_DROP_FILES.includes(file), file);
+    assert.ok(fs.existsSync(path.join(ROOT, file)), file);
+  }
+  for (const file of ["app/entries.js", "app/page-switch.js"]) {
+    const src = fs.readFileSync(path.join(ROOT, file), "utf8");
+    assert.match(src, /operations\.html/);
+    assert.doesNotMatch(stripDevOnly(src), /operations|运营/);
+  }
+  assert.ok(STORE_FORBIDDEN.includes("xhsLikeStep"));
+  assert.ok(STORE_FORBIDDEN.includes("按关键词点赞"));
+  const src = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+  assert.ok(storeManifest(src).host_permissions.includes("https://*.xiaohongshu.com/*"));
 });
 
 test("商店版：除允许的名单数据外，不再出现「飞书」", () => {

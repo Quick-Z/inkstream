@@ -24,9 +24,6 @@ import {
   startRun
 } from "./batch-run.js";
 
-const GEAR =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
-
 const STATUS = {
   saved: { text: "已存", group: "success" },
   pushed: { text: "已推草稿", group: "success" },
@@ -38,6 +35,8 @@ const STATUS = {
 const $ = (id) => document.getElementById(id);
 const els = {
   start: $("batch-start"),
+  startLabel: $("batch-start-label"),
+  enabled: $("batch-enabled"),
   quiet: $("batch-quiet"),
   modeNote: $("batch-mode-note"),
   summary: $("batch-summary"),
@@ -192,8 +191,10 @@ async function renderSummary(configChanged = false) {
     desc.dataset.tip = `${source} · ${after === "push" ? "再推到草稿箱" : "只存素材库"}`;
   }
 
-  els.warn.hidden = !Object.values(platforms).some((p) => p.enabled && p.daily > 50);
+  const enabled = Object.values(platforms).filter((rule) => rule.enabled);
+  els.warn.hidden = !enabled.some((rule) => rule.daily > 50);
   const complete = target > 0 && done === target;
+  els.enabled.textContent = `已开启 ${enabled.length} / ${els.rows.childElementCount}`;
   const parts = [];
   if (total > done) parts.push(`今天共采 ${total} 条`);
   if (day.pushed) parts.push(`已推草稿 ${day.pushed} 条`);
@@ -207,8 +208,9 @@ async function renderSummary(configChanged = false) {
   setProgress(els.progress, done, target);
   if (!run) {
     els.start.disabled = !target || complete;
-    els.start.textContent = complete ? "今日已完成" : "开始采集";
-    els.start.dataset.tip = complete ? "今天已采够，可以调高每天的条数" : "";
+    els.startLabel.textContent = complete ? "今日已完成" : "开始采集";
+    els.start.classList.toggle("is-complete", complete);
+    els.start.dataset.tip = complete ? "今天已采够，可以调高每天的条数" : !target ? "请先开启采集平台" : "开始采集";
     if (!target) els.live.textContent = "请先开启至少一个采集平台。";
     else if (configChanged) els.live.textContent = idleHint;
   }
@@ -414,7 +416,9 @@ function openOptions(id) {
 /* ---------------- 开始 / 停止 ---------------- */
 
 function setRunning(on) {
-  els.start.textContent = on ? "停止" : "开始采集";
+  els.startLabel.textContent = on ? "停止" : "开始采集";
+  els.start.dataset.tip = on ? "停止采集" : "开始采集";
+  els.start.classList.toggle("danger", on);
   els.start.classList.toggle("primary", !on);
   els.start.disabled = false;
   els.quiet.disabled = on;
@@ -479,7 +483,6 @@ async function init() {
   mountIcons();
   $("btn-library").insertAdjacentHTML("afterbegin", ICON.collect);
   $("btn-library").addEventListener("click", () => openAppPage("collect.html"));
-  $("btn-settings").innerHTML = GEAR;
   $("btn-settings").addEventListener("click", () => openAppPage("settings.html", { hash: "accounts" }));
   els.logClear.innerHTML = ICON.cleanup;
   cfg = await loadConfig();

@@ -10,19 +10,18 @@ import { mountCollectOption, requestCollect } from "./collect-request.js";
 import { extractUrl } from "../shared/platforms.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { collectableInfo } from "../shared/collect-entry.js";
-// UI-36：粘贴校验和素材库共用一份（同一句原因、同一套判断）
+// UI-36：粘贴校验和素材库共用一份，弹窗里省略平台列表。
 import {
   pasteIssue,
   keepUrlOnPaste,
   setLiveNote,
-  UNSUPPORTED_SITE_HINT,
   COLLECTING_LABEL,
   STOPPED_TEXT
 } from "./paste-check.js";
 import { mountUpdateDot } from "../shared/update-check.js";
 import { summarizeJob, isJobFresh } from "../shared/job.js";
 import { titleOr } from "../shared/text.js";
-import { ENTRIES, ENTRY_ICONS } from "./entries.js";
+import { ENTRIES, entryGroups } from "./entries.js";
 import { openAppPage } from "./nav.js";
 /** 认不出平台时用的普通网页图标 */
 const PAGE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.2 12h17.6"/><path d="M12 3c3.4 4 3.4 14 0 18"/><path d="M12 3c-3.4 4-3.4 14 0 18"/></svg>`;
@@ -276,6 +275,7 @@ function paintPrimary() {
 
   els.btnCollect.textContent = "采集本页";
   els.btnCollect.disabled = !(info && info.collectable && tab && tab.url);
+  els.btnCollect.title = !info?.platform && tab?.url ? "此页面暂不支持采集，可在下方粘贴帖子链接" : "";
   setHint(idleHint());
 }
 
@@ -290,7 +290,7 @@ function summaryOf(j) {
 function idleHint() {
   if (!tab) return "没拿到当前页面。";
   if (/^chrome-extension:/.test(tab.url || "")) return "当前是墨川的页面，把帖子链接粘在下面。";
-  // 按钮变灰时必须说清楚为什么，否则用户分不清是没登录、扩展坏了，还是这类页面本来就不支持
+  // 已支持站点给出具体的页面类型提示，其他站点只在按钮上提示。
   if (!(info && info.collectable)) return notCollectableReason(tab.url, info);
   return "";
 }
@@ -301,8 +301,7 @@ function notCollectableReason(rawUrl, found) {
   if (!url) return "读不到这个页面的地址，把帖子链接粘在下面也能采。";
   if (!/^https?:/i.test(url)) return "浏览器自带的页面采不了，打开一条帖子再点，或把链接粘在下面。";
   const platform = found && found.platform;
-  // UI-91：不支持的站点也要说一句能采什么（文案和 pasteIssue 同一份，见 paste-check.js）
-  if (!platform) return UNSUPPORTED_SITE_HINT;
+  if (!platform) return "";
 
   let path = "/";
   try {
@@ -475,7 +474,7 @@ function renderPaste() {
     return;
   }
 
-  const issue = raw ? pasteIssue(raw) : "";
+  const issue = raw ? pasteIssue(raw, { compact: true }) : "";
 
   els.btnCollectUrl.textContent = urlView === "error" ? "重试" : "采集";
   els.btnCollectUrl.disabled = !raw || !!issue;
@@ -496,7 +495,7 @@ async function onCollectUrl() {
     return;
   }
 
-  const issue = pasteIssue(raw);
+  const issue = pasteIssue(raw, { compact: true });
   if (issue) {
     setPasteNote(issue, "error");
     els.urlInput.focus();
@@ -536,19 +535,24 @@ async function onCollectUrl() {
 function renderEntries() {
   const box = document.getElementById("entry-actions");
   if (!box) return;
-  box.innerHTML = ENTRIES.map((e) => {
+  const { tools, editors } = entryGroups();
+  const card = (e) => {
     const label = e.fresh && e.freshLabel ? e.freshLabel : e.label;
     const title = e.fresh ? ` title="新开一篇"` : "";
     return `
-      <a class="pop-entry" href="${e.href}${e.fresh ? "?new=1" : ""}" target="_blank" data-key="${e.key}"${title}>
-        <span aria-hidden="true">${ENTRY_ICONS[e.key] || ""}</span>
+      <a class="pop-entry" href="${e.href}${e.fresh ? "?new=1" : ""}" target="_blank" data-entry="${e.key}"${title}>
         <span>${label}</span>
       </a>`;
-  }).join("");
+  };
+  const group = (items, label) => `
+    <div class="pop-group" role="group" aria-label="${label}" style="--count: ${items.length}">
+      ${items.map(card).join("")}
+    </div>`;
+  box.innerHTML = group(tools, tools.map((e) => e.label).join("与")) + group(editors, "内容分发");
   box.addEventListener("click", (ev) => {
     const a = ev.target.closest(".pop-entry");
     if (!a || !plainClick(ev)) return;
-    const entry = ENTRIES.find((e) => e.key === a.dataset.key);
+    const entry = ENTRIES.find((e) => e.key === a.dataset.entry);
     if (!entry) return;
     ev.preventDefault();
     openAndClose(entry.href, entry.fresh ? { query: { new: 1 }, reuse: false } : {});

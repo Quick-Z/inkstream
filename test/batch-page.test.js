@@ -64,6 +64,10 @@ test("原有计划升级后五个新增平台默认关闭，图标、开关和�
   const data = { [CONFIG_KEY]: { platforms: { xhs: { enabled: false }, x: { daily: 0 }, instagram: { daily: 5 } } } };
   const find = await loadPage(t, data);
   assert.equal(find("#batch-rows").children.length, 8);
+  assert.ok(find(".topbar .top-actions #batch-start"));
+  assert.ok(find(".task-controls #batch-rows"));
+  assert.ok(find(".task-results #batch-log"));
+  assert.equal(find("#batch-enabled").textContent, "已开启 1 / 8");
   assert.equal(find("#batch-summary").textContent, "0 / 5 条");
   for (const id of ["facebook", "pinterest", "threads", "douyin", "kuaishou"]) {
     const row = find(`[data-id="${id}"]`);
@@ -80,6 +84,7 @@ test("原有计划升级后五个新增平台默认关闭，图标、开关和�
     await tick();
   }
   assert.equal(find("#batch-summary").textContent, "0 / 55 条");
+  assert.equal(find("#batch-enabled").textContent, "已开启 6 / 8");
   assert.equal(find("#batch-warn").hidden, true, "高额度提示按单个平台判断");
 });
 
@@ -230,6 +235,8 @@ test("采集时进度条跟随当前平台，达到目标后切换，停止后�
   } };
   find("#batch-start").click();
   await tick();
+  assert.equal(find("#batch-start-label").textContent, "停止");
+  assert.ok(find("#batch-start").classList.contains("danger"));
   assert.equal(find(".is-collecting").dataset.id, "instagram");
   assert.equal(find(".is-collecting .batch-amount").textContent, "0 / 3");
   assert.ok(find(".is-collecting .ink-bar > .is-live"));
@@ -240,6 +247,8 @@ test("采集时进度条跟随当前平台，达到目标后切换，停止后�
   finish({ ok: true });
   await tick();
   assert.equal(find(".is-collecting"), null);
+  assert.equal(find("#batch-start-label").textContent, "开始采集");
+  assert.ok(find("#batch-start").classList.contains("primary"));
   assert.equal(find('[data-id="instagram"] .batch-platform-progress').hidden, true);
   assert.equal(find('[data-id="xhs"] .batch-amount').textContent, "1 / 1");
 });

@@ -4,11 +4,11 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>墨川 inkstream — 从本地素材库到多个平台的草稿箱</title>
-<meta name="description" content="墨川可编辑长文、图文和视频，推送到多个平台的草稿箱。默认只存草稿，可按平台开启自动发布。Chrome 商店版从 1.9.0 起支持单篇采集和本地素材库。" />
+<meta name="description" content="墨川可编辑长文、图文和视频，推送到多个平台的草稿箱。默认只存草稿，可按平台开启自动发布。Chrome 和 Edge 商店版 2.0.0 提供单篇采集和本地素材库。" />
 <link rel="icon" type="image/png" href="assets/icon48.png" />
 <!--
   墨川的项目主页（GitHub Pages 直接发布仓库根目录，这个文件就是 https://quick-z.github.io/inkstream/ ）。
-  以 Chrome 应用商店版为主，标明单篇采集的版本范围。不放其他平台的官方 logo，平台名只写文字。
+  以 Chrome 和 Edge 商店版为主，标明单篇采集的版本范围。不放其他平台的官方 logo，平台名只写文字。
   不引用任何外部字体、脚本或统计代码。
 -->
 <style>
@@ -186,7 +186,7 @@
   <section class="hero">
     <div class="wrap">
       <h1>写一次，推到多个平台的草稿箱</h1>
-      <p class="lede">用墨川编辑长文、图文和视频，确认后再推送。Chrome 商店版从 1.9.0 起还能把单篇帖子收进本地素材库，留好来源，随时接着写。</p>
+      <p class="lede">用墨川编辑长文、图文和视频，确认后再推送。在 Chrome 和 Edge 的商店版 2.0.0 中，还能把单篇帖子收进本地素材库，留好来源，随时接着写。</p>
       <div class="principle">默认只存草稿，可按平台开启自动发布</div>
       <div class="cta">
         <a class="btn primary" href="https://chromewebstore.google.com/detail/cfiagbmajecaaojiainmeillihnnpddc" rel="noopener">从 Chrome 应用商店安装</a>
@@ -202,7 +202,7 @@
   <section class="block" id="features">
     <div class="wrap">
       <h2>把单篇帖子收进本地素材库</h2>
-      <p class="sub">Chrome 商店版 1.9.0 起支持。只采集你指定的这一条，默认不保存媒体。</p>
+      <p class="sub">Chrome 商店版从 1.9.0 起、Edge 商店版从 2.0.0 起支持。只采集你指定的这一条，默认不保存媒体。</p>
       <div class="steps">
         <div class="card">
           <h3>选一篇帖子</h3>
@@ -277,7 +277,7 @@
       <h2>推送到所选平台</h2>
       <p class="sub">使用你在浏览器里已经登录的账号。支持的目标因稿件类型而异。</p>
       <div class="steps">
-        <div class="card"><p>在编辑器点「推送到草稿」（视频页点「推送」），勾选目标平台。核对账号和发布设置后，点「开始推送」。</p></div>
+        <div class="card"><p>在编辑器点「推送」，勾选目标平台。核对账号和发布设置后，点「开始推送」。</p></div>
         <div class="card"><p>墨川打开各平台的编辑器，填好标题、正文，使用平台自己的上传器发送图片或视频。请等任务完成再关闭页面。</p></div>
         <div class="card"><p>查看推送结果，核对墨川在各平台点过的按钮。需要你补充标签、封面或确认保存时，请在平台页面完成。</p></div>
       </div>
@@ -331,7 +331,7 @@
         </div>
         <div class="card">
           <h3>采集时的网站访问权限</h3>
-          <p>打开帖子和保存媒体会访问来源平台及其媒体域名。Chrome 商店版 1.9.0 沿用原有发布平台的必需权限。访问其他站点或相关媒体域名时，会按需申请可选的 HTTPS 权限。拒绝授权会停止本次采集，授权后每次保存媒体仍需勾选。</p>
+          <p>打开帖子和保存媒体会访问来源平台及其媒体域名。商店版只在已授权的范围内访问网站。访问其他站点或相关媒体域名时，会按需申请可选的 HTTPS 权限。拒绝授权会停止本次采集，授权后每次保存媒体仍需勾选。</p>
         </div>
         <div class="card">
           <h3>账号检测、推送和 AI</h3>
@@ -353,11 +353,11 @@
         </div>
         <div class="card">
           <h3>Edge 商店版</h3>
-          <p>当前 Microsoft Edge 加载项商店版可写作和推送，尚无采集和素材库。由 Edge 自动更新。</p>
+          <p>从 2.0.0 起支持单篇采集和本地素材库。更早版本可写作和推送，没有采集和素材库。由 Edge 自动更新。</p>
         </div>
         <div class="card">
           <h3>GitHub 开发者版</h3>
-          <p>另有批量采集、按设置自动推送草稿、Agent 连接、页面媒体 ZIP 下载和检查更新等功能。开发者版的采集方式和权限见<a href="store/privacy.html">隐私政策</a>。</p>
+          <p>另有批量采集、关键词点赞、按设置自动推送草稿、Agent 连接、页面媒体 ZIP 下载和检查更新等功能。开发者版的采集方式和权限见<a href="store/privacy.html">隐私政策</a>。</p>
         </div>
       </div>
       <p class="note">开发者版与商店版的数据不互通。切换前，请先在原版本的「设置 → 备份与恢复」导出备份，再到新版本导入。导入后请核对自动发布和页面采集按钮的设置。</p>

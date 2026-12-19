@@ -1204,7 +1204,7 @@ function bindEvents() {
   const listKey = platformKey("⌘\\");
   els.btnToggleSidebar.title = `显示 / 隐藏图文列表（${listKey}）`;
   els.btnToggleSidebar.setAttribute("aria-keyshortcuts", isMac ? "Meta+Backslash" : "Control+Backslash");
-  els.btnPush.title = `推送到草稿（${platformKey("⌘Enter")}）`;
+  els.btnPush.title = `推送（${platformKey("⌘Enter")}）`;
   els.btnPush.setAttribute("aria-keyshortcuts", isMac ? "Meta+Enter" : "Control+Enter");
 
   bindGridDrag();
@@ -1303,7 +1303,7 @@ function clearEditor() {
 }
 
 /** 没有图文时的空白编辑器：不落库，等用户点「新建」或有内容时再建 */
-function showEmptyPhoto(statusText = "还没有图文") {
+function showEmptyPhoto(statusText = "") {
   clearEditor();
   state.photos = [];
   renderSidebar();

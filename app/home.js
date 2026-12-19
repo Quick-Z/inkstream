@@ -12,7 +12,7 @@ import { platformIcon } from "../shared/brand-icons.js";
 import { kindOf } from "../shared/kinds.js";
 import { formatWhen, untitledLabel, escapeHtmlText as escapeAttr } from "../shared/text.js";
 import { loadPushHistory } from "../shared/push-history.js";
-import { ENTRIES, ENTRY_ICONS, arrowIcon } from "./entries.js";
+import { entryGroups, ENTRY_ICONS, arrowIcon } from "./entries.js";
 import { renderVersionFooter } from "./version.js";
 import { mountUpdateDot } from "../shared/update-check.js";
 import { recoverPhotoIndex } from "./photo-index.js";
@@ -102,49 +102,45 @@ async function init() {
   });
 }
 
-/**
- * 入口卡片：图标和名称同行，说明两行（动作 / 平台），各张卡高度和文字位置才对得齐。
- * 平台那一行只放平台图标，不写名字——名字太多会折行，也读不过来；
- * 读屏器和鼠标悬停靠 aria-label / title 补回来。
- * 首页卡片打开的是上次那篇（不带 ?new=1，UI-35）；新开一篇在工具栏弹窗里。
- */
+// 保留编辑器「打开上次那篇」的行为。新建文稿仍走工具栏或上手指南的 ?new=1。
 function renderEntries() {
   const box = document.getElementById("entries");
   if (!box) return;
-  box.innerHTML = ENTRIES.map((e) => {
-    // 名字取自发布平台清单（accounts.js），图标取自 brand-icons.js，
-    // 这里只负责排；缺名字的平台退化成 id，别让整块空掉
-    const plats = (e.plats || []).map((id) => ({
-      id,
-      name: accountById(id)?.short || (COLLECT_PLATFORMS[id] && COLLECT_PLATFORMS[id].label) || id
-    }));
-    const names = plats.map((p) => p.name).join("、");
-    // 没有官方图标的平台（抖音 / TikTok / YouTube）画成文字小方块
-    const icons = plats
-      .map((p) => {
-        const ico = platformIcon(p.id, 17);
-        if (ico) return ico;
-        const tone = (COLLECT_PLATFORMS[p.id] && COLLECT_PLATFORMS[p.id].tone) || {};
-        return `<span class="plat-ico plat-txt" style="background:${tone.bg || "rgba(55,53,47,.08)"};color:${tone.ink || "inherit"}">${escapeAttr(tone.text || p.name.slice(0, 1))}</span>`;
-      })
-      .join("");
-    // 卡片整块是一个链接，里面不能再套链接：附加入口放在卡片外面一层，叠到右上角
-    const extra = e.extra
-      ? `<a class="entry-extra" href="${e.extra.href}">${e.extra.label}${arrowIcon()}</a>`
-      : "";
-    return `
-      <div class="entry-wrap">
-      <a class="entry" href="${e.href}" title="${e.label} · ${names}">
-        <span class="entry-head">
-          <span class="entry-icon" aria-hidden="true">${ENTRY_ICONS[e.key] || ""}</span>
-          <span class="entry-title">${e.label}</span>
-          <span class="entry-go" aria-hidden="true">${arrowIcon()}</span>
-        </span>
-        <span class="entry-note">${e.note}</span>
-        <span class="entry-plat" role="img" aria-label="${names}">${icons}</span>
-      </a>${extra}
-      </div>`;
-  }).join("");
+  const { tools, editors } = entryGroups({ includeExtra: true });
+  const groups = tools.length > 1 ? [tools, editors] : [[...editors, ...tools]];
+  const [primary, secondary] = groups;
+  box.innerHTML = `<div class="entry-row">${primary.map(renderCard).join("")}</div>` +
+    (secondary ? `<div class="home-tools">${secondary.map(renderShortcut).join("")}</div>` : "");
+}
+
+function platformNames(entry) {
+  return (entry.plats || []).map((id) => accountById(id)?.short || COLLECT_PLATFORMS[id]?.label || id).join("、");
+}
+
+function renderCard(entry) {
+  // 只露出前四个平台，完整列表保留在悬停提示和无障碍名称里。
+  const names = escapeAttr(platformNames(entry));
+  const shown = entry.plats.slice(0, 4);
+  const more = entry.plats.length - shown.length;
+  return `
+    <a class="entry" data-entry="${entry.key}" href="${entry.href}" title="${entry.label} · ${names}">
+      <span class="entry-title">${entry.label}${arrowIcon()}</span>
+      <span class="entry-note">${entry.note}</span>
+      <span class="entry-plat" role="img" aria-label="${names}">
+        ${shown.map((id) => platformIcon(id, 18)).join("")}
+        ${more ? `<span class="entry-count">+${more}</span>` : ""}
+      </span>
+    </a>`;
+}
+
+function renderShortcut(entry) {
+  const names = escapeAttr(platformNames(entry));
+  return `
+    <a class="home-tool" data-entry="${entry.key}" href="${entry.href}" title="${entry.label} · ${names}">
+      <span class="tool-icon" aria-hidden="true"></span>
+      <span class="tool-text"><b>${entry.label}</b><span>${entry.note}</span></span>
+      <span class="tool-go" aria-hidden="true">${arrowIcon()}</span>
+    </a>`;
 }
 
 function docTitle(item, fallback) {
@@ -248,6 +244,10 @@ function breakdownText(counts) {
 }
 
 async function renderRecent(opts = {}) {
+  const date = document.getElementById("home-date");
+  const now = new Date();
+  date.dateTime = now.toLocaleDateString("sv-SE");
+  date.textContent = `${now.getMonth() + 1}月${now.getDate()}日 ${now.toLocaleDateString("zh-CN", { weekday: "long" })}`;
   const rows = await collect(opts);
   els.recentList.innerHTML = "";
   els.recentNote.textContent = "";
@@ -258,8 +258,11 @@ async function renderRecent(opts = {}) {
 
   if (!rows.length) {
     const li = document.createElement("li");
-    li.className = "recent-empty";
-    li.textContent = "还没有长文、图文或素材。";
+    li.className = "recent-empty pane-empty";
+    li.innerHTML = `
+      <img src="home-art/empty.svg" width="104" height="90" alt="" />
+      <b>还没有内容</b>
+      <span>写过的文稿和采集的素材会显示在这里</span>`;
     els.recentList.appendChild(li);
     return;
   }
@@ -404,6 +407,9 @@ function checkedLogin() {
   }
 }
 
+// undefined 跟随首个未完成步骤。手动折叠或展开后，窗口重新获得焦点时保留当前选择。
+let openStep;
+
 async function paintOnboarding(rows) {
   const box = els.onboard;
   if (!box) return;
@@ -438,15 +444,15 @@ async function paintOnboarding(rows) {
     return;
   }
 
-  let pinDesc = "点浏览器右上角的拼图图标，找到「墨川」点图钉。在帖子页打开墨川，就能选择采集这一条。";
-  /* @dev-only */ pinDesc = "点浏览器右上角的拼图图标，找到「墨川」点图钉。以后在帖子页点它就能一键采集。"; /* @end-dev-only */
-  let firstDesc = "把帖子链接贴进素材库，默认保存可见正文、作者和来源。可以转成长文或图文，也可以把已保存的视频带入编辑器。";
+  let pinDesc = "点击浏览器右上角的扩展图标，再点「墨川」旁的图钉。";
+  /* @dev-only */ pinDesc = "在浏览器的扩展菜单中固定「墨川」，方便在帖子页一键采集。"; /* @end-dev-only */
+  let firstDesc = "可以直接写作，也可以把帖子链接贴进素材库，再转成文稿。";
   /* @dev-only */
-  firstDesc = "长文用 Markdown 排版，图文是图配文；也可以把帖子链接贴进素材库，再转成长文或图文。";
+  firstDesc = "可以写一篇长文、编排图文，或先采集一条素材。";
   /* @end-dev-only */
   const firstStep = {
     key: "first",
-    title: "写第一篇，或者采一条",
+    title: "创作或采集第一篇",
     desc: firstDesc,
     actions: [
       { label: "写长文", href: "editor.html?new=1" },
@@ -465,14 +471,14 @@ async function paintOnboarding(rows) {
     {
       key: "login",
       title: "检测平台登录",
-      desc: "墨川用你浏览器里已经登录的账号推草稿。先看看哪些平台登录了，没登录的点一下去登录。",
+      desc: "看看哪些平台已在浏览器登录，推送草稿时会用到这些账号。",
       actions: [{ label: "去检测", settings: "accounts", mark: "login" }]
     },
     firstStep,
     {
       key: "push",
       title: "推到草稿箱",
-      desc: "在编辑器里确认内容，点「推送」选择平台。默认只存草稿或停在发布前。",
+      desc: "在编辑器中点「推送」并选择平台，默认只存草稿或停在发布前。",
       actions: [
         rows.some((r) => r.source === "local")
           ? { label: "打开最近一篇", href: rows.find((r) => r.source === "local").href }
@@ -481,17 +487,21 @@ async function paintOnboarding(rows) {
     }
   ];
 
+  const focused = box.contains(document.activeElement) && document.activeElement.dataset.focus;
+  const active = openStep ?? steps.find((step) => !done[step.key]).key;
   box.textContent = "";
   const head = document.createElement("div");
   head.className = "onboard-head";
   const h2 = document.createElement("h2");
   h2.id = "onboard-title";
-  h2.textContent = "四步上手";
+  h2.textContent = "上手指南";
   const note = document.createElement("span");
   note.className = "onboard-note";
-  note.textContent = `已完成 ${count} / 4`;
+  note.textContent = `${count} / 4`;
+  note.setAttribute("aria-label", `已完成 ${count} 步，共 4 步`);
   const close = document.createElement("button");
   close.type = "button";
+  close.dataset.focus = "close";
   close.className = "icon-btn onboard-close";
   close.innerHTML = CLOSE_ICON_SVG;
   close.title = "不再显示";
@@ -506,6 +516,15 @@ async function paintOnboarding(rows) {
 
   const list = document.createElement("ol");
   list.className = "onboard-steps";
+  function selectStep(key) {
+    openStep = key;
+    for (const button of list.querySelectorAll(".onboard-toggle")) {
+      const show = key === button.dataset.focus;
+      button.setAttribute("aria-expanded", String(show));
+      button.nextElementSibling.hidden = !show;
+    }
+  }
+
   steps.forEach((step, i) => {
     const li = document.createElement("li");
     li.className = "onboard-step" + (done[step.key] ? " is-done" : "");
@@ -514,8 +533,17 @@ async function paintOnboarding(rows) {
     mark.setAttribute("aria-hidden", "true");
     if (done[step.key]) mark.innerHTML = CHECK_SVG;
     else mark.textContent = String(i + 1);
-    const text = document.createElement("span");
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "onboard-toggle";
+    toggle.dataset.focus = step.key;
+    toggle.setAttribute("aria-controls", "step-" + step.key);
+    toggle.setAttribute("aria-expanded", String(active === step.key));
+    toggle.addEventListener("click", () => selectStep(toggle.getAttribute("aria-expanded") === "true" ? "" : step.key));
+    const text = document.createElement("div");
+    text.id = "step-" + step.key;
     text.className = "onboard-text";
+    text.hidden = active !== step.key;
     const t = document.createElement("b");
     t.textContent = step.title;
     const sr = document.createElement("span");
@@ -525,7 +553,8 @@ async function paintOnboarding(rows) {
     const d = document.createElement("span");
     d.className = "onboard-desc";
     d.textContent = step.desc;
-    text.append(t, d);
+    toggle.append(mark, t);
+    text.append(d);
     const acts = document.createElement("span");
     acts.className = "onboard-acts";
     if (!done[step.key]) {
@@ -540,19 +569,28 @@ async function paintOnboarding(rows) {
           node.type = "button";
         }
         node.className = "btn tiny";
+        node.dataset.focus = step.key + "-" + acts.childElementCount;
         node.textContent = act.label;
         node.addEventListener("click", () => {
-          if (act.mark) markStep(act.mark);
+          if (act.mark) {
+            markStep(act.mark);
+            openStep = undefined;
+          }
           if (act.settings) openAppPage("settings.html", { hash: act.settings });
           if (act.mark) renderRecent({ posts: false });
         });
         acts.appendChild(node);
       });
     }
-    li.append(mark, text, acts);
+    text.append(acts);
+    li.append(toggle, text);
     list.appendChild(li);
   });
 
   box.append(head, list);
   box.hidden = false;
+  if (focused) {
+    const target = box.querySelector(`[data-focus="${focused}"]`) || list.querySelector('[aria-expanded="true"]');
+    target?.focus({ preventScroll: true });
+  }
 }

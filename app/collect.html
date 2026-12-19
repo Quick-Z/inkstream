@@ -21,9 +21,7 @@
         <!-- @dev-only -->
         <a class="btn" href="batch.html" title="按关键词或首页推荐，每天自动采一批">批量采集</a>
         <!-- @end-dev-only -->
-        <button id="btn-settings" class="icon-btn" title="设置" aria-label="设置">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
+        <button id="btn-settings" class="icon-btn" title="设置" aria-label="设置"><span>设置</span></button>
       </div>
     </header>
 
@@ -55,7 +53,7 @@
       <section class="shelf">
         <aside class="shelf-list">
           <div class="shelf-head">
-            <h2>素材</h2>
+            <h2 class="pane-title">素材</h2>
             <!-- 筛选器就是数量本身（「全部 11」），右上角只留它一个，不再单独报条数 -->
             <div id="shelf-filter" class="filter-row"></div>
             <!-- UI-29：窄屏（≤980）列表可以收起，详情不被挤；宽屏不显示 -->
@@ -65,9 +63,10 @@
           <button id="shelf-trash" class="shelf-trash" type="button" hidden>最近删除<span id="shelf-trash-count" class="shelf-trash-count"></span></button>
         </aside>
         <article id="detail" class="detail">
-          <div class="detail-empty">
-            <p>还没有选中的素材</p>
-            <span>上面贴一个链接，或者从左边挑一条素材。</span>
+          <div class="detail-empty pane-empty">
+            <img src="home-art/collect.svg" width="104" height="90" alt="" />
+            <p>采集第一条素材</p>
+            <span>在上方粘贴帖子链接或分享文案，点击「采集」。</span>
           </div>
         </article>
       </section>

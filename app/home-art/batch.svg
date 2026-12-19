@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 156">
+  <defs>
+    <linearGradient id="bottom" x2=".4" y2="1">
+      <stop stop-color="#4cc9ef"/><stop offset="1" stop-color="#1889c4"/>
+    </linearGradient>
+    <linearGradient id="middle" x2="0" y2="1">
+      <stop stop-color="#b2f4ff"/><stop offset="1" stop-color="#4bd1f0"/>
+    </linearGradient>
+    <linearGradient id="top" x2=".25" y2="1">
+      <stop stop-color="white"/><stop offset="1" stop-color="#e2f9ff"/>
+    </linearGradient>
+    <filter id="shade" x="-50%" y="-65%" width="200%" height="250%">
+      <feDropShadow dx="0" dy="7" stdDeviation="5" flood-color="#006b93" flood-opacity=".19"/>
+    </filter>
+    <path id="layer" d="M32 51 81 24Q90 19 99 24L148 51Q157 56 148 62L99 90Q90 95 81 90L32 62Q23 56 32 51Z"/>
+  </defs>
+  <g filter="url(#shade)">
+    <use href="#layer" y="44" fill="#147bb8"/>
+    <use href="#layer" y="40" fill="url(#bottom)" stroke="#58e0f5" stroke-width="1.2"/>
+    <use href="#layer" y="24" fill="#2bb0db"/>
+    <use href="#layer" y="20" fill="url(#middle)" stroke="#b2f4ff" stroke-width="1.2"/>
+    <use href="#layer" y="4" fill="#9ae3f9"/>
+    <use href="#layer" fill="url(#top)" stroke="white" stroke-width="1.5"/>
+  </g>
+  <g fill="none" stroke="url(#bottom)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M90 38V64M72 54 90 65 108 54"/>
+  </g>
+  <path d="M67 62 87 74Q90 76 93 74L113 62" fill="none" stroke="#a5def6" stroke-width="3.5" stroke-linecap="round"/>
+</svg>

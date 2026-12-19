@@ -2095,7 +2095,7 @@ async function ensureCurrentArticle(startedAt) {
  * 没有文稿时的空白编辑器：不落库，等用户点「新建」或有内容时再建（第一次保存走 ensureCurrentArticle）。
  * keepList：列表照旧、也不忘掉上次打开的那篇——弹窗「写长文」（?new=1）给的空白稿（UI-35），什么都没写就刷新会回到上次那篇。
  */
-function showEmptyArticle(statusText = "还没有长文", { keepList = false } = {}) {
+function showEmptyArticle(statusText = "", { keepList = false } = {}) {
   clearTimeout(saveTimer);
   clearTimeout(syncTimer);
   state.currentId = null;
@@ -2229,7 +2229,7 @@ function saveBeforeLeave() {
 
 /**
  * 顶栏保存状态（UI-25）：文字 + data-state（窄屏下的彩色圆点）+ title 一起写，见 app/save-state.js。
- * kind：opened / dirty / saving / saved / error / idle；text 覆盖默认文字（「新长文」「还没有长文」）。
+ * kind：opened / dirty / saving / saved / error / idle；text 覆盖默认文字（「新长文」「已清空」）。
  */
 function setSaveState(kind, text, opts) {
   paintSaveState(els.saveState, kind, text, opts);

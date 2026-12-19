@@ -1300,7 +1300,7 @@ function renderShelf() {
       ? "没有标题或作者匹配的素材"
       : state.items.length
         ? "这个平台还没有素材"
-        : "还没有素材。<br>贴一个帖子链接开始采集。";
+        : "还没有素材";
     els.shelf.innerHTML = `<li class="shelf-empty">${emptyText}</li>`;
     return;
   }
@@ -1401,7 +1401,7 @@ async function deleteCollectWithUndo(id, title) {
   renderShelf();
   if (wasCurrent) {
     if (neighbor && state.items.some((it) => it.id === neighbor.id)) await openDetail(neighbor.id);
-    else showDetailEmpty("已删除", "贴一个链接，或者从左边挑一条素材。");
+    else showDetailEmpty("已删除", "粘贴帖子链接开始采集，或从列表选择一条素材。");
   }
   if (focusWasInside) focusActiveRow();
   notifySync();
@@ -1544,7 +1544,7 @@ async function emptyTrash() {
 
 /** 详情区的空状态（没选中、刚删掉、库被清空） */
 function showDetailEmpty(title, sub) {
-  els.detail.innerHTML = `<div class="detail-empty"><p>${escapeHtml(title)}</p><span>${escapeHtml(sub)}</span></div>`;
+  els.detail.innerHTML = `<div class="detail-empty pane-empty"><img src="home-art/collect.svg" width="104" height="90" alt="" /><p>${escapeHtml(title)}</p><span>${escapeHtml(sub)}</span></div>`;
 }
 
 /** 把焦点放到列表里当前那一行（a11y.js 给每行 tabindex=0） */

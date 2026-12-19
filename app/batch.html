@@ -19,23 +19,30 @@
       </div>
       <div class="top-actions">
         <button id="btn-library" class="btn" type="button" title="打开素材库"><span>素材库</span></button>
-        <button id="btn-settings" class="icon-btn" type="button" title="设置" aria-label="设置"></button>
+        <button id="batch-start" class="btn primary" type="button" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+            <path class="batch-play" d="M7 4.5 19 12 7 19.5Z"/>
+            <rect class="batch-stop" x="5" y="5" width="14" height="14" rx="2"/>
+            <path class="batch-done" d="m5 12 4.5 4.5L19 7"/>
+          </svg>
+          <span id="batch-start-label">开始采集</span>
+        </button>
+        <button id="btn-settings" class="icon-btn" type="button" title="设置" aria-label="设置"><span>设置</span></button>
       </div>
     </header>
 
-    <main class="batch-main">
-      <div class="batch-controls">
-        <section class="batch-panel batch-overview" aria-labelledby="batch-title">
-          <div class="batch-head">
-            <h1 id="batch-title" class="settings-h1">今日采集</h1>
-            <button id="batch-start" class="btn primary" type="button" disabled>开始采集</button>
+    <main class="task-workspace batch-main">
+      <aside class="card task-controls batch-controls" aria-label="采集设置">
+        <section class="batch-overview" aria-labelledby="batch-title">
+          <div class="pane-head">
+            <h1 id="batch-title" class="pane-title">今日采集</h1>
+            <div id="batch-summary" class="batch-summary"></div>
           </div>
-          <div id="batch-summary" class="batch-summary"></div>
           <div id="batch-progress" class="ink-bar" role="progressbar" aria-label="今日采集进度" aria-valuemin="0" aria-valuenow="0">
             <span></span>
           </div>
           <p id="batch-stats" class="batch-note" hidden></p>
-          <div class="batch-head batch-mode">
+          <div class="batch-mode">
             <label for="batch-quiet">后台采集</label>
             <label class="inline-switch">
               <input id="batch-quiet" type="checkbox" role="switch" aria-describedby="batch-mode-note" checked disabled />
@@ -46,19 +53,19 @@
           <p id="batch-live" class="batch-note" role="status" aria-live="polite">采集时请保持本页打开，可以切换到其他标签页。</p>
         </section>
 
-        <section class="batch-panel batch-platforms" aria-labelledby="platform-title">
-          <div class="batch-head">
-            <h2 id="platform-title" class="eyebrow">采集平台</h2>
-            <span class="batch-note">只采集已开启的平台</span>
+        <section class="batch-platforms" aria-labelledby="platform-title">
+          <div class="pane-head">
+            <h2 id="platform-title" class="pane-title">采集平台</h2>
+            <span class="batch-note" id="batch-enabled"></span>
           </div>
           <ul id="batch-rows" class="inline-plat-list"></ul>
           <p id="batch-warn" class="batch-note" hidden>单个平台每天超过 50 条更容易触发验证。遇到验证时，请按采集结果中的提示操作。</p>
         </section>
-      </div>
+      </aside>
 
-      <section class="batch-panel batch-results" aria-labelledby="result-title">
-        <div class="batch-head">
-          <h2 id="result-title" class="eyebrow">采集结果</h2>
+      <section class="card task-results batch-results" aria-labelledby="result-title">
+        <div class="pane-head">
+          <h2 id="result-title" class="pane-title">采集结果</h2>
           <div id="batch-filters" class="seg" role="group" aria-label="筛选采集结果" hidden>
             <button type="button" data-filter="all" aria-pressed="true">全部</button>
             <button type="button" data-filter="success" aria-pressed="false">成功</button>
@@ -68,8 +75,8 @@
           <button id="batch-log-clear" class="icon-btn" type="button" title="清空全部结果" aria-label="清空全部结果" hidden></button>
         </div>
         <ul id="batch-log" class="batch-log" hidden></ul>
-        <div id="batch-log-empty" class="batch-empty">
-          <div data-icon="collect" data-icon-size="36" aria-hidden="true"></div>
+        <div id="batch-log-empty" class="pane-empty">
+          <img src="home-art/batch.svg" width="104" height="90" alt="" />
           <p>还没有采集结果</p>
           <span>开启要采集的平台，点击「开始采集」。</span>
         </div>

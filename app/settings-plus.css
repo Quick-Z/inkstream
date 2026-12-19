@@ -27,8 +27,8 @@
 /* ---------------- 主题：粘贴导入 / 复制主题码 ---------------- */
 
 .settings-head-actions {
-  flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .theme-row-actions {
@@ -147,14 +147,12 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 14px;
-  border: 1px solid var(--hairline);
-  border-radius: 13px;
-  background: rgba(255, 255, 255, 0.45);
-  transition: background 0.16s var(--ease);
+  padding: 16px;
 }
-.backup-block:hover {
-  background: rgba(255, 255, 255, 0.82);
+@media (max-width: 560px) {
+  .backup-block { flex-wrap: wrap; }
+  .backup-block .backup-block-main { flex-basis: calc(100% - 50px); }
+  .backup-block .btn { margin-left: auto; }
 }
 .backup-block-main {
   flex: 1 1 auto;
@@ -320,11 +318,9 @@
 }
 .about-sec-title {
   margin: 0 0 12px;
-  font-family: var(--serif);
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 1.2px;
-  color: var(--ink);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--shell-ink);
 }
 .about-sec-text,
 .about-sec-note {

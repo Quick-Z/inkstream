@@ -8,6 +8,7 @@
  * 分块送进那个平台的页面（background.js sendVideoToTab），不经过这里。
  */
 
+import { platformKey } from "./keys.js";
 import { isJobFresh } from "../shared/job.js";
 import { startPushJob } from "../shared/push-client.js";
 import { createPushPanel } from "./push-panel.js";
@@ -152,7 +153,7 @@ async function loadDraft({ onlyIfNewer = false } = {}) {
   const blob = state.file ? await loadVideoDraftFile().catch(() => null) : null;
   if (state.file && !blob) state.file = null;
   showVideo(blob);
-  paintSaveState(els.saveState, draft ? "saved" : "idle", draft ? "已保存" : "未保存");
+  paintSaveState(els.saveState, draft ? "saved" : "idle");
 }
 
 /* ------------------------------------------------------------------ */
@@ -193,7 +194,8 @@ function durationText(sec) {
 
 function renderVideoInfo() {
   const f = state.file;
-  els.statVideo.textContent = f ? `${sizeText(f.size)}${f.duration ? " · " + durationText(f.duration) : ""}` : "还没有视频";
+  els.statVideo.closest(".doc-meta").classList.toggle("is-empty", !f);
+  els.statVideo.textContent = f ? `${sizeText(f.size)}${f.duration ? " · " + durationText(f.duration) : ""}` : "";
   if (!f) {
     els.videoChecks.hidden = true;
     return;
@@ -304,7 +306,7 @@ async function clearVideo() {
   renderCounts();
   renderSource();
   showVideo(null);
-  paintSaveState(els.saveState, "idle", "未保存");
+  paintSaveState(els.saveState, "idle");
 }
 
 function renderSource() {
@@ -397,6 +399,7 @@ function bindEvents() {
   });
 
   if (els.btnSettings) els.btnSettings.addEventListener("click", () => openAppPage("settings.html").catch(() => {}));
+  els.btnPush.title = `推送（${platformKey("⌘Enter")}）`;
   els.btnPush.addEventListener("click", () => pushPanel().open());
   els.btnCloseModal.addEventListener("click", () => pushPanel().close());
   els.btnCancelPush.addEventListener("click", () => pushPanel().close());

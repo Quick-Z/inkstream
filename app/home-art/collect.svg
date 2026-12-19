@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 156">
+  <defs>
+    <linearGradient id="tab" x2=".6" y2="1">
+      <stop stop-color="#ac9aec"/><stop offset="1" stop-color="#6444cc"/>
+    </linearGradient>
+    <linearGradient id="front" x2=".4" y2="1">
+      <stop stop-color="#dfd1ff"/><stop offset=".24" stop-color="#c4acff"/><stop offset="1" stop-color="#9073e8"/>
+    </linearGradient>
+    <filter id="shade" x="-50%" y="-60%" width="200%" height="230%">
+      <feDropShadow dx="0" dy="6" stdDeviation="5" flood-color="#56449f" flood-opacity=".23"/>
+    </filter>
+  </defs>
+  <g transform="rotate(-7 90 78)" filter="url(#shade)">
+    <path d="M32 47Q32 36 43 36H69Q74 36 77 41L82 48H128Q138 48 138 58V116Q138 126 127 126H43Q32 126 32 116Z" fill="url(#tab)"/>
+    <rect x="52" y="27" width="70" height="80" rx="7" transform="rotate(18 87 67)" fill="#e5dcff" stroke="#b9a8ef"/>
+    <g transform="rotate(5 90 74)">
+      <rect x="48" y="36" width="78" height="72" rx="7" fill="white" stroke="#e1d6ff"/>
+      <path d="M59 48H84M59 57H101" stroke="#dacfff" stroke-linecap="round" stroke-width="4"/>
+    </g>
+    <path d="M33 115 42 73Q44 65 53 65H143Q152 65 150 75L141 119Q139 128 129 128H44Q32 128 33 115Z" fill="#8362d5"/>
+    <path d="M33 112 42 72Q44 63 53 63H143Q152 63 150 73L141 116Q139 125 129 125H44Q32 125 33 112Z" fill="url(#front)" stroke="#ccbaff" stroke-width="1.5"/>
+    <rect x="76" y="79" width="33" height="6" rx="3" fill="#f4ecff"/>
+  </g>
+</svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 88" fill="none">
+  <defs>
+    <linearGradient id="box" x2=".3" y2="1"><stop stop-color="#f9fbff"/><stop offset="1" stop-color="#dbe6f5"/></linearGradient>
+    <linearGradient id="sheet" x2=".3" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#eef4fc"/></linearGradient>
+  </defs>
+  <ellipse cx="56" cy="74" rx="43" ry="4" fill="#acbed6" opacity=".2"/>
+  <path d="M21 51 32 31H80L91 51V66H21Z" fill="#ccd9ec" stroke="#c1d2e9"/>
+  <g transform="rotate(-9 55 42)">
+    <rect x="33" y="14" width="44" height="48" rx="5" fill="url(#sheet)" stroke="#c2d3eb" stroke-width="1.4"/>
+    <path d="M43 27H57M43 35H68M43 43H61" stroke="#ccdbef" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <path d="M21 51H41Q44 51 45 55Q46 59 50 59H62Q66 59 67 55Q68 51 71 51H91V67Q91 74 84 74H28Q21 74 21 67Z" fill="url(#box)" stroke="#c4d3e7" stroke-width="1.4"/>
+  <path d="M83 9Q84 17 91 18Q84 19 83 27Q82 19 75 18Q82 17 83 9Z" fill="#93b9ed"/>
+  <path d="M18 25 20 31 25 33 20 35 18 41 16 35 11 33 16 31Z" fill="#ceddf3"/>
+</svg>

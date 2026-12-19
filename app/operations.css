@@ -1,0 +1,107 @@
+/* 与编辑器共用顶栏、页面边距与卡片。宽屏左侧配置规则，右侧只滚动结果。 */
+.operations-body {
+  font-size: var(--fs-base);
+  color: var(--shell-ink);
+}
+.operations-body [hidden] { display: none !important; }
+.op-platform-actions, .op-name, .op-limit > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.op-note {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--shell-meta);
+  line-height: 1.6;
+}
+.op-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 18px 20px 20px;
+}
+.op-fields label { min-width: 0; font-weight: 500; line-height: 20px; }
+.op-fields label > .op-note:first-child { margin-left: 5px; }
+.op-fields textarea {
+  display: block;
+  width: 100%;
+  margin: 7px 0 5px;
+  min-height: 62px;
+  border-radius: var(--r-md);
+}
+.op-limit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 10px;
+}
+.op-limit > span:first-child {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  color: var(--shell-meta);
+  font-weight: 400;
+}
+.op-limit input { width: 72px; }
+.op-custom .op-fields { gap: 14px; padding: 0; }
+.op-custom [role="alert"], #live[data-tone="error"] { color: var(--danger-ink); }
+.op-custom [role="alert"]:empty { display: none; }
+
+/* 单独设置与开关分开摆放，长关键词只截断摘要。 */
+#platforms, #results { list-style: none; margin: 0; padding: 0 20px; }
+.op-platform, .op-result {
+  display: grid;
+  align-items: center;
+  padding: 16px 0;
+}
+.op-platform + .op-platform, .op-result + .op-result { border-top: 1px solid var(--shell-edge); }
+.op-platform {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.op-name, .op-post { color: var(--shell-ink); text-decoration: none; line-height: 1.6; }
+.op-name { width: fit-content; }
+.op-name [data-icon] { display: flex; color: var(--shell-meta); }
+.op-name:hover, .op-post:hover { color: var(--link-ink); text-decoration: underline; }
+.op-name b { font-size: var(--fs-md); font-weight: 600; }
+.op-source { justify-self: start; }
+.op-source.is-custom, .op-result[data-state="preview"] .tag { background: var(--info-bg); color: var(--link-ink); }
+.op-platform .inline-switch { grid-area: 1 / 3; }
+.op-platform:has(input:not(:checked)) .inline-plat-icon { filter: grayscale(1); opacity: .6; }
+.op-summary { grid-column: 1 / -1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.op-amount { font-variant-numeric: tabular-nums; }
+.op-platform-actions { margin-left: auto; flex-wrap: wrap; }
+.op-platform .op-platform-actions { grid-column: 2 / -1; }
+.op-login { margin: 0 20px 16px; padding-top: 12px; border-top: 1px solid var(--shell-edge); }
+
+/* 结果标题、筛选、运行状态始终留在列表上方。 */
+#live:not(:empty) { padding: 12px 20px; background: var(--tint-1); overflow-wrap: anywhere; }
+#live[data-tone="busy"] { color: var(--link-ink); }
+#live[data-tone="done"] { color: var(--ok-ink); }
+#results { overflow-y: auto; min-height: 0; }
+.op-result {
+  grid-template-columns: 26px minmax(0, 1fr) auto auto;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.op-result[data-state="liked"] .tag { background: var(--ok-bg); color: var(--ok-ink); }
+.op-result[data-state="failed"] .tag { background: var(--danger-bg); color: var(--danger-ink); }
+.op-post { font-size: var(--fs-md); font-weight: 500; }
+.op-badge { display: flex; }
+@media (max-width: 960px) {
+  .op-result { grid-template-columns: 26px minmax(0, 1fr) auto; gap: 4px 10px; }
+  .op-result > :nth-child(-n+2) { grid-row: 1 / 3; }
+  .op-result > :is(.tag, time) { justify-self: end; }
+}
+@media (max-width: 820px) {
+  #results { flex: none; overflow: visible; }
+}
+@media (max-width: 640px) {
+  .op-fields, #platforms, #results { padding-inline: 14px; }
+  .op-login { margin-inline: 14px; }
+  .operations-body .modal-mask { padding: 12px; }
+}

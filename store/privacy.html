@@ -43,8 +43,8 @@
 
 <h2>适用版本</h2>
 <ul>
-<li><strong>Chrome 应用商店版从 1.9.0 起</strong>支持用户主动采集单篇帖子和本地素材库。第 2 节说明这项功能。</li>
-<li><strong>Chrome 应用商店版 1.8.5 及更早版本、当前 Microsoft Edge 加载项商店版</strong>没有帖子采集、页面转存和素材库，不会为这些功能读取或保存帖子。两个商店版分别由 Chrome 和 Edge 更新。</li>
+<li><strong>Chrome 应用商店版从 1.9.0 起、Microsoft Edge 加载项商店版从 2.0.0 起</strong>支持用户主动采集单篇帖子和本地素材库。第 2 节说明这项功能。</li>
+<li><strong>Chrome 应用商店版 1.8.5 及更早版本、Microsoft Edge 加载项商店版 2.0.0 之前的版本</strong>没有帖子采集、页面转存和素材库，不会为这些功能读取或保存帖子。两个商店版分别由 Chrome 和 Edge 更新。</li>
 <li><strong>GitHub 开发者版</strong>的采集方式、额外功能和权限见第 5、6 节。账号检测、写作、推送、AI 和翻译的说明适用于提供相应功能的各版本。</li>
 </ul>
 
@@ -52,7 +52,7 @@
 <p>为显示登录状态和账号昵称，墨川按名称读取平台指定的少量登录或账号 Cookie。部分平台的账号名可直接从 Cookie 读取，其他平台可能需要借助浏览器已有的登录态访问该平台的页面或接口，有时会临时打开后台标签页。对观猹，扩展在站点页面检查本地存储中是否存在登录令牌，只取得检查结果。</p>
 <p>墨川不读取账号密码，不另存登录 Cookie 或令牌值。登录状态和昵称只在本机缓存，供「平台账号」和推送提示使用。</p>
 
-<h2>2. 单篇采集和页面转存（Chrome 商店版 1.9.0 起）</h2>
+<h2>2. 单篇采集和页面转存（Chrome 商店版 1.9.0 起，Edge 商店版 2.0.0 起）</h2>
 <ul>
 <li><strong>指定帖子。</strong>打开工具栏弹窗时，墨川读取当前标签页的标题和地址，用于显示当前页面并判断是否支持采集。你可以在帖子详情页点「采集本页」，或在弹窗、素材库粘贴一条 HTTPS 帖子链接后点「采集」。墨川打开或复用对应页面，只读取这条帖子正常可见的正文、标题和作者（有时是昵称），连同来源地址和采集时间保存到本地素材库。不会绕过登录、验证或付费限制。</li>
 <li><strong>每次选择是否保存媒体。</strong>默认不保存图片和视频。只有你本次主动勾选并确认有权使用时，墨川才尝试获取帖子里已显示的图片和平台允许保存的直连视频。受限制的媒体不会获取。再次采集同一来源时，若这次只选文字，已保存的媒体会保留。打开帖子时，浏览器会访问来源平台，可能使用你已有的登录态。墨川向该平台或其媒体域名请求保存媒体时，不附带登录 Cookie。</li>
@@ -80,10 +80,11 @@
 </ul>
 
 <h2>5. GitHub 开发者版的额外功能</h2>
-<p>开发者版使用独立的采集功能。商店版不提供下列批量任务、Agent 连接、页面媒体 ZIP 下载、YouTube 采集或自行检查更新。</p>
+<p>开发者版使用独立的采集功能。商店版不提供下列批量任务、关键词点赞、Agent 连接、页面媒体 ZIP 下载、YouTube 采集或自行检查更新。</p>
 <ul>
 <li>使用开发者版的采集、转存或下载功能时，扩展会访问相应平台及其媒体服务，读取帖子的文字、作者、链接、图片和视频。内容可以保存到本地素材库，或通过页面下载功能保存到本机文件。支持的来源还包括 YouTube 和飞书。</li>
 <li>启动批量采集后，扩展按你设置的平台、推荐页或关键词读取帖子列表及匹配的帖子，本地记录任务进度和结果。若同时选择自动推送草稿，相应稿件会发给选定平台。</li>
+<li>在「运营」中预览或开始任务时，墨川将关键词发给已开启的平台，读取搜索结果的标题、作者、来源和点赞状态。确认开始后，墨川会使用当前登录的账号对符合规则的帖子点赞。默认规则和独立规则保存在本机，结果仅显示在当前运营页。</li>
 <li>「Agent 连接」默认关闭。开启后，墨川通过本机地址 <code>127.0.0.1</code> 连接「墨川连接器」，用保存在本机的配对口令相互验证。Agent 可发起或停止采集、查看进度和结果，包括帖子标题、作者、链接和正文摘要。该连接不提供读取编辑器文稿的功能。</li>
 <li>检查更新时会向 GitHub 公开接口查询版本信息，不附带稿件、素材或平台账号信息。</li>
 </ul>
@@ -92,8 +93,8 @@
 <ul>
 <li><code>tabs</code> 和 <code>scripting</code> 用于识别、打开或复用标签页，在授权页面运行随扩展提供的脚本，检测账号、填入稿件，并在支持采集的版本中读取指定帖子。</li>
 <li><code>storage</code> 和 <code>unlimitedStorage</code> 用于保存设置、任务、文稿和较大的本地媒体文件。<code>cookies</code> 用于第 1 节的账号检测。<code>alarms</code> 用于检查任务进度和清除过期角标，在开发者版还用于连接和更新检查。</li>
-<li><strong>必需主机权限。</strong>Chrome 商店版 1.9.0 沿用原有发布平台的权限范围。单篇采集可以复用已授予的访问权限，不新增安装时必需的网站权限。</li>
-<li><strong>可选主机权限。</strong>Chrome 商店版采集单篇帖子时，如果来源站点未获授权，墨川会按需申请该站点的 HTTPS 权限。只有本次勾选了媒体，才会按需申请该平台相关媒体域名的 HTTPS 权限。拒绝授权会停止本次采集。即使已经授权，每次保存媒体仍需你主动勾选。</li>
+<li><strong>必需主机权限。</strong>两个商店版的必需主机权限用于发布平台和相关服务。单篇采集可以复用已授予的访问权限。</li>
+<li><strong>可选主机权限。</strong>商店版采集单篇帖子时，如果来源站点未获授权，墨川会按需申请该站点的 HTTPS 权限。只有本次勾选了媒体，才会按需申请该平台相关媒体域名的 HTTPS 权限。拒绝授权会停止本次采集。即使已经授权，每次保存媒体仍需你主动勾选。</li>
 <li>配置或使用 AI 和翻译时，墨川会按需申请所选服务地址的访问权限，包括 Google 翻译的 <code>translate.googleapis.com</code>。可选 HTTP 权限用于自行配置的接口，例如本地服务。你可以在浏览器扩展设置中撤销网站授权，相关功能可能无法完成。</li>
 <li>开发者版另有采集平台和媒体域名的主机权限。<code>declarativeNetRequestWithHostAccess</code> 用于保存媒体时临时为扩展自己的请求补充平台来源。<code>downloads</code> 和 <code>offscreen</code> 用于生成和保存页面素材文件。</li>
 </ul>
@@ -112,8 +113,8 @@
 
 <h2>Which editions this policy covers</h2>
 <ul>
-<li><strong>Chrome Web Store edition 1.9.0 and later</strong> lets you save individual posts to a local library as described in section 2.</li>
-<li><strong>Chrome Web Store edition 1.8.5 and earlier and the current Microsoft Edge Add-ons edition</strong> have no post collection, on-page save button or library. They do not read or save posts for those purposes. Chrome and Edge manage updates for their respective editions.</li>
+<li><strong>Chrome Web Store edition 1.9.0 and later and Microsoft Edge Add-ons edition 2.0.0 and later</strong> let you save individual posts to a local library as described in section 2.</li>
+<li><strong>Chrome Web Store edition 1.8.5 and earlier and Microsoft Edge Add-ons versions before 2.0.0</strong> have no post collection, on-page save button or library. They do not read or save posts for those purposes. Chrome and Edge manage updates for their respective editions.</li>
 <li><strong>The GitHub developer edition</strong> has its own collection features and additional permissions, described in sections 5 and 6. The information about accounts, writing, sending drafts, AI and translation applies across editions where available.</li>
 </ul>
 
@@ -121,7 +122,7 @@
 <p>To show sign-in status and account names, inkstream reads a few specific login or account cookies by name. It may obtain a nickname directly from a cookie or request the platform’s own page or API using your existing session, sometimes in a temporary background tab. For Watcha (观猹), the extension checks the site’s local storage and receives only the result of a test for the presence of a login token.</p>
 <p>The extension does not read your passwords or keep copies of login cookies or token values. It caches sign-in status and nicknames locally for account settings and prompts before sending drafts.</p>
 
-<h2>2. Saving a single post (Chrome Web Store edition 1.9.0 and later)</h2>
+<h2>2. Saving a single post (Chrome 1.9.0 and later, Edge 2.0.0 and later)</h2>
 <ul>
 <li><strong>Choosing a post.</strong> When you open the toolbar popup, inkstream reads the current tab’s title and URL to show the page and check whether it is supported. Click “采集本页” on a post, or paste one HTTPS post URL into the popup or library and click “采集”. The extension opens or reuses the page and reads only that post’s visible text, title and author, which may be a nickname. It saves these with the source URL and the time you saved the post. It does not bypass sign-in, verification or paywalls.</li>
 <li><strong>Media is off by default.</strong> Each time, you must check the option confirming your right to use the media before inkstream tries to save images displayed in that post and directly linked videos the platform allows you to save. It skips restricted media. Saving only text from the same source again leaves previously saved media in place. Opening a post contacts the platform and may use your existing session. The extension’s requests to save media from that platform or its media hosts omit login cookies.</li>
@@ -149,10 +150,11 @@
 </ul>
 
 <h2>5. Additional GitHub developer edition features</h2>
-<p>The developer edition uses its own collection tools. The store editions do not include batch tasks, the Agent connector, on-page media ZIP downloads, YouTube collection or independent update checks.</p>
+<p>The developer edition uses its own collection tools. The store editions do not include batch tasks, keyword-based likes, the Agent connector, on-page media ZIP downloads, YouTube collection or independent update checks.</p>
 <ul>
 <li>When you collect, save or download a post in the developer edition, the extension accesses the platform and its media services to read text, author details, links, images and video. Items can be stored in the local library or saved to files using the on-page download feature. Sources also include YouTube and Feishu.</li>
 <li>When you start a batch, the extension reads feeds or search results and matching posts according to the platforms and keywords you choose. It keeps progress and results locally. If you enable automatic draft delivery, the designated platforms receive the resulting drafts.</li>
+<li>When you preview or start a task to like posts by keyword, inkstream sends the search terms to the enabled platforms and reads post titles, authors, links and like states. After you confirm, it uses the signed-in account to like matching posts. Shared and per-platform rules stay in the browser. Results are displayed in the current task page.</li>
 <li>The optional Agent connection is off by default. When enabled, inkstream connects to a local connector on <code>127.0.0.1</code> with mutual authentication using a locally stored pairing secret. The Agent can start or stop collection and see progress and results, including post titles, authors, URLs and excerpts. This connection provides no access to editor documents.</li>
 <li>Update checks request version information from GitHub’s public API without including your drafts, library items or platform account details.</li>
 </ul>
@@ -161,8 +163,8 @@
 <ul>
 <li><code>tabs</code> and <code>scripting</code> identify, open or reuse tabs and run packaged scripts on authorized pages to check accounts, fill editors and read specified posts in editions that support collection.</li>
 <li><code>storage</code> and <code>unlimitedStorage</code> support local settings, tasks, documents and large media files. <code>cookies</code> supports the account checks in section 1. <code>alarms</code> checks task progress and clears expired badges. In the developer edition it also supports the connector and update checks.</li>
-<li><strong>Required host access.</strong> Chrome Web Store edition 1.9.0 keeps the previous publishing platform permissions. Saving single posts reuses existing access where available and adds no required sites at installation.</li>
-<li><strong>Optional host access.</strong> When you save a post in the Chrome Web Store edition, inkstream requests HTTPS access to the source site if needed. It requests HTTPS access to the platform’s media hosts only if you opt in to saving media for that post. Declining permission stops that collection attempt. Even after you grant access, saving media requires a new opt-in each time.</li>
+<li><strong>Required host access.</strong> Both store editions require access to publishing platforms and related services. Saving a single post reuses existing access where available.</li>
+<li><strong>Optional host access.</strong> When you save a post in either store edition, inkstream requests HTTPS access to the source site if needed. It requests HTTPS access to the platform’s media hosts only if you opt in to saving media for that post. Declining permission stops that collection attempt. Even after you grant access, saving media requires a new opt-in each time.</li>
 <li>Configuring or using AI and translation may require access to the selected service, including <code>translate.googleapis.com</code> for Google Translate. Optional HTTP access supports custom endpoints such as local services. You can revoke site access in your browser’s extension settings. The affected operation may then be unavailable.</li>
 <li>The developer edition has additional source and media host permissions. <code>declarativeNetRequestWithHostAccess</code> temporarily adds the platform’s referrer to the extension’s own media requests. <code>downloads</code> and <code>offscreen</code> support creating and saving media files from posts.</li>
 </ul>
