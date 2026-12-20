@@ -16,7 +16,11 @@
 .video-card {
   padding: 16px;
   gap: 12px;
+  overflow-y: auto;
 }
+.video-file-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.video-file-head .pane-title { margin-right: auto; }
+.video-card #video-draft-note { margin: 0; font-size: var(--fs-sm); color: var(--shell-meta); }
 .video-card .source-bar {
   margin: 0;
 }
@@ -55,7 +59,6 @@
   max-height: 100%;
   padding-block: 12px;
 }
-.video-empty .btn { margin-block: 6px; }
 .video-workspace [hidden] { display: none; }
 
 .video-info {
@@ -65,10 +68,8 @@
   font-size: 13px;
   min-width: 0;
 }
-.video-info .spacer {
-  flex: 1 1 auto;
-}
 .video-name {
+  flex: 1 1 auto;
   font-weight: 600;
   min-width: 0;
   overflow: hidden;
@@ -77,10 +78,10 @@
 }
 .video-facts {
   color: var(--shell-meta);
-  white-space: nowrap;
+  flex: none;
 }
 .link-btn.danger {
-  color: var(--danger, #c0392b);
+  color: var(--danger-ink);
 }
 
 /* 各平台对这条视频的提醒（时长 / 大小 / 比例） */
@@ -113,6 +114,13 @@
   .video-stage {
     min-height: 220px;
   }
+}
+@media (max-width: 540px) {
+  .video-card { padding: 12px; }
+  .video-file-head { gap: 8px; }
+  .video-file-head .btn { padding-inline: 10px; }
+  .video-info { flex-direction: column; align-items: stretch; gap: 4px; }
+  .video-facts { overflow-wrap: anywhere; }
 }
 
 /* 设置里配了开头 / 结尾的平台：推送列表里提示一句 */

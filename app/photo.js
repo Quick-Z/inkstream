@@ -47,6 +47,7 @@ import { modalOpen, overlayOpen } from "./push-dialog.js";
 import { paintSaveState } from "./save-state.js";
 import { initLeaveGuards } from "./leave-guard.js";
 import { initSidebarDrawer } from "./sidebar-drawer.js";
+import { initEditorActions, syncEditorDocument } from "./editor-actions.js";
 import { openAppPage } from "./nav.js";
 import { platformKey, isModKey, isMac } from "./keys.js";
 import { pushSummaryText, LOGIN_EVENT } from "./push-login.js";
@@ -259,6 +260,15 @@ async function init() {
   // 超过 30 天的先彻底删掉，再跑 recoverPhotoIndex（回收站里的图文不能被「找回」）
   await purgeExpiredPhotoTrash().catch(() => 0);
   await bootstrap();
+  initEditorActions({
+    entry: "photo",
+    readDraft: () => state.currentId || hasPhotoDraft() ? {
+      id: state.currentId, title: photoTitle(state),
+      updatedAt: state.photos.find((item) => item.id === state.currentId)?.updatedAt
+    } : null,
+    flush: flushSave,
+    pending: () => switching || hasUnsavedPhotoEdits()
+  });
   noticeTrimmed();
   pushPanel().restore().catch(() => {});
   /* @dev-only */
@@ -354,6 +364,7 @@ async function openPhoto(id, { flush = true } = {}) {
   const images = (await loadDoc(IMAGES_PREFIX + id).catch(() => null)) || [];
 
   state.currentId = id;
+  syncEditorDocument(id);
   state.title = (doc && doc.title) || "";
   state.body = (doc && doc.body) || "";
   state.images = images;
@@ -403,8 +414,8 @@ async function switchPhoto(id) {
   if (!id || id === state.currentId || switching) return;
   switching = true;
   try {
-    clearTimeout(saveTimer);
     await flushSave();
+    if (hasUnsavedPhotoEdits()) return;
     await openPhoto(id, { flush: false });
   } finally {
     switching = false;
@@ -467,19 +478,11 @@ async function deletePhoto(id) {
 }
 
 async function newPhoto() {
-  // 空白状态（没有图文）点「新建」才真正建一篇；有草稿先落盘，别丢刚输入的内容
-  if (!state.currentId) {
-    if (hasPhotoDraft()) await flushSave();
+  if (!state.currentId || hasPhotoDraft()) {
+    await flushSave();
+    if (hasUnsavedPhotoEdits()) return;
     await createPhoto({});
-    els.titleInput.focus();
-    return;
   }
-  const empty = !state.title.trim() && !state.body.trim() && !state.images.length;
-  if (empty) {
-    els.titleInput.focus();
-    return;
-  }
-  await createPhoto({});
   els.titleInput.focus();
 }
 
@@ -894,6 +897,7 @@ function renderGrid() {
   }
 
   els.btnClearImages.classList.toggle("hidden", !state.images.length);
+  els.btnAddImage.disabled = state.images.length >= LIMIT.images;
   els.imageCount.textContent = `${state.images.length} / ${LIMIT.images}`;
   els.imageCount.classList.toggle("over", state.images.length >= LIMIT.images);
   renderImageLimits();
@@ -1188,9 +1192,11 @@ function bindEvents() {
   window.addEventListener("drop", (e) => {
     if (e.target.closest && e.target.closest(".image-grid")) return; // 排序由网格自己处理
     e.preventDefault();
+    if (modalOpen()) return;
     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
   });
   window.addEventListener("paste", (e) => {
+    if (modalOpen()) return;
     const files = [...(e.clipboardData?.files || [])].filter((f) => (f.type || "").startsWith("image/"));
     if (!files.length) return;
     e.preventDefault();
@@ -1199,7 +1205,7 @@ function bindEvents() {
   // UI-34：离开保护和长文同一套——关页 / 刷新 / 切走时立刻开存，还有没落盘的改动时让浏览器问一句，
   // 点左上角「墨川」回首页前先等保存写完（app/leave-guard.js）
   initLeaveGuards({
-    isDirty: () => isPhotoDirty() || saving || saveQueued,
+    isDirty: hasUnsavedPhotoEdits,
     flush: flushSave
   });
 
@@ -1278,6 +1284,7 @@ async function ensureCurrentPhoto(startedAt) {
     return null;
   }
   state.photos = list;
+  syncEditorDocument(id);
   syncSend("created", id);
   localStorage.setItem(LAST_KEY, id);
   return id;
@@ -1289,6 +1296,7 @@ function clearEditor() {
   draftIntent = false;
   clearEpoch += 1;
   state.currentId = null;
+  syncEditorDocument(null);
   state.title = "";
   state.body = "";
   state.images = [];
@@ -1355,6 +1363,10 @@ function markPhotoClean() {
 
 function isPhotoDirty() {
   return photoEditSeq !== photoSavedSeq || imagesDirty;
+}
+
+function hasUnsavedPhotoEdits() {
+  return saving || saveQueued || (isPhotoDirty() && !!(state.currentId || hasPhotoDraft()));
 }
 
 function syncSend(type, id, extra = {}) {

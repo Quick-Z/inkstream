@@ -11,6 +11,7 @@ export const REVIEW_METRICS = { views: "阅读 / 播放", likes: "点赞", comme
 export const PLAN_LIMITS = { title: 240, platform: 64, url: 4096 };
 
 const metricKeys = Object.keys(REVIEW_METRICS);
+const sourceKinds = ["article", "photo", "video", "collect"];
 const isId = (s) => typeof s === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(s);
 const isTime = (n) => Number.isSafeInteger(n) && n > 0 && n < Date.UTC(10000, 0, 1);
 const emptyPlan = () => ({ version: 1, schedules: [], reviews: [] });
@@ -38,7 +39,9 @@ function cleanItem(group, item) {
   const title = field(item.title, PLAN_LIMITS.title);
   const platform = field(item.platform, PLAN_LIMITS.platform);
   if (!title || !platform || !["article", "gallery", "video", "post"].includes(kind)) return null;
-  const linked = ["article", "photo", "collect"].includes(source?.kind) && isId(source.id);
+  // 视频草稿只有一个存储键。必须记录换片时生成的文件编号，不能把旧草稿关联到下一条视频。
+  const linked = sourceKinds.includes(source?.kind) && isId(source.id) &&
+    !(source.kind === "video" && ["video-draft", "legacy"].includes(source.id));
   const base = { id, title, platform, kind, source: linked ? { kind: source.kind, id: source.id } : null };
   if (group === "schedules") {
     if (!isTime(item.remindAt) || typeof item.done !== "boolean") return null;
@@ -128,11 +131,11 @@ export function saveContentItem(group, previous, fields) {
   });
 }
 
-/** 设置页清理时传 article / photo / collect 只删与该来源关联的两类记录，不传参数清空。 */
+/** 按来源清理只删与该来源关联的两类记录，不传参数清空。 */
 export function clearContentPlan(sourceKind = "all") {
   return withPlanLock(async () => {
     if (sourceKind === "all") return writePlan(emptyPlan());
-    if (!["article", "photo", "collect"].includes(sourceKind)) throw new Error("未知的内容来源");
+    if (!sourceKinds.includes(sourceKind)) throw new Error("未知的内容来源");
     const plan = await loadContentPlan();
     if (![...plan.schedules, ...plan.reviews].some(row => row.source?.kind === sourceKind)) return plan;
     const before = plan.schedules.length + plan.reviews.length;

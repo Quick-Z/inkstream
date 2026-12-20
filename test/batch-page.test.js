@@ -168,12 +168,12 @@ test("已打开的页面只接收发给自己的有效任务，手动采集期�
   await trigger();
   config.schedule.enabled = true;
   assert.deepEqual(calls, []);
-  const button = find(".batch-overview #batch-start");
+  const button = find(".topbar #batch-start");
   button.click();
   await tick();
   await trigger();
   assert.deepEqual(calls, ["inkstream:batch-open"]);
-  assert.equal(find("#batch-start-label").textContent, "停止");
+  assert.equal(find("#batch-start-label").textContent, "停止采集");
   button.click();
   await tick();
   await trigger();
@@ -294,12 +294,13 @@ test("原有计划升级后五个新增平台默认关闭，图标、开关和�
   const data = { [CONFIG_KEY]: { platforms: { xhs: { enabled: false }, x: { daily: 0 }, instagram: { daily: 5 } } } };
   const find = await loadPage(t, data);
   assert.equal(find("#batch-rows").children.length, 8);
-  assert.ok(find(".batch-controls .batch-overview .pane-head #batch-start"));
-  assert.equal(find(".topbar #batch-start"), null);
+  assert.ok(find(".topbar .top-actions #batch-start"));
+  assert.equal(find(".batch-controls #batch-start"), null);
   assert.ok(find(".task-controls #batch-rows"));
   assert.ok(find(".task-results #batch-log"));
   assert.equal(find("#batch-enabled").textContent, "已开启 1 / 8");
   assert.equal(find("#batch-summary").textContent, "0 / 5 条");
+  assert.match(find("#batch-meta").textContent, /1 个平台.*0 \/ 5 条/);
   for (const id of ["facebook", "pinterest", "threads", "douyin", "kuaishou"]) {
     const row = find(`[data-id="${id}"]`);
     assert.ok(row.querySelector(".inline-plat-icon :is(img, svg)"), id);
@@ -500,9 +501,22 @@ test("采集时进度条跟随当前平台，达到目标后切换，停止后�
     }
     return { ok: true };
   } };
+  const config = find('[aria-controls="task-controls"]');
+  const results = find('[aria-controls="task-results"]');
+  assert.equal(config.getAttribute("aria-pressed"), "true");
+  find("#task-controls").scrollTop = 132;
   find("#batch-start").click();
   await tick();
-  assert.equal(find("#batch-start-label").textContent, "停止");
+  assert.equal(find("#batch-start-label").textContent, "停止采集");
+  assert.equal(results.getAttribute("aria-pressed"), "true");
+  assert.ok(find("#task-controls.view-inactive"));
+  assert.ok(find("#task-results #batch-live"));
+  assert.equal(find("#batch-result-count").textContent, "今日 1 / 4 条");
+  assert.equal(find("#batch-state").textContent, "运行中");
+  config.click();
+  assert.ok(find("#task-results.view-inactive"));
+  assert.equal(find("#task-controls").scrollTop, 132);
+  assert.ok(find(".topbar #batch-start:enabled"));
   assert.ok(find("#batch-start").classList.contains("danger"));
   assert.equal(find(".is-collecting").dataset.id, "instagram");
   assert.equal(find(".is-collecting .batch-amount").textContent, "0 / 3");
@@ -515,6 +529,7 @@ test("采集时进度条跟随当前平台，达到目标后切换，停止后�
   await tick();
   assert.equal(find(".is-collecting"), null);
   assert.equal(find("#batch-start-label").textContent, "开始采集");
+  assert.equal(find("#batch-state").textContent, "未运行");
   assert.ok(find("#batch-start").classList.contains("primary"));
   assert.equal(find('[data-id="instagram"] .batch-platform-progress').hidden, true);
   assert.equal(find('[data-id="xhs"] .batch-amount').textContent, "1 / 1");
@@ -542,6 +557,15 @@ test("采集结果按素材编号或旧链接显示首图和视频封面，缺�
   assert.deepEqual(thumbs().map((node) => node.querySelector(":scope > img")?.src), [cover, poster, poster, undefined, undefined]);
   assert.deepEqual(thumbs().map((node) => node.classList.contains("is-video")), [false, true, true, false, false]);
   assert.ok(thumbs().every((node) => node.querySelector(".batch-badge")));
+  assert.deepEqual([...find("#batch-log").querySelectorAll(".batch-material")].map((node) => node.getAttribute("href")), [
+    "collect.html?id=a", "collect.html?id=b", "collect.html?id=old", "collect.html?id=c"
+  ]);
+  assert.equal(find(".batch-log-title[href]").href, "https://www.instagram.com/p/old/?ref=feed");
+  assert.equal(find(".batch-log .is-success").textContent, "已入库");
+  const opened = [];
+  globalThis.window.open = (url) => { opened.push(new URL(url)); return { focus() {} }; };
+  find(".batch-material").click();
+  assert.equal(opened[0].searchParams.get("id"), "a");
   assert.deepEqual(reads.sort(), ["collect-index", "collect-videos:old", "collect:a", "collect:b", "collect:c"]);
   find('[data-filter="failed"]').click();
   await tick();

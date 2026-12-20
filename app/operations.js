@@ -5,9 +5,11 @@ import { platformIcon } from "../shared/brand-icons.js";
 import { formatWhen } from "../shared/text.js";
 import { mountIcons } from "./icons.js";
 import { openAppPage } from "./nav.js";
+import { bindViews } from "./task-views.js";
 import { openModal } from "./push-dialog.js";
 
 const $ = (id) => document.getElementById(id);
+const showView = bindViews($("task-views"));
 const settingsKey = "inkstream:operations";
 const labels = { preview: "可点赞", liked: "已点赞", skipped: "跳过", failed: "未确认" };
 const ids = Object.keys(OPERATIONS);
@@ -25,13 +27,6 @@ function status(text = "", tone = "") {
   $("op-welcome").hidden = !!text || !!$("results").childElementCount;
 }
 
-// 单列布局中结果在表单下方。只在启动和报错时定位，不打断用户浏览结果。
-function revealResults() {
-  if (window.matchMedia?.("(max-width: 820px)").matches) {
-    $("results-title").closest(".op-results").scrollIntoView({ block: "start" });
-  }
-}
-
 function controls() {
   const busy = !!controller;
   $("defaults").disabled = pending;
@@ -43,8 +38,14 @@ function controls() {
   $("stop").disabled = !!controller?.signal.aborted;
   $("clear").hidden = busy || (!candidates && !$("results").childElementCount);
   const count = previewCount(candidates);
-  $("start-label").textContent = count ? `点赞预览中的 ${count} 条` : "开始点赞";
+  if (count) {
+    const scope = document.createElement("span");
+    scope.className = "long-label";
+    scope.textContent = "预览中的";
+    $("start-label").replaceChildren("点赞", scope, ` ${count} 条`);
+  } else $("start-label").textContent = "开始点赞";
   $("start").title = $("start-label").textContent;
+  $("start").setAttribute("aria-label", $("start").title);
   $("start").disabled = pending || (!!candidates && !count);
   $("preview").disabled = pending;
 }
@@ -276,8 +277,9 @@ async function start(preview) {
       resetResults();
       if (preview) candidates = new Map();
       $("results-title").textContent = preview ? "预览结果" : "点赞结果";
+      $("task-results").scrollTop = 0;
       $("stop").focus();
-      revealResults();
+      showView("task-results");
       const count = await runOperations({
         rules, preview, approved, signal: controller.signal, onStatus: (text) => status(text, "busy"), onResult: addResult
       });
@@ -286,12 +288,14 @@ async function start(preview) {
     });
   } catch (error) {
     status(controller?.signal.aborted ? "已停止，已点的赞会保留。" : error.message, controller?.signal.aborted ? "" : "error");
-    revealResults();
+    showView("task-results");
   } finally {
+    const returnFocus = document.activeElement === $("stop");
     controller = null;
     pending = false;
     if (resync) syncConfig();
     controls();
+    if (returnFocus) $(preview || $("start").disabled ? "preview" : "start").focus({ preventScroll: true });
   }
 }
 

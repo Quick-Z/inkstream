@@ -9,15 +9,17 @@ import { defaultReminder, localInput, readLocalInput } from "./content-plan-cale
 import { confirmDialog } from "./delete-undo.js";
 import { openModal } from "./push-dialog.js";
 
-const SOURCE_NAMES = { article: "长文", photo: "图文", collect: "素材" };
+const SOURCE_NAMES = { article: "长文", photo: "图文", video: "视频", collect: "素材" };
 export const sourceKey = (source) => source ? `${source.kind}:${source.id}` : "";
 
 /** 复用首页的全部索引，不复制正文、图片或平台登录信息。 */
 export function planSources(rows) {
   const sources = new Map();
   for (const row of rows) {
-    const origin = row.source === "collect" ? "collect" : row.entry === "photo" ? "photo" : "article";
-    const source = { kind: origin, id: row.id };
+    const origin = row.source === "collect" ? "collect" : ["photo", "video"].includes(row.entry) ? row.entry : "article";
+    const id = origin === "video" ? row.editId || row.videoId || row.id : row.id;
+    if (origin === "video" && (!id || row.legacy || id === "video-draft" || id === "legacy")) continue;
+    const source = { kind: origin, id };
     const kind = Object.hasOwn(KIND_LABEL, row.contentKind) ? row.contentKind :
       row.entry === "video" ? "video" : row.entry === "photo" ? "gallery" : "article";
     sources.set(sourceKey(source), { source, kind, title: row.title, updatedAt: row.updatedAt });
@@ -30,7 +32,7 @@ function platformName(id) {
   return accountById(site)?.short || PLATFORMS[site]?.label || "";
 }
 
-const platformNames = [...new Set(ENTRIES.filter((entry) => entry.fresh).flatMap((entry) => entry.plats).map(platformName))];
+const platformNames = [...new Set(ENTRIES.filter((entry) => entry.fresh || entry.key === "video").flatMap((entry) => entry.plats).map(platformName))];
 
 /** 推送时间和回执不能证明公开发布。只从有文稿的推送里带入内容和平台。 */
 function sourceChoices(sources, history, initial) {
@@ -39,7 +41,7 @@ function sourceChoices(sources, history, initial) {
     choices.set(sourceKey(initial.source), { ...initial, group: "原内容不在列表中", label: initial.title });
   }
   for (const event of history) {
-    const key = sourceKey(event.doc);
+    const key = event.doc?.kind === "video" ? sourceKey({ kind: "video", id: event.doc.videoId }) : sourceKey(event.doc);
     const row = sources.get(key);
     if (!row || !Array.isArray(event.platforms)) continue;
     for (const p of event.platforms) {
@@ -51,7 +53,7 @@ function sourceChoices(sources, history, initial) {
     }
   }
   for (const [key, row] of sources) {
-    const label = `${row.title} · ${formatWhen(row.updatedAt)}`;
+    const label = row.updatedAt ? `${row.title} · ${formatWhen(row.updatedAt)}` : row.title;
     choices.set(key, { ...row, group: SOURCE_NAMES[row.source.kind], label });
   }
   return choices;
@@ -128,11 +130,14 @@ function readFields(form, choices, review, initial, originalTime) {
   return { ...base, publishedAt: at, url: url.value, scheduleId: initial.scheduleId, metrics };
 }
 
-/** 由日程开始复盘时仅预填标题、平台和关联项，用户自行填写实际发布时间。 */
-export async function editContentItem({ group, previous, schedule, day, sources, history }) {
+/** 编辑器可用 initial 预填当前稿。由日程开始复盘时，用户自行填写实际发布时间。 */
+export async function editContentItem({ group, previous, schedule, day = Date.now(), sources = new Map(), history = [], initial: draft }) {
   const review = group === "reviews";
   const name = review ? "复盘" : "日程";
-  const initial = previous || (schedule ? { ...schedule, scheduleId: schedule.id } : {});
+  const initial = previous || (schedule ? { ...schedule, scheduleId: schedule.id } : draft || {});
+  if (draft?.source && !sources.has(sourceKey(draft.source))) {
+    sources = new Map(sources).set(sourceKey(draft.source), draft);
+  }
   const choices = sourceChoices(sources, history, initial);
   const time = review ? initial.publishedAt : initial.remindAt || defaultReminder(day);
   const form = document.createElement("form");
@@ -145,7 +150,7 @@ export async function editContentItem({ group, previous, schedule, day, sources,
       <input class="input" name="search" type="search" aria-label="筛选关联内容" placeholder="按标题筛选">
       <select class="input" id="plan-source" name="source"></select>
     </div>
-    <label>标题<input class="input" name="title" required maxlength="${PLAN_LIMITS.title}" value="${esc(initial.title)}"></label>
+    <label>标题<input class="input" name="title" required maxlength="${PLAN_LIMITS.title}" value="${esc(initial.title?.slice(0, PLAN_LIMITS.title))}"></label>
     <label>内容类型<select class="input" name="kind">${Object.entries(KIND_LABEL).map(([key, label]) =>
       `<option value="${key}">${label}</option>`).join("")}</select></label>
     <label>${review ? "发布平台" : "目标平台"}<input class="input" name="platform" list="plan-platforms" required
@@ -195,7 +200,7 @@ export async function editContentItem({ group, previous, schedule, day, sources,
     text: review ? "按实际发布情况手工记录。墨川不会访问链接或读取平台数据。" :
       "到点在首页和浏览器工具栏提醒，不会自动发布。浏览器关闭时不提醒，重开后可查看错过的日程。",
     size: "m", className: "plan-editor", body: form, footNote: error, dirty: () => dirty,
-    initialFocus: previous ? form.elements.title : schedule ? form.elements.when : form.elements.source,
+    initialFocus: previous ? form.elements.title : schedule ? form.elements.when : draft?.title ? form.elements.platform : form.elements.source,
     buttons: [
       ...(previous ? [{ id: "delete", label: `删除${name}`, kind: "danger", onClick: () => submit(true) }] : []),
       { id: "cancel", label: "取消" },

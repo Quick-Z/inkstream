@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="entry-art.css" />
     <link rel="stylesheet" href="collect.css" />
     <link rel="stylesheet" href="collect-plus.css" />
+    <link rel="stylesheet" href="task-views.css" />
     <link rel="stylesheet" href="a11y.css" />
     <link rel="stylesheet" href="dark.css" media="(prefers-color-scheme: dark)" blocking="render" />
     <script src="appearance.js"></script>
@@ -16,25 +17,26 @@
   <body class="collect-body">
     <header class="topbar">
       <div class="brand">
-        <a class="brand-link" href="index.html" title="回到首页"><span class="brand-mark">墨川</span></a>
+        <a class="brand-link" href="index.html" title="回到首页" aria-label="墨川首页"><span class="brand-mark">墨川</span></a>
         <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">素材库</button>
       </div>
       <div class="top-actions">
-        <!-- @dev-only -->
-        <a class="btn" href="batch.html" title="按关键词或首页推荐，每天自动采一批">批量采集</a>
-        <!-- @end-dev-only -->
+        <button id="grab-open" class="btn primary view-action" type="button" aria-haspopup="dialog" aria-controls="grab">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+          <span>采集链接</span>
+        </button>
         <button id="btn-settings" class="icon-btn" title="设置" aria-label="设置"><span>设置</span></button>
       </div>
     </header>
 
     <main class="collect-main">
-      <section class="grab">
+      <section id="grab" class="grab" hidden>
         <div class="grab-box">
           <span class="grab-ico" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M13.5 10.5a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1-1"/></svg>
           </span>
           <input id="url-input" type="text" spellcheck="false" placeholder="粘贴帖子地址，或整段分享文案" autocomplete="off" aria-label="帖子链接" aria-describedby="grab-note" />
-          <button id="btn-collect" class="btn primary" disabled title="先把帖子的链接粘进来">采集</button>
+          <button id="btn-collect" type="button" class="btn primary" disabled title="先把帖子的链接粘进来">采集</button>
         </div>
         <label class="collect-option" data-store-only hidden title="默认只存可见文字和来源。勾选后按需请求网站权限，受限或过大的媒体会跳过。">
           <input type="checkbox" id="collect-media" autocomplete="off" />
@@ -43,23 +45,32 @@
         <!-- UI-36：输入时就校验（和工具栏弹窗同一份 paste-check.js），采不了就置灰并在这里说原因 -->
         <p id="grab-note" class="grab-note hidden" role="status" aria-live="polite"></p>
 
-        <div id="grab-status" class="grab-status hidden">
-          <div id="grab-bar" class="ink-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="采集进度"><span id="grab-bar-fill" class="is-live"></span></div>
-          <!-- UI-86：进度和结果播报给读屏；出错时 collect.js 换成 role=alert -->
-          <span id="grab-label" class="grab-label" role="status" aria-live="polite"></span>
-          <!-- UI-36：和弹窗一样能取消（同一个后台任务） -->
-          <button id="grab-cancel" class="grab-cancel" type="button" hidden>取消</button>
+        <div class="grab-links">
+          <button id="grab-import" class="link-btn" type="button" title="在设置中选择墨川备份文件，核对后导入">导入墨川备份</button>
+          <!-- @dev-only -->
+          <a class="link-btn" href="batch.html" title="按关键词或首页推荐，每天自动采一批">批量采集</a>
+          <!-- @end-dev-only -->
         </div>
       </section>
 
-      <section class="shelf">
-        <aside class="shelf-list">
+      <div id="grab-status" class="grab-status hidden">
+        <div id="grab-bar" class="ink-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="采集进度"><span id="grab-bar-fill" class="is-live"></span></div>
+        <span id="grab-label" class="grab-label" role="status" aria-live="polite"></span>
+        <button id="grab-cancel" class="grab-cancel" type="button" hidden>取消</button>
+        <button id="grab-dismiss" class="grab-cancel" type="button" hidden>收起</button>
+      </div>
+
+      <section class="shelf view-layout">
+        <div id="shelf-views" class="seg view-switch" role="group" aria-label="素材库视图">
+          <button type="button" aria-pressed="true" aria-controls="shelf-list">列表</button>
+          <button type="button" aria-pressed="false" aria-controls="detail">详情</button>
+        </div>
+        <aside id="shelf-list" class="shelf-list" aria-label="素材列表">
           <div class="shelf-head">
-            <h2 class="pane-title">素材<span id="shelf-result" aria-live="polite"></span></h2>
+            <h1 class="pane-title">素材库<span id="shelf-result" aria-live="polite"></span></h1>
             <div id="shelf-filter" class="filter-row"></div>
             <button type="button" id="shelf-manage" class="shelf-control" aria-haspopup="dialog">管理合集</button>
             <button type="button" id="shelf-select" class="shelf-control" aria-pressed="false" aria-controls="shelf-batch shelf">多选</button>
-            <button id="shelf-toggle" class="shelf-toggle" type="button" aria-expanded="true" aria-controls="shelf">收起列表</button>
           </div>
           <div id="shelf-tools" class="shelf-tools" role="group" aria-label="筛选素材">
             <button id="shelf-favorite" class="shelf-control" type="button" aria-pressed="false" title="只看已收藏的素材">收藏</button>
@@ -82,11 +93,12 @@
           <ul id="shelf" class="shelf-items"></ul>
           <button id="shelf-trash" class="shelf-trash" type="button" hidden>最近删除<span id="shelf-trash-count" class="shelf-trash-count"></span></button>
         </aside>
-        <article id="detail" class="detail">
+        <article id="detail" class="detail view-inactive" aria-label="素材详情">
           <div class="detail-empty pane-empty">
             <img src="home-art/collect.svg" width="104" height="90" alt="" />
             <p>采集第一条素材</p>
-            <span>在上方粘贴帖子链接或分享文案，点击「采集」。</span>
+            <span>粘贴帖子链接或分享文案，也可以用浏览器工具栏里的墨川采集当前页。</span>
+            <button class="btn primary" type="button" aria-haspopup="dialog" data-open-grab>采集链接</button>
           </div>
         </article>
       </section>

@@ -6,6 +6,7 @@ import { platformIcon } from "../shared/brand-icons.js";
 import { formatWhen, titleOr } from "../shared/text.js";
 import { ICON, mountIcons } from "./icons.js";
 import { openAppPage } from "./nav.js";
+import { bindViews } from "./task-views.js";
 import { openModal } from "./push-dialog.js";
 import { attachMenuKeys } from "./menu-keys.js";
 import { confirmDialog, toast } from "./delete-undo.js";
@@ -31,8 +32,8 @@ import {
 } from "./batch-run.js";
 
 const STATUS = {
-  saved: { text: "已存", group: "success" },
-  pushed: { text: "已推草稿", group: "success" },
+  saved: { text: "已入库", group: "success" },
+  pushed: { text: "已存草稿", group: "success" },
   pending: { text: "待同步", group: "pending" },
   published: { text: "已发布", group: "success" },
   waiting: { text: "待确认", group: "attention" },
@@ -47,6 +48,7 @@ const STATUS = {
 };
 
 const $ = (id) => document.getElementById(id);
+const showView = bindViews($("task-views"));
 const els = {
   start: $("batch-start"),
   startLabel: $("batch-start-label"),
@@ -57,6 +59,8 @@ const els = {
   quiet: $("batch-quiet"),
   modeNote: $("batch-mode-note"),
   summary: $("batch-summary"),
+  state: $("batch-state"),
+  hint: $("batch-hint"),
   stats: $("batch-stats"),
   progress: $("batch-progress"),
   live: $("batch-live"),
@@ -248,16 +252,20 @@ async function renderSummary(configChanged = false) {
   els.stats.textContent = parts.join(" · ");
   els.stats.hidden = !parts.length;
   els.summary.replaceChildren(el("strong", "", String(done)), ` / ${target} 条`);
+  $("batch-meta").textContent = `${enabled.length} 个平台 · 今日 ${done} / ${target} 条`;
+  $("batch-result-count").textContent = `今日 ${done} / ${target} 条`;
   els.progress.hidden = !target;
   setProgress(els.progress, done, target);
   if (!run) {
+    els.state.textContent = complete ? "已完成" : !target ? "待配置" : "未运行";
+    els.hint.hidden = cfg.schedule.enabled && !!target;
+    els.hint.textContent = target ? "采集时请保持本页打开，可以切换到其他标签页。" : "请先开启至少一个采集平台。";
     els.start.disabled = !target || complete;
     els.startLabel.textContent = complete ? "今日已完成" : "开始采集";
     els.start.classList.toggle("is-complete", complete);
     els.start.dataset.tip = complete ? "今天已采够，可以调高每天的条数" : !target ? "请先开启采集平台" : "开始采集";
-    if (!target) els.live.textContent = "请先开启至少一个采集平台。";
+    if (!target) els.live.textContent = els.hint.textContent;
     else if (configChanged) els.live.textContent = idleHint;
-    els.live.hidden = cfg.schedule.enabled && els.live.textContent === idleHint;
     renderEmptyHint();
   }
 }
@@ -306,7 +314,26 @@ async function loadPreview(item) {
     const videos = await getDoc(videosKey(record.id));
     src = videos?.find((v) => v.poster)?.poster;
   }
-  return /^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(src) ? { src, video } : null;
+  if (!/^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(src)) src = "";
+  return { id: record.id, src, video };
+}
+
+function linkMaterial(row, id) {
+  if (!id) return;
+  let link = row.querySelector(".batch-material");
+  if (!link) {
+    link = el("a", "btn batch-material", "查看素材");
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.addEventListener("click", (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      openAppPage("collect.html", { query: { id: link.dataset.id } });
+    });
+    row.append(link);
+  }
+  link.dataset.id = id;
+  link.href = `collect.html?id=${encodeURIComponent(id)}`;
 }
 
 function showPreview(node) {
@@ -315,6 +342,9 @@ function showPreview(node) {
   if (!previews.has(key)) previews.set(key, loadPreview(item).catch(() => null));
   previews.get(key).then((preview) => {
     if (!node.isConnected || !preview) return;
+    // 旧日志和同链接重采共用封面匹配出的编号，无图素材也能定位。
+    if (preview.id !== item.recordId) linkMaterial(node.parentElement, preview.id);
+    if (!preview.src) return;
     const img = el("img");
     img.alt = preview.video ? "视频封面" : "首图";
     img.decoding = "async";
@@ -377,9 +407,13 @@ async function renderLog() {
       title.rel = "noopener";
     }
     main.appendChild(title);
-    main.appendChild(el("span", "batch-note", [platform?.label || "批量采集", it.reason].filter(Boolean).join(" · ")));
+    const meta = el("span", "batch-note", `${platform?.label || "批量采集"} · `);
+    meta.append(el("time", "", formatWhen(it.at, { time: "always" })));
+    if (it.reason) meta.append(` · ${it.reason}`);
+    main.appendChild(meta);
     const st = resultOf(it);
-    li.append(thumb, main, el("span", `tag is-${st.group}`, st.text), el("time", "batch-note", formatWhen(it.at, { time: "always" })));
+    li.append(thumb, main, el("span", `tag is-${st.group}`, st.text));
+    if (thumb.item) linkMaterial(li, it.recordId);
     list.appendChild(li);
   }
   els.log.replaceChildren(list);
@@ -611,9 +645,10 @@ function showIssue(id, reason) {
 }
 
 function setRunning(on) {
-  els.live.hidden = false;
   els.start.classList.remove("is-complete");
-  els.startLabel.textContent = on ? "停止" : "开始采集";
+  els.state.textContent = on ? "运行中" : "未运行";
+  els.state.classList.toggle("is-live", on);
+  els.startLabel.textContent = on ? "停止采集" : "开始采集";
   els.start.dataset.tip = on ? "停止采集" : "开始采集";
   els.start.classList.toggle("danger", on);
   els.start.classList.toggle("primary", !on);
@@ -628,6 +663,7 @@ function setRunning(on) {
 function startOrStop() {
   if (run) {
     els.start.disabled = true;
+    els.startLabel.textContent = "正在停止…";
     els.live.textContent = "正在停下…";
     run.stop();
     return;
@@ -640,7 +676,7 @@ function startBatch(config, scheduled = false) {
   // 同一时间只许一个批量采集页在跑（开了两个标签页时另一个点不动）
   navigator.locks.request("inkstream-batch", { ifAvailable: true }, (lock) => {
     if (!lock) {
-      els.live.hidden = false;
+      if (!scheduled) showView("task-results");
       els.live.textContent = scheduled ? "其他页面正在采集，已跳过本次定时采集。" : "另一个批量采集页正在跑，先到那边停下";
       return undefined;
     }
@@ -648,6 +684,11 @@ function startBatch(config, scheduled = false) {
       releaseLock = resolve;
       els.issues.replaceChildren();
       setRunning(true);
+      if (!scheduled) {
+        filter = "all";
+        $("task-results").scrollTop = els.log.scrollTop = 0;
+        showView("task-results");
+      }
       const prefix = scheduled ? "定时采集 · " : "";
       els.live.textContent = prefix + "准备中…请保持本页打开。";
       const task = startRun({

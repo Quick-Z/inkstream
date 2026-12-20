@@ -1,79 +1,150 @@
-/* 墨川首页 · 内容计划。未到期时入口与「最近使用」的说明同一层级。 */
-.plan-entry {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 3px 7px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  font: 500 var(--fs-sm)/1.5 var(--sans);
-  color: var(--shell-meta);
-  cursor: pointer;
-}
-.plan-entry:is(:hover, :focus-visible) { background: var(--tint-2); color: var(--ink); }
-.plan-entry span:empty { display: none; }
-.plan-entry span, .plan-time :is([data-status="missed"], [data-status="due"]), .plan-actions .plan-due {
-  color: var(--warn-ink);
-  background: var(--warn-bg);
-}
-.plan-entry span { padding: 1px 5px; font-size: var(--fs-xs); border-radius: var(--r-sm); }
-
-:is(.plan-modal, .plan-editor) {
-  color: var(--ink);
+/* 首页与内容计划共用周历及发布记录，单条编辑表单也用于各编辑器。 */
+#home-plan-summary, #home-heatmap, #plan-page, .plan-editor {
   font-size: var(--fs-base);
   font-variant-numeric: tabular-nums;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-:is(.plan-modal, .plan-editor) .modal-body { padding: 4px 26px 18px; }
-:is(.plan-modal, .plan-editor) .modal-foot { flex-wrap: wrap; gap: 10px; }
-:is(.plan-modal, .plan-editor) :is(.modal-foot-note, .modal-head p), .plan-note {
-  color: var(--meta);
-  font-size: var(--fs-sm);
-}
-.plan-modal .modal-head { padding-bottom: 6px; }
-.plan-modal .modal-body > div { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-.plan-modal h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
-.plan-modal .pane-empty { padding: 8px 0 20px; }
-.plan-modal .btn.tiny { min-height: 28px; font-size: var(--fs-sm); }
-.plan-modal a { color: var(--link-ink); text-decoration: none; }
-.plan-modal a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.plan-toolbar, .plan-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.plan-toolbar { gap: 10px; justify-content: space-between; }
-.plan-week { display: grid; gap: 6px; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.plan-week button {
-  display: grid;
-  gap: 2px;
-  padding: 9px 0;
+.plan-entry, .plan-link, .plan-slot, .plan-compact, .plan-nav, .plan-item-title button {
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
   font: inherit;
-  font-size: var(--fs-sm);
-  color: var(--meta);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-  background: var(--surface-2);
+  text-align: left;
+  color: inherit;
   cursor: pointer;
 }
-.plan-week button:hover { background: var(--tint-1); border-color: var(--hairline-strong); }
-.plan-week b { font-size: var(--fs-lg); font-weight: 600; color: var(--ink); }
+.plan-entry, .plan-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 2px 4px;
+  font-weight: 500;
+  color: var(--link-ink);
+  text-decoration: none;
+}
+.plan-entry::after, .plan-arrow::after, .plan-slot::after, .plan-nav::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+  margin: 0 4px 0 1px;
+}
+:is(.plan-entry, .plan-link, .plan-nav, .plan-compact, .plan-slot):is(:hover, :focus-visible) { background: var(--tint-1); }
+.plan-entry span:empty { display: none; }
+.plan-entry span, .plan-item :is([data-status="missed"], [data-status="due"]), .plan-actions .plan-due {
+  color: var(--warn-ink);
+  background: var(--warn-bg);
+}
+.plan-entry span { padding: 1px 5px; font-size: var(--fs-xs); border-radius: var(--r-sm); }
+.plan-toolbar, .plan-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.plan-toolbar { gap: 10px; justify-content: space-between; }
+#home-plan-summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+.plan-date { display: flex; align-items: baseline; gap: 8px; color: var(--shell-meta); }
+.plan-date b { font-size: 19px; color: var(--shell-ink); font-weight: 620; letter-spacing: -.4px; }
+.plan-summary-body { width: 100%; min-width: 0; }
+.plan-mini-week, .plan-week { display: grid; gap: 9px; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.plan-mini-week { margin: 10px -4px; gap: 4px; }
+:is(.plan-mini-week, .plan-week) button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 1px;
+  min-height: 84px;
+  padding: 3px 0;
+  font: inherit;
+  font-size: var(--fs-xs);
+  color: var(--shell-meta);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: var(--tint-1);
+  cursor: pointer;
+}
+.plan-mini-week button { min-height: 53px; background: transparent; }
+:is(.plan-mini-week, .plan-week) button:not([aria-pressed="true"]):hover { background: var(--tint-2); border-color: var(--hairline-strong); }
+:is(.plan-mini-week, .plan-week) b { font-size: var(--fs-xl); font-weight: 540; color: var(--shell-ink); }
+.plan-mini-week b { font-size: var(--fs-md); }
+.plan-mini-week i { width: 4px; height: 4px; border-radius: 50%; }
+.plan-mini-week .has-items { background: var(--accent); }
 .plan-week small { font-size: var(--fs-xs); }
-.plan-week [aria-current="date"] :is(b, span), .plan-week .has-items { color: var(--link-ink); }
-.plan-week [aria-pressed="true"] { border-color: var(--accent); background: var(--info-bg); color: var(--link-ink); }
-.plan-list { margin: -6px 0 0; padding: 0; list-style: none; }
+:is(.plan-mini-week, .plan-week) [aria-current="date"], .plan-week [aria-pressed="true"] { background: var(--info-bg); color: var(--link-ink); }
+:is(.plan-mini-week, .plan-week) :is([aria-pressed="true"], [aria-current="date"]) b { color: inherit; }
+.plan-week [aria-pressed="true"] { border-color: var(--accent); }
+.plan-mini-week [aria-pressed="true"] { background: var(--shell-ink); color: var(--on-ink); }
+.plan-mini-week [aria-pressed="true"] .has-items { background: currentColor; }
+.plan-agenda { border-top: 1px solid var(--shell-edge); padding-top: 7px; color: var(--shell-meta); }
+.plan-agenda p { margin: 12px 0; }
+.plan-slot {
+  display: grid;
+  grid-template-columns: 40px 3px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding-block: 6px;
+}
+.plan-slot time { grid-column: 1; grid-row: 1; align-self: start; }
+.plan-slot::before { content: ""; height: 29px; border-radius: 4px; background: var(--accent); }
+.plan-slot:nth-child(even)::before { background: #25b596; }
+:is(.plan-slot, .plan-compact) :is(b, small) { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+:is(.plan-slot, .plan-compact) b { color: var(--shell-ink); font-weight: 500; }
+.plan-slot small { font-size: var(--fs-xs); }
+.plan-compact { display: none; }
+.btn.plan-quick-add { width: 100%; margin-top: 11px; height: 32px; border-color: var(--shell-edge); color: var(--link-ink); font-size: var(--fs-base); }
+
+/* 16 周，按列排列。未来的日期仅占位。 */
+#home-heatmap { padding-block: 11px; }
+.plan-heat { color: var(--shell-meta); font-size: var(--fs-xs); }
+.plan-heat h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; color: var(--shell-ink); }
+.plan-heat .plan-link { font-size: var(--fs-base); }
+.plan-months { display: flex; justify-content: space-between; margin: 6px 0 4px 20px; }
+.plan-heat-line { display: flex; gap: 6px; margin-bottom: 7px; }
+.plan-axis, .plan-grid { display: grid; grid-template-rows: repeat(7, 1fr); gap: 3px 4px; }
+.plan-axis { align-items: center; line-height: 1; }
+.plan-grid { min-width: 0; flex: 1; grid-template-columns: repeat(16, minmax(0, 1fr)); grid-auto-flow: column; }
+.plan-cell { width: 100%; aspect-ratio: 1; border-radius: 3px; border: 0; padding: 0; background: var(--shell-edge); }
+.plan-cell[data-level="1"] { background: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
+.plan-cell[data-level="2"] { background: color-mix(in srgb, var(--accent) 53%, var(--surface)); }
+.plan-cell[data-level="3"] { background: color-mix(in srgb, var(--accent) 77%, var(--surface)); }
+.plan-cell[data-level="4"] { background: var(--link-ink); }
+button.plan-cell { cursor: pointer; }
+button.plan-cell:is(:hover, :focus-visible, [aria-pressed="true"]) { outline: 2px solid var(--shell-ink); outline-offset: 1px; }
+.plan-heat-hint { line-height: 20px; }
+.plan-legend { display: inline-flex; gap: 4px; align-items: center; }
+.plan-legend i { width: 10px; border-radius: 2px; }
+
+/* 独立周日历和复盘页 */
+#plan-page:not([hidden]) { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+#plan-page h2 { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
+#plan-page h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+#plan-page .plan-heat { width: min(100%, 340px); justify-self: center; }
+#plan-page .pane-empty { padding: 8px 0 20px; }
+#plan-page .btn.tiny { min-height: 30px; font-size: var(--fs-sm); }
+#plan-page :is(a, .plan-item-title button) { color: var(--link-ink); text-decoration: none; }
+#plan-page :is(a, .plan-item-title button):hover { text-decoration: underline; text-underline-offset: 3px; }
+.plan-nav { display: grid; place-items: center; width: 34px; height: 34px; color: var(--shell-meta); }
+.plan-nav::before { width: 6px; height: 6px; margin: 0; }
+.plan-nav[data-act="prev"]::before { transform: rotate(225deg); }
+.plan-list { margin: -10px 0 0; padding: 0; list-style: none; }
 .plan-item {
   display: grid;
-  grid-template-columns: minmax(105px, auto) minmax(0, 1fr) auto;
+  grid-template-columns: 40px minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 10px 16px;
+  gap: 10px 12px;
   padding: 14px 0;
-  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--shell-edge);
 }
-.plan-item-title, .plan-time { display: grid; justify-items: start; gap: 4px; min-width: 0; }
+.plan-art { width: 40px; height: 38px; background: var(--art) center / contain no-repeat; }
+.plan-item-title { display: grid; justify-items: start; gap: 4px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.plan-item-title button { overflow-wrap: anywhere; }
 .plan-item-title b { font-size: var(--fs-md); font-weight: 500; }
-.plan-time [data-status="done"] { background: var(--ok-bg); color: var(--ok-ink); }
-.plan-time { font-size: var(--fs-sm); }
-.plan-modal .plan-note { margin: 0; }
+.plan-item [data-status="done"] { background: var(--ok-bg); color: var(--ok-ink); }
+.plan-item [data-status="upcoming"] { background: var(--info-bg); color: var(--link-ink); }
+.plan-note { margin: 0; font-size: var(--fs-sm); color: var(--shell-meta); }
 .plan-comparison { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: right; }
 .plan-comparison :is(th, td) { border-bottom: 1px solid var(--hairline); padding: 9px 10px; }
 .plan-comparison th { font-weight: 500; }
@@ -85,10 +156,14 @@
 .plan-published a { margin-left: 6px; }
 .plan-values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; gap: 6px; }
 .plan-review-row .plan-values { grid-column: 2; grid-row: 1 / 3; text-align: right; }
-.plan-review-row button { grid-column: 3; grid-row: 1 / 3; }
+.plan-review-row > button { grid-column: 3; grid-row: 1 / 3; }
 .plan-values dt { color: var(--meta); font-size: var(--fs-sm); }
 .plan-values dd { margin: 3px 0 0; }
 
+.plan-editor { color: var(--ink); }
+.plan-editor .modal-body { padding: 4px 26px 18px; }
+.plan-editor .modal-foot { flex-wrap: wrap; gap: 10px; }
+.plan-editor :is(.modal-foot-note, .modal-head p) { color: var(--meta); font-size: var(--fs-sm); }
 .plan-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .plan-form label, .plan-origin { display: grid; min-width: 0; gap: 6px; }
 .plan-form .input { width: 100%; }
@@ -104,27 +179,34 @@
 .plan-editor .btn.danger { margin-right: auto; }
 
 @media (max-width: 820px) {
-  .plan-item { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .plan-time { display: flex; gap: 8px; align-items: center; }
+  #home-heatmap, #home-plan-summary:has(.plan-compact) :is(.plan-date, .plan-entry, .plan-agenda, .plan-mini-week, .plan-quick-add span) { display: none; }
+  .plan-summary-body { display: flex; align-items: center; gap: 8px; }
+  .plan-compact { display: block; flex: 1; min-width: 0; padding-block: 2px; }
+  .plan-compact small { font-size: var(--fs-sm); color: var(--shell-meta); }
+  .btn.plan-quick-add { flex: none; width: 32px; padding: 0; margin: 0; border: 0; color: var(--shell-meta); background: var(--tint-2); }
+  .plan-item { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 8px; }
+  .plan-item .plan-actions { grid-column: 1 / -1; justify-content: flex-end; }
   .plan-review-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .plan-review-row button { grid-column: 2; grid-row: 1 / 3; }
+  .plan-review-row > button { grid-column: 2; grid-row: 1 / 3; }
   .plan-review-row .plan-values { grid-column: 1 / -1; grid-row: 3; text-align: left; }
 }
 @media (max-width: 640px) {
-  .modal-mask:has(> :is(.plan-modal, .plan-editor)) { padding: 8px; }
-  :is(.plan-modal, .plan-editor) { max-height: calc(100dvh - 16px); }
-  :is(.plan-modal, .plan-editor) .modal-head { padding: 16px 16px 8px; }
-  :is(.plan-modal, .plan-editor) .modal-body { padding: 4px 14px 12px; }
-  :is(.plan-modal, .plan-editor) .modal-foot { padding: 12px 14px; }
-  :is(.plan-modal, .plan-editor) .modal-actions { width: 100%; flex-direction: column; }
-  :is(.plan-modal, .plan-editor) .modal-actions .btn { margin: 0; }
+  .modal-mask:has(> .plan-editor) { padding: 8px; }
+  .plan-editor { max-height: calc(100dvh - 16px); }
+  .plan-editor .modal-head { padding: 16px 16px 8px; }
+  .plan-editor .modal-body { padding: 4px 14px 12px; }
+  .plan-editor .modal-foot { padding: 12px 14px; }
+  .plan-editor .modal-actions { width: 100%; flex-direction: column; }
+  .plan-editor .modal-actions .btn { margin: 0; }
+  #plan-page h2 { font-size: var(--fs-lg); }
   .plan-week { gap: 3px; }
-  .plan-week button { padding-block: 6px; font-size: var(--fs-xs); border-radius: var(--r-sm); }
+  .plan-week button { min-height: 68px; border-radius: var(--r-sm); }
+  .plan-week b { font-size: var(--fs-lg); }
   .plan-item .btn.tiny { padding-inline: 7px; }
   .plan-comparison :is(th, td) { padding: 7px 3px; font-size: var(--fs-sm); }
   .plan-form { grid-template-columns: minmax(0, 1fr); }
   .plan-metrics, .plan-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.plan-modal, .plan-editor) { animation: none; }
+  .plan-editor { animation: none; }
 }

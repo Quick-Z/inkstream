@@ -45,6 +45,7 @@ import { showUndoToast, toast } from "./delete-undo.js";
 import { initLeaveGuards } from "./leave-guard.js";
 import { paintSaveState } from "./save-state.js";
 import { initSidebarDrawer } from "./sidebar-drawer.js";
+import { initEditorActions, syncEditorDocument } from "./editor-actions.js";
 import { openAppPage } from "./nav.js";
 import { runBusy } from "./busy.js";
 import { keyFor } from "./keys.js";
@@ -241,6 +242,16 @@ async function init() {
 
   const fresh = await bootstrapArticles();
   bootstrapped = true;
+  initEditorActions({
+    entry: "long",
+    readDraft: () => state.currentId || hasDraft() ? {
+      id: state.currentId, title: articleTitle(state),
+      updatedAt: state.articles.find((item) => item.id === state.currentId)?.updatedAt
+    } : null,
+    flush: flushIfDirty,
+    pending: () => switching || hasUnsavedEdits(),
+    beforeOpen: () => { closeThemeMenu(); closeMoreMenu(); closeUploadMenu(); }
+  });
   initEditorEnhancements();
   pushPanel().restore().catch(() => {});
   // UI-35：从工具栏弹窗「写长文」（?new=1）进来，光标直接放进标题框
@@ -827,6 +838,7 @@ async function openArticle(id, { flush = true } = {}) {
   // 旧文稿里的本地图片路径，统一迁成 inkstream-img:<id>
   const migrated = rewriteImageRefs(doc ? doc.markdown || "" : "", images, imageRefMode());
   state.currentId = id;
+  syncEditorDocument(id);
   state.title = doc ? doc.title || "" : "";
   state.markdown = migrated.markdown;
   const wantedTheme = (doc && doc.theme) || getDefaultThemeId();
@@ -855,8 +867,8 @@ async function openArticle(id, { flush = true } = {}) {
 
 export async function createArticle(data = {}, { silent = false } = {}) {
   // R6：新建、导入另开一篇之前，先把手头这篇最后几秒的改动落盘
-  // （删稿、清理后 currentId 已经是 null，不能再存，否则会把刚删的稿子又建回来）
-  if (state.currentId) await flushIfDirty();
+  // 第一次输入还没有编号时也可能马上导入另一篇。清空后的空白稿不落库。
+  if (state.currentId || hasDraft()) await flushIfDirty();
   const id = newArticleId();
   const now = Date.now();
   await saveDoc(
@@ -885,8 +897,8 @@ async function switchArticle(id) {
   if (!id || id === state.currentId || switching) return;
   switching = true;
   try {
-    clearTimeout(saveTimer);
-    await flushSave();
+    await flushIfDirty();
+    if (hasUnsavedEdits()) return;
     await openArticle(id, { flush: false });
   } finally {
     switching = false;
@@ -1336,19 +1348,11 @@ function onViewKeydown(e) {
 }
 
 async function newArticle() {
-  // 空白状态（没有文稿）点「新建」才真正建一篇；有草稿先落盘，别丢刚输入的内容
-  if (!state.currentId) {
-    if (hasDraft()) await flushSave();
+  if (!state.currentId || hasDraft()) {
+    await flushIfDirty();
+    if (hasUnsavedEdits()) return;
     await createArticle({});
-    els.titleInput.focus();
-    return;
   }
-  const empty = !state.title.trim() && !state.markdown.trim() && !state.images.length;
-  if (empty) {
-    els.titleInput.focus();
-    return;
-  }
-  await createArticle({});
   els.titleInput.focus();
 }
 
@@ -1793,7 +1797,13 @@ function bindEvents() {
     e.stopPropagation();
     toggleUploadMenu();
   });
-  els.uploadMenu.querySelectorAll("[data-upload]").forEach((item) => {
+  els.btnUpload.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    openUploadMenu();
+    if (e.key === "ArrowUp") els.uploadMenu.lastElementChild.focus();
+  });
+  document.querySelectorAll("[data-upload]").forEach((item) => {
     item.addEventListener("click", () => {
       const kind = item.dataset.upload;
       closeUploadMenu();
@@ -1802,18 +1812,18 @@ function bindEvents() {
   });
   document.addEventListener("click", (e) => {
     if (els.uploadMenu.classList.contains("hidden")) return;
-    if (e.target.closest(".upload-wrap")) return;
+    if (els.btnUpload.contains(e.target) || els.uploadMenu.contains(e.target)) return;
     closeUploadMenu();
-  });
+  }, true);
 
-  els.folderInput.addEventListener("change", (e) => {
-    handleFiles(e.target.files);
-    e.target.value = "";
-  });
-  els.fileInput.addEventListener("change", (e) => {
-    handleFiles(e.target.files);
-    e.target.value = "";
-  });
+  for (const input of [els.fileInput, els.folderInput]) {
+    input.addEventListener("change", async () => {
+      const files = [...input.files];
+      input.value = "";
+      await flushIfDirty();
+      if (!hasUnsavedEdits()) await handleFiles(files);
+    });
+  }
   els.imageInput.addEventListener("change", (e) => {
     insertImages(e.target.files);
     e.target.value = "";
@@ -1899,8 +1909,8 @@ function bindEvents() {
   });
 
   window.addEventListener("dragover", (e) => e.preventDefault());
-  window.addEventListener("drop", onDrop);
-  window.addEventListener("paste", onPaste);
+  window.addEventListener("drop", (e) => modalOpen() ? e.preventDefault() : onDrop(e));
+  window.addEventListener("paste", (e) => { if (!modalOpen()) onPaste(e); });
 }
 
 /* ------------------------------------------------------------------ */
@@ -1916,6 +1926,7 @@ let uploadMenuKeys = null; // attachMenuKeys 的 detach，菜单开着时才有
 
 function openUploadMenu() {
   closeThemeMenu();
+  closeMoreMenu();
   els.uploadMenu.classList.remove("hidden");
   els.btnUpload.classList.add("menu-open");
   els.btnUpload.setAttribute("aria-expanded", "true");
@@ -2092,6 +2103,7 @@ async function ensureCurrentArticle(startedAt) {
   if (imagesGen === gen) imagesDirty = false;
   localStorage.setItem("inkstream:last-article", id);
   await mergeIndexEntry({ id, title: articleTitle({ title: state.title }), updatedAt: now });
+  syncEditorDocument(id);
   syncSend({ type: "created", articles: state.articles });
   return id;
 }
@@ -2104,6 +2116,7 @@ function showEmptyArticle(statusText = "", { keepList = false } = {}) {
   clearTimeout(saveTimer);
   clearTimeout(syncTimer);
   state.currentId = null;
+  syncEditorDocument(null);
   state.title = "";
   state.markdown = "";
   state.images = [];

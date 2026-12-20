@@ -6,6 +6,7 @@
     <title>首页 · 墨川</title>
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="home.css" />
+    <link rel="stylesheet" href="push-result.css" />
     <link rel="stylesheet" href="content-plan.css" />
     <link rel="stylesheet" href="pending-push.css" />
     <link rel="stylesheet" href="versions.css" />
@@ -16,7 +17,7 @@
   <body class="home-body">
     <header class="topbar">
       <div class="brand">
-        <a class="brand-link" href="index.html" title="回到首页"><span class="brand-mark">墨川</span></a>
+        <a class="brand-link" href="#home" title="回到首页"><span class="brand-mark">墨川</span></a>
         <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">首页</button>
       </div>
       <div class="top-actions">
@@ -42,25 +43,37 @@
     </header>
 
     <main class="home-main">
-      <div class="home-heading">
-        <h1>创作台</h1>
-        <time id="home-date"></time>
-      </div>
-      <nav id="entries" class="entries" aria-label="创作与工具"></nav>
-      <section class="recent">
-        <div class="recent-head">
-          <h2>最近使用</h2>
-          <span id="recent-note" class="recent-note"></span>
-          <!-- UI-28：只列了一部分时给「查看全部」 -->
-          <button id="recent-more" class="recent-more" type="button" hidden aria-controls="recent-list" aria-expanded="false">查看全部</button>
-          <button id="content-plan" class="plan-entry" type="button" aria-haspopup="dialog" data-tip="安排本机提醒，记录作品数据">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18m-13 5h3"/></svg>
-            内容计划<span role="status" aria-live="polite"></span>
-          </button>
+      <div class="home-dashboard" id="home-dashboard">
+        <h1 class="onboard-sr">墨川首页</h1>
+        <!-- @dev-only -->
+        <nav id="home-tasks" class="home-tasks" aria-label="任务工具"></nav>
+        <!-- @end-dev-only -->
+        <nav id="entries" class="home-content" aria-label="内容工作区"></nav>
+        <aside class="home-side" aria-label="计划与记录">
+          <section id="home-plan-summary" class="home-side-card">
+            <button id="content-plan" class="plan-entry" type="button">内容计划<span role="status" aria-live="polite"></span></button>
+          </section>
+          <section id="home-pending-summary" class="home-side-card" hidden></section>
+          <section id="home-heatmap" class="home-side-card home-heatmap" hidden></section>
+        </aside>
+        <div class="home-work">
+          <section id="onboard" class="onboard" aria-labelledby="onboard-title" hidden></section>
+          <section class="recent" aria-label="最近使用">
+            <div class="recent-head">
+              <h2>最近使用</h2>
+              <div id="recent-kind" class="seg recent-kind-switch" role="group" aria-label="最近使用分类">
+                <button type="button" data-kind="documents" aria-pressed="true">文稿</button>
+                <button type="button" data-kind="materials" aria-pressed="false">素材</button>
+              </div>
+              <span id="recent-note" class="recent-note"></span>
+            </div>
+            <ul id="recent-list" class="recent-list"></ul>
+            <button id="recent-more" class="recent-more" type="button" hidden aria-controls="recent-list" aria-expanded="false">查看全部</button>
+          </section>
         </div>
-        <ul id="recent-list" class="recent-list"></ul>
-      </section>
-      <section id="onboard" class="onboard" aria-labelledby="onboard-title" hidden></section>
+      </div>
+      <section id="plan-page" class="home-view" hidden></section>
+      <section id="history-page" class="home-view" hidden></section>
     </main>
 
     <!-- 版本页脚：v0.9.0 · 检查更新 · 备份 · 关于（由 version.js 渲染，不放作者信息） -->

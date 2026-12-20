@@ -1,34 +1,36 @@
 /**
  * 墨川 — 首页
  *
- * 分流到素材库 / 长文 / 图文 / 视频，列出最近的内容，第一次用时给一张四步上手卡（UI-90）。
+ * 首页、内容计划和推送记录共用页头，按地址栏片段切换。最近文稿和素材单独排序。
  * 文稿索引仍然由两个编辑器各自维护（article-index / photo-index），采集库的是 collect-index。
  */
 
 import { loadDoc } from "./store.js";
-import { platformById, PLATFORMS as COLLECT_PLATFORMS } from "../shared/platforms.js";
-import { accountById } from "../shared/accounts.js";
+import { platformById } from "../shared/platforms.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { collectionMeta, KIND_LABEL } from "../shared/kinds.js";
-import { formatWhen, untitledLabel, escapeHtmlText as escapeAttr } from "../shared/text.js";
+import { formatWhen, untitledLabel } from "../shared/text.js";
 import { loadPushHistory } from "../shared/push-history.js";
 import { platformOutcome } from "../shared/job.js";
-import { entryGroups, arrowIcon } from "./entries.js";
+import { HOME_VIEWS, homeView } from "./entries.js";
+import { VIDEO_DRAFT_KEY } from "../shared/video-draft.js";
 import { renderVersionFooter } from "./version.js";
 import { mountUpdateDot } from "../shared/update-check.js";
 import { recoverPhotoIndex } from "./photo-index.js";
 import { openAppPage } from "./nav.js";
 import { CLOSE_ICON_SVG } from "./push-dialog.js";
 import { mountContentPlan } from "./content-plan.js";
+import { mountHomeDashboard } from "./home-dashboard.js";
 // P2-5 / UI-38：「最近删除」入口，长文和图文合在一起（删除的稿子不在索引里，这里的「最近」天然不显示它们）
 import { mountTrashEntry } from "./trash.js";
 
-/** 「最近」先列多少条：宽屏两列，12 条正好 6 行 */
-const RECENT_LIMIT = 12;
+const RECENT_LIMIT = 5;
 
 const els = {};
 /** UI-28：点了「查看全部」就把全部列出来，刷新时保持 */
 let showAll = false;
+let recentKind = "documents";
+let recentRevision = 0;
 
 document.addEventListener("DOMContentLoaded", init);
 
@@ -36,8 +38,36 @@ async function init() {
   els.recentList = document.getElementById("recent-list");
   els.recentNote = document.getElementById("recent-note");
   els.recentMore = document.getElementById("recent-more");
+  els.recentKind = document.getElementById("recent-kind");
   els.onboard = document.getElementById("onboard");
-  els.updatePlanSources = mountContentPlan(document.getElementById("content-plan"), () => collect({ posts: false }));
+  els.updateCounts = mountHomeDashboard();
+  const updateTitle = () => {
+    const view = homeView(window.location.hash);
+    const title = HOME_VIEWS.find(entry => entry.key === view)?.label || "首页";
+    const due = document.querySelector('#content-plan [role="status"]').textContent;
+    document.title = `${due && /项到期$/.test(due) ? `（${due}）` : ""}${title} · 墨川`;
+  };
+  const planButton = document.getElementById("content-plan");
+  new window.MutationObserver(updateTitle).observe(planButton.querySelector('[role="status"]'), { childList: true });
+  els.updatePlanSources = mountContentPlan(planButton, () => collect({ posts: false }));
+  const showView = () => {
+    const hash = window.location.hash;
+    const view = homeView(hash);
+    document.getElementById("home-dashboard").hidden = view !== "home";
+    updateTitle();
+    els.updatePlanSources.show(hash);
+    document.documentElement.scrollTop = 0;
+  };
+  window.addEventListener("hashchange", showView);
+  showView();
+  els.recentKind?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-kind]");
+    if (!button) return;
+    recentKind = button.dataset.kind || "documents";
+    showAll = false;
+    els.recentKind.querySelectorAll("[data-kind]").forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
+    renderRecent({ posts: false });
+  });
 
   // 有新版时设置齿轮右上角挂个小红点，点进去直接落在「关于与支持」
   let settingsHash = "";
@@ -59,7 +89,6 @@ async function init() {
     });
   }
 
-  renderEntries();
   renderVersionFooter(document.getElementById("ver-foot"));
   mountTrashEntry(document.querySelector(".recent-head"), {
     kind: "all",
@@ -105,53 +134,13 @@ async function init() {
   });
 }
 
-// 保留编辑器「打开上次那篇」的行为。新建文稿仍走工具栏或上手指南的 ?new=1。
-function renderEntries() {
-  const box = document.getElementById("entries");
-  if (!box) return;
-  const { tools, editors } = entryGroups({ includeExtra: true });
-  const groups = tools.length > 1 ? [tools, editors] : [[...editors, ...tools]];
-  const [primary, secondary] = groups;
-  box.innerHTML = `<div class="entry-row">${primary.map(renderCard).join("")}</div>` +
-    (secondary ? `<div class="home-tools">${secondary.map(renderShortcut).join("")}</div>` : "");
-}
-
-function platformNames(entry) {
-  return (entry.plats || []).map((id) => accountById(id)?.short || COLLECT_PLATFORMS[id]?.label || id).join("、");
-}
-
-function renderCard(entry) {
-  // 只露出前四个平台，完整列表保留在悬停提示和无障碍名称里。
-  const names = escapeAttr(platformNames(entry));
-  const shown = entry.plats.slice(0, 4);
-  const more = entry.plats.length - shown.length;
-  return `
-    <a class="entry" data-entry="${entry.key}" href="${entry.href}" title="${entry.label} · ${names}">
-      <span class="entry-title">${entry.label}${arrowIcon()}</span>
-      <span class="entry-note">${entry.note}</span>
-      <span class="entry-plat" role="img" aria-label="${names}">
-        ${shown.map((id) => platformIcon(id, 18)).join("")}
-        ${more ? `<span class="entry-count">+${more}</span>` : ""}
-      </span>
-    </a>`;
-}
-
-function renderShortcut(entry) {
-  const names = escapeAttr(platformNames(entry));
-  return `
-    <a class="home-tool" data-entry="${entry.key}" href="${entry.href}" title="${entry.label} · ${names}">
-      <span class="tool-icon" aria-hidden="true"></span>
-      <span class="tool-text"><b>${entry.label}</b><span>${entry.note}</span></span>
-      <span class="tool-go" aria-hidden="true">${arrowIcon()}</span>
-    </a>`;
-}
-
 function docTitle(item, fallback) {
   return (item && item.title && String(item.title).trim()) || fallback;
 }
 
 async function readIndex(key) {
-  return (await loadDoc(key).catch(() => null)) || [];
+  const list = await loadDoc(key).catch(() => null);
+  return Array.isArray(list) ? list : [];
 }
 
 // 采集库索引缓存：只有采集库变了才重读（R12）
@@ -164,16 +153,24 @@ async function readPosts(fresh) {
 /**
  * 一行 = 一项内容。source 只有两种：
  *   collect —— 采集库里的素材，头图左上角带平台图标
- *   local   —— 长文 / 图文编辑器里的那份（本地文稿）
+ *   local   —— 长文 / 图文编辑器里的文稿和当前视频草稿，只读取视频元信息
  * 采集转成图文/长文后可能标题和头图都一样，类型插画和来源标签可以帮助区分。
  */
 async function collect({ posts: freshPosts = true } = {}) {
-  const [articles, photos, posts] = await Promise.all([
+  const [articles, photos, posts, video] = await Promise.all([
     readIndex("article-index"),
     readIndex("photo-index"),
-    readPosts(freshPosts)
+    readPosts(freshPosts),
+    loadDoc(VIDEO_DRAFT_KEY).catch(() => null)
   ]);
+  const hasVideo = !!(video?.file || String(video?.title || "").trim() || String(video?.body || "").trim());
   const rows = [
+    ...(hasVideo ? [{
+      entry: "video", kindLabel: KIND_LABEL.video, source: "local", contentKind: "video",
+      id: video.file?.editId || "", title: docTitle(video, video.file?.name || "未命名视频"),
+      updatedAt: video.updatedAt || 0, bits: video.file?.duration ? [`${Math.round(video.file.duration)} 秒`] : [],
+      href: "video.html"
+    }] : []),
     ...articles.map((a) => ({
       entry: "long",
       kindLabel: KIND_LABEL.article,
@@ -212,59 +209,48 @@ async function collect({ posts: freshPosts = true } = {}) {
     }))
   ];
   rows.sort((a, b) => b.updatedAt - a.updatedAt);
-  rows.counts = { articles: articles.length, photos: photos.length, posts: posts.length };
+  rows.counts = { articles: articles.length, photos: photos.length, posts: posts.length, videos: Number(hasVideo) };
   return rows;
 }
 
-/** UI-28：「长文 8 · 图文 3 · 素材 13」（为 0 的不写），和下面列表同一个口径 */
-function breakdownText(counts) {
-  const c = counts || {};
-  return [
-    c.articles ? `长文 ${c.articles}` : "",
-    c.photos ? `图文 ${c.photos}` : "",
-    c.posts ? `素材 ${c.posts}` : ""
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 async function renderRecent(opts = {}) {
-  const date = document.getElementById("home-date");
-  const now = new Date();
-  date.dateTime = now.toLocaleDateString("sv-SE");
-  date.textContent = `${now.getMonth() + 1}月${now.getDate()}日 ${now.toLocaleDateString("zh-CN", { weekday: "long" })}`;
+  const seq = ++recentRevision;
   const rows = await collect(opts);
+  if (seq !== recentRevision) return;
+  els.updateCounts(rows.counts);
   els.updatePlanSources(rows);
+  const shownRows = rows.filter((row) => recentKind === "materials" ? row.source === "collect" : row.source === "local");
   els.recentList.innerHTML = "";
   els.recentNote.textContent = "";
   els.recentNote.removeAttribute("title");
   if (els.recentMore) els.recentMore.hidden = true;
 
-  paintOnboarding(rows).catch(() => {});
+  document.querySelector(".home-work").classList.toggle("is-empty", !rows.length);
+  paintOnboarding(rows, seq).catch(() => {});
 
-  if (!rows.length) {
+  if (!shownRows.length) {
     const li = document.createElement("li");
     li.className = "recent-empty pane-empty";
     li.innerHTML = `
       <img src="home-art/empty.svg" width="104" height="90" alt="" />
-      <b>还没有内容</b>
-      <span>写过的文稿和采集的素材会显示在这里</span>`;
+      <b>${recentKind === "materials" ? "还没有素材" : "还没有文稿"}</b>
+      <span>${recentKind === "materials" ? "采集到的素材会显示在这里" : "写过的长文、图文和视频草稿会显示在这里"}</span>`;
     els.recentList.appendChild(li);
     return;
   }
 
-  // UI-28：计数和列表同一个口径——混在一起叫「项」；只列了一部分时写清楚，并给「查看全部」
-  const total = rows.length;
+  // 每个分类单独计数，避免素材入库后挤掉正在编辑的文稿。
+  const total = shownRows.length;
   const truncated = total > RECENT_LIMIT;
-  els.recentNote.textContent = truncated && !showAll ? `最近 ${RECENT_LIMIT} 项 · 共 ${total} 项` : `共 ${total} 项`;
-  els.recentNote.title = breakdownText(rows.counts);
+  els.recentNote.textContent = `共 ${total} 项`;
+  els.recentNote.title = recentKind === "materials" ? `素材 ${total}` : `长文 ${rows.counts.articles} · 图文 ${rows.counts.photos} · 视频 ${rows.counts.videos}`;
   if (els.recentMore) {
     els.recentMore.hidden = !truncated;
-    els.recentMore.textContent = showAll ? "收起" : "查看全部";
+    els.recentMore.textContent = showAll ? "收起" : `查看全部${recentKind === "materials" ? "素材" : "文稿"}`;
     els.recentMore.setAttribute("aria-expanded", String(showAll));
   }
 
-  const shown = showAll ? rows : rows.slice(0, RECENT_LIMIT);
+  const shown = showAll ? shownRows : shownRows.slice(0, RECENT_LIMIT);
   shown.forEach((row, i) => {
     const li = document.createElement("li");
     const a = document.createElement("a");
@@ -318,9 +304,9 @@ async function renderRecent(opts = {}) {
     const srcChip = document.createElement("span");
     srcChip.className = "recent-src";
     srcChip.dataset.src = row.source;
-    // UI-48：本地文稿叫「本地」（以前写「编辑中」，像是每篇都没写完）；琥珀色照旧，用来和采集库区分
+    // 视觉上由分类切换器说明来源，每一行仍保留读屏可读的来源。
     srcChip.textContent = "本地";
-    srcChip.title = "在长文 / 图文编辑器里写的，只存在这台电脑上";
+    srcChip.title = "文稿只保存在这台电脑上";
     if (row.source === "collect") {
       srcChip.textContent = "素材库";
       srcChip.title = "在素材库查看这条素材";
@@ -328,11 +314,13 @@ async function renderRecent(opts = {}) {
     const rest = document.createElement("span");
     rest.className = "recent-meta-text";
     // UI-51：时间统一写法
-    rest.textContent = [...row.bits, formatWhen(row.updatedAt)].filter(Boolean).join(" · ");
+    rest.textContent = [row.kindLabel, ...row.bits].filter(Boolean).join(" · ");
     meta.append(srcChip, rest);
 
     text.append(title, meta);
-    a.append(wrap, text);
+    const time = document.createElement("time");
+    time.textContent = formatWhen(row.updatedAt);
+    a.append(wrap, text, time);
     li.appendChild(a);
     els.recentList.appendChild(li);
   });
@@ -402,7 +390,7 @@ function checkedLogin() {
 // undefined 跟随首个未完成步骤。手动折叠或展开后，窗口重新获得焦点时保留当前选择。
 let openStep;
 
-async function paintOnboarding(rows) {
+async function paintOnboarding(rows, seq) {
   const box = els.onboard;
   if (!box) return;
   const st = readOnboard();
@@ -421,6 +409,7 @@ async function paintOnboarding(rows) {
   }
 
   const [pinned, pushes] = await Promise.all([pinnedToToolbar(), loadPushHistory().catch(() => [])]);
+  if (seq !== recentRevision || readOnboard().dismissed) return;
   const done = {
     pin: pinned === true || !!st.marks.pin,
     login: !!st.marks.login || checkedLogin(),

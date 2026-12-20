@@ -1,0 +1,77 @@
+/* 三个编辑器只有一组顶栏操作，窄屏也保持单行。 */
+.editor-topbar.topbar { flex-wrap: nowrap; }
+.editor-topbar.topbar .top-actions,
+.editor-topbar.topbar:has(#btn-toggle-sidebar) .top-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  margin-left: auto;
+}
+.editor-topbar .icon-btn { flex: 0 0 34px; color: var(--shell-meta); }
+.editor-topbar .icon-btn:hover,
+#btn-editor-tools[aria-expanded="true"] { color: var(--shell-ink); background: var(--tint-2); }
+#btn-editor-tools svg { width: 18px; height: 18px; }
+#editor-tools-menu {
+  position: fixed;
+  z-index: 80;
+  width: min(208px, 100vw - 16px);
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#editor-tools-menu .menu-item { flex: none; min-height: 36px; }
+
+/* 覆盖旧顶栏在 1080px 就缩成图标的规则。 */
+@media (min-width: 641px) {
+  .editor-topbar #btn-add-plan { width: auto; padding: 0 14px; }
+  .editor-topbar #btn-add-plan > span { position: static; width: auto; height: auto; clip-path: none; }
+}
+@media (max-width: 680px) {
+  .editor-topbar.topbar { padding-inline: 10px; gap: 5px; }
+  .editor-topbar .top-actions { gap: 4px; }
+  .editor-topbar .brand-mode { padding-inline: 5px; gap: 5px; }
+  .editor-topbar #btn-push { width: auto; padding: 0 9px; gap: 4px; }
+  .editor-topbar #btn-push > span { position: static; width: auto; height: auto; clip-path: none; }
+  .editor-topbar #btn-add-plan svg { width: 16px; height: 16px; }
+}
+@media (min-width: 350px) and (max-width: 680px) {
+  .editor-topbar .doc-meta:has(#save-state:not(:empty)) { display: flex; }
+}
+@media (max-width: 400px) {
+  .editor-topbar .brand-mark, .editor-topbar .brand-link::after { display: none; }
+  .editor-topbar.topbar { padding-inline: 8px; gap: 3px; }
+  .editor-topbar .brand-mode { padding-inline: 4px; }
+  .editor-topbar .top-actions { gap: 2px; }
+}
+
+/* 侧栏里的导入菜单要留在卡片内部，避免被 overflow 裁切。 */
+.sidebar-head.upload-wrap { gap: 8px; }
+.sidebar-head #btn-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 6px;
+  border-radius: var(--r-sm);
+  color: var(--shell-meta);
+  text-decoration: none;
+}
+.sidebar-head #btn-upload:hover { background: var(--tint-2); color: var(--shell-ink); }
+.sidebar-head .upload-menu { top: calc(100% - 4px); right: 8px; width: calc(100% - 16px); }
+
+@media (max-width: 1080px) {
+  .workspace.no-sidebar { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  /* 标题与排版按钮分行，长主题名称和 AI 按钮也能用。 */
+  .workspace.mode-rich .toolbar {
+    height: auto;
+    flex: none;
+    flex-wrap: wrap;
+    padding-block: 6px;
+  }
+  .workspace.mode-rich .doc-title-wrap { flex-basis: 100%; }
+  .workspace .toolbar-controls { margin-left: auto; max-width: 100%; }
+  .workspace .theme-trigger-name { max-width: 60px; }
+  .workspace .preview-head { padding-inline: 8px; }
+  .workspace .preview-sub { display: none; }
+}

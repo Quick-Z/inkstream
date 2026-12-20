@@ -458,14 +458,6 @@ html .undo-toast,
 .recent-thumb {
   background: var(--tint-2);
 }
-.recent-src[data-src="collect"] {
-  background: rgba(74, 155, 232, 0.16);
-  color: var(--link-ink);
-}
-.recent-src[data-src="local"] {
-  background: rgba(217, 166, 80, 0.16);
-  color: var(--warn-ink);
-}
 
 /* ------------------------------------------------------------------ */
 /* 7. 采集库（collect.css / collect-plus.css）                           */

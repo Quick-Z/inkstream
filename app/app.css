@@ -191,7 +191,8 @@ body {
   background: var(--tint-2);
   color: var(--shell-ink);
 }
-.topbar #btn-settings { margin-right: -8px; }
+.topbar #btn-settings { width: 34px; flex: none; }
+.topbar #btn-settings span { display: none; }
 .topbar :is(#btn-settings, #appearance-trigger) svg { width: 18px; height: 18px; }
 .topbar .btn { border-radius: var(--r-md); font-size: var(--fs-base); }
 .topbar .btn:not(.primary, .danger) { color: var(--shell-ink); border-color: var(--shell-edge); }
@@ -199,10 +200,6 @@ body {
 .topbar .btn.primary:not(:disabled) { background: var(--shell-ink); border-color: transparent; }
 .topbar .btn.primary:not(:disabled):hover { background: var(--primary-bg-hover); }
 .topbar .doc-meta { color: var(--shell-meta); }
-@media (max-width: 1080px) {
-  .topbar #btn-settings span { display: none; }
-  .topbar #btn-settings { margin-right: 0; }
-}
 @media (max-width: 820px) {
   .topbar { min-height: 58px; }
   .brand, .brand-link { gap: 6px; }
@@ -2135,12 +2132,8 @@ html:has(body.settings-page.modal-open) {
   display: none;
 }
 
-.settings-nav-sep {
-  flex: 0 0 auto;
-  height: 1px;
-  margin: 3px 6px;
-  background: var(--hairline);
-}
+.settings-nav-heading { margin: 10px 10px 4px; color: var(--meta); font-size:var(--fs-xs); font-weight: 550; }
+.settings-nav-heading:first-child { margin-top: 4px; }
 .settings-body {
   min-width: 0px;
   /* 面板本身不滚：卡片才是固定高度的容器，内容在卡片内部滚，卡片四个圆角才始终完整 */
@@ -3119,12 +3112,16 @@ select.te-input {
     flex: 0 0 auto;
     padding: 0px 11px;
   }
-  .settings-nav-sep {
+  .settings-nav-heading {
+    font-size: 0;
+    flex: none;
+    background: var(--hairline);
     width: 1px;
     height: 16px;
     margin: 0 3px;
     align-self: center;
   }
+  .settings-nav-heading:first-child { display: none; }
 }
 @media (max-width: 680px) {
   .te-grid {
@@ -3843,6 +3840,8 @@ select.te-input {
 .brand-switch-menu .menu-label-text {
   flex: 1 1 auto;
 }
+.brand-switch-menu .switch-pending { color: var(--warn-ink); background: var(--warn-bg); }
+.brand-switch-menu .switch-pending[hidden] { display:none; }
 .brand-switch-menu .menu-check-wrap {
   display: grid;
   place-items: center;

@@ -1,5 +1,5 @@
 /**
- * 墨川 — 推送记录弹窗（U6）
+ * 墨川 — 推送记录页与编辑器弹窗共用的回执、平台入口和清空确认
  *
  * 数据在 chrome.storage.local "inkstream:push-history"（shared/push-history.js，后台在任务结束时写）。
  * 推送面板里：
@@ -11,7 +11,7 @@
 import { loadPushHistory, lastPushForDoc, clearPushHistory, MAX_ENTRIES } from "../shared/push-history.js";
 import { jobIsForDoc, platformName, receiptText, platformOutcome, platformResultLabel, summarizeJob } from "../shared/job.js";
 import { platformReviewLink } from "./push-result.js";
-import { formatWhen } from "../shared/text.js";
+import { formatWhen, titleOr } from "../shared/text.js";
 import { openPushDialog, openModal } from "./push-dialog.js";
 import { toast } from "./delete-undo.js";
 
@@ -29,15 +29,28 @@ export function fmtShortTime(ts) {
   return formatWhen(ts || Date.now(), { time: "always" });
 }
 
-function entryNode(entry, { open = false } = {}) {
+export function historyTitle(doc) {
+  if (doc?.kind === "video") return String(doc.title || "").trim() || "未命名视频";
+  return titleOr(doc?.title, doc?.kind);
+}
+
+// 历史回执里的网址和标签页编号都不可信。只交给共享入口一个平台编号，由它校验域名。
+export function historyReviewLink(id, doc) {
+  const link = platformReviewLink({ id });
+  if (link) link.setAttribute("aria-label", `${link.textContent}，${platformName(id)}《${historyTitle(doc)}》`);
+  return link;
+}
+
+function entryNode(entry, { open, documentButton, reviewAll }) {
   const box = el("details", "push-history-item");
+  box.dataset.key = entry.id;
   if (open) box.open = true;
   const { counts, short, tone } = summarizeJob(entry);
   box.classList.toggle("has-error", counts.error > 0);
   box.classList.toggle("has-waiting", tone === "waiting");
   const sum = el("summary", "push-history-sum");
-  const title = entry.doc && entry.doc.title ? `《${entry.doc.title}》` : "（没记下是哪篇）";
-  const kind = entry.doc && KIND_LABEL[entry.doc.kind] ? KIND_LABEL[entry.doc.kind] : "";
+  const title = entry.doc?.title || entry.doc?.kind ? `《${historyTitle(entry.doc)}》` : "（没记下是哪篇）";
+  const kind = Object.hasOwn(KIND_LABEL, entry.doc?.kind) ? KIND_LABEL[entry.doc.kind] : "";
   sum.append(
     el("span", "push-history-time", fmtShortTime(entry.finishedAt || entry.startedAt)),
     el("span", "push-history-doc", kind ? `${kind} · ${title}` : title),
@@ -46,13 +59,14 @@ function entryNode(entry, { open = false } = {}) {
   box.appendChild(sum);
 
   const ul = el("ul", "push-history-plats");
-  (entry.platforms || []).forEach((p) => {
+  for (const p of Array.isArray(entry.platforms) ? entry.platforms : []) {
+    if (!p?.id || typeof p.id !== "string") continue;
     const outcome = platformOutcome(p);
     const tone = { done: "ok", pending: "idle", stopped: "idle", error: "error" }[outcome] || "waiting";
     const li = el("li", `push-history-plat is-${tone}`);
     const state = el("span", "push-history-state", platformResultLabel(p));
-    if (outcome === "uncertain") {
-      const link = platformReviewLink(p);
+    if (outcome === "uncertain" || (reviewAll && !["pending", "running", "stopped"].includes(outcome))) {
+      const link = historyReviewLink(p.id, entry.doc);
       if (link) state.append(" ", link);
     }
     li.append(el("span", "push-history-name", platformName(p.id)), state);
@@ -60,14 +74,59 @@ function entryNode(entry, { open = false } = {}) {
     const lines = [];
     if (receipt) lines.push(receipt);
     if (p.message) lines.push(p.message);
-    if (p.warning && !p.message?.includes(p.warning)) lines.push(p.warning);
-    if (p.autoPublishError && !p.message?.includes(p.autoPublishError)) lines.push(p.autoPublishError);
+    if (p.warning && !String(p.message || "").includes(p.warning)) lines.push(p.warning);
+    if (p.autoPublishError && !String(p.message || "").includes(p.autoPublishError)) lines.push(p.autoPublishError);
     if (p.carried) lines.push("（这一项是重试前那次的结果）");
     if (lines.length) li.appendChild(el("div", "push-history-receipt", lines.join("；")));
     ul.appendChild(li);
-  });
+  }
   box.appendChild(ul);
+  const action = documentButton?.(entry.doc);
+  if (action) box.append(action);
   return box;
+}
+
+/** 独立页切回前台或收到其他窗口的通知时，保留用户展开和收起的回执。 */
+export function renderPushHistoryList(list, rows, { onlyDoc = false, documentButton, reviewAll = false } = {}) {
+  const expanded = new Map([...list.querySelectorAll(".push-history-item")].map((box) => [box.dataset.key, box.open]));
+  if (!rows.length) {
+    list.replaceChildren(el("p", "push-history-empty", onlyDoc ? "这篇还没有推送记录" : "还没有推送记录"));
+    return;
+  }
+  list.replaceChildren(...rows.map((entry, i) => entryNode(entry, {
+    open: expanded.get(String(entry.id)) ?? (i === 0), documentButton, reviewAll
+  })));
+}
+
+export function historyClearButton(onCleared) {
+  const clear = el("button", "btn tiny danger push-history-clear", "清空记录");
+  clear.type = "button";
+  clear.setAttribute("aria-haspopup", "dialog");
+  clear.addEventListener("click", async () => {
+    if (clear.disabled) return;
+    const sure = await openModal({
+      title: "清空推送记录？",
+      text: "本机的回执和处理标记将被删除，文稿和平台草稿会保留。请先核对结果不明的推送，清空后将失去这些核实提醒。",
+      size: "s",
+      buttons: [
+        { id: "cancel", label: "取消", focus: true },
+        { id: "ok", label: "清空", kind: "danger solid" }
+      ]
+    });
+    if (sure !== "ok") return;
+    clear.disabled = true;
+    try {
+      await clearPushHistory();
+    } catch (err) {
+      toast(err.message || "未能清空推送记录，请稍后再试。", { tone: "error" });
+      return;
+    } finally {
+      clear.disabled = false;
+    }
+    onCleared();
+    toast("已清空推送记录", { tone: "success" });
+  });
+  return clear;
 }
 
 /**
@@ -94,45 +153,15 @@ export async function openPushHistory({ docId = "", videoId = "" } = {}) {
   body.append(bar, list);
 
   function draw() {
-    list.textContent = "";
-    const rows = onlyDoc ? all.filter(forDoc) : all;
-    if (!rows.length) {
-      list.appendChild(el("p", "push-history-empty", onlyDoc ? "这篇还没有推送记录" : "还没有推送记录"));
-      return;
-    }
-    rows.forEach((entry, i) => list.appendChild(entryNode(entry, { open: i === 0 })));
+    renderPushHistoryList(list, onlyDoc ? all.filter(forDoc) : all, { onlyDoc });
   }
 
   // UI-22 / P1-13：清空先叠一层确认，清完原地刷新、提示，不先关掉记录弹窗
-  let clearBtn = null;
   if (all.length) {
-    clearBtn = el("button", "btn tiny danger push-history-clear", "清空记录");
-    clearBtn.type = "button";
-    clearBtn.addEventListener("click", async () => {
-      if (clearBtn.disabled) return;
-      const sure = await openModal({
-        title: "清空推送记录？",
-        text: "只删这台电脑上的推送记录，不影响文稿和各平台的草稿。",
-        size: "s",
-        buttons: [
-          { id: "cancel", label: "取消", focus: true },
-          { id: "ok", label: "清空", kind: "danger solid" }
-        ]
-      });
-      if (sure !== "ok") return;
-      clearBtn.disabled = true;
-      await clearPushHistory();
-      all.length = 0;
-      onlyDoc = false;
-      if (filter) {
-        filter.checked = false;
-        filter.closest("label")?.remove();
-        filter = null;
-      }
-      draw();
+    const clearBtn = historyClearButton(() => {
+      filter?.closest("label")?.remove();
+      renderPushHistoryList(list, []);
       clearBtn.remove();
-      clearBtn = null;
-      toast("已清空推送记录", { tone: "success" });
     });
     bar.appendChild(clearBtn);
   }

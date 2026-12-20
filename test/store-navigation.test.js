@@ -91,13 +91,19 @@ test("商店版首页、页面切换器、文稿来源条能定位素材，保�
   await tick();
   assert.ok($('#entries a[href="collect.html"]'));
   assert.ok($('#entries a[href="video.html"]'));
+  assert.equal($("#home-tasks"), null);
+  assert.deepEqual([...document.querySelectorAll("#entries a")].map(el => el.dataset.entry), ["collect", "long", "photo", "video"]);
   assert.ok($('.brand-switch-menu [data-page="collect.html"]'));
   assert.deepEqual([...$(".brand-switch-menu").children].map((el) => el.dataset.page || el.getAttribute("role")),
-    ["index.html", "separator", "collect.html", "separator", "editor.html", "photo.html", "video.html"]);
+    ["index.html", "separator", "collect.html", "editor.html", "photo.html", "video.html", "separator", "index.html#plan", "index.html#history"]);
   assert.deepEqual([...$(".brand-switch-menu").querySelectorAll("img.menu-ico")].map((img) => img.getAttribute("src")),
-    ["home", "collect", "long", "photo", "video"].map((key) => `home-art/${key}.svg`));
+    ["home", "collect", "long", "photo", "video", "plan", "history"].map((key) => `home-art/${key}.svg`));
+  const localRows = [...document.querySelectorAll("#recent-list .recent-item")];
+  assert.deepEqual(localRows.map(item => item.getAttribute("href")), ["photo.html?doc=p1", "editor.html?doc=a1"]);
+  $('#recent-kind [data-kind="materials"]').click();
+  await tick();
   assert.ok($('#recent-list a[href="collect.html?id=post_1"] [data-src="collect"]'));
-  const recent = [...document.querySelectorAll("#recent-list .recent-item")];
+  const recent = [...localRows, ...document.querySelectorAll("#recent-list .recent-item")];
   assert.deepEqual(recent.map((row) => row.getAttribute("href")), ["photo.html?doc=p1", "editor.html?doc=a1", "collect.html?id=post_1", "collect.html?id=post_2"]);
   assert.deepEqual(recent.map((row) => row.querySelector(".recent-src").textContent), ["本地", "本地", "素材库", "素材库"]);
   assert.deepEqual(recent.map((row) => row.querySelector(".recent-kind").dataset.entry), ["photo", "long", "photo", "video"]);
@@ -109,6 +115,13 @@ test("商店版首页、页面切换器、文稿来源条能定位素材，保�
   recent[3].querySelector(".recent-thumb img").dispatchEvent(new window.Event("error"));
   assert.ok(recent[3].querySelector('.recent-thumb .recent-kind[data-entry="video"]'));
   assert.ok(recent.every((row) => row.querySelectorAll(".recent-kind").length === 1));
+  docs.set("video-draft", { file: { editId: "clip123", name: "sample.mp4", duration: 32 }, updatedAt: 8 });
+  $('#recent-kind [data-kind="documents"]').click();
+  await tick();
+  assert.equal($("#recent-list a").getAttribute("href"), "video.html");
+  assert.match($("#recent-list a").textContent, /sample\.mp4.*32 秒/);
+  assert.equal($("#recent-list [data-src=collect]"), null);
+  assert.match($('#entries [data-entry="video"]').textContent, /1 份草稿/);
   assert.doesNotMatch(document.body.textContent, /批量采集|飞书|检查更新/);
   const { renderSourceBar } = await import("../app/source-bar.js");
   const bar = document.createElement("div");

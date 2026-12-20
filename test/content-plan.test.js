@@ -7,7 +7,8 @@ import {
   planReminders, publicUrl, reminderStatus, saveContentItem
 } from "../shared/content-plan.js";
 import { initContentPlanAlarms } from "../shared/content-plan-alarms.js";
-import { defaultReminder, localDay, localInput, readLocalInput, weekDays } from "../app/content-plan-calendar.js";
+import { defaultReminder, localDay, localInput, planRoute, readLocalInput, reviewCalendar, weekDays } from "../app/content-plan-calendar.js";
+import { editContentItem, planSources } from "../app/content-plan-form.js";
 import { mountContentPlan } from "../app/content-plan.js";
 import { hideToast } from "../app/delete-undo.js";
 import { PUSH_HISTORY_KEY } from "../shared/push-history.js";
@@ -170,7 +171,7 @@ test("后台只排最近的一次，浏览器重开补计错过的提醒，处�
   assert.equal(title, "墨川");
 });
 
-async function home(t, data) {
+async function home(t, data, open = true) {
   t.mock.timers.enable({ apis: ["Date"], now });
   const values = storage(t, data);
   const { window } = new JSDOM(readFileSync(new URL("../app/index.html", import.meta.url), "utf8"), {
@@ -197,8 +198,9 @@ async function home(t, data) {
     { source: "collect", entry: "video", contentKind: "video", id: "c1", title: "视频素材", updatedAt: now }
   ]);
   values[PUSH_HISTORY_KEY] = [{ id: "push", doc: base.source, platforms: [{ id: "wechat_photo", status: "done" }], finishedAt: now }];
-  await click("#content-plan");
-  return { $, click, fill, values, updateSources };
+  if (open) await click("#content-plan");
+  else await tick();
+  return { $, click, fill, values, updateSources, window };
 }
 
 test("首页周日历能从推送、长文、图文、素材选择，跨周切日、编辑、处理、恢复、删除日程", async (t) => {
@@ -229,7 +231,7 @@ test("首页周日历能从推送、长文、图文、素材选择，跨周切�
   await click('[data-id="save"]');
   assert.ok($('a[href="collect.html?id=c1"]'));
   assert.equal($("#content-plan span").textContent, "1 项到期");
-  assert.match(document.title, /1 项到期/);
+  assert.match($(".plan-compact").textContent, /1 项到期/);
   await click('[data-act="today"]');
   await click('[data-act="due"]');
   assert.equal($(".plan-item .tag").textContent, "已错过");
@@ -247,7 +249,8 @@ test("首页周日历能从推送、长文、图文、素材选择，跨周切�
   assert.equal(document.activeElement.dataset.id, "cancel");
   await click('[data-id="ok"]');
   assert.equal(values[CONTENT_PLAN_KEY], undefined);
-  await click('[data-id="close"]');
+  updateSources.show("");
+  assert.ok($("#plan-page").hidden);
   assert.equal(document.activeElement.id, "content-plan");
 });
 
@@ -356,4 +359,195 @@ test("打开页面跨过提醒时间会更新到期和错过状态，其他窗�
   await click('.plan-editor [data-id="cancel"]');
   await click('[data-id="discard"]');
   assert.match($(".plan-item-title").textContent, /另一窗口已保存/);
+});
+
+test("首页选日保留周一到周日、前两项和到期提示，直接添加后可按所选日期进入独立页", async (t) => {
+  const items = [3, 1, 2].map((hour) => ({ ...schedule, id: `s${hour}`, title: `第 ${hour} 项`, remindAt: now + hour * 3600000 }));
+  const { $, click, fill, updateSources, window } = await home(t, plan(items), false);
+  assert.ok($("#plan-page").hidden);
+  assert.equal($("#home-heatmap").hidden, true);
+  assert.deepEqual([...document.querySelectorAll(".plan-mini-week b")].map((el) => el.textContent), ["14", "15", "16", "17", "18", "19", "20"]);
+  assert.equal($('.plan-mini-week [aria-current="date"]').getAttribute("aria-pressed"), "true");
+  assert.deepEqual([...document.querySelectorAll(".plan-slot time")].map((el) => el.textContent), ["17:00", "18:00"]);
+  assert.match($(".plan-compact").textContent, /17:00 · 第 1 项/);
+  assert.match($(".plan-agenda").textContent, /另有 1 项/);
+  await click('[data-act="select"][data-key="2"]');
+  assert.match($(".plan-date").textContent, /12 月 16 日 周三/);
+  assert.equal($(".plan-slot"), null);
+  assert.equal(document.activeElement.dataset.key, "2");
+  await click(".plan-quick-add");
+  assert.equal(window.location.hash, "");
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 1);
+  assert.equal($(".plan-form").elements.when.value, "2026-12-16T09:00");
+  fill("title", "<img src=x>");
+  fill("platform", "公众号");
+  await click('[data-id="save"]');
+  assert.equal($(".plan-slot b").textContent, "<img src=x>");
+  assert.equal($(".plan-slot img"), null);
+  assert.equal($("#content-plan span").textContent, "1 项到期");
+  assert.match($(".plan-compact").textContent, /12 月 16 日 09:00/);
+  await click("#content-plan");
+  assert.equal(window.location.hash, `#plan?day=${localDay(now, -4)}`);
+  assert.equal($("#plan-page").hidden, false);
+  assert.equal($('[role="dialog"]'), null);
+  assert.equal($('.plan-week [aria-pressed="true"] b').textContent, "16");
+  assert.equal($(".plan-item-title b").textContent, "<img src=x>");
+  updateSources.show("#history");
+  assert.ok($("#plan-page").hidden);
+  updateSources.show(`#plan?day=${now}`);
+  assert.equal(document.querySelectorAll(".plan-item").length, 3);
+  updateSources.show("#plan");
+  assert.match($("#plan-page h3").textContent, /所有到期日程/);
+});
+
+test("复盘用发布日去重汇总，首页在无、稀疏和完整记录间切换，键盘选日同时过滤均值和列表", async (t) => {
+  const { $, click, window, updateSources } = await home(t, plan([schedule]), false);
+  const local = globalThis.chrome.storage.local;
+  const recent = Array.from({ length: 7 }, (_, i) => ({ ...review, id: `d${i}`, publishedAt: localDay(now, -i) + 1000 }));
+  const sameDay = Array.from({ length: 4 }, (_, i) => ({ ...review, id: `v${i}`, platform: "微博" }));
+  const other = [{ ...review, id: "old", publishedAt: localDay(now, -112) }, { ...review, id: "future", publishedAt: now + 1 }];
+  assert.ok($("#home-heatmap").hidden);
+  await local.set({ [CONTENT_PLAN_KEY]: plan([], [...other, ...sameDay, ...recent.slice(0, 6), recent[0]]) });
+  assert.equal($("#home-heatmap").hidden, false);
+  assert.match($("#home-heatmap").textContent, /已记录 10 次发布/);
+  assert.equal($("#home-heatmap .plan-grid"), null);
+  await local.set({ [CONTENT_PLAN_KEY]: plan([], [...other, ...sameDay, ...recent, recent[0]]) });
+  const grid = $("#home-heatmap .plan-grid");
+  assert.equal(grid.children.length, 112);
+  assert.equal(grid.firstElementChild.dataset.key, String(localDay(now, -111)));
+  assert.equal(grid.lastElementChild.dataset.key, String(localDay(now)));
+  assert.equal(grid.lastElementChild.dataset.level, "4");
+  assert.match(grid.lastElementChild.getAttribute("aria-label"), /5 条记录/);
+  assert.equal(grid.querySelectorAll('[tabindex="0"]').length, 1);
+  grid.lastElementChild.focus();
+  const arrow = (key) => document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true }));
+  arrow("ArrowLeft");
+  assert.equal(document.activeElement.dataset.key, String(localDay(now, -7)));
+  arrow("ArrowRight");
+  arrow("ArrowUp");
+  assert.match($("#home-heatmap .plan-heat-hint").textContent, /12 月 19 日 · 1 条记录/);
+  assert.equal(grid.querySelector('[tabindex="0"]'), document.activeElement);
+  await click('#home-heatmap .plan-grid [tabindex="0"]');
+  assert.equal(window.location.hash, `#reviews?day=${localDay(now, -1)}`);
+  assert.equal(document.activeElement, $('#plan-page .plan-grid [aria-pressed="true"]'));
+  assert.equal(document.querySelectorAll(".plan-review-row").length, 1);
+  assert.doesNotMatch($(".plan-comparison").textContent, /微博/);
+  await click(`#plan-page [data-act="heat"][data-key="${localDay(now)}"]`);
+  assert.equal(document.querySelectorAll(".plan-review-row").length, 5);
+  assert.match($(".plan-comparison").textContent, /微博/);
+  await click('#plan-page [data-act="heat"]');
+  assert.match($("#plan-page").textContent, /当天还没有复盘记录/);
+  assert.equal($(".plan-comparison"), null);
+  await click('#plan-page [data-act="reviews"]');
+  assert.equal(window.location.hash, "#reviews");
+  assert.equal(document.querySelectorAll(".plan-review-row").length, 13);
+  await local.remove(CONTENT_PLAN_KEY);
+  assert.ok($("#home-heatmap").hidden);
+  assert.equal($("#plan-page .plan-grid"), null);
+  assert.match($("#plan-page").textContent, /还没有复盘记录/);
+  updateSources.show("#other");
+  assert.ok($("#plan-page").hidden);
+});
+
+test("周一凌晨自动换周，未来日期留白，日程和复盘无需存储变更也会刷新", async (t) => {
+  const { $, window, updateSources } = await home(t, plan([], [review]), false);
+  const times = [];
+  t.mock.method(window, "setTimeout", (fn, delay) => { times.push({ fn, delay }); return times.length; });
+  updateSources.show("#reviews");
+  assert.equal(times.at(-1).delay, localDay(now, 1) - now);
+  t.mock.timers.setTime(localDay(now, 1));
+  times.at(-1).fn();
+  assert.match($(".plan-date").textContent, /12 月 21 日 周一/);
+  const grid = $("#plan-page .plan-grid");
+  assert.equal(grid.children.length, 112);
+  assert.equal(grid.querySelectorAll("button").length, 106);
+  assert.equal(grid.children[105].dataset.key, String(localDay(now, 1)));
+  assert.equal(grid.lastElementChild.getAttribute("aria-hidden"), "true");
+});
+
+test("同一发布时间按操作系统时区落入本地周，夏令时周跨日无漂移，深链也按本地日过滤", (t) => {
+  const saved = process.env.TZ;
+  t.after(() => { if (saved) process.env.TZ = saved; else delete process.env.TZ; });
+  const at = Date.parse("2026-03-09T01:00:00Z");
+  for (const [tz, date] of [["Asia/Shanghai", "2026-03-09"], ["America/New_York", "2026-03-08"]]) {
+    process.env.TZ = tz;
+    const data = reviewCalendar([{ publishedAt: at }], new Date(2026, 2, 11).getTime());
+    const selected = planRoute(`#reviews?day=${at}`);
+    assert.equal(localInput(selected.day), `${date}T00:00`);
+    assert.equal(data.counts.get(selected.day), 1);
+    assert.equal(data.days.length, 112);
+    assert.equal(new Set(data.days).size, 112);
+    assert.ok(data.days.every((day) => localInput(day).endsWith("T00:00")));
+    assert.equal(localInput(data.days[105]), "2026-03-09T00:00");
+  }
+  for (const hash of ["#history", "#plans", "#plan?day=NaN", "#reviews?day=9999999999999999"]) assert.equal(planRoute(hash), null);
+});
+
+test("页面保持打开时更改时区，焦点恢复后深链日期、日程和复盘仍一致", async (t) => {
+  const saved = process.env.TZ;
+  t.after(() => { if (saved) process.env.TZ = saved; else delete process.env.TZ; });
+  process.env.TZ = "Asia/Shanghai";
+  const at = now - 3600000;
+  const { $, window, updateSources } = await home(t, plan([{ ...schedule, remindAt: at }], [review]), false);
+  updateSources.show(`#reviews?day=${at}`);
+  process.env.TZ = "America/New_York";
+  window.dispatchEvent(new window.Event("focus"));
+  assert.equal($('#plan-page .plan-grid [aria-pressed="true"]').dataset.key, String(localDay(at)));
+  assert.equal(document.querySelectorAll(".plan-review-row").length, 1);
+  updateSources.show(`#plan?day=${at}`);
+  process.env.TZ = "Asia/Shanghai";
+  window.dispatchEvent(new window.Event("focus"));
+  assert.equal($('.plan-week [aria-pressed="true"] b').textContent, String(new Date(at).getDate()));
+  assert.equal(document.querySelectorAll(".plan-item").length, 1);
+});
+
+test("编辑器预填按文件编号关联视频，旧推送不串稿，换片或删除后禁止打开", async (t) => {
+  const { $, click, fill, window, updateSources } = await home(t, plan(), false);
+  const video = { source: "local", entry: "video", id: "file-a", title: "旧港", updatedAt: now };
+  const rows = [video, ...["", "legacy", "video-draft"].map((id) => ({ ...video, id }))];
+  const sources = planSources(rows);
+  assert.deepEqual([...sources.keys()], ["video:file-a"]);
+  const initial = { title: video.title, kind: "video", source: { kind: "video", id: video.id } };
+  const history = [undefined, "file-b", "file-a"].map((videoId) => ({
+    doc: { kind: "video", id: "video-draft", videoId }, platforms: [{ id: "wechat_video" }], finishedAt: now
+  }));
+  const saved = editContentItem({ group: "schedules", day: localDay(now), sources, history, initial });
+  const fields = $(".plan-form").elements;
+  assert.equal(fields.title.value, "旧港");
+  assert.equal(fields.kind.value, "video");
+  assert.equal(fields.source.value, "video:file-a");
+  assert.equal(fields.source.querySelectorAll('[value^="history:"]').length, 1);
+  fill("platform", "公众号");
+  await click('[data-id="save"]');
+  assert.deepEqual((await saved).plan.schedules[0].source, initial.source);
+  updateSources(rows);
+  await click("#content-plan");
+  assert.equal($(".plan-item-title a"), null);
+  const draft = { file: { editId: "file-a" } };
+  const request = (result) => {
+    const req = { result };
+    queueMicrotask(() => req.onsuccess());
+    return req;
+  };
+  const reads = [];
+  const original = globalThis.indexedDB;
+  globalThis.indexedDB = { open: () => request({ transaction: () => ({ objectStore: () => ({
+    get(key) { reads.push(key); return request(draft); }
+  }) }) }) };
+  t.after(() => { globalThis.indexedDB = original; });
+  const opened = t.mock.method(window, "open", () => ({ focus() {} }));
+  await click('.plan-item-title [data-act="open"]');
+  assert.match(opened.mock.calls[0].arguments[0], /video\.html$/);
+  draft.file.editId = "file-b";
+  await click('.plan-item-title [data-act="open"]');
+  assert.match($("#toast").textContent, /视频草稿已更换/);
+  delete draft.file;
+  await click('.plan-item-title [data-act="open"]');
+  assert.equal(opened.mock.callCount(), 1);
+  assert.deepEqual(reads, ["video-draft", "video-draft", "video-draft"]);
+  updateSources([{ ...video, id: "file-b" }]);
+  assert.equal($('.plan-item-title [data-act="open"]'), null);
+  assert.match($(".plan-item-title").textContent, /关联内容不在列表中/);
+  await clearContentPlan("video");
+  assert.equal($(".plan-item"), null);
 });

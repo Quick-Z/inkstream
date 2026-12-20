@@ -98,9 +98,10 @@ test("商店版去掉运营页、关键词点赞及其入口，保留小红书�
     assert.ok(STORE_DROP_FILES.includes(file), file);
     assert.ok(fs.existsSync(path.join(ROOT, file)), file);
   }
-  for (const file of ["app/entries.js", "app/page-switch.js"]) {
+  for (const file of ["app/entries.js", "app/page-switch.js", "app/home-dashboard.js"]) {
     const src = fs.readFileSync(path.join(ROOT, file), "utf8");
-    assert.match(src, /operations\.html/);
+    if (file === "app/entries.js") assert.match(src, /operations\.html/);
+    if (file === "app/page-switch.js") assert.match(src, /entryGroups\(\)/);
     assert.doesNotMatch(stripDevOnly(src), /operations|运营/);
   }
   assert.ok(STORE_FORBIDDEN.includes("xhsLikeStep"));

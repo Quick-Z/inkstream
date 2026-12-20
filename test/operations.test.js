@@ -387,6 +387,7 @@ test("Instagram 点赞后提示限制或状态回滚会停止，不重试或继�
 test("运营页预览、取消、确认、改词和清理，结果不写入本地设置", async (t) => {
   const html = readFileSync(new URL("../app/operations.html", import.meta.url), "utf8");
   const { window } = new JSDOM(html, { url: "http://localhost/app/operations.html" });
+  window.matchMedia = () => ({ matches: true });
   const { document, localStorage, Option, Node } = window;
   const values = { document, window, localStorage, Option, Node, navigator: { locks: { request: (_k, _opts, fn) => fn({}) } } };
   for (const [key, value] of Object.entries(values)) {
@@ -403,6 +404,15 @@ test("运营页预览、取消、确认、改词和清理，结果不写入本�
   assert.ok($(".topbar > .top-actions #btn-settings"));
   assert.ok($(".op-controls.card #defaults") && $(".op-controls.card #platforms"));
   assert.ok($(".op-results.card #results"));
+  const config = $('[aria-controls="task-controls"]');
+  const results = $('[aria-controls="task-results"]');
+  assert.equal(config.getAttribute("aria-pressed"), "true");
+  assert.ok($(".topbar #preview") && $(".topbar #start") && $(".topbar #stop[hidden]"));
+  config.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight" }));
+  assert.equal(document.activeElement, results);
+  assert.equal(results.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(demo.queries, []);
+  config.click();
   assert.equal($("#op-welcome").hidden, false);
   const keywords = $('#defaults [name="keywords"]');
   const change = (el, value) => { el.value = value; el.dispatchEvent(new window.Event("input", { bubbles: true })); };
@@ -410,6 +420,8 @@ test("运营页预览、取消、确认、改词和清理，结果不写入本�
   $("#start").click();
   assert.match($("#live").textContent, /关键词/);
   assert.equal($("#op-welcome").hidden, true);
+  assert.equal(results.getAttribute("aria-pressed"), "true");
+  config.click();
   change(keywords, "咖啡");
   assert.equal($("#op-welcome").hidden, false);
   const second = $('#platforms [data-id="instagram"]');
@@ -436,11 +448,18 @@ test("运营页预览、取消、确认、改词和清理，结果不写入本�
   await tick();
   change(keywords, "咖啡");
   $("#preview").click();
+  assert.equal(results.getAttribute("aria-pressed"), "true");
+  assert.ok($(".topbar #stop:not([hidden]):enabled"));
+  assert.ok($("#preview[hidden]") && $("#start[hidden]"));
   await tick();
   assert.match($("#start").textContent, /预览中的 1 条/);
   assert.ok($("#start svg"));
   assert.equal($("#start").title, $("#start-label").textContent);
   assert.equal($("#op-welcome").hidden, true);
+  assert.equal($("#results").children.length, 2);
+  config.click();
+  assert.equal(keywords.value, "咖啡");
+  results.click();
   assert.equal($("#results").children.length, 2);
   $('#filters [data-filter="matched"]').click();
   assert.equal(document.querySelectorAll("#results li:not([hidden])").length, 1);
@@ -471,6 +490,16 @@ test("运营页预览、取消、确认、改词和清理，结果不写入本�
   change(keywords, "咖啡豆");
   await tick();
   assert.equal(second.querySelector(".op-summary").textContent, "别处修改");
+  $("#preview").click();
+  config.click();
+  assert.ok($("#task-results.view-inactive"));
+  assert.ok($(".topbar #stop:not([hidden]):enabled"));
+  $("#stop").click();
+  await tick();
+  assert.match($("#live").textContent, /已停止/);
+  assert.equal($("#stop").hidden, true);
+  assert.equal($("#preview").disabled, false);
+  assert.deepEqual(demo.clicks, ["a"]);
   clearLocalResidue("all");
   assert.equal(localStorage.getItem("inkstream:operations"), null);
 });

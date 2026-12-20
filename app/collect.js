@@ -35,7 +35,8 @@ import { TRASH_ICON, ENTRY_ICONS } from "./entries.js";
 import { showUndoToast, toast, confirmDialog } from "./delete-undo.js";
 // UI-26：设置页、转好的文稿都走 nav.js；UI-18：大图遮罩用 bindBackdropClose；UI-39：筛选菜单键盘用 menu-keys.js
 import { openAppPage } from "./nav.js";
-import { bindBackdropClose, modalOpen, trapTab } from "./push-dialog.js";
+import { bindViews } from "./task-views.js";
+import { bindBackdropClose, modalOpen, openModal, trapTab } from "./push-dialog.js";
 import { attachMenuKeys } from "./menu-keys.js";
 import { isBusy } from "./busy.js";
 import { loadVideoDraft, saveVideoDraftFile, videoMimeFor } from "../shared/video-draft.js";
@@ -90,8 +91,10 @@ const LOGIN_URL = {
   bluesky: "https://bsky.app/"
 };
 
-/** UI-29：窄屏下列表收起的状态 */
+/** 沿用原有窄屏偏好，收起列表对应详情视图。 */
 const LIST_COLLAPSED_KEY = "inkstream:collect-list-collapsed";
+let showView;
+let closeGrab;
 
 /**
  * 详情用的小图标：24 网格、stroke 1.7，和页面其它图标同一套。
@@ -139,8 +142,9 @@ document.addEventListener("DOMContentLoaded", init);
 
 async function init() {
   [
-    "url-input", "btn-collect", "grab-note", "grab-status", "grab-bar", "grab-bar-fill", "grab-label", "grab-cancel",
-    "shelf", "shelf-filter", "shelf-toggle", "detail", "toast", "btn-settings",
+    "grab", "grab-open", "grab-import", "collect-media", "url-input", "btn-collect", "grab-note", "grab-status",
+    "grab-bar", "grab-bar-fill", "grab-label", "grab-cancel", "grab-dismiss",
+    "shelf", "shelf-filter", "shelf-views", "detail", "toast", "btn-settings",
     "shelf-kind", "shelf-usage", "shelf-group", "shelf-favorite", "shelf-result", "shelf-manage", "shelf-select",
     "shelf-batch", "shelf-selected", "shelf-check-all", "batch-favorite", "batch-groups", "batch-compose",
     "shelf-trash", "shelf-trash-count", "trash-modal", "trash-close", "trash-list", "trash-empty",
@@ -152,7 +156,7 @@ async function init() {
   mountCollectOption();
   bindLightbox();
   bindFilterMenu();
-  bindListToggle();
+  bindShelfViews();
   els.shelf.addEventListener("click", onShelfClick);
 
   // UI-26 / C4：复用已开的设置页；从素材库进去多半是要看平台登录，直接落到「平台账号」
@@ -160,9 +164,14 @@ async function init() {
     openAppPage("settings.html", { hash: "accounts" });
   });
 
+  els.grabOpen.addEventListener("click", () => openGrab());
+  els.detail.addEventListener("click", (e) => {
+    if (e.target.closest("[data-open-grab]")) openGrab();
+  });
+  els.grabImport.addEventListener("click", () => openAppPage("settings.html", { hash: "backup" }));
   els.btnCollect.addEventListener("click", () => start());
   els.urlInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
       start();
     }
@@ -171,7 +180,21 @@ async function init() {
   els.urlInput.addEventListener("input", renderGrab);
   // 分享文案里常常夹着一堆话，粘进来时只留链接
   keepUrlOnPaste(els.urlInput, renderGrab);
-  if (els.grabCancel) els.grabCancel.addEventListener("click", cancelCollect);
+  document.addEventListener("paste", (e) => {
+    if (e.defaultPrevented || state.busy || closeGrab || modalOpen() ||
+        e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+    const url = extractUrl(e.clipboardData?.getData("text") || "");
+    if (!url) return;
+    e.preventDefault();
+    els.urlInput.value = url;
+    renderGrab();
+    openGrab();
+  });
+  els.grabCancel.addEventListener("click", cancelCollect);
+  els.grabDismiss.addEventListener("click", () => {
+    hideStatus();
+    (closeGrab ? els.urlInput : els.grabOpen).focus();
+  });
 
   globalThis.chrome?.runtime?.onMessage?.addListener?.((msg) => {
     if (msg?.type === "inkstream:inline-saved") syncShelf();
@@ -185,6 +208,12 @@ async function init() {
   const params = new URLSearchParams(location.search);
   const preset = params.get("url");
   const wanted = params.get("id");
+  // 预填参数只使用一次，之后从其他页面复用本标签时不要把旧链接带回来。
+  if (preset) {
+    const current = new URL(location.href);
+    current.searchParams.delete("url");
+    window.history.replaceState(window.history.state, "", current);
+  }
 
   // 先把「该打开哪条」定下来再渲染：以前是先开第一条、再跳 ?id，不但闪一下，
   // 还会被后面的任务状态覆盖掉
@@ -197,16 +226,12 @@ async function init() {
   });
   if (!syncChannel) window.addEventListener("focus", () => syncLibrary());
 
-  if (preset) {
+  if (preset && !wanted) {
     // S12：?url= 只预填，由用户点「采集」再开始，别的页面不能借这个地址让后台直接去拉
     els.urlInput.value = preset;
     renderGrab();
-    if (els.btnCollect.disabled) els.urlInput.focus();
-    else els.btnCollect.focus();
-  } else {
-    renderGrab();
-    els.urlInput.focus();
-  }
+    openGrab(els.btnCollect.disabled ? els.urlInput : els.btnCollect);
+  } else renderGrab();
 
   // 只恢复进度条/按钮，不动当前选中的记录——上次采集多半早就结束了，
   // 拿它跳一次等于把 ?id 指的这条顶掉（就是「点谁都是第一条」的来由）
@@ -234,16 +259,40 @@ async function loadList(wanted) {
   }
   await reloadShelf();
   // 地址里带了 id 就开那一条，没带才退回第一条
-  if (wanted && state.items.some((it) => it.id === wanted)) {
-    revealRow(wanted);
-    await openDetail(wanted);
-  } else if (!state.currentId && state.items.length) await openDetail(state.items[0].id);
-  else if (state.currentId) await openDetail(state.currentId, { scroll: false });
+  if (wanted) {
+    if (state.items.some((it) => it.id === wanted)) {
+      revealRow(wanted);
+      await openDetail(wanted);
+    }
+    if (state.currentId !== wanted) showDetailEmpty("未找到这条素材", "请检查最近删除，或从列表选择其他素材。");
+    showView("detail");
+  } else if (!state.items.length) showView("detail");
+  else if (!state.currentId) await openDetail(state.items[0].id);
+  else await openDetail(state.currentId, { scroll: false });
 }
 
 /* ------------------------------------------------------------------ */
 /* 采集（交给后台）                                                    */
 /* ------------------------------------------------------------------ */
+
+// 复用同一套输入、授权与进度控件。关掉弹窗仍能在素材库查看进度、取消后台任务。
+function openGrab(focus = els.urlInput) {
+  if (closeGrab) return;
+  const home = els.grab.parentElement;
+  els.grab.hidden = false;
+  els.grab.append(els.grabStatus);
+  openModal({
+    title: "采集链接", text: "粘贴帖子地址或整段分享文案，确认后采集到素材库。",
+    size: "m", className: "grab-dialog", body: els.grab, initialFocus: state.busy ? els.grabCancel : focus,
+    onOpen: ({ close }) => { closeGrab = close; },
+    onClose: () => {
+      closeGrab = null;
+      els.grab.hidden = true;
+      els.collectMedia.checked = false;
+      home.prepend(els.grab, els.grabStatus);
+    }
+  });
+}
 
 /** UI-36：输入框的状态——没在采的时候，按输入内容决定「采集」能不能点，采不了就说原因 */
 function renderGrab() {
@@ -263,7 +312,7 @@ function setGrabNote(text, kind = "") {
 function paintBusy(on) {
   els.btnCollect.disabled = !!on;
   els.btnCollect.textContent = on ? COLLECTING_LABEL : "采集";
-  if (els.grabCancel) els.grabCancel.hidden = !on;
+  els.grabCancel.hidden = !on;
   if (on) {
     els.btnCollect.title = "";
     setGrabNote("");
@@ -277,6 +326,7 @@ async function start(urlOverride) {
   const raw = String(urlOverride || els.urlInput.value || "").trim();
   const issue = pasteIssue(raw);
   if (issue) {
+    openGrab();
     setGrabNote(issue, "error");
     els.urlInput.focus();
     return;
@@ -284,6 +334,7 @@ async function start(urlOverride) {
   const url = extractUrl(raw);
 
   if (!globalThis.chrome?.runtime?.sendMessage) {
+    openGrab();
     setGrabNote("请在墨川扩展中采集新素材", "error");
     return;
   }
@@ -317,7 +368,7 @@ async function cancelCollect() {
   state.requested = false;
   paintBusy(false);
   setStatus(STOPPED_TEXT, ratio || 0, "stopped");
-  els.urlInput.focus();
+  (closeGrab ? els.urlInput : els.grabOpen).focus();
 }
 
 function onJob(job, { silent = false, restore = false } = {}) {
@@ -342,11 +393,12 @@ function onJob(job, { silent = false, restore = false } = {}) {
   if (job.status === "done") {
     setStatus(job.updated ? "已更新这条素材" : `已采集：${job.title || "完成"}`, 1, "ok");
     setTimeout(() => {
-      if (!state.busy) hideStatus();
+      if (state.job === job && !state.busy) hideStatus();
     }, 1800);
     if (requested) {
       els.urlInput.value = "";
       renderGrab();
+      closeGrab?.();
     }
     if (requested && !state.selecting) refresh(job.recordId);
     else syncShelf();
@@ -366,9 +418,10 @@ function onJob(job, { silent = false, restore = false } = {}) {
 
 async function refresh(selectId) {
   await reloadShelf();
-  if (selectId && visibleRows().some((it) => it.id === selectId)) {
+  // 用户主动采集后即使新素材不符合列表筛选，也在详情里打开它，保留原筛选。
+  if (selectId && state.items.some((it) => it.id === selectId)) {
     revealRow(selectId);
-    await openDetail(selectId, { scroll: state.currentId !== selectId });
+    await openDetail(selectId, { scroll: state.currentId !== selectId, reveal: true });
   } else if (!state.currentId && visibleRows().length) await openDetail(visibleRows()[0].id);
 }
 
@@ -378,7 +431,7 @@ async function refresh(selectId) {
 
 let detailRequest = 0;
 
-async function openDetail(id, { scroll = true } = {}) {
+async function openDetail(id, { scroll = true, reveal = false } = {}) {
   const request = ++detailRequest;
   const bundle = await loadCollection(id).catch(() => null);
   if (!bundle?.record || request !== detailRequest || !state.items.some((row) => row.id === id)) return;
@@ -401,6 +454,7 @@ async function openDetail(id, { scroll = true } = {}) {
   }
 
   state.currentId = id;
+  clearStaleTarget(id);
   closeLightbox();
   state.urls.forEach((u) => URL.revokeObjectURL(u));
   state.urls = [];
@@ -548,6 +602,7 @@ async function openDetail(id, { scroll = true } = {}) {
   paintDetailTools();
   els.detail.querySelector(".detail-scroll").scrollTop = oldTop || 0;
   els.detail.scrollTop = paneTop || 0;
+  if (reveal) showView("detail");
 }
 
 /**
@@ -1646,7 +1701,6 @@ function renderShelf(added = null) {
     while (last >= shelfLimit()) showMoreShelf();
   }
   paintShelfTools(rows);
-  if (els.shelfToggle) els.shelfToggle.dataset.count = String(rows.length);
   // 新素材没命中当前的筛选或搜索，只更新数量。
   if (added && rows[0] !== added) return;
 
@@ -1743,7 +1797,8 @@ function onShelfClick(e) {
   if (e.target.closest("[data-del]")) {
     const item = state.items.find((it) => it.id === id);
     if (item) deleteCollectWithUndo(id, item.title);
-  } else openDetail(id);
+  } else if (id === state.currentId) showView("detail");
+  else openDetail(id, { reveal: true });
 }
 
 /** 只挪动索引，不重新读取媒体。撤销和从最近删除恢复都保留收藏、合集和转稿关联。 */
@@ -1929,14 +1984,28 @@ async function emptyTrash() {
 function showDetailEmpty(title, sub) {
   detailRequest++;
   state.currentId = null;
+  clearStaleTarget();
   closeLightbox();
   state.urls.forEach((u) => URL.revokeObjectURL(u));
   state.urls = [];
   els.detail.innerHTML = `<div class="detail-empty pane-empty"><img src="home-art/collect.svg" width="104" height="90" alt="" /><p>${escapeHtml(title)}</p><span>${escapeHtml(sub)}</span></div>`;
 }
 
+// nav.js 复用同一地址时只会激活标签。离开目标后清掉旧编号，再点击同一条结果也能重新定位。
+function clearStaleTarget(currentId) {
+  const url = new URL(location.href);
+  const id = url.searchParams.get("id");
+  if (!id || currentId === id) return;
+  url.searchParams.delete("id");
+  window.history.replaceState(window.history.state, "", url);
+}
+
 /** 把焦点放到列表里当前那一行（a11y.js 给每行 tabindex=0） */
 function focusActiveRow() {
+  if (window.matchMedia?.("(max-width: 820px)").matches && !els.detail.classList.contains("view-inactive")) {
+    els.shelfViews.querySelector('[aria-controls="detail"]').focus({ preventScroll: true });
+    return;
+  }
   const li = els.shelf.querySelector(".shelf-item.active") || els.shelf.querySelector(".shelf-item[data-id]");
   if (!li) return;
   if (li.tabIndex < 0) li.tabIndex = 0;
@@ -1945,38 +2014,24 @@ function focusActiveRow() {
 }
 
 /* ------------------------------------------------------------------ */
-/* 窄屏：列表可以收起（UI-29）                                          */
+/* 窄屏：列表与详情切换                                                 */
 /* ------------------------------------------------------------------ */
 
-function bindListToggle() {
-  const btn = els.shelfToggle;
-  if (!btn) return;
-  let collapsed = false;
+function bindShelfViews() {
+  showView = bindViews(els.shelfViews);
   try {
-    collapsed = localStorage.getItem(LIST_COLLAPSED_KEY) === "1";
-  } catch (e) {
-    collapsed = false;
-  }
-  const apply = () => {
-    const shelf = btn.closest(".shelf");
-    if (shelf) shelf.classList.toggle("is-list-collapsed", collapsed);
-    btn.setAttribute("aria-expanded", String(!collapsed));
-    const n = btn.dataset.count;
-    btn.textContent = collapsed ? `展开列表${n ? `（${n}）` : ""}` : "收起列表";
-  };
-  btn.addEventListener("click", () => {
-    collapsed = !collapsed;
+    if (localStorage.getItem(LIST_COLLAPSED_KEY) === "1") showView("detail");
+  } catch { /* 无法读取偏好时显示列表 */ }
+  els.shelfViews.addEventListener("click", (e) => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    closeFilterMenu();
+    if (button.getAttribute("aria-controls") === "shelf-list") clearStaleTarget();
     try {
-      if (collapsed) localStorage.setItem(LIST_COLLAPSED_KEY, "1");
+      if (button.getAttribute("aria-controls") === "detail") localStorage.setItem(LIST_COLLAPSED_KEY, "1");
       else localStorage.removeItem(LIST_COLLAPSED_KEY);
-    } catch (e) {
-      /* 存不下就只管这一次 */
-    }
-    apply();
+    } catch { /* 存不下就只管这一次 */ }
   });
-  // 条数变了（筛选、搜索、删除）时「展开列表（n）」跟着变
-  new MutationObserver(apply).observe(btn, { attributes: true, attributeFilter: ["data-count"] });
-  apply();
 }
 
 /** 只切换列表里的选中态（openDetail 用），不重建列表 */
@@ -2004,6 +2059,7 @@ function setStatus(label, ratio, tone = "") {
   els.grabStatus.classList.remove("hidden");
   els.grabStatus.classList.toggle("is-error", kind === "error");
   els.grabStatus.classList.toggle("is-stopped", kind === "stopped");
+  els.grabDismiss.hidden = !kind;
   // UI-86：读屏播报；出错 role=alert
   setLiveNote(els.grabLabel, label, kind === "error" ? "error" : "", "grab-label");
   const pct = Math.round(Math.max(0, Math.min(1, ratio || 0)) * 100);

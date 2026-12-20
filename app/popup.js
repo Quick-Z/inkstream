@@ -21,7 +21,7 @@ import {
 import { mountUpdateDot } from "../shared/update-check.js";
 import { summarizeJob, isJobFresh } from "../shared/job.js";
 import { titleOr } from "../shared/text.js";
-import { ENTRIES, entryGroups } from "./entries.js";
+import { ENTRIES, entryGroups, HOME_VIEWS } from "./entries.js";
 import { openAppPage } from "./nav.js";
 /** 认不出平台时用的普通网页图标 */
 const PAGE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.2 12h17.6"/><path d="M12 3c3.4 4 3.4 14 0 18"/><path d="M12 3c-3.4 4-3.4 14 0 18"/></svg>`;
@@ -218,7 +218,7 @@ function bindBrand() {
   brand.addEventListener("click", (e) => {
     if (!plainClick(e)) return;
     e.preventDefault();
-    openAndClose("index.html");
+    openAndClose("index.html", { hash: "home" });
   });
 }
 
@@ -535,7 +535,7 @@ async function onCollectUrl() {
 function renderEntries() {
   const box = document.getElementById("entry-actions");
   if (!box) return;
-  const { tools, editors } = entryGroups();
+  const { tasks, content } = entryGroups();
   const card = (e) => {
     const label = e.fresh && e.freshLabel ? e.freshLabel : e.label;
     const title = e.fresh ? ` title="新开一篇"` : "";
@@ -544,14 +544,21 @@ function renderEntries() {
         <span>${label}</span>
       </a>`;
   };
-  const group = (items, label) => `
-    <div class="pop-group" role="group" aria-label="${label}" style="--count: ${items.length}">
+  const group = (items, label, cls) => `
+    <div class="pop-group ${cls}" role="group" aria-label="${label}">
       ${items.map(card).join("")}
     </div>`;
-  box.innerHTML = group(tools, tools.map((e) => e.label).join("与")) + group(editors, "内容分发");
+  box.innerHTML = (tasks.length ? group(tasks, "任务工具", "pop-tasks") : "") + group(content, "内容工作区", "pop-content") +
+    `<nav class="pop-links" aria-label="计划与记录">${HOME_VIEWS.map(view =>
+      `<a href="${view.href}" data-view="${view.key}" target="_blank">${view.label}</a>`).join("")}</nav>`;
   box.addEventListener("click", (ev) => {
-    const a = ev.target.closest(".pop-entry");
+    const a = ev.target.closest("a");
     if (!a || !plainClick(ev)) return;
+    const view = HOME_VIEWS.find(item => item.key === a.dataset.view);
+    if (view) {
+      ev.preventDefault();
+      return openAndClose(view.href);
+    }
     const entry = ENTRIES.find((e) => e.key === a.dataset.entry);
     if (!entry) return;
     ev.preventDefault();

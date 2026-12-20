@@ -1,0 +1,39 @@
+/* 两栏共用的窄屏布局。两块滚动区留在同一网格里，切换时无需重新计算滚动位置。 */
+.view-layout > .view-switch { display: none; }
+@media (max-width: 820px) {
+  .view-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 10px;
+    overflow: hidden;
+  }
+  .view-layout > .view-switch { display: flex; width: 100%; }
+  .view-switch > button { flex: 1; height: 32px; font-size: var(--fs-base); }
+  .view-layout > :not(.view-switch) { grid-area: 2 / 1; min-width: 0; }
+  .view-layout > .view-inactive { visibility: hidden; }
+  .view-layout > .card { overflow-y: auto; }
+  .view-layout .pane-empty { flex: 1 0 auto; }
+}
+
+/* 主操作在小窗口保留动词，图标和品牌文字先让出空间。 */
+@media (max-width: 1080px) {
+  .topbar .top-actions .btn.view-action:has(svg) { width: auto; padding-inline: 12px; }
+  .topbar .top-actions .btn.view-action:has(svg) > span {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+@media (max-width: 640px) {
+  .topbar .top-actions .btn.view-action:has(svg) { padding-inline: 9px; }
+  .topbar .view-action > svg, .view-action .long-label { display: none; }
+}
+@media (max-width: 440px) {
+  .topbar .brand-mark, .topbar .brand-link::after { display: none; }
+  .topbar .brand-mode { padding-inline: 4px; }
+  .topbar, .topbar .top-actions { gap: 4px; }
+  .topbar .top-actions .btn.view-action:has(svg) { padding-inline: 7px; }
+}

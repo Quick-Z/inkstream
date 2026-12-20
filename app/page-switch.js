@@ -7,26 +7,26 @@
  */
 
 import { ICON } from "./icons.js";
+import { entryGroups, homeView, HOME_VIEWS } from "./entries.js";
 import { openAppPage } from "./nav.js";
 import { attachMenuKeys } from "./menu-keys.js";
 
 const CHECK_ICON =
   '<svg class="menu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.6 4.4 4.4L19 7.4"/></svg>';
 
+const { tasks, content } = entryGroups();
 const PAGES = [
-  { key: "home", label: "首页", file: "index.html" },
+  { key: "home", label: "首页", href: "index.html" },
   null,
-  { key: "collect", label: "素材库", file: "collect.html" },
   /* @dev-only */
-  { key: "batch", label: "批量采集", file: "batch.html" },
+  ...tasks,
   /* @end-dev-only */
   /* @dev-only */
-  { key: "operations", label: "运营", file: "operations.html" },
-  /* @end-dev-only */
   null,
-  { key: "long", label: "长文", file: "editor.html" },
-  { key: "photo", label: "图文", file: "photo.html" },
-  { key: "video", label: "视频", file: "video.html" }
+  /* @end-dev-only */
+  ...content,
+  null,
+  ...HOME_VIEWS
 ];
 
 function currentFile() {
@@ -61,6 +61,10 @@ function init() {
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "切换页面");
   const here = currentFile();
+  const atHome = here === "index.html";
+  const current = () => atHome ? homeView(window.location.hash) : PAGES.find(page => page?.href === here)?.key;
+  const check = el("span", "menu-check-wrap");
+  check.innerHTML = CHECK_ICON;
 
   PAGES.forEach((page) => {
     if (!page) {
@@ -72,26 +76,51 @@ function init() {
     const item = el("button", "menu-item");
     item.type = "button";
     item.setAttribute("role", "menuitem");
-    item.dataset.page = page.file;
+    item.dataset.page = page.href;
+    item.dataset.view = page.key;
     const ico = el("img", "menu-ico");
     ico.alt = "";
     ico.src = `home-art/${page.key}.svg`;
     const label = el("span", "menu-label-text", page.label);
     item.append(ico, label);
-    if (page.file === here) {
-      item.classList.add("is-active");
-      const check = el("span", "menu-check-wrap");
-      check.innerHTML = CHECK_ICON;
-      item.appendChild(check);
-      item.setAttribute("aria-current", "page");
+    if (page.key === "history" && atHome) {
+      const host = document.getElementById("home-pending-summary");
+      if (host) {
+        const badge = el("span", "tag switch-pending");
+        const sync = () => {
+          const count = host.querySelector(".home-pending-count")?.textContent;
+          badge.hidden = !count || host.hidden;
+          badge.textContent = badge.hidden ? "" : count;
+        };
+        item.append(badge);
+        new window.MutationObserver(sync).observe(host, { childList:true, subtree:true, attributes:true, attributeFilter:["hidden"] });
+        sync();
+      }
     }
     item.addEventListener("click", () => {
-      if (page.file === here) return;
-      openAppPage(page.file, { reuse: true }).catch(() => {});
+      if (page.key === current()) return;
+      if (page.href.startsWith("index.html")) {
+        if (atHome) window.location.hash = page.key;
+        else openAppPage("index.html", { hash: page.key }).catch(() => {});
+      } else openAppPage(page.href, { reuse: true }).catch(() => {});
     });
     menu.appendChild(item);
   });
 
+  function markPage() {
+    const view = current();
+    for (const item of menu.querySelectorAll("[data-view]")) {
+      const active = item.dataset.view === view;
+      item.classList.toggle("is-active", active);
+      if (active) {
+        item.append(check);
+        item.setAttribute("aria-current", "page");
+        if (atHome) trigger.textContent = item.querySelector(".menu-label-text").textContent;
+      } else item.removeAttribute("aria-current");
+    }
+  }
+  markPage();
+  if (atHome) window.addEventListener("hashchange", markPage);
   document.body.appendChild(menu);
   bindTopbarMenu(trigger, menu, () => {
     const r = trigger.getBoundingClientRect();

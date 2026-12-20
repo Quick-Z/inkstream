@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="settings-inline.css" />
     <link rel="stylesheet" href="progress.css" />
+    <link rel="stylesheet" href="task-views.css" />
     <link rel="stylesheet" href="batch.css" />
     <link rel="stylesheet" href="a11y.css" />
     <link rel="stylesheet" href="dark.css" media="(prefers-color-scheme: dark)" blocking="render" />
@@ -15,30 +16,36 @@
   <body class="batch-body">
     <header class="topbar">
       <div class="brand">
-        <a class="brand-link" href="index.html" title="回到首页"><span class="brand-mark">墨川</span></a>
+        <a class="brand-link" href="index.html" title="回到首页" aria-label="墨川首页"><span class="brand-mark">墨川</span></a>
         <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">批量采集</button>
       </div>
+      <div class="doc-meta" id="batch-meta"></div>
       <div class="top-actions">
-        <button id="btn-library" class="btn" type="button" title="打开素材库"><span>素材库</span></button>
+        <button id="btn-library" class="btn" type="button" title="打开素材库" aria-label="打开素材库"><span>素材库</span></button>
+        <button id="batch-start" class="btn primary view-action" type="button" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+            <path class="batch-play" d="M7 4.5 19 12 7 19.5Z"/>
+            <rect class="batch-stop" x="5" y="5" width="14" height="14" rx="2"/>
+            <path class="batch-done" d="m5 12 4.5 4.5L19 7"/>
+          </svg>
+          <span id="batch-start-label">开始采集</span>
+        </button>
         <button id="btn-settings" class="icon-btn" type="button" title="设置" aria-label="设置"><span>设置</span></button>
       </div>
     </header>
 
-    <main class="task-workspace batch-main">
-      <aside class="card task-controls batch-controls" aria-label="采集设置">
+    <main class="task-workspace batch-main view-layout">
+      <div id="task-views" class="seg view-switch" role="group" aria-label="批量采集视图">
+        <button type="button" aria-controls="task-controls" aria-pressed="true">配置</button>
+        <button type="button" aria-controls="task-results" aria-pressed="false">结果</button>
+      </div>
+      <aside id="task-controls" class="card task-controls batch-controls" aria-label="采集设置">
         <section class="batch-overview" aria-labelledby="batch-title">
           <div class="pane-head">
             <h1 id="batch-title" class="pane-title">今日采集</h1>
-            <div id="batch-summary" class="batch-summary"></div>
-            <button id="batch-start" class="btn primary" type="button" disabled>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
-                <path class="batch-play" d="M7 4.5 19 12 7 19.5Z"/>
-                <rect class="batch-stop" x="5" y="5" width="14" height="14" rx="2"/>
-                <path class="batch-done" d="m5 12 4.5 4.5L19 7"/>
-              </svg>
-              <span id="batch-start-label">开始采集</span>
-            </button>
+            <span id="batch-state" class="tag">未运行</span>
           </div>
+          <div id="batch-summary" class="batch-summary"></div>
           <div id="batch-progress" class="ink-bar" role="progressbar" aria-label="今日采集进度" aria-valuemin="0" aria-valuenow="0">
             <span></span>
           </div>
@@ -62,7 +69,7 @@
             </label>
           </div>
           <p id="batch-mode-note" class="batch-note"></p>
-          <p id="batch-live" class="batch-note" role="status" aria-live="polite">采集时请保持本页打开，可以切换到其他标签页。</p>
+          <p id="batch-hint" class="batch-note">采集时请保持本页打开，可以切换到其他标签页。</p>
         </section>
 
         <section class="batch-platforms" aria-labelledby="platform-title">
@@ -75,9 +82,10 @@
         </section>
       </aside>
 
-      <section class="card task-results batch-results" aria-labelledby="result-title">
+      <section id="task-results" class="card task-results batch-results view-inactive" aria-labelledby="result-title">
         <div class="pane-head">
           <h2 id="result-title" class="pane-title">采集结果</h2>
+          <span id="batch-result-count" class="batch-note"></span>
           <div id="batch-filters" class="seg" role="group" aria-label="筛选采集结果" hidden>
             <button type="button" data-filter="all" aria-pressed="true">全部</button>
             <button type="button" data-filter="success" aria-pressed="false">成功</button>
@@ -87,6 +95,7 @@
           </div>
           <button id="batch-log-clear" class="icon-btn" type="button" title="清空全部结果" aria-label="清空全部结果" hidden></button>
         </div>
+        <p id="batch-live" class="batch-note" role="status" aria-live="polite">每日目标按成功入库的素材计数，推送结果单独列出。</p>
         <div id="batch-issues" class="batch-note" role="status" aria-live="polite"></div>
         <ul id="batch-log" class="batch-log" hidden></ul>
         <div id="batch-log-empty" class="pane-empty">

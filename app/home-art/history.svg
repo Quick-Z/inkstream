@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 96">
+  <defs>
+    <linearGradient id="base" x2="0.2" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#c4f3e4"/></linearGradient>
+    <linearGradient id="plane" x2="0.3" y2="1"><stop stop-color="#53e0c2"/><stop offset="1" stop-color="#0f998d"/></linearGradient>
+    <filter id="shade" x="-45%" y="-50%" width="190%" height="210%"><feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#1a7d71" flood-opacity=".24"/></filter>
+  </defs>
+  <g filter="url(#shade)" transform="rotate(-7 56 48)">
+    <rect x="25" y="16" width="56" height="66" rx="10" fill="#77d5c2"/>
+    <rect x="25" y="13" width="56" height="66" rx="10" fill="url(#base)" stroke="#b2eadb"/>
+    <path d="M37 30H61M37 42H48M37 54H43" stroke="#78c9bd" stroke-width="5" stroke-linecap="round"/>
+    <path d="M50 53 96 34 78 80 69 61Z" fill="url(#plane)" stroke="#edfdfa" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="m69 61 24-24" fill="none" stroke="#d6fff5" stroke-width="3"/>
+  </g>
+</svg>

@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-import { ENTRIES } from "../app/entries.js";
+import { ENTRIES, HOME_VIEWS, homeView } from "../app/entries.js";
+import { taskTotals } from "../app/home-dashboard.js";
 import { FEEDS } from "../shared/feed-scan.js";
 import { stripDevOnly } from "../store/edition.mjs";
 
@@ -28,6 +29,8 @@ async function loadPage(t, name) {
       }) } }
     }
   });
+  window.localStorage.setItem("inkstream:operations", JSON.stringify({ defaults: { keywords: "海边、灯塔、海边" },
+    platforms: { instagram: { enabled: true } } }));
   await import(file(name === "index" ? "home.js" : "popup.js"));
   if (name === "index") await import(file("page-switch.js"));
   document.dispatchEvent(new window.Event("DOMContentLoaded"));
@@ -37,10 +40,15 @@ async function loadPage(t, name) {
 
 test("首页和弹窗的入口使用同一组插画，运营与批量采集只进开发者版", async (t) => {
   const { document: home } = await loadPage(t, "index");
+  assert.equal(home.querySelector(".home-heading, #home-date"), null);
+  assert.ok(home.querySelector(".home-side #home-plan-summary #content-plan"));
+  assert.ok(home.querySelector(".home-work.is-empty #onboard:not([hidden])"));
+  assert.equal(home.querySelector(".recent-head #content-plan"), null);
   const platforms = home.querySelector('[data-entry="operations"] .entry-plat');
   assert.equal(platforms.textContent.trim(), "");
   assert.equal(platforms.querySelectorAll(".plat-ico").length, 2);
-  assert.equal(platforms.getAttribute("aria-label"), "小红书、Instagram");
+  assert.match(platforms.parentElement.textContent, /2 个平台 · 2 个关键词/);
+  assert.match(home.querySelector('[data-entry="batch"] .task-detail').textContent, /今日已采 0 \/ 30 条/);
   const steps = home.querySelectorAll(".onboard-toggle");
   assert.equal(steps[1].getAttribute("aria-expanded"), "true");
   steps[2].click();
@@ -50,25 +58,26 @@ test("首页和弹窗的入口使用同一组插画，运营与批量采集只�
   const { document: popup, messages } = await loadPage(t, "popup");
   const art = source("entry-art.css");
   const keys = (root, selector) => [...root.querySelectorAll(selector)].map((el) => el.dataset.entry);
-  assert.deepEqual(keys(home, ".entry-row a"), ["collect", "batch", "operations"]);
-  assert.deepEqual(keys(home, ".home-tools a"), ["long", "photo", "video"]);
+  assert.deepEqual(keys(home, "#home-tasks a"), ["batch", "operations"]);
+  assert.deepEqual(keys(home, "#entries a"), ["collect", "long", "photo", "video"]);
   const pages = (selector) => [...home.querySelectorAll(selector)].map((item) => item.getAttribute("href"));
   assert.deepEqual([...home.querySelector(".brand-switch-menu").children].map((item) =>
     item.getAttribute("role") === "separator" ? "|" : item.dataset.page
-  ), ["index.html", "|", ...pages(".entry-row a"), "|", ...pages(".home-tools a")]);
+  ), ["index.html", "|", ...pages("#home-tasks a"), "|", ...pages("#entries a"), "|", "index.html#plan", "index.html#history"]);
   const menu = home.querySelector(".brand-switch-menu");
   const items = [...menu.querySelectorAll('[role="menuitem"]')];
   assert.equal(menu.querySelector('[aria-current="page"] .menu-check')?.closest("button"), items[0]);
   for (const item of items) {
-    const key = item.dataset.page === "index.html" ? "home" : home.querySelector(`#entries a[href="${item.dataset.page}"]`).dataset.entry;
+    const key = item.dataset.view;
     const img = item.querySelector("img.menu-ico");
     assert.equal(img.getAttribute("src"), `home-art/${key}.svg`);
     assert.equal(img.getAttribute("alt"), "");
     assert.ok(existsSync(file(img.getAttribute("src"))));
   }
   const groups = [...popup.querySelectorAll('#entry-actions [role="group"]')];
-  assert.deepEqual(groups.map((group) => keys(group, "a")), [["collect", "operations"], ["long", "photo", "video"]]);
-  assert.deepEqual(ENTRIES.find((entry) => entry.key === "collect").extra.plats, Object.keys(FEEDS));
+  assert.deepEqual(groups.map((group) => keys(group, "a")), [["batch", "operations"], ["collect", "long", "photo", "video"]]);
+  assert.deepEqual([...popup.querySelectorAll(".pop-links a")].map(a => a.getAttribute("href")), HOME_VIEWS.map(item => item.href));
+  assert.deepEqual(ENTRIES.find((entry) => entry.key === "batch").plats, Object.keys(FEEDS));
   for (const doc of [home, popup]) {
     assert.ok(doc.querySelector('link[rel="stylesheet"][href="entry-art.css"]'));
     for (const el of doc.querySelectorAll("a[data-entry]")) {
@@ -96,6 +105,18 @@ test("首页和弹窗的入口使用同一组插画，运营与批量采集只�
     notify({ type: "inkstream:collect-job", job: { status: "error", error: "请重新登录", url: "https://example.com/" } });
   }
   assert.equal(hint.textContent, "请重新登录");
+});
+
+test("首页任务进度逐平台封顶，关闭的平台不计入目标", () => {
+  const config = { platforms: { x: { enabled: true, daily: 10 }, xhs: { enabled: true, daily: 5 }, other: { enabled: false, daily: 5 } } };
+  assert.deepEqual(taskTotals(config, { x: 22, xhs: 2, other: 3 }), { done: 12, target: 15 });
+});
+
+test("新视图能直接打开，损坏的日历链接仍可回到首页", () => {
+  assert.equal(homeView("#history?tab=all"), "history");
+  assert.equal(homeView("#reviews?day=1797753600000"), "plan");
+  assert.equal(homeView("#plan?day=bad"), "home");
+  assert.equal(homeView("#home"), "home");
 });
 
 test("三个编辑器共用推送入口，面板说明各自的发布行为", () => {

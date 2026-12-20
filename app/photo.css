@@ -16,6 +16,7 @@
 .photo-card {
   min-width: 0;
 }
+.photo-card .fields-block { margin-top: 0; grid-template-columns: minmax(0, 1fr); }
 .photo-scroll {
   flex: 1 1 0%;
   min-height: 0;
@@ -27,10 +28,11 @@
 
 .block-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 4px;
 }
 .block-title {
   display: flex;
@@ -41,13 +43,16 @@
   color: var(--shell-ink);
 }
 .block-hint {
-  font-size: var(--fs-xs);
+  margin: 0 0 12px;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
   font-weight: 400;
   color: var(--meta);
   letter-spacing: 0.3px;
 }
 .block-actions {
   display: flex;
+  margin-left: auto;
   align-items: center;
   gap: 10px;
 }
@@ -468,18 +473,28 @@
   }
 }
 @media (max-width: 1080px) {
-  .photo-workspace {
+  .photo-workspace, .photo-workspace.no-sidebar {
     grid-template-columns: minmax(0, 1fr) 300px;
   }
   /* 列表收成抽屉：样子和长文共用一份，在 app.css「窄屏：列表抽屉」（UI-23 / UI-29） */
 }
 @media (max-width: 900px) {
-  .photo-workspace {
+  .photo-workspace, .photo-workspace.no-sidebar {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    row-gap: 8px;
   }
+  .photo-workspace .photo-view-switch { justify-self: center; }
+  .photo-workspace .photo-view-switch button { min-width: 76px; }
   .photo-workspace .preview-card {
     display: none;
   }
+}
+@media (max-width: 480px) {
+  .photo-scroll { padding: 14px; }
+  .block-head { gap: 6px; }
+  .block-actions { gap: 8px; }
+  .image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* ---------------- 侧栏：图文条目 ---------------- */

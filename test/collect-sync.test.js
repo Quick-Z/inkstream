@@ -2,6 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
 import { setupDom } from "./helpers/dom.js";
 
 // 批量页、后台和素材库共用一份内存库。保留真实的采集、去重、通知和页面渲染逻辑。
@@ -32,7 +33,7 @@ after(() => hooks.deregister());
 const { docs, INDEX_KEY, recordKey, indexEntryOf } = await import(db);
 const { runBatch } = await import("./batch-fixture.js");
 setupDom();
-const { window } = globalThis;
+const markdownit = globalThis.window.markdownit;
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const $ = (sel) => document.querySelector(sel);
 const titles = () => [...document.querySelectorAll(".shelf-title")].map((el) => el.textContent);
@@ -55,7 +56,12 @@ test("视频替换后平台稿独立，旧窗口不能误传新视频、改简�
   assert.equal(await video.loadVideoDraft(), null);
 });
 
-async function openShelf(t) {
+async function openShelf(t, query = "", sendMessage = async () => null) {
+  const { window } = new JSDOM(readFileSync(new URL("../app/collect.html", import.meta.url), "utf8"), {
+    url: `http://localhost/app/collect.html${query}`
+  });
+  window.markdownit = markdownit;
+  window.matchMedia = () => ({ matches: true });
   const notices = [];
   const channels = new Set();
   class Channel extends EventTarget {
@@ -68,22 +74,136 @@ async function openShelf(t) {
     }
     close() { channels.delete(this); }
   }
-  Object.assign(globalThis, {
+  const globals = {
+    window, document: window.document, Element: window.Element, Node: window.Node, localStorage: window.localStorage,
     location: window.location, MutationObserver: window.MutationObserver, BroadcastChannel: Channel,
-    chrome: { runtime: { onMessage: { addListener() {} }, sendMessage: async () => null } }
+    chrome: { runtime: { onMessage: { addListener() {} }, sendMessage } }
+  };
+  const previous = Object.fromEntries(Object.keys(globals).map((key) => [key, globalThis[key]]));
+  Object.assign(globalThis, globals);
+  t.after(() => {
+    window.close();
+    Object.assign(globalThis, previous);
   });
-  Object.defineProperty(document, "hidden", { value: false, writable: true });
-  document.documentElement.innerHTML = readFileSync(new URL("../app/collect.html", import.meta.url), "utf8");
-  await import("../app/collect.js");
+  Object.defineProperty(document, "hidden", { value: false, writable: true, configurable: true });
+  await import(`../app/collect.js?test=${encodeURIComponent(t.name)}`);
   document.dispatchEvent(new window.Event("DOMContentLoaded"));
   await tick();
-  t.after(() => window.close());
   return { notices, sender: new Channel("inkstream:sync") };
 }
 
+test("素材库按编号定位同名素材，离开详情后允许复用标签再次定位", async (t) => {
+  const records = ["a", "b"].map((id) => ({ id, title: "同名", platform: "xhs", kind: "article", collectedAt: 1, markdown: id }));
+  t.after(() => docs.clear());
+  docs.set(INDEX_KEY, records.map(indexEntryOf));
+  for (const item of records) docs.set(recordKey(item.id), item);
+  await openShelf(t, "?id=b&from=popup", async () => ({ ok: true, job: { status: "done", recordId: "a" } }));
+  assert.equal($(".shelf-item.active").dataset.id, "b");
+  assert.equal($(".detail-body").textContent.trim(), "b");
+  assert.ok($('[aria-controls="detail"][aria-pressed="true"]'));
+  assert.ok($("#grab[hidden]"));
+  $('[aria-controls="shelf-list"]').click();
+  assert.equal(globalThis.location.search, "?from=popup");
+});
+
+test("已删除的素材深链给出提示，不跳到同名或首条素材", async (t) => {
+  t.after(() => docs.clear());
+  const record = { id: "other", title: "其他素材", platform: "xhs", kind: "article", collectedAt: 1 };
+  docs.set(INDEX_KEY, [indexEntryOf(record)]);
+  docs.set(recordKey(record.id), record);
+  await openShelf(t, "?id=gone");
+  assert.match($("#detail").textContent, /未找到这条素材/);
+  assert.equal($(".shelf-item.active"), null);
+});
+
+test("外部链接只预填，确认入库后关闭弹窗并定位新素材，保留列表筛选", async (t) => {
+  const url = "https://www.instagram.com/p/abc/";
+  const sent = [];
+  t.after(() => docs.clear());
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await openShelf(t, `?url=${encodeURIComponent(url)}`, async (msg) => {
+    sent.push(msg.type);
+    if (msg.type !== "inkstream:collect-start") return null;
+    const record = { id: "new", title: "新素材", platform: "instagram", kind: "article", collectedAt: 1, url };
+    docs.set(INDEX_KEY, [indexEntryOf(record)]);
+    docs.set(recordKey(record.id), record);
+    return { ok: true, job: { status: "done", recordId: record.id } };
+  });
+  assert.deepEqual(sent, ["inkstream:collect-status"]);
+  assert.equal($(".grab-dialog #url-input").value, url);
+  assert.equal(globalThis.location.search, "");
+  $(".modal-close").click();
+  $('[aria-controls="shelf-list"]').click();
+  $("#shelf-favorite").click();
+  $("#grab-open").click();
+  $("#btn-collect").click();
+  await tick();
+  assert.deepEqual(sent, ["inkstream:collect-status", "inkstream:collect-start"]);
+  assert.ok($("#grab[hidden]"));
+  assert.equal($(".detail-title").textContent, "新素材");
+  assert.ok($('[aria-controls="detail"][aria-pressed="true"]'));
+  assert.ok($('#shelf-favorite[aria-pressed="true"]'));
+  assert.ok($(".shelf-empty"));
+  t.mock.timers.tick(9000);
+});
+
 test("批量页逐条保存，另一个窗口的素材库实时插入并保留正在看的详情", async (t) => {
   const { notices, sender } = await openShelf(t);
+  const { window } = globalThis;
   assert.ok($(".shelf-empty"));
+  const listView = $('[aria-controls="shelf-list"]');
+  const detailView = $('[aria-controls="detail"]');
+  await t.test("空库显示采集引导，链接粘贴只预填，关闭弹窗后仍能取消并重新打开", async (t) => {
+    const sent = [];
+    t.mock.method(globalThis.chrome.runtime, "sendMessage", async (msg) => {
+      sent.push(msg);
+      return { ok: true, job: { status: "running", ratio: 0.32, label: "读取帖子" } };
+    });
+    const url = "https://www.instagram.com/p/abc/";
+    const paste = (el) => {
+      const event = new window.Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: { getData: () => `分享一条帖子 ${url} 看看` } });
+      el.dispatchEvent(event);
+    };
+    assert.equal(detailView.getAttribute("aria-pressed"), "true");
+    assert.ok($("#grab[hidden]"));
+    $(".detail-empty [data-open-grab]").click();
+    assert.equal(document.activeElement, $(".grab-dialog #url-input"));
+    assert.ok($(".grab-dialog #grab-import"));
+    assert.ok($(".grab-dialog [data-store-only] #collect-media"));
+    $("#url-input").value = "缺少链接";
+    $("#url-input").dispatchEvent(new window.Event("input"));
+    assert.ok($("#btn-collect").disabled);
+    assert.match($("#grab-note").textContent, /链接/);
+    paste($("#url-input"));
+    assert.equal($("#url-input").value, url);
+    assert.equal($("#btn-collect").disabled, false);
+    $("#collect-media").checked = true;
+    $(".grab-dialog .modal-close").click();
+    assert.equal($("#collect-media").checked, false);
+    assert.ok($("#grab[hidden]"));
+    paste($("#shelf-search"));
+    assert.ok($("#grab[hidden]"));
+    paste(document.body);
+    assert.equal($(".grab-dialog #url-input").value, url);
+    assert.deepEqual(sent, []);
+    $("#btn-collect").click();
+    await tick();
+    assert.equal(sent[0].type, "inkstream:collect-start");
+    assert.equal(sent[0].url, url);
+    assert.equal($(".grab-dialog #grab-bar").getAttribute("aria-valuenow"), "32");
+    $(".grab-dialog .modal-close").click();
+    assert.ok($(".collect-main > #grab-status:not(.hidden) #grab-cancel:not([hidden])"));
+    $("#grab-cancel").click();
+    await tick();
+    assert.equal(sent[1].type, "inkstream:collect-cancel");
+    assert.equal(document.activeElement, $(".topbar #grab-open"));
+    $("#grab-dismiss").click();
+    $("#grab-open").click();
+    assert.equal($(".grab-dialog #url-input").value, url);
+    $(".grab-dialog .modal-close").click();
+    assert.equal(document.activeElement, $("#grab-open"));
+  });
   const html = [100, 101, 102, 103].map((id) => `<a href="/pin/${id}/"><img alt="照片"></a>`).join("");
   const { day } = await runBatch(t, html, {
     platforms: {
@@ -100,6 +220,8 @@ test("批量页逐条保存，另一个窗口的素材库实时插入并保留�
   assert.deepEqual(notices.map((msg) => msg.entry).reverse(), docs.get(INDEX_KEY));
   assert.deepEqual(titles(), ["山林", "池塘"]);
   assert.equal($(".detail-title").textContent, "池塘");
+  assert.ok($("#grab[hidden]"));
+  assert.ok($('[data-act="article"]') && $('[data-act="photo"]') && $('[data-act="favorite"]'));
   const detail = $(".detail-scroll");
   const row = $(".shelf-item.active");
   const save = (id, title, url = id) => {
@@ -114,9 +236,18 @@ test("批量页逐条保存，另一个窗口的素材库实时插入并保留�
   assert.deepEqual(titles(), ["白鹭", "山林", "池塘"]);
   assert.equal($(".detail-scroll"), detail);
   assert.equal($(".shelf-item.active"), row);
+  listView.click();
+  $("#shelf").scrollTop = 47;
+  $(".shelf-item").focus();
   $(".shelf-title").click();
   await tick();
+  assert.equal(document.activeElement, detailView);
+  assert.equal(detailView.getAttribute("aria-pressed"), "true");
   $(".detail-scroll").scrollTop = 135;
+  listView.click();
+  assert.equal($("#shelf").scrollTop, 47);
+  $(".shelf-item.active").click();
+  assert.equal($(".detail-scroll").scrollTop, 135);
   $('[data-act="favorite"]').click();
   $("#shelf-select").click();
   $(".shelf-item.active .shelf-check").click();

@@ -8,6 +8,7 @@ body.collect-body {
 
 .collect-main {
   width: 100%;
+  min-width: 0;
   margin: 0;
   padding: var(--shell-gap) var(--shell-gutter);
   box-sizing: border-box;
@@ -18,10 +19,17 @@ body.collect-body {
 
 /* ---------------- 输入区 ---------------- */
 
-.grab {
-  padding: 0 0 18px;
-  flex: 0 0 auto;
+.grab-dialog .modal-body { padding: 4px 26px 24px; }
+.grab-dialog .modal-foot { display: none; }
+.grab-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px;
 }
+.grab-links .link-btn { color: var(--link-ink); font-size: var(--fs-sm); text-decoration: none; }
+.grab-links .link-btn:hover { text-decoration: underline; }
 
 .grab-box {
   margin-top: 0;
@@ -85,25 +93,25 @@ body.collect-body {
 }
 
 .grab-status {
-  margin-top: 14px;
+  flex: none;
+  margin-bottom: var(--shell-gap);
   max-width: 100%;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(48px, 1fr) minmax(0, auto) auto;
   align-items: center;
-  gap: 12px;
+  gap: 6px 12px;
 }
+.grab .grab-status { margin: 14px 0 0; }
 /* 条的样式在 progress.css（与弹窗共用），这里只负责占位 */
-.grab-status .ink-bar {
-  flex: 1 1 auto;
-  min-width: 120px;
-}
+.grab-status .ink-bar { min-width: 0; }
 .grab-label {
-  flex: 0 0 auto;
-  max-width: 340px;
-  font-size: 11.5px;
+  max-width: 420px;
+  font-size: var(--fs-sm);
   color: var(--sub);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  max-height: 4.5em;
+  overflow-y: auto;
 }
 .grab-status.is-error .grab-label {
   color: var(--danger-ink);
@@ -138,6 +146,7 @@ body.collect-body {
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--meta);
+  overflow-wrap: anywhere;
 }
 .grab-note.is-error {
   color: var(--danger-ink);
@@ -156,8 +165,8 @@ body.collect-body {
   min-height: 0;
   display: grid;
   grid-template-columns: 332px minmax(0, 1fr);
-  gap: 16px;
-  padding-top: 6px;
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--shell-gap);
 }
 
 .shelf-list,
@@ -167,6 +176,7 @@ body.collect-body {
   border-radius: var(--r-xl);
   box-shadow: var(--shell-shadow);
   min-height: 0;
+  min-width: 0;
 }
 
 .shelf-list {
@@ -179,10 +189,14 @@ body.collect-body {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 12px 12px 10px 16px;
 }
 .shelf-head .pane-title { margin-right: auto; white-space: nowrap; }
+.shelf-head #shelf-select { height: 30px; padding-inline: 9px; border: 1px solid var(--shell-edge); color: var(--shell-ink); }
+.shelf-list .cp-search { height: 36px; background: var(--surface); border-color: var(--shell-edge); }
+.detail-empty .btn { margin-top: 8px; }
 #shelf-result { margin-left: 6px; font-size: var(--fs-sm); font-weight: 400; color: var(--meta); }
 /* 平台筛选：只占一行，一个按钮加浮层。平台一多，平铺的标签会越铺越乱。
    位置在面板右上角，兼作「当前条数」——数量不用再单独报一遍 */
@@ -689,9 +703,15 @@ body.collect-body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  overflow-wrap: anywhere;
   gap: 4px 8px;
 }
 .detail-meta b {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-weight: 550;
   color: var(--sub);
 }
@@ -730,35 +750,24 @@ body.collect-body {
   background: rgba(55, 53, 47, 0.08);
   transform: none;
 }
-/* 两个编辑器是一组按钮：共用一圈描边、中间一条分隔线，各自都有自己的按钮面。
-   不套浅色轨道 + 浮白块的写法——那会被读成「二选一」的分段选择器。 */
+/* 转稿按钮各自成组，窄屏按可用宽度折行。 */
 .detail-actions .detail-editor-group {
   display: inline-flex;
-  align-items: stretch;
-  padding: 0;
-  border-radius: 7px;
-  background: transparent;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
 }
-/* 两枚完全同款（字色、字重一致）：以前长文那枚挂 primary（600 + --ink），
-   图文那枚是 400 + --sub，看上去就像被禁用的灰按钮。 */
 .detail-actions .detail-editor-group .btn {
-  height: 28px;
+  height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--hairline);
-  border-radius: 0;
-  background: rgb(255, 255, 255);
-  color: var(--ink);
-  font-weight: 600;
+  border: 1px solid var(--shell-edge);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--shell-ink);
+  font-size: var(--fs-sm);
+  font-weight: 500;
   box-shadow: none;
   transform: none;
-}
-.detail-actions .detail-editor-group .btn:first-child {
-  border-radius: 7px 0 0 7px;
-}
-/* 相邻那枚不再画左边线，两条边并成一条，避免双线 */
-.detail-actions .detail-editor-group .btn:last-child {
-  border-left: 0;
-  border-radius: 0 7px 7px 0;
 }
 .detail-actions .detail-editor-group .btn:hover {
   background: rgba(55, 53, 47, 0.045);
@@ -827,6 +836,7 @@ body.collect-body {
 .detail-note-text {
   flex: 1 1 auto;
   min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
 }
 .detail-note-actions {
@@ -986,7 +996,7 @@ body.collect-body {
    边长按容器宽度三等分并设上限：1 张和 20 张一样大，高度不随图片比例跳 */
 .gallery-grid {
   --tile-cols: 4;
-  --tile-max: 176px;
+  --tile-max: 220px;
   display: flex;
   align-items: flex-start;
   gap: 6px;
@@ -1172,6 +1182,8 @@ body.collect-body {
 
 .video-bar {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 7px;
   margin-top: 8px;
@@ -1207,47 +1219,7 @@ body.collect-body {
 
 /* ---------------- 窄屏 ---------------- */
 
-/* UI-29：窄屏才出现的「收起列表 / 展开列表」 */
-.shelf-toggle {
-  display: none;
-  flex: 0 0 auto;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--sub);
-  font-family: var(--sans);
-  font-size: 11.5px;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.shelf-toggle:hover {
-  color: var(--ink);
-  border-color: var(--hairline-strong);
-}
-
 @media (max-width: 820px) {
-  body.collect-body { overflow: auto; }
-  .shelf {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: clamp(316px, 38vh, 380px) minmax(0, 1fr);
-    min-height: 658px;
-  }
-  .shelf-toggle {
-    display: inline-flex;
-    align-items: center;
-  }
-  /* 收起后只留标题和展开入口，详情占满剩下的高度。 */
-  .shelf.is-list-collapsed {
-    grid-template-rows: auto minmax(0px, 1fr);
-    min-height: 410px;
-  }
-  .shelf.is-list-collapsed .shelf-list > :not(.shelf-head),
-  .shelf.is-list-collapsed .shelf-head > :not(.pane-title, .shelf-toggle) {
-    display: none;
-  }
   .detail-head {
     padding: 20px 20px 0;
   }
@@ -1260,13 +1232,21 @@ body.collect-body {
   .gallery-grid { --tile-cols: 3; }
 }
 
+@media (max-height: 520px) {
+  .shelf-list, .detail { overflow-y: auto; }
+  .shelf-items, .detail-scroll { flex: 1 0 auto; overflow: visible; }
+}
+
 @media (max-width: 640px) {
-  .collect-main { padding: 12px 16px 22px; }
-  .grab { padding-bottom: 8px; }
+  .collect-body .modal-mask { padding: 12px; }
+  .grab-dialog .modal-head { padding: 18px 16px 12px; }
+  .grab-dialog .modal-body { padding: 4px 16px 18px; }
   .grab-box { height: auto; padding: 6px 8px 6px 10px; }
   #url-input { height: 34px; }
   #btn-collect { flex: none; padding: 0 12px; }
-  .shelf-head { flex-wrap: wrap; padding: 8px 10px; }
+  .grab-status { grid-template-columns: minmax(0, 1fr) auto; }
+  .grab-status .ink-bar { grid-column: 1 / -1; }
+  .shelf-head { padding: 8px 10px; }
   .shelf-head .filter-row { min-width: 68px; max-width: 102px; }
   .shelf-head .filter-trigger { gap: 3px; padding-inline: 6px; }
   .shelf-head .shelf-control { padding-inline: 3px; }
@@ -1276,13 +1256,19 @@ body.collect-body {
   .detail-head { padding: 14px 14px 0; }
   .detail-scroll { flex: none; overflow: visible; padding: 0 14px 18px; }
   .detail-title { font-size: var(--fs-lg); }
-  .detail-actions .detail-editor-group { flex-wrap: wrap; }
   .detail-actions .detail-editor-group .btn { padding: 0 6px; }
   .shelf-trash { margin: 2px 12px 8px; padding: 4px 8px; }
   .src-link { max-width: 100%; margin-left: 0; }
   .gallery-grid { --tile-cols: 2; }
   /* 提示条的「去登录 / 重新采集」放不下就换到下一行 */
   .detail-note { flex-wrap: wrap; }
+}
+@media (max-width: 440px) {
+  .grab-ico, .src-bar .src-link { display: none; }
+  .src-bar { padding-left: 3px; }
+  .src-link + .src-act::before { display: none; }
+  .shelf .shelf-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .shelf-tools select { text-align: center; }
 }
 
 /* 素材：点一下放大看，下载放到查看器里 */
@@ -1422,7 +1408,6 @@ body.collect-body {
   .filter-trigger,
   .filter-trigger .caret,
   .shelf-item,
-  .shelf-toggle,
   .src-act,
   .gallery-tile,
   .gallery-tile img,

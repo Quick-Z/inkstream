@@ -7,6 +7,8 @@
  * 图标统一 24 网格、stroke 1.6、圆角端点，视觉重量才一致。
  */
 
+import { planRoute } from "./content-plan-calendar.js";
+
 /** 卡片右上/标题行末尾那个箭头，两处共用 */
 const ARROW = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m12.5 5.5 6.5 6.5-6.5 6.5"/></svg>`;
 
@@ -38,16 +40,19 @@ export const ENTRY_ICONS = {
  *          不再写平台名文字，一排放得下
  */
 export const ENTRIES = [
+  /* @dev-only */
+  {
+    key: "batch", group: "task", label: "批量采集", note: "按关键词或首页推荐采集",
+    plats: ["xhs", "x", "instagram", "facebook", "pinterest", "threads", "douyin", "kuaishou"],
+    href: "batch.html", fresh: false
+  },
+  /* @end-dev-only */
   {
     key: "collect",
     label: "素材库",
     note: "采集与管理素材",
     plats: ["wechat", "xhs", "instagram", "x", "facebook", "reddit" /* @dev-only */, "feishu" /* @end-dev-only */],
     href: "collect.html",
-    /* @dev-only */
-    // 首页工具栏中与素材库相邻的独立入口
-    extra: { key: "batch", label: "批量采集", note: "关键词与首页推荐", plats: ["xhs", "x", "instagram", "facebook", "pinterest", "threads", "douyin", "kuaishou"], href: "batch.html" },
-    /* @end-dev-only */
     fresh: false
   },
   {
@@ -94,8 +99,9 @@ export const ENTRIES = [
   /* @dev-only */
   {
     key: "operations",
+    group: "task",
     label: "运营",
-    note: "按关键词点赞",
+    note: "按关键词预览、筛选与点赞",
     plats: ["xhs", "instagram"],
     href: "operations.html",
     fresh: false
@@ -103,16 +109,23 @@ export const ENTRIES = [
   /* @end-dev-only */
 ];
 
-/** 首页和弹窗使用相同的分组与键盘顺序，附加入口只出现在首页。 */
-export function entryGroups({ includeExtra = false } = {}) {
-  const tools = [];
-  const editors = [];
-  for (const entry of ENTRIES) {
-    if (["long", "photo", "video"].includes(entry.key)) editors.push(entry);
-    else tools.push(entry);
-    if (includeExtra && entry.extra) tools.push(entry.extra);
-  }
-  return { tools, editors };
+/** 三处导航共用相同顺序。商店版在构建时移除任务，内容入口自动成为第一组。 */
+export function entryGroups() {
+  return {
+    tasks: ENTRIES.filter(entry => entry.group === "task"),
+    content: ENTRIES.filter(entry => entry.group !== "task")
+  };
+}
+
+export const HOME_VIEWS = [
+  { key: "plan", label: "内容计划", href: "index.html#plan" },
+  { key: "history", label: "推送记录", href: "index.html#history" }
+];
+
+export function homeView(hash) {
+  const route = String(hash || "").split("?")[0];
+  if (planRoute(hash)) return "plan";
+  return route === "#history" ? "history" : "home";
 }
 
 export function arrowIcon() {

@@ -6,6 +6,7 @@
     <title>运营 · 墨川</title>
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="settings-inline.css" />
+    <link rel="stylesheet" href="task-views.css" />
     <link rel="stylesheet" href="operations.css" />
     <link rel="stylesheet" href="a11y.css" />
     <link rel="stylesheet" href="dark.css" media="(prefers-color-scheme: dark)" blocking="render" />
@@ -14,7 +15,7 @@
   <body class="operations-body">
     <header class="topbar">
       <div class="brand">
-        <a class="brand-link" href="index.html" title="回到首页"><span class="brand-mark">墨川</span></a>
+        <a class="brand-link" href="index.html" title="回到首页" aria-label="墨川首页"><span class="brand-mark">墨川</span></a>
         <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">运营</button>
       </div>
       <div class="doc-meta">
@@ -23,21 +24,25 @@
         <span id="total"></span>
       </div>
       <div class="top-actions">
-        <button class="btn" type="button" id="preview" title="仅预览匹配的帖子，不会点赞">
+        <button class="btn view-action" type="button" id="preview" title="仅预览匹配的帖子，不会点赞">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
           <span>仅预览</span>
         </button>
-        <button class="btn primary" type="button" id="start" title="开始点赞"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5 4.3 13a5.4 5.4 0 0 1 7.7-7.6 5.4 5.4 0 0 1 7.7 7.6Z"/></svg><span id="start-label">开始点赞</span></button>
+        <button class="btn primary view-action" type="button" id="start" title="开始点赞"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5 4.3 13a5.4 5.4 0 0 1 7.7-7.6 5.4 5.4 0 0 1 7.7 7.6Z"/></svg><span id="start-label">开始点赞</span></button>
         <button class="btn danger" type="button" id="stop" hidden>停止</button>
         <button id="btn-settings" class="icon-btn" type="button" title="设置" aria-label="设置"><span>设置</span></button>
       </div>
     </header>
 
-    <main id="workspace" class="task-workspace">
-      <aside class="card task-controls op-controls" aria-label="运营设置">
+    <main id="workspace" class="task-workspace view-layout">
+      <div id="task-views" class="seg view-switch" role="group" aria-label="运营视图">
+        <button type="button" aria-controls="task-controls" aria-pressed="true">配置</button>
+        <button type="button" aria-controls="task-results" aria-pressed="false">结果</button>
+      </div>
+      <aside id="task-controls" class="card task-controls op-controls" aria-label="运营设置">
         <section aria-labelledby="default-title">
           <div class="pane-head">
-            <h1 id="default-title" class="pane-title">关键词点赞</h1>
+            <h1 id="default-title" class="pane-title">默认规则</h1>
             <span class="op-note" id="default-usage"></span>
           </div>
           <fieldset id="defaults" class="op-fields" aria-label="默认规则"></fieldset>
@@ -56,7 +61,7 @@
         </section>
       </aside>
 
-      <section class="card task-results op-results" aria-labelledby="results-title">
+      <section id="task-results" class="card task-results op-results view-inactive" aria-labelledby="results-title">
         <div class="pane-head">
           <h2 id="results-title" class="pane-title">运行结果</h2>
           <div id="filters" class="seg" role="group" aria-label="筛选运行结果" hidden>
@@ -71,9 +76,11 @@
           <img src="home-art/operations.svg" width="104" height="90" alt="" />
           <p>还没有运行结果</p>
           <span>填写关键词，点击「仅预览」查看匹配的帖子。预览不会点赞。</span>
+          <span>执行点赞前会再次确认平台和数量。</span>
         </div>
         <ul id="results" hidden></ul>
         <p id="empty" class="pane-empty" hidden>这个筛选下还没有结果。</p>
+        <p class="op-note op-retention">运行结果仅保留在当前页面。</p>
       </section>
     </main>
 

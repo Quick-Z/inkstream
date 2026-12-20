@@ -12,6 +12,8 @@ import { platformKey } from "./keys.js";
 import { isJobFresh } from "../shared/job.js";
 import { startPushJob } from "../shared/push-client.js";
 import { createPushPanel } from "./push-panel.js";
+import { modalOpen } from "./push-dialog.js";
+import { initEditorActions } from "./editor-actions.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { PLATFORMS as SITE_PLATFORMS } from "../shared/platforms.js";
 import { toast, confirmDialog } from "./delete-undo.js";
@@ -73,6 +75,9 @@ const state = {
 };
 let previewUrl = "";
 let saveTimer = null;
+let savingText = null;
+let textDirty = false;
+let changingFile = false;
 let pushPreparing = false;
 
 /* ------------------------------------------------------------------ */
@@ -97,6 +102,8 @@ async function init() {
     "video-facts",
     "btn-replace-video",
     "btn-clear-video",
+    "btn-clear-draft",
+    "video-legacy-note",
     "video-checks",
     "title-input",
     "title-count",
@@ -132,6 +139,20 @@ async function init() {
   bindEvents();
   pushPanel();
   await loadDraft();
+  initEditorActions({
+    entry: "video",
+    readDraft: () => state.file ? {
+      id: state.file.editId, title: state.title.trim() || state.file.name || "未命名视频", updatedAt: loadedAt
+    } : null,
+    flush: async () => {
+      if (changingFile) throw new Error("正在更新视频，请稍后重试");
+      if (saveTimer || (textDirty && !savingText)) await saveText();
+      else await savingText;
+      const latest = await loadVideoDraft();
+      if (!latest?.file || latest.file.editId !== state.file?.editId) throw new Error("视频已更换，请重新打开视频页核对。");
+    },
+    pending: () => changingFile || textDirty || savingText
+  });
   pushPanel().restore().catch(() => {});
 
   // 采集库在别的标签页里把新视频带过来时，切回这页就重新读一次
@@ -143,7 +164,7 @@ async function init() {
 let loadedAt = 0;
 async function loadDraft({ onlyIfNewer = false } = {}) {
   const draft = await loadVideoDraft().catch(() => null);
-  if (onlyIfNewer && (!draft || (draft.updatedAt || 0) <= loadedAt)) return;
+  if (onlyIfNewer && (changingFile || textDirty || savingText || !draft || (draft.updatedAt || 0) <= loadedAt)) return;
   loadedAt = (draft && draft.updatedAt) || Date.now();
   state.title = (draft && draft.title) || "";
   state.body = (draft && draft.body) || "";
@@ -171,6 +192,12 @@ function showVideo(blob) {
   els.videoEmpty.hidden = has;
   els.videoPreview.hidden = !has;
   els.videoInfo.hidden = !has;
+  els.btnPickVideo2.hidden = has;
+  els.btnReplaceVideo.hidden = !has;
+  els.btnClearVideo.hidden = !has;
+  els.btnPickVideo.querySelector("span").textContent = has ? "更换视频" : "选择视频";
+  els.btnClearDraft.disabled = !has && !state.title && !state.body;
+  els.videoLegacyNote.hidden = !has || !!state.file.editId;
   els.videoStage.classList.toggle("has-video", has);
   if (has) {
     previewUrl = URL.createObjectURL(blob);
@@ -247,7 +274,7 @@ function renderChecks() {
 }
 
 async function takeFile(file) {
-  if (!file) return;
+  if (!file || changingFile || modalOpen()) return;
   if (!/^video\//.test(file.type || "") && !/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name || "")) {
     toast("这不是视频文件，换一个 mp4 / mov 试试", { tone: "error" });
     return;
@@ -256,25 +283,45 @@ async function takeFile(file) {
     toast("视频超过 2GB，墨川一次推不了这么大的文件，先压缩一下", { tone: "error" });
     return;
   }
-  if (state.running) {
+  if (state.running || pushPreparing) {
     toast("正在推送，推完再换视频", { tone: "error" });
     return;
   }
-  paintSaveState(els.saveState, "saving", "保存视频中…");
+  const previous = videoSource().docId;
+  if (state.file && !await confirmDialog({
+    title: "更换视频？",
+    text: `「${file.name}」将替换「${state.file.name}」。标题和简介会保留，各平台单独调整的内容会清除，原来的计划和推送记录不会转到新视频。`,
+    confirmLabel: "更换视频"
+  })) return;
+  if (changingFile || state.running || pushPreparing) return;
+  changingFile = true;
   try {
+    const current = await loadVideoDraft();
+    if ((current?.file ? current.file.editId || "legacy" : null) !== previous || videoSource().docId !== previous) {
+      return toast("视频已更换，请重新打开视频页核对。", { tone: "error" });
+    }
+    paintSaveState(els.saveState, "saving", "保存视频中…");
     const blob = file.type ? file : new Blob([file], { type: "video/mp4" });
     // 自己选的视频：之前从采集库带来的出处作废
     const next = await saveVideoDraftFile(blob, file.name, { source: null, title: state.title, body: state.body });
     state.file = next.file;
     state.source = null;
-    loadedAt = Date.now();
+    loadedAt = next.updatedAt;
     renderSource();
     showVideo(blob);
     renderPlatformList();
-    paintSaveState(els.saveState, "saved", "已保存");
+    if (state.title !== next.title || state.body !== next.body) scheduleSave();
+    else {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      textDirty = false;
+      paintSaveState(els.saveState, "saved", "已保存");
+    }
   } catch (e) {
     paintSaveState(els.saveState, "error", "保存失败");
     toast("视频没存下来：" + String((e && e.message) || e) + "（可能是磁盘空间不够）", { tone: "error" });
+  } finally {
+    changingFile = false;
   }
 }
 
@@ -290,23 +337,29 @@ function onMeta() {
 }
 
 async function clearVideo() {
-  if (state.running) {
+  if (changingFile || modalOpen()) return;
+  if (state.running || pushPreparing) {
     toast("正在推送，推完再清空", { tone: "error" });
     return;
   }
+  const previous = videoSource().docId;
   const ok = await confirmDialog({
-    title: "清空视频页？",
-    text: "视频、标题和正文都会清掉，不能撤销。",
-    confirmLabel: "清空"
+    title: "清空视频草稿？",
+    text: "视频、标题、简介和各平台的调整都会清除，不能撤销。原来的计划和推送记录会保留。",
+    confirmLabel: "清空草稿"
   });
-  if (!ok) return;
+  if (!ok || changingFile || state.running || pushPreparing) return;
+  changingFile = true;
   try {
-    await clearVideoDraft(videoSource().docId);
+    await clearVideoDraft(previous);
   } catch (e) {
     return toast(e.message || "视频清空失败", { tone: "error" });
+  } finally {
+    changingFile = false;
   }
   clearTimeout(saveTimer);
   saveTimer = null;
+  textDirty = false;
   state.title = "";
   state.body = "";
   state.file = null;
@@ -316,6 +369,8 @@ async function clearVideo() {
   renderCounts();
   renderSource();
   showVideo(null);
+  renderPlatformList();
+  els.btnPickVideo2.focus({ preventScroll: true });
   paintSaveState(els.saveState, "idle");
 }
 
@@ -339,6 +394,7 @@ function renderSource() {
 function renderCounts() {
   const t = [...state.title].length;
   const b = [...state.body].length;
+  els.btnClearDraft.disabled = !state.file && !t && !b;
   els.titleCount.textContent = `${t} / ${TITLE_MAX}`;
   els.titleCount.classList.toggle("over", t > 20);
   els.titleCount.title = t > 20 ? "超过 20 字：推到小红书时会截掉后面的字" : "";
@@ -348,19 +404,28 @@ function renderCounts() {
 }
 
 function scheduleSave() {
+  textDirty = true;
   paintSaveState(els.saveState, "dirty", "未保存");
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveText, 600);
 }
 
 async function saveText() {
+  clearTimeout(saveTimer);
   saveTimer = null;
+  const id = videoSource().docId;
+  const task = saveVideoDraftMeta({ title: state.title, body: state.body }, id);
+  savingText = task;
   try {
-    const next = await saveVideoDraftMeta({ title: state.title, body: state.body }, videoSource().docId);
+    const next = await task;
+    if (task !== savingText || saveTimer || id !== videoSource().docId) return;
+    textDirty = false;
     loadedAt = next.updatedAt;
     paintSaveState(els.saveState, "saved", "已保存");
   } catch (e) {
-    paintSaveState(els.saveState, "error", "保存失败");
+    if (task === savingText && !saveTimer && id === videoSource().docId) paintSaveState(els.saveState, "error", "保存失败");
+  } finally {
+    if (task === savingText) savingText = null;
   }
 }
 
@@ -377,6 +442,7 @@ function bindEvents() {
   els.btnPickVideo2.addEventListener("click", pick);
   els.btnReplaceVideo.addEventListener("click", pick);
   els.btnClearVideo.addEventListener("click", () => clearVideo());
+  els.btnClearDraft.addEventListener("click", () => clearVideo());
   els.videoInput.addEventListener("change", () => {
     const f = els.videoInput.files && els.videoInput.files[0];
     els.videoInput.value = "";
@@ -422,14 +488,13 @@ function bindEvents() {
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
+      if (modalOpen(els.pushModal)) return;
       pushPanel().open();
     }
   });
   window.addEventListener("beforeunload", (e) => {
-    if (saveTimer) {
-      saveText();
-      e.preventDefault();
-    }
+    if (saveTimer || (textDirty && !savingText)) saveText();
+    if (textDirty || savingText || changingFile) e.preventDefault();
   });
   document.addEventListener(LOGIN_EVENT, () => {
     if (!(state.job && isJobFresh(state.job) && !state.running)) renderPushSummary();
@@ -603,6 +668,7 @@ function pushPanel() {
       persistSelection: () => persistSelection(),
       renderPlatformList: () => renderPlatformList(),
       validateOpen: () => {
+        if (changingFile) return "正在更新视频，请稍后重试";
         if (!state.file) return "先选一个视频";
         return "";
       },
