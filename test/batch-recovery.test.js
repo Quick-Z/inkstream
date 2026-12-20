@@ -9,11 +9,11 @@ const cards = (...keys) => ({
 });
 
 // 只模拟扩展消息和本地存储，重试、去重、计数都走真实运行器。
-async function run(t, { daily = 1, alsoX = false, quiet, stopOnWait = false, open, scan, collect, close, keywords = ["旅行"] } = {}) {
+async function run(t, { daily = 1, alsoX = false, instagramDaily = 0, quiet, stopOnWait = false, open, scan, collect, close, keywords = ["旅行"] } = {}) {
   const platforms = {
     xhs: { daily, keywords, skipCollected: false },
     x: { daily: 1, enabled: alsoX, skipCollected: false },
-    instagram: { enabled: false }
+    instagram: { enabled: instagramDaily > 0, daily: instagramDaily, skipCollected: false }
   };
   const store = {};
   const calls = { open: [], scan: [], collect: [], show: [], stop: [], close: [] };
@@ -53,6 +53,37 @@ async function run(t, { daily = 1, alsoX = false, quiet, stopOnWait = false, ope
   });
   return { calls, summary, issues, counts: store[DAY_KEY]?.counts ?? {}, log: store[LOG_KEY] ?? [] };
 }
+
+test("小红书设备超限后继续 Instagram，滚动没有新帖子时补载下一批，跨批次只采一次", async (t) => {
+  let batch = 0;
+  const { issues, calls, counts, log } = await run(t, {
+    keywords: [], instagramDaily: 4,
+    open: (_, msg) => { if (msg.platform === "instagram") batch++; },
+    scan(_, msg) {
+      if (msg.platform === "xhs") return { ok: true, cards: [], loginWall: true, deviceLimit: true };
+      const ids = batch === 1 ? ["aa", "bb", "cc"] : ["bb", "dd"];
+      return { ok: true, fromTimeline: true, cards: ids.map((key) => ({ key, url: `https://www.instagram.com/p/${key}/` })) };
+    }
+  });
+  assert.equal(issues.length, 1);
+  assert.match(issues[0].reason, /电脑设备登录超限/);
+  assert.match(log.at(-1).reason, /电脑设备登录超限/);
+  assert.deepEqual(calls.open.map((m) => m.platform), ["xhs", "instagram", "instagram"]);
+  assert.deepEqual(calls.collect.map((m) => m.url), ["aa", "bb", "cc", "dd"].map((key) => `https://www.instagram.com/p/${key}/`));
+  assert.deepEqual(counts, { instagram: 4 });
+});
+
+test("Instagram 一直返回同一批首页推荐时按空轮上限结束，不无限重开页面", async (t) => {
+  const { calls, counts } = await run(t, {
+    daily: 0, instagramDaily: 2, scan: () => ({
+      ok: true, fromTimeline: true, cards: [{ key: "demo", url: "https://www.instagram.com/p/demo/" }]
+    })
+  });
+  assert.equal(calls.scan.length, 6);
+  assert.equal(calls.open.length, 3);
+  assert.equal(calls.collect.length, 1);
+  assert.deepEqual(counts, { instagram: 1 });
+});
 
 for (const [op, stage] of [["open", "打开平台页面"], ["scan", "读取帖子列表"], ["collect", "读取帖子或下载媒体"]]) {
   test(`批量采集：${stage}不回包，提示阶段、跳过剩余关键词，清理也卡住仍能接着采`, async (t) => {

@@ -146,10 +146,16 @@ async function scanPage(runId, platform, scroll) {
     await pause(1800, 4000);
     if (!(await feedTab(win))) return CLOSED;
   }
-  const res = await chrome.scripting.executeScript({
+  const read = async () => (await chrome.scripting.executeScript({
     target: { tabId: win.tabId }, func: feed.scan, world: feed.world || "ISOLATED", injectImmediately: true
-  });
-  const out = res && res[0] ? res[0].result : null;
+  }))[0]?.result;
+  let out = await read();
+  // 登录状态可能晚于首屏到达。普通登录提示短暂复查一次，明确的验证或设备限制直接退出。
+  if ((platform === "xhs" || platform === "instagram") && out?.loginWall && !out.verification && !out.deviceLimit) {
+    await sleep(1200);
+    if (!(await feedTab(win))) return CLOSED;
+    out = await read();
+  }
   if (!Array.isArray(out?.cards)) return { ok: false, error: "列表页没有返回扫描结果" };
   // 页面返回的链接只允许指向当前平台的具体作品。尤其快手搜索在页面主世界读取。
   const cards = out.cards.filter((card) => {
@@ -157,7 +163,11 @@ async function scanPage(runId, platform, scroll) {
     const info = collectableInfo(card.url);
     return info.collectable && info.platform.id === platform && feed.idOf(card.url) === card.key;
   });
-  return { ok: true, cards, loginWall: !!out.loginWall, verification: !!out.verification };
+  return {
+    ok: true, cards, loginWall: !!out.loginWall, verification: !!out.verification,
+    deviceLimit: platform === "xhs" && !!out.deviceLimit,
+    fromTimeline: platform === "instagram" && !!out.fromTimeline
+  };
 }
 
 async function collectOne(runId, platform, url, filters) {

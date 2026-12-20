@@ -334,6 +334,7 @@ async function renderLog() {
 /* ---------------- 平台设置 ---------------- */
 
 const SOURCE_NOTES = {
+  xhs: "采集使用小红书网页版的登录状态。若创作服务平台已登录，仍请确认网页版首页可以正常浏览。",
   instagram: "请先在当前浏览器登录 Instagram。支持图文、轮播和 Reels，搜索结果按平台顺序采集。",
   facebook: "从首页动态或帖子搜索结果中采集。请先在当前浏览器登录 Facebook。",
   pinterest: "从首页推荐或搜索结果中采集 Pin。请先在当前浏览器登录 Pinterest。",

@@ -13,6 +13,21 @@ const pages = {
 const keys = ["pfbidDemo", "123456789012345678", "Abc_9", "7719097071722106122", "3xC_9"];
 const disabled = { xhs: { enabled: false }, x: { enabled: false }, instagram: { enabled: false } };
 
+test("小红书提示设备超限后，继续从尚未渲染链接的 Instagram 首页采集", async (t) => {
+  const edges = [{ node: { explore_story: { media: { code: "New_1", media_type: 1 } } } }];
+  const timeline = { data: { xdt_api__v1__feed__timeline__connection: { edges } } };
+  const { events, day, log } = await runBatch(t, {
+    xhs: '<div class="reds-modal-open login-modal">电脑设备登录超限，请重新登录</div>',
+    instagram: `<main></main><script type="application/json">${JSON.stringify(timeline)}</script>`
+  }, {
+    platforms: { xhs: { daily: 1 }, x: { enabled: false }, instagram: { daily: 1 } }
+  });
+  assert.deepEqual(events.filter(([step]) => step === "collect"), [["collect", "https://www.instagram.com/p/New_1/"]]);
+  assert.deepEqual(day.counts, { instagram: 1 });
+  assert.match(log.find((entry) => entry.platform === "xhs").reason, /电脑设备登录超限/);
+  assert.equal(log.find((entry) => entry.platform === "instagram").status, "saved");
+});
+
 for (const keyword of ["", "旅行 & 风景"]) {
   test(`只开启新增五个平台，按${keyword ? "关键词" : "首页"}采到各自额度`, async (t) => {
     const platforms = { ...disabled };

@@ -343,32 +343,40 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       if (stopped || left() <= 0) return;
       const where = kw ? `搜索「${kw}」` : "首页推荐";
       const sourceUrl = kw ? FEEDS[platform].searchUrl(kw) : FEEDS[platform].homeUrl();
-      onStatus(`${label}：打开${where}`);
-      const opened = await request({ type: "inkstream:batch-open", platform, keyword: kw, quiet }, `${label}：打开页面`);
-      if (stopped) return;
-      if (!opened || !opened.ok) {
-        return problem(where, opened?.error || "页面没打开", sourceUrl);
-      }
       const seen = new Set();
       let idle = 0;
-      let first = true;
+      let openSource = true;
+      let opened;
+      let usedTimeline = false;
       let looked = 0;
       const lookLimit = left() * 8 + 30;
       while (!stopped && left() > 0 && idle < 5 && looked < lookLimit) {
-        onStatus(first ? `${label}：读取${where}的帖子列表` : `${label}：翻页查找新帖子，已看 ${seen.size} 条`);
-        const res = await request({ type: "inkstream:batch-scan", platform, scroll: !first }, `${label}：读取列表`);
+        if (openSource) {
+          onStatus(opened ? `${label}：加载下一批首页推荐` : `${label}：打开${where}`);
+          opened = await request({ type: "inkstream:batch-open", platform, keyword: kw, quiet }, `${label}：打开页面`);
+          if (stopped) return;
+          if (!opened?.ok) return problem(where, opened?.error || "页面没打开", sourceUrl);
+        }
+        onStatus(openSource ? `${label}：读取${where}的帖子列表` : `${label}：翻页查找新帖子，已看 ${seen.size} 条`);
+        const res = await request({ type: "inkstream:batch-scan", platform, scroll: !openSource }, `${label}：读取列表`);
         if (stopped) return;
-        first = false;
         if (!res || !res.ok) {
           return problem(where, res?.error || "读取列表时后台没有响应", sourceUrl);
         }
         if (res.loginWall) {
           if (!quiet) await send({ type: "inkstream:batch-show" });
+          if (res.deviceLimit) {
+            return problem(where, "网页版提示「电脑设备登录超限」，请打开平台重新登录。", sourceUrl);
+          }
           const cause = res.verification ? "平台要求安全验证" : "平台要求登录";
           return problem(where, `${cause}。${loginHint}`, sourceUrl, `${cause}，完成后可重新开始采集。`);
         }
         const fresh = res.cards.filter((c) => !seen.has(c.key));
         idle = fresh.length ? 0 : idle + 1;
+        // 有些 Instagram 后台页只返回首批推荐，滚动也不挂载新卡片。复用任务页
+        // 重新加载首页，沿用已看列表、空轮次数和采集上限，搜索页不走这个分支。
+        usedTimeline ||= !!res.fromTimeline;
+        openSource = !openSource && quiet && platform === "instagram" && !kw && usedTimeline && !fresh.length;
         for (const card of fresh) {
           if (stopped || left() <= 0 || looked >= lookLimit) break;
           seen.add(card.key);

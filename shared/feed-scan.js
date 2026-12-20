@@ -25,17 +25,28 @@ import { kuaishouFeed } from "./feed-kuaishou.js";
 
 export function scanXhsFeed() {
   // 首页即使被登录框盖住也会预渲染几十张卡片。优先检查可见的遮挡层，忽略隐藏的登录模板。
-  const shown = (selector) => [...document.querySelectorAll(selector)].some((el) => {
-    if (el.closest('[hidden], [aria-hidden="true"]')) return false;
-    const style = el.ownerDocument.defaultView.getComputedStyle(el);
-    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+  const visible = (el) => {
+    if (el.closest('[hidden], [aria-hidden="true"], [inert]')) return false;
+    for (let node = el; node; node = node.parentElement) {
+      const style = node.ownerDocument.defaultView.getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+    }
     return el.getClientRects().length > 0 || el.classList.contains("reds-modal-open");
-  });
+  };
   if (/^\/(?:captcha|verify|website-login\/captcha)(?:\/|$)/.test(location.pathname) ||
-      shown('.captcha, #captcha, .verify-modal, iframe[src*="captcha" i], iframe[src*="verify" i]')) {
+      [...document.querySelectorAll('.captcha, #captcha, .verify-modal, iframe[src*="captcha" i], iframe[src*="verify" i]')].some(visible)) {
     return { cards: [], loginWall: true, verification: true };
   }
-  if (shown(".login-modal, .login-container, [class*='login-container']")) {
+  // 导航中的登录入口、关闭后留在 DOM 里的登录模板都不能代表当前账号状态。
+  for (const el of document.querySelectorAll(".login-modal, .login-container")) {
+    if (!visible(el)) continue;
+    const message = el.innerText || el.textContent || "";
+    const modal = el.closest('.reds-modal-open, [role="dialog"], [aria-modal="true"]');
+    if (!modal && !el.contains(document.elementFromPoint?.(innerWidth / 2, innerHeight / 2))) continue;
+    if (/电脑设备登录超限|登录设备数量已达上限/.test(message)) {
+      return { cards: [], loginWall: true, deviceLimit: true };
+    }
+    if (!/登录后|扫码|手机号登录|重新登录|验证码/.test(message) && !el.querySelector("input")) continue;
     return { cards: [], loginWall: true };
   }
   const AD_RE = /^(广告|赞助|推广|赞助内容|Sponsored|Ad|Promoted)$/i;
@@ -182,9 +193,17 @@ export function scanXFeed() {
 
 export function scanInstagramFeed() {
   // 首页未登录时可能直接在 / 显示表单，搜索页则会重定向到 /accounts/login/。
+  const hasLoginForm = [...document.querySelectorAll('input[type="password"], form[action*="/accounts/login"]')].some((el) => {
+    if (el.closest('[hidden], [aria-hidden="true"], [inert]')) return false;
+    for (let node = el; node; node = node.parentElement) {
+      const style = node.ownerDocument.defaultView.getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden") return false;
+    }
+    return true;
+  });
   if (
     /^\/(?:accounts\/login|challenge|checkpoint)(?:\/|$)/.test(location.pathname) ||
-    document.querySelector('input[type="password"], form[action*="/accounts/login"]')
+    hasLoginForm
   ) {
     return { cards: [], loginWall: true };
   }
@@ -279,8 +298,48 @@ export function scanInstagramFeed() {
       media: video ? "video" : "image"
     });
   }
-  const loginWall = !cards.length && !!document.querySelector('a[href*="/accounts/login"]');
-  return { cards, loginWall };
+  const loginWall = !cards.length && !!document.querySelector('a[href*="/accounts/login"]') &&
+    !document.querySelector('a[href*="/direct/inbox"]');
+  if (loginWall) return { cards: [], loginWall: true };
+
+  // 后台首页可能只挂载导航栏，帖子链接要等切到前台才渲染。只取当前首页随页面下发
+  // 的时间线顶层作品，不把轮播子图、用户推荐或其他模块里的媒体当作独立帖子。
+  let fromTimeline = false;
+  if (location.origin === "https://www.instagram.com" && location.pathname === "/" && (document.hidden || !document.defaultView.scrollY)) {
+    const field = "xdt_api__v1__feed__timeline__connection";
+    for (const script of document.querySelectorAll('script[type="application/json"]')) {
+      const json = script.textContent || "";
+      if (!json.includes(field)) continue;
+      let edges;
+      try {
+        JSON.parse(json, (key, value) => {
+          if (key === field && Array.isArray(value?.edges)) edges = value.edges;
+          return value;
+        });
+      } catch {
+        continue;
+      }
+      for (const edge of edges || []) {
+        const node = edge?.node;
+        const media = node?.media || node?.explore_story?.media;
+        const key = media?.code;
+        if (typeof key !== "string" || !/^[\w-]+$/.test(key) || seen.has(key)) continue;
+        const author = typeof media.user?.username === "string" ? media.user.username : "";
+        const caption = typeof media.caption?.text === "string" ? media.caption.text.trim() : "";
+        const ad = !!(node.ad || node.ad4ad_in_webfeed || media.is_ad || media.is_paid_partnership);
+        const video = media.media_type === 2 || media.product_type === "clips";
+        cards.push({
+          key, url: `https://www.instagram.com/p/${key}/`,
+          title: (caption || author || key).slice(0, 120), author, ad, adLabel: ad ? "赞助内容" : "",
+          likes: !media.like_and_view_counts_disabled && Number.isInteger(media.like_count) ? media.like_count : -1,
+          media: video ? "video" : "image"
+        });
+        seen.add(key);
+        fromTimeline = true;
+      }
+    }
+  }
+  return { cards, loginWall: false, ...(fromTimeline ? { fromTimeline: true } : {}) };
 }
 
 /* ------------------------------------------------------------------ */

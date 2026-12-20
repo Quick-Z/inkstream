@@ -121,6 +121,17 @@ test("小红书首页登录浮层挡住整页时不读取底下的 30 张卡片�
   }
 });
 
+test("小红书识别电脑登录设备超限，已关闭的弹窗与导航登录入口不拦截已登录的首页", () => {
+  const html = '<section class="note-item"><a href="/explore/aaa">笔记</a></section>';
+  const modal = '<div class="reds-modal-open login-modal"><div class="login-container">电脑设备登录超限，请重新登录</div></div>';
+  const scan = (layer) => runIn(html + layer, FEEDS.xhs.homeUrl(), scanXhsFeed);
+  assert.deepEqual(scan(modal), { cards: [], loginWall: true, deviceLimit: true });
+  for (const layer of [`<div style="visibility:hidden">${modal}</div>`, `<div style="opacity:0">${modal}</div>`,
+    '<div class="login-container">登录</div>', '<div class="reds-modal-open login-modal"></div>']) {
+    assert.equal(scan(layer).cards.length, 1);
+  }
+});
+
 test("读小红书搜索结果：链接换成帖子地址，认出点赞数、视频和广告", () => {
   const html = `<body>
     <section class="note-item"><a href="/search_result/aaa111?xsec_token=t1"></a>
@@ -179,6 +190,51 @@ function scanInstagram(html, url = FEEDS.instagram.homeUrl()) {
     window.close();
   }
 }
+
+const timeline = (nodes) => {
+  const connection = { edges: nodes.map((node) => ({ node })) };
+  const data = { xdt_api__v1__feed__timeline__connection: connection };
+  const json = { require: [{ __bbox: { result: { data } } }] };
+  return `<script type="application/json">${JSON.stringify(json)}</script>`;
+};
+
+test("Instagram 后台首页没有帖子链接时只读取时间线作品，保留轮播、Reels、广告和隐藏赞数", () => {
+  const reel = { code: "C_1-B", media_type: 2, product_type: "clips", user: { username: "alice" },
+    caption: { text: "海边日落" }, like_count: 123 };
+  const html = '<main></main><div hidden><input type="password"></div>' + timeline([
+    { suggested_users: [{ media: reel }] },
+    { explore_story: { media: reel } },
+    { media: { ...reel, code: "Carousel", media_type: 8, product_type: "carousel_container",
+      like_and_view_counts_disabled: true, carousel_media: [{ code: "Child" }] } },
+    { media: { code: "Ad1", is_paid_partnership: true } },
+    { media: { code: "Ad2" }, ad: { title: "推广" } },
+    { media: { code: "bad/path" } }, { media: reel }, null
+  ]);
+  const result = scanInstagram(html);
+  assert.equal(result.loginWall, false);
+  assert.equal(result.fromTimeline, true);
+  assert.deepEqual(result.cards.map((c) => c.key), ["C_1-B", "Carousel", "Ad1", "Ad2"]);
+  assert.deepEqual(result.cards[0], {
+    key: "C_1-B", url: "https://www.instagram.com/p/C_1-B/", media: "video",
+    author: "alice", title: "海边日落", likes: 123, ad: false, adLabel: ""
+  });
+  assert.equal(result.cards[1].media, "image");
+  assert.equal(result.cards[1].likes, -1);
+  assert.ok(result.cards.slice(2).every((c) => skipReason(c, defaultPlatformConfig(), new Set()) === "广告（平台标了「赞助内容」）"));
+});
+
+test("Instagram 首页首屏链接和推荐数据按编号合并，搜索、登录或验证时不使用首页数据", () => {
+  const data = timeline([{ media: { code: "One" } }, { explore_story: { media: { code: "Two" } } }]);
+  const article = '<main><article><a href="/p/One/"><time>1h</time></a><span dir="auto">已渲染的配文</span></article></main>';
+  const result = scanInstagram(article + data);
+  assert.deepEqual(result.cards.map((c) => c.key), ["One", "Two"]);
+  assert.equal(result.cards[0].title, "已渲染的配文");
+  for (const url of [FEEDS.instagram.searchUrl("海边"), "https://www.instagram.com/challenge/", "https://example.com/"]) {
+    assert.equal(scanInstagram(data, url).cards.length, 0);
+  }
+  assert.deepEqual(scanInstagram('<input type="password">' + data), { cards: [], loginWall: true });
+  assert.equal(scanInstagram('<script type="application/json">{"xdt_api__v1__feed__timeline__connection":</script>').cards.length, 0);
+});
 
 test("Instagram 首页按发帖时间的链接定位，识别配文、广告、点赞数和视频", () => {
   const { cards, loginWall } = scanInstagram(`<main>

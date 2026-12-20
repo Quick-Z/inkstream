@@ -220,6 +220,18 @@ test("扫描结果只接受所属平台且编号正确的帖子", async (t) => {
   assert.deepEqual((await send("scan")).cards, [card]);
 });
 
+test("普通登录提示消失后正常采集，明确的设备限制不反复重试", async (t) => {
+  const { send } = await openBatch(t, { quiet: true });
+  const states = [
+    { loginWall: true, cards: [] }, { loginWall: false, cards: [card] },
+    { loginWall: true, deviceLimit: true, cards: [] }
+  ];
+  globalThis.chrome.scripting.executeScript = async () => [{ result: states.shift() }];
+  assert.deepEqual((await send("scan")).cards, [card]);
+  const issue = await send("scan");
+  assert.ok(issue.loginWall && issue.deviceLimit);
+});
+
 for (const moved of [false, true]) {
   test(`采集标签页${moved ? "移出原窗口" : "被关闭"}后停止，不重开、不误关`, async (t) => {
     const { send, restart, events, tabs } = await openBatch(t);
