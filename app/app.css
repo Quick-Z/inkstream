@@ -178,7 +178,7 @@ body {
   background: transparent;
   cursor: pointer;
 }
-.brand-mode::after {
+.brand-mode::after, #appearance-trigger::after {
   content: "";
   width: 6px;
   height: 6px;
@@ -186,13 +186,13 @@ body {
   border-width: 0 1.5px 1.5px 0;
   transform: translateY(-2px) rotate(45deg);
 }
-.brand-mode[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
-.brand-mode:is(:hover, [aria-expanded="true"]), .topbar #btn-settings:hover {
+:is(.brand-mode, #appearance-trigger)[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+:is(.brand-mode, #appearance-trigger):is(:hover, [aria-expanded="true"]), .topbar #btn-settings:hover {
   background: var(--tint-2);
   color: var(--shell-ink);
 }
 .topbar #btn-settings { margin-right: -8px; }
-.topbar #btn-settings svg { width: 18px; height: 18px; }
+.topbar :is(#btn-settings, #appearance-trigger) svg { width: 18px; height: 18px; }
 .topbar .btn { border-radius: var(--r-md); font-size: var(--fs-base); }
 .topbar .btn:not(.primary, .danger) { color: var(--shell-ink); border-color: var(--shell-edge); }
 .topbar .btn:not(.primary, .danger):hover { background: var(--tint-1); border-color: var(--hairline-strong); }
@@ -3829,7 +3829,7 @@ select.te-input {
   padding: 4px 10px 4px 6px;
   gap: 6px;
 }
-.brand-switch-menu .menu-item.is-active {
+.brand-switch-menu .menu-item.is-active, .appearance-menu .menu-item[aria-checked="true"] {
   background: var(--info-bg);
   color: var(--link-ink);
   font-weight: 600;

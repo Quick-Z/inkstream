@@ -20,24 +20,24 @@
         <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">首页</button>
       </div>
       <div class="top-actions">
-        <div id="appearance-picker" class="seg appearance-switch" role="radiogroup" aria-label="界面主题">
-          <label title="浅色">
-            <input type="radio" name="appearance" value="light" aria-label="浅色" />
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
-            <span>浅色</span>
-          </label>
-          <label title="深色">
-            <input type="radio" name="appearance" value="dark" aria-label="深色" />
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg>
-            <span>深色</span>
-          </label>
-          <label title="跟随系统">
-            <input type="radio" name="appearance" value="system" aria-label="跟随系统" />
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v3.5m-4 0h8"/></svg>
-            <span>跟随系统</span>
-          </label>
+        <div class="appearance-switch">
+          <button id="appearance-trigger" type="button" class="icon-btn" aria-label="界面主题" aria-haspopup="menu" aria-controls="appearance-picker" aria-expanded="false"></button>
+          <div id="appearance-picker" class="menu appearance-menu hidden" role="menu" aria-label="界面主题">
+            <button class="menu-item" type="button" role="menuitemradio" value="light" aria-checked="false">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
+              浅色
+            </button>
+            <button class="menu-item" type="button" role="menuitemradio" value="dark" aria-checked="false">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg>
+              深色
+            </button>
+            <button class="menu-item" type="button" role="menuitemradio" value="system" aria-checked="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v3.5m-4 0h8"/></svg>
+              跟随系统
+            </button>
+          </div>
         </div>
-        <button id="btn-settings" class="icon-btn" title="设置" aria-label="设置"><span>设置</span></button>
+        <button id="btn-settings" class="icon-btn" type="button" title="设置" aria-label="设置"></button>
       </div>
     </header>
 

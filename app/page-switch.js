@@ -44,6 +44,12 @@ function el(tag, cls, text) {
 function init() {
   const settings = document.querySelector(".topbar #btn-settings");
   if (settings) settings.insertAdjacentHTML("afterbegin", ICON.settings);
+  const appearance = document.getElementById("appearance-trigger");
+  if (appearance) {
+    const picker = document.getElementById("appearance-picker");
+    picker.querySelectorAll(".menu-item").forEach(item => item.insertAdjacentHTML("beforeend", CHECK_ICON));
+    bindTopbarMenu(appearance, picker);
+  }
   const trigger = document.querySelector(".brand-mode");
   if (!trigger) return;
   if (trigger.tagName !== "BUTTON") {
@@ -80,7 +86,6 @@ function init() {
       item.setAttribute("aria-current", "page");
     }
     item.addEventListener("click", () => {
-      close();
       if (page.file === here) return;
       openAppPage(page.file, { reuse: true }).catch(() => {});
     });
@@ -88,18 +93,21 @@ function init() {
   });
 
   document.body.appendChild(menu);
-
-  let detach = null;
-  function place() {
+  bindTopbarMenu(trigger, menu, () => {
     const r = trigger.getBoundingClientRect();
     const width = menu.offsetWidth || 200;
     menu.style.left = `${Math.round(Math.max(12, Math.min(r.left, window.innerWidth - width - 12)))}px`;
     menu.style.top = `${Math.round(r.bottom + 8)}px`;
-  }
+  });
+}
+
+/** 顶栏的页面和主题菜单共用键盘操作。另一侧的按钮获得焦点时，先收起当前菜单。 */
+function bindTopbarMenu(trigger, menu, place) {
+  let detach = null;
   function open() {
-    close();
+    if (detach) return;
     menu.classList.remove("hidden");
-    place();
+    place?.();
     trigger.setAttribute("aria-expanded", "true");
     detach = attachMenuKeys(menu, {
       onClose: close,
@@ -127,24 +135,29 @@ function init() {
     toggle();
   });
   trigger.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      open();
+      return;
+    }
     if (trigger.tagName === "BUTTON") return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       toggle();
     }
   });
-  document.addEventListener("click", (e) => {
-    if (menu.classList.contains("hidden")) return;
-    if (e.target.closest && (e.target.closest(".brand-switch-menu") || e.target.closest(".brand-mode"))) return;
+  menu.addEventListener("click", (e) => {
+    if (!e.target.closest(".menu-item")) return;
     close();
+    trigger.focus({ preventScroll: true });
   });
+  function closeOutside(e) {
+    if (detach && !trigger.contains(e.target) && !menu.contains(e.target)) close();
+  }
+  document.addEventListener("click", closeOutside, true);
+  document.addEventListener("focusin", closeOutside);
   window.addEventListener("resize", close);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !menu.classList.contains("hidden")) {
-      e.stopPropagation();
-      close();
-    }
-  });
+  window.addEventListener("blur", close);
 }
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

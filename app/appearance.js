@@ -8,6 +8,7 @@
   const sheet = document.querySelector('link[href="dark.css"]');
   const systemMedia = sheet.media;
   let group;
+  let trigger;
 
   function refresh() {
     let mode = "system";
@@ -19,7 +20,18 @@
     }
     const media = mode === "system" ? systemMedia : mode === "dark" ? "all" : "not all";
     if (sheet.media !== media) sheet.media = media;
-    if (group) group.querySelector(`input[value="${mode}"]`).checked = true;
+    if (!group) return;
+    const selected = group.querySelector(`[value="${mode}"]`);
+    if (!trigger) {
+      selected.checked = true;
+      return;
+    }
+    for (const item of group.querySelectorAll('[role="menuitemradio"]')) {
+      item.setAttribute("aria-checked", String(item === selected));
+    }
+    trigger.replaceChildren(selected.querySelector("svg").cloneNode(true));
+    trigger.dataset.tip = `界面主题 · ${selected.textContent.trim()}`;
+    trigger.setAttribute("aria-label", trigger.dataset.tip);
   }
 
   refresh();
@@ -30,14 +42,17 @@
     if (event.persisted) refresh();
   });
 
-  // 首页和设置页共用同一组原生单选框，保留方向键和读屏操作。
+  // 首页菜单和设置页的预览卡片共用同一个偏好，首屏配色无需等待菜单脚本。
   document.addEventListener("DOMContentLoaded", () => {
     group = document.getElementById("appearance-picker");
     if (!group) return;
+    trigger = document.getElementById("appearance-trigger");
     refresh();
-    group.addEventListener("change", async (event) => {
+    group.addEventListener(trigger ? "click" : "change", async (event) => {
+      const option = event.target.closest("button[value], input[name=appearance]");
+      if (!option) return;
       try {
-        localStorage.setItem(key, event.target.value);
+        localStorage.setItem(key, option.value);
       } catch {
         refresh();
         const { toast } = await import("./delete-undo.js");
