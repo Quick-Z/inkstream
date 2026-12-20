@@ -179,7 +179,7 @@ https://quick-z.github.io/inkstream/
 | `store/assets/screenshot-4.png` | 1280×800 | 视频发布页 |
 | `store/assets/screenshot-5.png` | 1280×800 | 设置页的排版主题，避开列有多个平台名的「平台账号」页 |
 | `store/assets/promo-small.png` | 440×280 | 小型宣传图 |
-| `assets/icon128.png` | 128×128 | 商店图标（已在 ZIP 内） |
+| `store/assets/icon128.png` | 128×128 | 蓝色商店图标，包内路径为 `assets/icon128.png` |
 
 ---
 

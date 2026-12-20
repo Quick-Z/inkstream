@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """墨川 inkstream 图标生成器。
 
-母版是 docs/inkstream-icon-1024.png：把生图里的磨砂玻璃板裁成圆角正方形。
-不带参数运行 = 从母版导出 16/48/128；传入一张新图 = 重新裁母版再导出。
+蓝色母版是 docs/inkstream-icon-1024.png。商店版原色导出到 store/assets/，
+开发者版在缩小前调成金色，导出到 assets/。两套尺寸与 manifest.json 一致。
 
     python3 tools/make-icon.py                       # 从母版导出
     python3 tools/make-icon.py ~/Downloads/new.png   # 换一张图重做母版
 
-裁切参数（SRC_BOX / RADIUS）对着当前这张图量出来的，换图要重新量。
+换图后需重新核对裁切参数（SRC_BOX / RADIUS）和金色调色范围。
 """
 import pathlib
 import sys
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageOps
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MASTER = ROOT / "docs/inkstream-icon-1024.png"
-SIZES = (16, 48, 128)
+SIZES = (16, 32, 48, 128)
 
 # 原图 1360x768，玻璃板的四边在像素上量出来是这些值
 SRC_BOX = (318, 33, 1040, 730)
@@ -35,10 +35,34 @@ def cut(src_path):
     tile.save(MASTER)
 
 
+def gold_icon(master):
+    red, _, blue, alpha = master.split()
+    # 玻璃底的明暗在红通道里最清楚。保留墨色和边缘高光，给中间色调染上浅金色。
+    glass = ImageOps.colorize(
+        red, black="#201f1d", mid="#ffca56", white="#fffef9",
+        blackpoint=32, midpoint=198, whitepoint=247,
+    )
+    # 蓝色块的蓝红差约 200，玻璃底低于 55。用软蒙版保留交界处的细白缝。
+    mask = ImageChops.subtract(blue, red).point(lambda v: (v - 55) * 2)
+    gold = ImageOps.colorize(
+        Image.linear_gradient("L").resize(master.size),
+        black="#ffbe15", mid="#e8a10c", white="#c17b00",
+        blackpoint=107, midpoint=150, whitepoint=202,
+    )
+    icon = Image.composite(gold, glass, mask)
+    icon.putalpha(alpha)
+    return icon
+
+
 def derive():
     master = Image.open(MASTER).convert("RGBA")
-    for s in SIZES:
-        master.resize((s, s), Image.LANCZOS).save(ROOT / f"assets/icon{s}.png")
+    for folder, image in [("store/assets", master), ("assets", gold_icon(master))]:
+        for s in SIZES:
+            icon = image.resize((s, s), Image.LANCZOS)
+            dest = ROOT / folder / f"icon{s}.png"
+            # 已优化过的 PNG 在像素相同时保留原文件。
+            if not dest.exists() or Image.open(dest).convert("RGBA") != icon:
+                icon.save(dest, optimize=True)
 
 
 if __name__ == "__main__":

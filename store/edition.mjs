@@ -339,6 +339,10 @@ export function applyEdition(edition, stageDir) {
   if (edition === "store") {
     const mf = path.join(stageDir, "manifest.json");
     const manifest = storeManifest(JSON.parse(fs.readFileSync(mf, "utf8")));
+    // 工具栏、弹窗和页头共用图标路径。只在商店包里把源码的金色图标换成蓝色原版。
+    for (const icon of Object.values(manifest.icons)) {
+      fs.copyFileSync(new URL(icon, import.meta.url), path.join(stageDir, icon));
+    }
     fs.writeFileSync(mf, JSON.stringify(manifest, null, 2) + "\n");
     const cl = path.join(stageDir, "CHANGELOG.md");
     if (fs.existsSync(cl)) fs.writeFileSync(cl, storeChangelog(fs.readFileSync(cl, "utf8"), manifest.version));

@@ -326,8 +326,7 @@ let dotShown = null;
 
 async function drawDotIcon(size) {
   const icons = (chrome.runtime.getManifest().action || {}).default_icon || {};
-  // 取不小于目标尺寸的那张缩下来，边缘更清楚
-  const src = icons[size >= 32 ? "48" : "16"] || icons["128"] || Object.values(icons)[0];
+  const src = icons[size] || icons["48"] || icons["128"] || Object.values(icons)[0];
   const blob = await (await fetch(chrome.runtime.getURL(src))).blob();
   const bmp = await createImageBitmap(blob);
   const canvas = new OffscreenCanvas(size, size);

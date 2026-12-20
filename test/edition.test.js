@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
+  applyEdition,
   stripDevOnly,
   checkMarkers,
   storeManifest,
@@ -124,6 +126,29 @@ test("标记写法：JS 和 HTML 两种都能删，没配对就报错", () => {
   assert.equal(stripDevOnly("x<!-- @dev-only -->YouTube、<!-- @end-dev-only -->y"), "xy");
   assert.equal(stripDevOnly("f();\n  /* @dev-only：说明 */\n  g();\n  /* @end-dev-only */\nh();"), "f();\n\nh();");
   assert.throws(() => stripDevOnly("/* @dev-only */ 没有结束"));
+});
+
+test("工具栏和扩展管理页共用各版图标，开发者版保留金色，商店版换回蓝色", (t) => {
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), "inkstream-icons-"));
+  t.after(() => fs.rmSync(stage, { recursive: true, force: true }));
+  for (const item of ["manifest.json", "background.js", "app", "content", "shared", "assets"]) {
+    fs.cpSync(path.join(ROOT, item), path.join(stage, item), { recursive: true });
+  }
+  for (const edition of ["dev", "store"]) {
+    applyEdition(edition, stage);
+    const manifest = JSON.parse(fs.readFileSync(path.join(stage, "manifest.json"), "utf8"));
+    assert.deepEqual(manifest.action.default_icon, manifest.icons);
+    assert.ok(manifest.icons[16] && manifest.icons[32]);
+    for (const [size, file] of Object.entries(manifest.icons)) {
+      const dev = fs.readFileSync(path.join(ROOT, file));
+      const store = fs.readFileSync(path.join(ROOT, "store", file));
+      const icon = fs.readFileSync(path.join(stage, file));
+      assert.ok(!dev.equals(store), file);
+      assert.deepEqual(icon, edition === "dev" ? dev : store, file);
+      // PNG 的 IHDR 依次记录宽度和高度。
+      assert.deepEqual([icon.readUInt32BE(16), icon.readUInt32BE(20)], [+size, +size], file);
+    }
+  }
 });
 
 test("商店版 manifest：不带 key，不注入全量采集器，保留转存按钮和发布平台", () => {
