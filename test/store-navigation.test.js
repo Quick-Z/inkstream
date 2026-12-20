@@ -123,6 +123,10 @@ test("商店版设置可切换到页面按钮、备份和清理，五个平台�
     await tick();
     assert.ok(!$(`#${id}`).classList.contains("hidden"));
   };
+  await show("appearance");
+  assert.equal(window.location.hash, "#appearance");
+  assert.ok($("#appearance #appearance-picker"));
+  assert.equal($(".topbar #appearance-picker"), null);
   await show("inline");
   assert.equal($("#inline [data-store-only]").hidden, false);
   assert.doesNotMatch($("#inline").textContent, /下载|飞书/);

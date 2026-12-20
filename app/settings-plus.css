@@ -16,6 +16,43 @@
   }
 }
 
+/* 界面主题：缩略图独立于当前配色。 */
+.appearance-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 960px;
+}
+.appearance-options .option-card {
+  flex-direction: column;
+  padding: 12px;
+  margin: 0;
+}
+.appearance-options .option-card:has(:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.appearance-options .option-title { font-family: var(--sans); }
+.appearance-options input { margin: 0; }
+.appearance-options svg {
+  width: 100%;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hairline);
+  --sample-bg: #f6f8fa;
+  --sample-surface: #fff;
+  color: #202938;
+}
+.appearance-options .sample-dark {
+  --sample-bg: #191918;
+  --sample-surface: #212120;
+  color: #e3e2de;
+}
+@media (max-width: 640px) {
+  .appearance-options { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .appearance-options .option-card { flex-direction: row-reverse; align-items: center; justify-content: space-between; }
+  .appearance-options svg { width: min(45%, 140px); }
+}
+
 .settings-note code {
   background: rgba(55, 53, 47, 0.06);
   padding: 1px 4px;
@@ -495,11 +532,6 @@
   padding: 0;
   border-radius: 50%;
   background: #c8452c;
-}
-@media (prefers-color-scheme: dark) {
-  .settings-nav .settings-nav-new {
-    background: #e26450;
-  }
 }
 
 /* UI-16：「删除 / 恢复默认」靠右单放，不和「设为默认」挤在一起 */

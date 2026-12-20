@@ -535,6 +535,7 @@ body {
   flex-wrap: wrap;
 }
 .seg > button,
+.seg > label,
 .seg > [role="radio"],
 .seg > [role="tab"] {
   display: inline-flex;

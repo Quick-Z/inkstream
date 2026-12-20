@@ -40,6 +40,7 @@
 
 | 模块 | 接口 | 用途 |
 |---|---|---|
+| `app/appearance.js` | 在 `<head>` 末尾紧跟 `<link rel="stylesheet" href="dark.css" media="(prefers-color-scheme: dark)" blocking="render" />` 同步引入 | 界面主题默认跟随系统，仅在首页右上角及「设置 → 界面主题」提供 `#appearance-picker`。编辑纸面及平台预览保留自己的配色。 |
 | `app/push-dialog.js` | `openModal({title,text,body,buttons,size,className,dirty,initialFocus,…})` → `Promise<id\|null>`；`openPushDialog` 保留为同义；`bindBackdropClose(mask, close, {guard, minOpenMs})`（mousedown 和 click 都落在遮罩上才关）；`confirmDiscard()`；`CLOSE_ICON_SVG`；`lockPageScroll()`；`modalOpen(except)`；`overlayOpen()` | 所有动态弹窗、遮罩关闭、放弃修改确认。注意推送面板 `#push-modal` 本身就是 `.modal-mask`：处理 ⌘Enter / ⌘S 时用 `modalOpen(els.pushModal)`，其余页面快捷键用 `modalOpen()` |
 | `app/delete-undo.js` | `toast` / `pageToast(text, msOrOpts)`，opts = `{tone:'info'\|'success'\|'error', ms, action:{label,onClick}}`（时长按字数算，error ≥8 秒带 ×，有队列）；`showUndoToast`；`confirmDialog`（最终确认用 `.btn.danger.solid`） | 全站唯一的提示与删除确认 |
 | `app/menu-keys.js` | `attachMenuKeys(menu, {itemSelector, onClose, returnFocus, focusFirst, loop})` → `detach()`；`menuItems(menu)` | 下拉菜单键盘：↑↓ / Home / End / Enter / Esc / Tab |

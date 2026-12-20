@@ -14,7 +14,8 @@
     <link rel="stylesheet" href="settings-data.css" />
     <link rel="stylesheet" href="editor-syntax.css" />
     <link rel="stylesheet" href="a11y.css" />
-    <link rel="stylesheet" href="dark.css" />
+    <link rel="stylesheet" href="dark.css" media="(prefers-color-scheme: dark)" blocking="render" />
+    <script src="appearance.js"></script>
   </head>
   <body class="settings-page">
     <header class="topbar">
@@ -32,6 +33,10 @@
         <button class="settings-nav-item" data-pane="format">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>
           <span>图片引用格式</span>
+        </button>
+        <button class="settings-nav-item" data-pane="appearance">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none"/></svg>
+          <span>界面主题</span>
         </button>
         <button class="settings-nav-item active" data-pane="themes">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1.1 0-.9.7-1.6 1.6-1.6h1.9c2.9 0 5.2-2.3 5.2-5.2C21.5 6.6 17.3 3 12 3Z"/><circle cx="7.5" cy="11.5" r="1" fill="currentColor" stroke="none"/><circle cx="9.5" cy="7.5" r="1" fill="currentColor" stroke="none"/><circle cx="14" cy="6.8" r="1" fill="currentColor" stroke="none"/><circle cx="17.3" cy="10" r="1" fill="currentColor" stroke="none"/></svg>
@@ -116,6 +121,58 @@
             </label>
 
             <p class="settings-note">切换后会立刻把当前文稿转成新格式，之后打开或导入的文稿也会按新格式处理。图片文件本身不会被改动。</p>
+          </div>
+        </section>
+
+        <section id="appearance" class="settings-pane hidden" data-pane="appearance">
+          <div class="card settings-card">
+            <h1 class="settings-h1">界面主题</h1>
+            <p class="settings-desc">所有已打开的墨川页面都会同步切换。长文纸面和平台预览保持原有配色。</p>
+
+            <!-- 三张缩略图共用一套界面轮廓，跟随系统各展示一半。 -->
+            <svg width="0" height="0" aria-hidden="true">
+              <defs>
+                <g id="appearance-sample">
+                  <rect width="240" height="140" fill="var(--sample-bg)"/>
+                  <path fill="var(--sample-surface)" d="M0 0h240v25H0z"/>
+                  <circle cx="14" cy="12.5" r="5" fill="#529be7"/>
+                  <rect x="25" y="10" width="32" height="5" rx="2.5" fill="currentColor" opacity=".7"/>
+                  <rect x="196" y="9" width="34" height="7" rx="3.5" fill="currentColor" opacity=".14"/>
+                  <rect x="12" y="36" width="42" height="6" rx="3" fill="currentColor" opacity=".8"/>
+                  <g fill="var(--sample-surface)">
+                    <rect x="12" y="51" width="68" height="36" rx="6"/>
+                    <rect x="86" y="51" width="68" height="36" rx="6"/>
+                    <rect x="160" y="51" width="68" height="36" rx="6"/>
+                    <rect x="12" y="95" width="216" height="34" rx="6"/>
+                  </g>
+                  <g opacity=".2">
+                    <rect x="12" y="51" width="68" height="36" rx="6" fill="#a18cf3"/>
+                    <rect x="86" y="51" width="68" height="36" rx="6" fill="#27badd"/>
+                    <rect x="160" y="51" width="68" height="36" rx="6" fill="#fc7291"/>
+                  </g>
+                  <path stroke="currentColor" stroke-linecap="round" stroke-width="4" opacity=".55" d="M22 63h21m53 0h21m53 0h21"/>
+                  <path stroke="currentColor" stroke-linecap="round" stroke-width="3" opacity=".25" d="M22 74h32m42 0h32m42 0h32M23 106h113M23 117h72"/>
+                </g>
+                <clipPath id="appearance-right"><rect x="120" width="120" height="140"/></clipPath>
+              </defs>
+            </svg>
+            <div id="appearance-picker" class="appearance-options" role="radiogroup" aria-label="界面主题">
+              <label class="option-card">
+                <svg viewBox="0 0 240 140" aria-hidden="true"><use href="#appearance-sample"/></svg>
+                <span class="option-title"><input type="radio" name="appearance" value="light" />浅色</span>
+              </label>
+              <label class="option-card">
+                <svg viewBox="0 0 240 140" aria-hidden="true"><use class="sample-dark" href="#appearance-sample"/></svg>
+                <span class="option-title"><input type="radio" name="appearance" value="dark" />深色</span>
+              </label>
+              <label class="option-card">
+                <svg viewBox="0 0 240 140" aria-hidden="true">
+                  <use href="#appearance-sample"/>
+                  <use class="sample-dark" href="#appearance-sample" clip-path="url(#appearance-right)"/>
+                </svg>
+                <span class="option-title"><input type="radio" name="appearance" value="system" />跟随系统</span>
+              </label>
+            </div>
           </div>
         </section>
 

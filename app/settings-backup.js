@@ -305,6 +305,7 @@ async function onConfirm() {
         els.modalStatus.textContent = text;
       }
     });
+    if (result.settings.add) document.dispatchEvent(new window.Event("inkstream:settings-restored"));
     state.busy = false;
     els.modalCancel.disabled = false;
     closeModal();

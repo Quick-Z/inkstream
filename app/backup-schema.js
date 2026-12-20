@@ -160,6 +160,7 @@ export function cleanTitleOverridesRaw(raw, maxLen = 200) {
  * 没列在这里的键不导出、不恢复。
  */
 export const LS_RULES = {
+  "inkstream:appearance": { label: "界面主题", validate: enumOf("light", "dark", "system") },
   "inkstream:themes:v1": { label: "主题", validate: cleanThemesRaw, merge: "themes" },
   "inkstream:default-theme": { label: "默认主题", validate: (raw) => (isSafeId(raw) ? raw : null) },
   "inkstream:wechat-link-mode": { label: "公众号外链处理", validate: enumOf("keep", "footnote", "text") },
