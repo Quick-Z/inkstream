@@ -208,6 +208,8 @@ body.batch-body {
 .batch-thumb {
   position: relative;
   display: grid;
+  /* 固定单元格大小，避免竖图按原始比例撑高自动行，盖住下一条结果。 */
+  grid-template: 100% / 100%;
   place-items: center;
   width: 46px;
   height: 46px;
