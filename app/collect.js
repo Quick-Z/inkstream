@@ -11,6 +11,8 @@ import { mountCollectOption, requestCollect } from "./collect-request.js";
 import { PLATFORM_LIST, PLATFORMS, extractUrl } from "../shared/platforms.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import {
+  getDoc,
+  INDEX_KEY,
   readCollectIndex,
   loadCollection,
   reconcileCollectIndex,
@@ -137,6 +139,7 @@ async function init() {
   bindLightbox();
   bindFilterMenu();
   bindListToggle();
+  els.shelf.addEventListener("click", onShelfClick);
 
   // UI-26 / C4：复用已开的设置页；从素材库进去多半是要看平台登录，直接落到「平台账号」
   els.btnSettings.addEventListener("click", () => {
@@ -157,7 +160,7 @@ async function init() {
   if (els.grabCancel) els.grabCancel.addEventListener("click", cancelCollect);
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg?.type === "inkstream:inline-saved") refresh(state.currentId);
+    if (msg?.type === "inkstream:inline-saved") syncShelf();
     if (msg?.type === "inkstream:collect-job" && msg.job) onJob(msg.job);
   });
 
@@ -172,6 +175,12 @@ async function init() {
   // 先把「该打开哪条」定下来再渲染：以前是先开第一条、再跳 ?id，不但闪一下，
   // 还会被后面的任务状态覆盖掉
   await loadList(wanted);
+  shelfReady = true;
+  if (syncPending) syncShelf();
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) syncShelf();
+  });
+  if (!syncChannel) window.addEventListener("focus", () => syncShelf());
 
   if (preset) {
     // S12：?url= 只预填，由用户点「采集」再开始，别的页面不能借这个地址让后台直接去拉
@@ -205,8 +214,7 @@ async function loadList(wanted) {
     reconciled = true;
     await reconcileCollectIndex().catch(() => {});
   }
-  state.items = await readCollectIndex();
-  renderShelf();
+  await reloadShelf();
   // 地址里带了 id 就开那一条，没带才退回第一条
   if (wanted && state.items.some((it) => it.id === wanted)) await openDetail(wanted);
   else if (!state.currentId && state.items.length) await openDetail(state.items[0].id);
@@ -324,8 +332,7 @@ function onJob(job, { silent = false, restore = false } = {}) {
 }
 
 async function refresh(selectId) {
-  state.items = await readCollectIndex();
-  renderShelf();
+  await reloadShelf();
   if (selectId && state.items.some((it) => it.id === selectId)) await openDetail(selectId);
   else if (!state.currentId && state.items.length) await openDetail(state.items[0].id);
 }
@@ -334,9 +341,12 @@ async function refresh(selectId) {
 /* 详情                                                                */
 /* ------------------------------------------------------------------ */
 
+let detailRequest = 0;
+
 async function openDetail(id, { scroll = true } = {}) {
+  const request = ++detailRequest;
   const bundle = await loadCollection(id).catch(() => null);
-  if (!bundle) return;
+  if (!bundle || request !== detailRequest) return;
   const { record, images, videos } = bundle;
 
   // 老记录里的小红书话题还带着 [话题]#，打开时顺手修正
@@ -1070,6 +1080,8 @@ function buildArchiveMarkdown(record, images) {
 /* ------------------------------------------------------------------ */
 
 let syncChannel = null;
+let shelfReady = false;
+let syncPending = false;
 try {
   syncChannel = new BroadcastChannel("inkstream:sync");
 } catch (e) {
@@ -1085,14 +1097,74 @@ function notifySync() {
   }
 }
 
+// 读库期间如果收到新行或其他操作改过列表，重新取一次，避免旧快照覆盖已显示的新素材。
+async function reloadShelf({ preserveView = false } = {}) {
+  const before = state.items;
+  const rows = await getDoc(INDEX_KEY).catch(() => before);
+  if (state.items !== before) return reloadShelf({ preserveView });
+  const items = Array.isArray(rows) ? rows : [];
+  if (!preserveView) {
+    state.items = items;
+    renderShelf();
+    return;
+  }
+  const unchanged = items.length === before.length &&
+    items.every((it, i) => it.id === before[i].id && it.collectedAt === before[i].collectedAt);
+  if (!unchanged) applyShelfUpdate(items);
+}
+
+// 可见窗口直接插入新行。首屏尚未读完或标签页在后台时，等页面就绪再补读一次索引。
+function syncShelf(entry) {
+  if (!shelfReady || document.hidden) {
+    syncPending = true;
+    return;
+  }
+  if (!entry || syncPending) {
+    syncPending = false;
+    return reloadShelf({ preserveView: true });
+  }
+  if (state.items.some((it) => it.id === entry.id)) return;
+  const kept = state.items.filter((it) => !entry.url || it.url !== entry.url);
+  const added = kept.length === state.items.length ? entry : null;
+  applyShelfUpdate([entry, ...kept], added);
+}
+
+function applyShelfUpdate(items, added = null) {
+  const current = state.items.find((it) => it.id === state.currentId);
+  state.items = items;
+  // 在顶部直接看到新素材。翻到中间时，把第一条可见记录固定在原位置。
+  const shelf = els.shelf;
+  let anchor;
+  if (shelf.scrollTop > 0) {
+    const top = shelf.getBoundingClientRect().top;
+    anchor = [...shelf.children].find((el) => el.dataset.id && el.getBoundingClientRect().bottom > top);
+  }
+  const y = anchor?.getBoundingClientRect().top;
+  renderShelf(added);
+  if (anchor) {
+    const row = anchor.isConnected ? anchor : [...shelf.children].find((el) => el.dataset.id === anchor.dataset.id);
+    if (row) shelf.scrollTop += row.getBoundingClientRect().top - y;
+  }
+
+  // 不重开正在看的详情，以免打断视频、关掉大图或重置阅读位置。同链接重采可能换了编号。
+  const next = current && state.items.find((it) => it.id === current.id || (current.url && it.url === current.url));
+  if (next && next.id === current.id && next.collectedAt === current.collectedAt) return;
+  const target = next || visibleRows()[0];
+  if (target) openDetail(target.id);
+  else if (current) showDetailEmpty("请选择素材", "从列表中选择一条素材查看详情。");
+}
+
 if (syncChannel) {
-  syncChannel.addEventListener("message", async (e) => {
+  syncChannel.addEventListener("message", (e) => {
     const msg = e.data;
+    if (msg?.type === "collect" && msg.entry?.id) {
+      syncShelf(msg.entry);
+      return;
+    }
     if (!msg || msg.type !== "wiped") return;
     if (msg.scope !== "collect" && msg.scope !== "all") return;
     if (!els.shelf) return;
     state.items = [];
-    state.currentId = null;
     state.filter = "all";
     renderShelf();
     showDetailEmpty("素材库已清空", "贴一个链接，或者从别的平台再采一条。");
@@ -1252,6 +1324,7 @@ function renderFilters() {
   const cur = options.find((o) => o.id === state.filter) || options[0];
   const filtered = state.filter !== "all";
   const opened = isFilterMenuOpen();
+  const focused = els.shelfFilter.contains(document.activeElement) ? document.activeElement : null;
 
   const rows = options.map(
     (o) => `<button class="filter-option${o.id === state.filter ? " is-active" : ""}" type="button" role="option"
@@ -1281,6 +1354,11 @@ function renderFilters() {
     positionFilterMenu();
     keyFilterMenu(false);
   }
+  // 新素材入库时可能正用键盘选平台，重建菜单后仍定位到原来的选项。
+  if (focused) {
+    const option = [...els.shelfFilter.querySelectorAll("[data-filter]")].find((el) => el.dataset.filter === focused.dataset.filter);
+    (option || filterTriggerEl()).focus({ preventScroll: true });
+  }
 }
 
 /** 列表里此刻看得见的素材（筛选 + 搜索之后），删除后选相邻那条也按它算 */
@@ -1290,10 +1368,12 @@ function visibleRows() {
   );
 }
 
-function renderShelf() {
+function renderShelf(added = null) {
   renderFilters();
   const rows = visibleRows();
   if (els.shelfToggle) els.shelfToggle.dataset.count = String(rows.length);
+  // 新素材没命中当前的筛选或搜索，只更新数量。
+  if (added && rows[0] !== added) return;
 
   if (!rows.length) {
     const emptyText = hasShelfQuery()
@@ -1308,67 +1388,61 @@ function renderShelf() {
   // R12：一次只画前一批，其余点「再显示」，上千条时不再一口气解码所有封面
   const limit = shelfLimit();
   const rest = rows.length - limit;
-  els.shelf.innerHTML = rows
-    .slice(0, limit)
-    .map((it) => {
-      const tone = PLATFORMS[it.platform] ? PLATFORMS[it.platform].tone : { bg: "rgba(55,53,47,.06)", ink: "#787774", text: "网" };
-      // 平台图标做成头图左上角的小角标，轻微歪着压在图片边界上；尺寸保持 13px
-      const platIcon = platformIcon(it.platform, 13);
-      // 没有头图时直接用平台图标占位（以前是「微/小/IG」首字方块）；
-      // 这时格子里已经是大图标了，角标就不再画一遍
-      const thumbBody = it.cover
-        ? `<img src="${escapeAttr(it.cover)}" alt="" loading="lazy" decoding="async">`
-        : platIcon
-          ? `<span class="shelf-thumb-plat">${platformIcon(it.platform, 24)}</span>`
-          : `<span class="shelf-thumb-word" style="color:${tone.ink}">${escapeHtml(tone.text)}</span>`;
-      const showBadge = !!platIcon && !!it.cover;
-      // UI-54：数量写全「n 张图」「n 个视频」，和详情、首页一致
-      const bits = [];
-      if (it.imageCount) bits.push(`${it.imageCount} 张图`);
-      // 单个视频不用再报数量，前面的类型标签已经说明是视频了；多视频才值得占宽度
-      if (it.videoCount > 1) bits.push(`${it.videoCount} 个视频`);
-      bits.push(formatWhen(it.collectedAt));
-      const kind = kindOf(it);
-      return `
-        <li class="shelf-item${it.id === state.currentId ? " active" : ""}" data-id="${escapeAttr(it.id)}">
-          <span class="shelf-thumb-wrap">
-            <span class="shelf-thumb">${thumbBody}</span>
-            ${showBadge ? `<span class="shelf-badge" aria-hidden="true">${platIcon}</span>` : ""}
-          </span>
-          <span class="shelf-text">
-            <span class="shelf-title">${escapeHtml(it.title || UNTITLED)}</span>
-            <span class="shelf-meta"><span class="shelf-kind" data-kind="${escapeAttr(kind.kind)}">${escapeHtml(kind.label)}</span><span class="shelf-meta-text">${escapeHtml(bits.join(" · "))}</span></span>
-          </span>
-          <button class="shelf-del" type="button" data-del="${escapeAttr(it.id)}" title="删除这条素材（5 秒内可撤销）" aria-label="删除这条素材">${TRASH_ICON}</button>
-        </li>
-      `;
-    })
-    .join("") + (rest > 0 ? moreRowHtml(rest) : "");
-
-  const more = els.shelf.querySelector("[data-shelf-more]");
-  if (more) {
-    more.addEventListener("click", () => {
-      showMoreShelf();
-      const top = els.shelf.scrollTop;
-      renderShelf();
-      els.shelf.scrollTop = top;
-    });
+  if (added) {
+    // 增量插入，保留旧行、封面和键盘焦点。超出当前页的末行收回「再显示」。
+    els.shelf.querySelector(".shelf-empty, .shelf-more")?.remove();
+    els.shelf.insertAdjacentHTML("afterbegin", shelfItemHtml(added));
+    if (els.shelf.childElementCount > limit) els.shelf.lastElementChild.remove();
+  } else {
+    els.shelf.innerHTML = rows.slice(0, limit).map(shelfItemHtml).join("");
   }
+  if (rest > 0) els.shelf.insertAdjacentHTML("beforeend", moreRowHtml(rest));
+}
 
-  els.shelf.querySelectorAll("[data-id]").forEach((li) => {
-    li.addEventListener("click", () => openDetail(li.dataset.id));
-  });
+function shelfItemHtml(it) {
+  const tone = PLATFORMS[it.platform] ? PLATFORMS[it.platform].tone : { bg: "rgba(55,53,47,.06)", ink: "#787774", text: "网" };
+  const platIcon = platformIcon(it.platform, 13);
+  // 没有头图时用平台图标占位，角标就不再画一遍。
+  const thumbBody = it.cover
+    ? `<img src="${escapeAttr(it.cover)}" alt="" loading="lazy" decoding="async">`
+    : platIcon
+      ? `<span class="shelf-thumb-plat">${platformIcon(it.platform, 24)}</span>`
+      : `<span class="shelf-thumb-word" style="color:${tone.ink}">${escapeHtml(tone.text)}</span>`;
+  const showBadge = !!platIcon && !!it.cover;
+  const bits = [];
+  if (it.imageCount) bits.push(`${it.imageCount} 张图`);
+  if (it.videoCount > 1) bits.push(`${it.videoCount} 个视频`);
+  bits.push(formatWhen(it.collectedAt));
+  const kind = kindOf(it);
+  return `
+    <li class="shelf-item${it.id === state.currentId ? " active" : ""}" data-id="${escapeAttr(it.id)}">
+      <span class="shelf-thumb-wrap">
+        <span class="shelf-thumb">${thumbBody}</span>
+        ${showBadge ? `<span class="shelf-badge" aria-hidden="true">${platIcon}</span>` : ""}
+      </span>
+      <span class="shelf-text">
+        <span class="shelf-title">${escapeHtml(it.title || UNTITLED)}</span>
+        <span class="shelf-meta"><span class="shelf-kind" data-kind="${escapeAttr(kind.kind)}">${escapeHtml(kind.label)}</span><span class="shelf-meta-text">${escapeHtml(bits.join(" · "))}</span></span>
+      </span>
+      <button class="shelf-del" type="button" data-del="${escapeAttr(it.id)}" title="删除这条素材（5 秒内可撤销）" aria-label="删除这条素材">${TRASH_ICON}</button>
+    </li>
+  `;
+}
 
-  els.shelf.querySelectorAll("[data-del]").forEach((btn) => {
-    btn.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      const id = btn.dataset.del;
-      const item = state.items.find((it) => it.id === id);
-      if (!item) return;
-      // U16：不再弹原生 confirm，直接删 + 5 秒内可撤销
-      await deleteCollectWithUndo(id, item.title);
-    });
-  });
+function onShelfClick(e) {
+  if (e.target.closest("[data-shelf-more]")) {
+    showMoreShelf();
+    const top = els.shelf.scrollTop;
+    renderShelf();
+    els.shelf.scrollTop = top;
+    return;
+  }
+  const id = e.target.closest("[data-id]")?.dataset.id;
+  if (!id) return;
+  if (e.target.closest("[data-del]")) {
+    const item = state.items.find((it) => it.id === id);
+    if (item) deleteCollectWithUndo(id, item.title);
+  } else openDetail(id);
 }
 
 /**
@@ -1397,8 +1471,7 @@ async function deleteCollectWithUndo(id, title) {
     state.urls = [];
     state.currentId = null;
   }
-  state.items = await readCollectIndex();
-  renderShelf();
+  await reloadShelf();
   if (wasCurrent) {
     if (neighbor && state.items.some((it) => it.id === neighbor.id)) await openDetail(neighbor.id);
     else showDetailEmpty("已删除", "粘贴帖子链接开始采集，或从列表选择一条素材。");
@@ -1419,8 +1492,7 @@ async function deleteCollectWithUndo(id, title) {
     },
     onUndo: async () => {
       await restoreCollectionFromTrash(id);
-      state.items = await readCollectIndex();
-      renderShelf();
+      await reloadShelf();
       await openDetail(id);
       notifySync();
       toast(`已恢复《${name}》`, { tone: "success" });
@@ -1448,10 +1520,7 @@ function bindTrash() {
 /** 打开素材库时清一遍过期的（30 天），再把「最近删除」入口的数量画出来 */
 async function prepareTrash() {
   const purged = await purgeCollectTrash().catch(() => 0);
-  if (purged) {
-    state.items = await readCollectIndex();
-    renderShelf();
-  }
+  if (purged) await reloadShelf();
   renderTrashEntry();
 }
 
@@ -1492,8 +1561,7 @@ function renderTrashList(list) {
     btn.addEventListener("click", async () => {
       const id = btn.dataset.restore;
       await restoreCollectionFromTrash(id).catch(() => null);
-      state.items = await readCollectIndex();
-      renderShelf();
+      await reloadShelf();
       notifySync();
       await renderTrashEntry();
       toast("已恢复到素材列表", { tone: "success" });
@@ -1544,6 +1612,11 @@ async function emptyTrash() {
 
 /** 详情区的空状态（没选中、刚删掉、库被清空） */
 function showDetailEmpty(title, sub) {
+  detailRequest++;
+  state.currentId = null;
+  closeLightbox();
+  state.urls.forEach((u) => URL.revokeObjectURL(u));
+  state.urls = [];
   els.detail.innerHTML = `<div class="detail-empty pane-empty"><img src="home-art/collect.svg" width="104" height="90" alt="" /><p>${escapeHtml(title)}</p><span>${escapeHtml(sub)}</span></div>`;
 }
 

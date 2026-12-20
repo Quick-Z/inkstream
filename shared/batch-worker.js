@@ -12,7 +12,7 @@
  *
  * 只读页面、只用现有采集引擎，不点帖子里的任何按钮（不点赞、不评论、不关注）。
  */
-import { collectableInfo, collectUrl } from "./collect-core.js";
+import { collectableInfo, collectUrl, indexEntry } from "./collect-core.js";
 import { FEEDS, contentSkipReason, scrollFeed } from "./feed-scan.js";
 import { readInstagramWindow } from "./batch-instagram.js";
 import { createQuietGroup, closeQuietGroup, quietFeedTab, openQuietTab } from "./quiet-tabs.js";
@@ -194,6 +194,17 @@ async function assistInstagram(runId, msg) {
   }
 }
 
+// collectUrl 成功后正文、媒体和索引都已经写完。只广播这一行索引，不传正文和媒体文件。
+function notifyCollected(record) {
+  try {
+    const channel = new BroadcastChannel("inkstream:sync");
+    channel.postMessage({ type: "collect", entry: indexEntry(record) });
+    channel.close();
+  } catch {
+    // 通知失败不影响已入库的结果。素材库重新可见时会核对索引。
+  }
+}
+
 async function collectOne(runId, platform, url, filters) {
   const mine = new AbortController();
   collecting.set(runId, mine);
@@ -224,6 +235,7 @@ async function collectOne(runId, platform, url, filters) {
       },
       shouldStop: () => mine.signal.aborted
     });
+    if (res?.ok && res.record?.id) notifyCollected(res.record);
     if (mine.signal.aborted) return { ok: false, stopped: true, error: "已停止" };
     if (res?.skipped) return res;
     if (res && res.ok) {
