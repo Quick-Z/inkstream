@@ -1,0 +1,72 @@
+/* 平台稿调整。只展开正在编辑的版本，选择平台的列表保持紧凑。 */
+.pv-control, .pv-actions, .pv-label, .pv-platform {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.pv-control { font-size: var(--fs-sm); line-height: 1.5; }
+.pv-control .link-btn, .pv-actions .link-btn, .pv-label .link-btn, .pv-count.link-btn {
+  color: var(--link-ink);
+  font: 500 var(--fs-sm)/1.5 var(--sans);
+  flex: none;
+}
+.pv-control .link-btn:disabled { color: var(--faint); cursor: default; }
+.pv-control .link-btn:hover, .pv-actions .link-btn:hover, .pv-label .link-btn:hover, .pv-count:hover { text-decoration: underline; }
+.platform-head .pv-count { margin: 0 auto 0 10px; color: var(--warn-ink); }
+.pv-label [hidden], .pv-count[hidden] { display:none; }
+.pv-muted, .pv-alert, .pv-error { font: 400 var(--fs-sm)/1.6 var(--sans); color: var(--meta); margin: 0; }
+.pv-alert { color: var(--warn-ink); }
+.pv-error { color: var(--danger-ink); }
+.pv-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; color: var(--shell-ink); }
+.platform-editor .modal-body { padding: 0 24px 16px; }
+.pv-form { display:flex; flex-direction:column; gap: 9px; min-width: 0; }
+.pv-form .pv-input { width: 100%; font-size: var(--fs-base); padding: 8px 10px; height: 36px; }
+.pv-form textarea.pv-input { min-height: 135px; height: clamp(140px, 24vh, 245px); line-height: 1.7; resize: vertical; }
+.pv-label { min-height: 24px; font-size: var(--fs-base); }
+.pv-label > strong { font-weight: 600; margin-right: auto; }
+.pv-input + .pv-label, .pv-rewrite + .pv-label { margin-top: 5px; }
+.pv-preview {
+  min-width: 0;
+  background: var(--shell-bg);
+  border: 1px solid var(--shell-edge);
+  border-radius: var(--r-lg);
+  padding: 15px;
+  align-self: start;
+  position: sticky;
+  top: 0;
+  max-height: min(535px, 58vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pv-mode { color: var(--shell-meta); font-size: var(--fs-sm); }
+.pv-platform { gap: 7px; }
+.pv-copy, .pv-preview-title { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pv-result { color: var(--ink); font-size: var(--fs-base); line-height: 1.8; margin-top: 12px; }
+.pv-preview-title { font-size: var(--fs-lg); display:block; margin-bottom: 8px; line-height:1.55; }
+.pv-notes:not(:empty) { padding-top: 8px; }
+.pv-article { background: white; overflow-wrap: anywhere; overflow-x: auto; padding: 12px; border-radius:var(--r-sm); }
+.pv-article img { max-width: 100%; height:auto; }
+.pv-grid, .pv-media { display: grid; grid-template-columns: repeat(auto-fill,minmax(60px,1fr)); gap: 8px; }
+.pv-media:not(:empty) { margin-top: 14px; }
+.pv-tile, .pv-pick { position: relative; padding: 0; min-width: 0; border-radius: var(--r-sm); }
+.pv-tile { border: 0; background: var(--tint-1); cursor:pointer; }
+.pv-tile img, .pv-pick img { display:block; width:100%; aspect-ratio:1; object-fit:cover; border-radius: inherit; }
+.pv-tile[aria-pressed="false"] img { opacity:.65; }
+.pv-tile[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--link-ink); }
+.pv-order { position:absolute; top:3px; right:3px; background:#185a9c; color:white; font:600 11px/19px var(--sans); min-width:19px; border-radius:var(--r-pill); }
+.pv-order:empty { display:none; }
+.pv-pick { display:grid;grid-template-columns:1fr 1fr; }
+.pv-pick img { grid-column:1/-1; }
+.pv-pick button { height:28px; font-size:var(--fs-md); color:var(--link-ink); }
+.pv-pick button:disabled { color:var(--faint); cursor:default; opacity:.5; }
+.pv-issues { display:grid; gap: 8px; }
+.pv-issue { display:flex; gap:12px; flex-wrap:wrap; padding:10px; color:var(--warn-ink);background:var(--warn-bg); border-radius:var(--r-sm);font-size:var(--fs-base); }
+@media (max-width: 740px) {
+  .pv-panel { grid-template-columns: minmax(0,1fr); gap: 16px; }
+  .pv-preview { position: static; max-height:none; width:100%; }
+  .platform-editor .modal-body { padding: 0 15px 12px; }
+  .platform-editor .modal-foot { flex-wrap: wrap; }
+  .platform-editor .modal-actions { flex-wrap:wrap; gap: 6px; }
+  .platform-head { flex-wrap:wrap; }
+}

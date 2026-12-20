@@ -4,7 +4,7 @@
  * 推送面板里每个勾选的平台，在「标题 n/上限」下面再给一行：
  *   图片 18→4 张 · 文字 512→280 字      （超出的标黄）
  * 口径和真正推送时完全一致：
- *   - photo.js 的 buildPayload 先把正文统一截到 1000 字（小红书 / 公众号贴图的上限）；
+ *   - 先选择平台稿或原稿，再拼上开头结尾，最后按平台限制检查和截断；
  *   - 掘金沸点截 9 张图、1000 字（含标题和开头结尾），没有标题时不带文稿占位名。
  *   - 适配器里 X 截 4 张图、280 字，Instagram / Facebook 截 10 张图，Instagram 配文 2200 字
  *     （content/adapter.js 的 x / instagram / facebook；X、IG、FB 没有标题栏，标题并进正文第一行）。
@@ -20,7 +20,7 @@ import { wrapText } from "../shared/body-wrap.js";
 
 const TEXT_OVERRIDE_PREFIX = "inkstream:text-overrides:";
 
-/** photo.js buildPayload 对正文的统一截断 */
+/** 没有独立文案上限的平台沿用原有正文长度。 */
 export const PHOTO_BODY_LIMIT = 1000;
 
 /** 各图文平台的截断上限（images = 张数；text = 标题+正文合起来的字数；body = 正文字数） */
@@ -48,17 +48,16 @@ function chars(text) {
   return [...String(text || "")].length;
 }
 
-/** 没有标题栏时的整段文字。沸点合计上限就是 1000，预览时保留原长，空标题也能提示正文超限。 */
+/** 没有标题栏时的整段文字，预检保留完整长度，包含固定的开头结尾。 */
 export function composedText(title, body, platformId, wrap) {
   const t = String(title || "").trim();
-  const raw = String(body || "").trim();
-  const b = platformId === "juejin_pin" ? wrapText(raw, wrap) : raw.slice(0, PHOTO_BODY_LIMIT);
+  const b = wrapText(String(body || "").trim(), wrap);
   return [t, b].filter(Boolean).join("\n\n");
 }
 
 /**
  * X 自己的计数：中日韩文字、emoji 等算 2 个，拉丁字母和常用标点算 1 个（twitter-text 的权重表简化版）。
- * 适配器按 280 个字符截，中文多的帖子截完在 X 上仍会超，要在发帖框里再删。
+ * 预览和推送复用这个权重，平台会自行处理网址等特殊情况。
  */
 export function xWeightedLength(text) {
   let n = 0;
@@ -72,6 +71,18 @@ export function xWeightedLength(text) {
     n += light ? 1 : 2;
   }
   return n;
+}
+
+/** 保留完整字符，避免在 emoji 中间截断。X 同时受适配器的 UTF-16 长度限制。 */
+export function clipCombined(text, limit, weighted = false) {
+  let out = "";
+  let length = 0;
+  for (const ch of text) {
+    length += weighted ? xWeightedLength(ch) : ch.length;
+    if (length > limit || out.length + ch.length > limit) break;
+    out += ch;
+  }
+  return out.trimEnd();
 }
 
 /* ------------------------------------------------------------------ */
@@ -122,7 +133,7 @@ function textOver(platformId, full) {
  * @param {{selected: string[], docId: string|null, title: string, rawTitle?: string, body: string}} opts
  * @returns {object|null}
  */
-export function photoTextVariants(variants, { selected, docId, title, rawTitle = title, body }) {
+export function photoTextVariants(variants, { selected, docId, title, rawTitle = title, body, wraps = {} }) {
   const out = { ...(variants || {}) };
   if (selected?.includes("juejin_pin") && !String(rawTitle || "").trim()) {
     out.juejin_pin = { ...out.juejin_pin, title: "" };
@@ -131,7 +142,7 @@ export function photoTextVariants(variants, { selected, docId, title, rawTitle =
   for (const id of SHORT_TEXT_PLATFORMS) {
     if (!(selected || []).includes(id)) continue;
     const short = String(overrides[id] || "").trim();
-    if (!short || !textOver(id, composedText(title, body))) continue;
+    if (!short || !textOver(id, composedText(title, body, id, wraps[id]))) continue;
     // 标题置空：适配器的 composeText 会把空标题跳过，整段只发短文案
     out[id] = { ...(out[id] || {}), title: "", body: short };
   }
@@ -162,15 +173,16 @@ export function photoClipPlan(platformId, { title, body, imageCount, shortText =
     });
   }
 
-  const bodyLen = chars(String(body || "").trim());
+  const wrapped = wrapText(String(body || "").trim(), wrap);
+  const bodyLen = chars(wrapped);
   const bodyCut = bodyLen > PHOTO_BODY_LIMIT;
-  const combined = lim.text ? composedText(title, body, platformId, wrap) : "";
+  const combined = lim.text ? composedText(title, wrapped) : "";
   const isTextOver = textOver(platformId, combined);
 
   if (lim.text) {
     const short = String(shortText || "").trim();
     const useShort = !!short && isTextOver;
-    const full = useShort ? short : combined;
+    const full = useShort ? wrapText(short, wrap) : combined;
     const len = full.length;
     const over = len > lim.text;
     const label = useShort ? "短文案" : "文字";
@@ -179,35 +191,37 @@ export function photoClipPlan(platformId, { title, body, imageCount, shortText =
       over,
       tip: useShort
         ? "推送时只发这段短文案，标题和正文不再并进去"
-        : `没有标题栏：标题并进正文第一行，合起来按 ${lim.text} 字截断` +
-          (bodyCut ? `；正文先统一截到 ${PHOTO_BODY_LIMIT} 字` : "")
+        : `没有标题栏，标题和正文合计最多 ${lim.text} 字`
     });
     if (platformId === "x") {
-      const kept = full.slice(0, lim.text);
-      const weighted = xWeightedLength(kept);
+      const weighted = xWeightedLength(full);
       if (weighted > lim.text) {
         parts.push({
           text: `X 计数 ${weighted} / ${lim.text}`,
           over: true,
-          tip: "X 把中文、emoji 算 2 个字符，截完仍超出，存进草稿后要在发帖框里再删一些"
+          tip: "按 X 的简化计数，中文和 emoji 通常占 2 个字符。可单独改写，避免截断。"
         });
       }
     }
   } else if (lim.body) {
     parts.push({
-      text: bodyCut ? `正文 ${bodyLen} → ${lim.body} 字` : `正文 ${bodyLen} / ${lim.body} 字`,
-      over: bodyCut,
-      tip: bodyCut ? `超出的 ${bodyLen - lim.body} 字不会带过去` : ""
+      text: bodyLen > lim.body ? `正文 ${bodyLen} → ${lim.body} 字` : `正文 ${bodyLen} / ${lim.body} 字`,
+      over: bodyLen > lim.body,
+      tip: bodyLen > lim.body ? `超出的 ${bodyLen - lim.body} 字不会带过去` : ""
     });
   } else {
     // Facebook：平台不截，但正文仍先统一截到 1000 字
     parts.push({
-      text: bodyCut ? `正文 ${bodyLen} → ${PHOTO_BODY_LIMIT} 字` : `文字 ${composedText(title, body).length} 字`,
+      text: bodyCut ? `正文 ${bodyLen} → ${PHOTO_BODY_LIMIT} 字` : `文字 ${composedText(title, wrapped).length} 字`,
       over: bodyCut,
       tip: bodyCut ? `墨川推送图文时正文统一截到 ${PHOTO_BODY_LIMIT} 字` : "没有标题栏：标题并进正文第一行"
     });
   }
 
+  if (platformId === "reddit" && count) {
+    parts.unshift({ text: "仅文字", over: false, tip: "Reddit 草稿不保存图片" });
+    return { parts, textOver: isTextOver, skippedImages: count };
+  }
   return { parts, textOver: isTextOver };
 }
 
@@ -233,9 +247,9 @@ export function decoratePhotoClip(extra, platformId, ctx) {
   const docId = ctx.getDocId ? ctx.getDocId() : null;
   const title = ctx.getTitle ? ctx.getTitle() : "";
   const body = ctx.getBody ? ctx.getBody() : "";
-  const canShort = SHORT_TEXT_PLATFORMS.includes(platformId);
+  const canShort = SHORT_TEXT_PLATFORMS.includes(platformId) && !ctx.editedText;
   const shortText = canShort ? loadTextOverrides(docId)[platformId] || "" : "";
-  const plan = photoClipPlan(platformId, {
+  const plan = ctx.plan || photoClipPlan(platformId, {
     title,
     body,
     imageCount: ctx.getImageCount ? ctx.getImageCount() : 0,
@@ -245,7 +259,9 @@ export function decoratePhotoClip(extra, platformId, ctx) {
 
   // P1-3：正常状态并进标题那一行，只留一行灰字；超限的部分单独标黄
   let line = extra.querySelector(".po-title-line");
-  let note = extra.querySelector(".po-clip-note");
+  line?.querySelectorAll(".pc-clip-dot, .pc-clip-part").forEach(node => node.remove());
+  if (!canShort) extra.querySelector(".pc-short")?.remove();
+  let note = extra.querySelector(".pc-clip-note");
   if (!line || !plan) {
     if (note) note.remove();
     return;
@@ -291,7 +307,8 @@ function renderShortText(extra, line, platformId, plan, ctx, shortText) {
     const count = el("span", "pc-short-count");
     input.addEventListener("input", () => {
       saveTextOverride(ctx.getDocId ? ctx.getDocId() : null, platformId, input.value);
-      decoratePhotoClip(extra, platformId, ctx);
+      if (ctx.refresh) ctx.refresh();
+      else decoratePhotoClip(extra, platformId, ctx);
     });
     wrap.append(input, count);
     if (line.nextSibling) extra.insertBefore(wrap, line.nextSibling);
@@ -299,8 +316,10 @@ function renderShortText(extra, line, platformId, plan, ctx, shortText) {
   }
   wrap.classList.remove("hidden");
   const input = wrap.querySelector("textarea");
+  if (document.activeElement !== input) input.value = shortText;
   const value = input.value.trim();
-  const weighted = platformId === "x" ? xWeightedLength(value) : value.length;
+  const final = wrapText(value, ctx.wrap);
+  const weighted = platformId === "x" ? xWeightedLength(final) : final.length;
   const counter = wrap.querySelector(".pc-short-count");
   counter.textContent = `${weighted} / ${lim.text}`;
   counter.title = platformId === "x" ? "按 X 的算法计数：中文、emoji 算 2 个" : "";

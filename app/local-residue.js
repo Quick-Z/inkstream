@@ -18,10 +18,13 @@
  * 主题、默认主题、掘金主题、平台勾选、外链处理方式、系列封面模板、卡片偏好、编辑器偏好这些设置不动。
  */
 
+import { editKey, editScope } from "../shared/platform-edits.js";
+import { COLLECT_LIBRARY_KEY, CONVERTED_KEY, clearConvertedKindRaw } from "./collect-library.js";
+import { PUSH_HISTORY_KEY, PENDING_PUSH_HANDLED_KEY } from "../shared/push-history.js";
+
 export const TITLE_OVERRIDE_PREFIX = "inkstream:title-overrides:";
 export const TEXT_OVERRIDE_PREFIX = "inkstream:text-overrides:";
 const DOC_SCOPED_PREFIXES = [TITLE_OVERRIDE_PREFIX, TEXT_OVERRIDE_PREFIX];
-const COLLECT_CONVERTED_KEY = "inkstream:collect-converted:v1";
 const LAST_ARTICLE_KEY = "inkstream:last-article";
 const LAST_PHOTO_KEY = "inkstream:last-photo";
 const ACCOUNT_NAMES_KEY = "inkstream:account-names:v1";
@@ -30,18 +33,17 @@ const ACCOUNT_STATUS_KEY = "inkstream:account-status:v1";
 const JOB_KEY = "inkstream:job";
 const PAYLOAD_KEY = "inkstream:job-payload";
 const COLLECT_KEY = "inkstream:collect-job";
-const PUSH_HISTORY_KEY = "inkstream:push-history";
 
 /** 清理弹窗里「还会顺带清掉 / 保留」的说明文字 */
-const ALL_ALSO = "各平台短标题和短文案、推送记录、上次推送和采集的记录（含推送中断时留下的整篇内容）、素材转换标记、各平台账号昵称和登录状态的缓存";
+const ALL_ALSO = "平台稿、各平台短标题和短文案、内容计划和复盘、推送记录和待处理标记、上次推送和采集的记录（含推送中断时留下的整篇内容）、素材收藏和合集、素材转换标记、各平台账号昵称和登录状态的缓存";
 export const RESIDUE_NOTES = {
   all: {
     also: ALL_ALSO,
     keep: "主题、默认主题、掘金主题、平台勾选、外链处理方式、系列封面和卡片偏好等设置"
   },
-  articles: { also: "这些长文的各平台短标题、长文的推送记录、上一次推送的结果（正在推送时不动）", keep: "" },
-  photos: { also: "这些图文的各平台短标题和短文案、图文的推送记录、上一次推送的结果（正在推送时不动）", keep: "" },
-  collect: { also: "最近一次采集的链接和标题记录（正在采集时不动）、素材转换标记", keep: "已转入编辑器的文稿和视频" }
+  articles: { also: "这些长文的平台稿、各平台短标题、关联的计划和复盘、长文的推送记录、上一次推送的结果（正在推送时不动）", keep: "" },
+  photos: { also: "这些图文的平台稿、各平台短标题和短文案、关联的计划和复盘、图文的推送记录、上一次推送的结果（正在推送时不动）", keep: "" },
+  collect: { also: "最近一次采集的链接和标题记录（正在采集时不动）、素材收藏和合集、关联的计划和复盘、素材转换标记", keep: "已转入编辑器的文稿和视频" }
 };
 
 function removeLs(key) {
@@ -67,9 +69,10 @@ function lsKeys() {
 }
 
 /** 删掉一篇文稿的各平台短标题 / 短文案（删除单篇文章 / 图文时调用） */
-export function clearTitleOverrides(docId) {
+export function clearTitleOverrides(docId, kind) {
   if (!docId) return;
   DOC_SCOPED_PREFIXES.forEach((prefix) => removeLs(prefix + docId));
+  for (const moduleKey of kind ? [kind] : ["article", "photo"]) removeLs(editKey(moduleKey, docId));
 }
 
 /**
@@ -81,6 +84,10 @@ export function clearTitleOverrides(docId) {
 export function clearLocalResidue(scope, docIds) {
   let n = 0;
   lsKeys().forEach((key) => {
+    const edit = editScope(key);
+    if (edit && (scope === "all" || (scope === `${edit.moduleKey}s` && docIds?.has(edit.id)))) {
+      n += removeLs(key) ? 1 : 0;
+    }
     const prefix = DOC_SCOPED_PREFIXES.find((p) => key.startsWith(p));
     if (!prefix) return;
     const id = key.slice(prefix.length);
@@ -88,7 +95,19 @@ export function clearLocalResidue(scope, docIds) {
   });
   if (scope === "all" || scope === "articles") n += removeLs(LAST_ARTICLE_KEY) ? 1 : 0;
   if (scope === "all" || scope === "photos") n += removeLs(LAST_PHOTO_KEY) ? 1 : 0;
-  if (scope === "all" || scope === "collect") n += removeLs(COLLECT_CONVERTED_KEY) ? 1 : 0;
+  if (scope === "all" || scope === "collect") {
+    n += removeLs(COLLECT_LIBRARY_KEY) ? 1 : 0;
+    n += removeLs(CONVERTED_KEY) ? 1 : 0;
+  } else if (scope === "articles" || scope === "photos") {
+    try {
+      const raw = localStorage.getItem(CONVERTED_KEY);
+      if (raw) {
+        const next = clearConvertedKindRaw(raw, scope === "articles" ? "article" : "photo");
+        if (next) localStorage.setItem(CONVERTED_KEY, next);
+        else n += removeLs(CONVERTED_KEY) ? 1 : 0;
+      }
+    } catch { /* 只读环境保留缓存 */ }
+  }
   if (scope === "all") n += removeLs(ACCOUNT_NAMES_KEY) ? 1 : 0;
   if (scope === "all") n += removeLs(ACCOUNT_STATUS_KEY) ? 1 : 0;
   /* @dev-only */
@@ -100,7 +119,7 @@ export function clearLocalResidue(scope, docIds) {
 /** 「全部清理」时删掉推送记录（shared/push-history.js 存在 chrome.storage.local） */
 export async function clearPushRecords() {
   try {
-    await chrome.storage.local.remove(PUSH_HISTORY_KEY);
+    await chrome.storage.local.remove([PUSH_HISTORY_KEY, PENDING_PUSH_HANDLED_KEY]);
     return true;
   } catch (e) {
     return false;
@@ -115,12 +134,21 @@ export async function clearPushRecords() {
 export async function clearPushRecordsOfKind(kind) {
   if (!kind || typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local) return false;
   try {
-    const got = await chrome.storage.local.get(PUSH_HISTORY_KEY);
+    const got = await chrome.storage.local.get([PUSH_HISTORY_KEY, PENDING_PUSH_HANDLED_KEY]);
     const list = Array.isArray(got && got[PUSH_HISTORY_KEY]) ? got[PUSH_HISTORY_KEY] : [];
     const next = list.filter((e) => !(e && e.doc && e.doc.kind === kind));
     if (next.length === list.length) return true;
-    if (next.length) await chrome.storage.local.set({ [PUSH_HISTORY_KEY]: next });
-    else await chrome.storage.local.remove(PUSH_HISTORY_KEY);
+    if (next.length) {
+      const retained = new Set(next.flatMap(entry => [entry?.id, entry?.retryOf,
+        ...(entry?.platforms || []).map(p => p?.carriedFrom)]).filter(Boolean));
+      const patch = { [PUSH_HISTORY_KEY]: next };
+      if (Array.isArray(got[PENDING_PUSH_HANDLED_KEY])) {
+        patch[PENDING_PUSH_HANDLED_KEY] = got[PENDING_PUSH_HANDLED_KEY].filter(key => {
+          try { return retained.has(JSON.parse(key)[0]); } catch { return false; }
+        });
+      }
+      await chrome.storage.local.set(patch);
+    } else await clearPushRecords();
     return true;
   } catch (e) {
     return false;

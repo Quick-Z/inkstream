@@ -4,8 +4,7 @@
  * U12  转成长文 / 转成图文 / 下载图片和视频：进行中把按钮改成「正在…」并禁用，防重复点；失败 toast 说清原因；
  *      转换前查这条素材是否已经转过，弹「打开它 / 再建一份」。
  *      UI-41：进行中状态交给全站共用的 busy.js；UI-17：「已经转过」走 openModal（有 ×、尺寸统一）。
- *      已转记录存在 localStorage "inkstream:collect-converted:v1" = { [recordId]: { article?, photo? } }，
- *      每项 { id, at }；用之前对一遍对应的索引，文稿已删就当没转过。
+ *      转换缓存兼容旧的单篇映射（collect-library.js），文稿已删时优先找上一份可打开的。
  * R12  素材库列表：标题 / 作者搜索框；列表一次只画前 SHELF_PAGE 条，其余点「再显示」。
  * S12  只放行 http(s) 链接（复用 source-bar.js 的 safeHttpUrl）。
  */
@@ -16,10 +15,11 @@ import { safeHttpUrl } from "./source-bar.js";
 import { runBusy as runBusyButton } from "./busy.js";
 import { openModal } from "./push-dialog.js";
 import { untitledLabel } from "../shared/text.js";
+import { readConverted, conversionLinks } from "./collect-library.js";
 
 export { safeHttpUrl };
 
-const CONVERTED_KEY = "inkstream:collect-converted:v1";
+export { rememberConverted, forgetConverted } from "./collect-library.js";
 
 /* ------------------------------------------------------------------ */
 /* 进行中状态                                                          */
@@ -43,53 +43,21 @@ export function runBusy(act, btn, busyLabel, fn, toast) {
 /* 已经转过吗                                                          */
 /* ------------------------------------------------------------------ */
 
-function readConverted() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(CONVERTED_KEY) || "{}");
-    return raw && typeof raw === "object" ? raw : {};
-  } catch (e) {
-    return {};
-  }
-}
-
-function writeConverted(all) {
-  try {
-    localStorage.setItem(CONVERTED_KEY, JSON.stringify(all));
-  } catch (e) {
-    /* ignore */
-  }
-}
-
-/** 记下「这条素材转成了哪篇」 */
-export function rememberConverted(recordId, kind, docId) {
-  if (!recordId || !docId) return;
-  const all = readConverted();
-  all[recordId] = { ...(all[recordId] || {}), [kind]: { id: docId, at: Date.now() } };
-  writeConverted(all);
-}
-
-/** 删除素材时顺手清掉记录 */
-export function forgetConverted(recordId) {
-  const all = readConverted();
-  if (!all[recordId]) return;
-  delete all[recordId];
-  writeConverted(all);
-}
-
 /**
  * 这条素材之前转成的长文 / 图文还在不在
  * @param {string} recordId
  * @param {"article"|"photo"} kind
  * @returns {Promise<{id:string, title:string, updatedAt:number}|null>}
  */
-export async function findConverted(recordId, kind) {
-  const hit = (readConverted()[recordId] || {})[kind];
-  if (!hit || !hit.id) return null;
+export async function findConverted(recordId, kind, linked = []) {
+  const links = conversionLinks({ links: [...linked, ...conversionLinks(readConverted()[recordId])] });
   const list =
     kind === "photo"
       ? await readPhotoIndex().catch(() => [])
       : (await loadDoc("article-index").catch(() => null)) || [];
-  const entry = Array.isArray(list) ? list.find((p) => p && p.id === hit.id) : null;
+  const live = new Map((Array.isArray(list) ? list : []).filter(Boolean).map((p) => [p.id, p]));
+  const hit = links.find((link) => link.kind === kind && live.has(link.id));
+  const entry = hit && live.get(hit.id);
   if (!entry) return null;
   return { id: entry.id, title: String(entry.title || "").trim(), updatedAt: entry.updatedAt || hit.at || 0 };
 }
@@ -135,6 +103,10 @@ export function showMoreShelf() {
   shelfShown += SHELF_PAGE;
 }
 
+export function resetShelfPage() {
+  shelfShown = SHELF_PAGE;
+}
+
 /** 标题 / 作者里包含关键词（不分大小写，空格分开的多个词都要命中） */
 export function matchesShelfQuery(item) {
   const q = shelfQuery.trim().toLowerCase();
@@ -165,7 +137,7 @@ export function mountShelfSearch(shelfEl, onChange) {
   input.spellcheck = false;
   input.setAttribute("aria-label", "搜索素材（标题或作者）");
   wrap.appendChild(input);
-  shelfEl.parentNode.insertBefore(wrap, shelfEl);
+  shelfEl.parentNode.insertBefore(wrap, document.getElementById("shelf-tools") || shelfEl);
 
   let timer = null;
   input.addEventListener("input", () => {
@@ -179,6 +151,7 @@ export function mountShelfSearch(shelfEl, onChange) {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && input.value) {
       e.preventDefault();
+      clearTimeout(timer);
       input.value = "";
       shelfQuery = "";
       shelfShown = SHELF_PAGE;

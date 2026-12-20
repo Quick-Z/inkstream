@@ -14,7 +14,7 @@
   // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
   const SRC_BRIDGE = "inkstream-run";
   const SRC_PAGE = "inkstream-result";
-  const ADAPTER_VERSION = 34;
+  const ADAPTER_VERSION = 35;
   const PROBE_EVENT = "inkstream:adapter-probe";
   const ARM_EVENT = "inkstream:adapter-arm";
 
@@ -546,11 +546,13 @@
     );
   }
 
-  function findPublishConfirm(cfg) {
+  function findPublishConfirm(cfg, primary, originalDialogs) {
     for (const dlg of visiblePublishDialogs().reverse()) {
+      // 原发帖框里的发布按钮仍在时，不能把它再次当作确认按钮。
+      if (originalDialogs.includes(dlg)) continue;
       const hit = deepAll(dlg, 'button, [role="button"], input[type="button"]').find(
         (el) =>
-          isVisible(el) &&
+          el !== primary && isVisible(el) &&
           !el.disabled &&
           el.getAttribute("aria-disabled") !== "true" &&
           cfg.confirm.test(publishButtonText(el))
@@ -576,26 +578,24 @@
     return { ok: true, label };
   }
 
-  function publishPageError() {
-    const text = String((document.body && document.body.innerText) || "");
-    const hit = text.match(
-      /(已超出速率限制[^\n]{0,60}|请等待\s*\d+\s*分钟[^\n]{0,30}|rate limit[^\n]{0,60}|too many requests[^\n]{0,60}|请选择[^\n]{0,40}|必填[^\n]{0,40})/i
-    );
-    return hit ? hit[1].replace(/\s+/g, " ").trim() : "";
+  // 页面上原有的提示、正文里的「发布成功」不能充当本次回执。
+  function newNotice(pattern, before, text) {
+    const all = new RegExp(pattern.source, pattern.flags + "g");
+    const previous = before.match(all) || [];
+    const matches = text.match(all) || [];
+    return matches.find((value) => !previous.includes(value)) || (matches.length > previous.length ? matches.at(-1) : "");
   }
 
-  function publishSucceeded(cfg) {
-    if (cfg.successText && cfg.successText.test(String((document.body && document.body.innerText) || ""))) return true;
-    if (cfg.editor && !cfg.editor.test(location.pathname + location.search)) return true;
-    if (cfg.dialogGone) {
-      const stillThere = visiblePublishDialogs().some((dlg) =>
-        deepAll(dlg, 'button, [role="button"], input[type="button"]').some(
-          (el) => isVisible(el) && cfg.primary.test(publishButtonText(el))
-        )
-      );
-      if (!stillThere) return true;
-    }
-    return false;
+  function publishSignal(cfg, before) {
+    const text = pageText();
+    const error = newNotice(/(?:发布|分享|提交|发帖)失败|未能?(?:发布|分享|提交)成功|failed to (?:publish|share|post)|已超出速率限制|请等待\s*\d+\s*分钟|rate limit|too many requests/i, before.text, text);
+    if (error) return { ok: false, error: `平台提示「${error}」` };
+    if (newNotice(/审核中|已提交审核|待审核/, before.text, text)) return "review";
+    if (newNotice(cfg.successText, before.text, text)) return "success";
+    // 一些平台的编辑页规则含域名，路径本身不匹配不能当成发布后跳转。
+    if (cfg.editor?.test(before.url) && !cfg.editor.test(location.href) && !loginWallKind()) return "success";
+    if (cfg.dialogGone && before.dialog && !isVisible(before.dialog) && !visiblePublishDialogs().length) return "success";
+    return null;
   }
 
   /**
@@ -635,50 +635,44 @@
         return { ok: false, error: `没找到「${cfg.name}」的发布按钮；可能页面改版或还没登录` };
       }
 
+      const dialogs = visiblePublishDialogs();
+      const before = { text: pageText(), url: location.href, dialog: dialogs.find((dlg) => dlg.contains(primary)) };
       const first = publishClick(primary, cfg.primary, "自动发布");
       if (!first.ok) return first;
 
       const blockedBy = () => (typeof cfg.blocked === "function" ? cfg.blocked() : "");
+      const signal = () => blockedBy() ? "blocked" : publishSignal(cfg, before);
       const outcome = await waitFor(
-        () => {
-          if (publishSucceeded(cfg)) return "success";
-          if (blockedBy()) return "blocked";
-          const c = findPublishConfirm(cfg);
-          return c || null;
-        },
+        () => signal() || findPublishConfirm(cfg, primary, dialogs),
         { timeout: 8000, interval: 300 }
       ).catch(() => null);
-      if (outcome === "blocked") return { ok: false, error: blockedBy() };
 
-      let clickedConfirm = false;
-      if (outcome && outcome !== "success") {
+      if (outcome?.ok === false) return outcome;
+      if (outcome && typeof outcome !== "string") {
         const hit = publishClick(outcome, cfg.confirm, "确认发布");
-        if (!hit.ok) return hit;
-        clickedConfirm = true;
+        if (!hit.ok) return { ...hit, uncertain: true };
       } else if (!outcome && cfg.secondary) {
         // 头条这类：第一下是「预览并发布」，跳到预览页后再点一次「确认发布」
         const second = findPublishButton(cfg.secondary, { selector: cfg.selector || "", host: cfg.host || "" });
         if (second && second !== primary) {
           const hit = publishClick(second, cfg.secondary, "确认发布");
-          if (!hit.ok) return hit;
-          clickedConfirm = true;
+          if (!hit.ok) return { ...hit, uncertain: true };
         }
       }
 
-      const ok = await waitFor(() => publishSucceeded(cfg) || (blockedBy() ? "blocked" : null), {
+      const ok = typeof outcome === "string" ? outcome : await waitFor(signal, {
         timeout: 25000,
         interval: 400
       });
-      if (ok === "blocked") return { ok: false, error: blockedBy() };
+      if (ok?.ok === false) return ok;
+      if (ok === "review") return { ok: false, uncertain: true, error: "内容已提交审核，公开状态待核实，请勿重复投稿" };
+      if (ok === "blocked") return { ok: false, needsInfo: true, error: blockedBy() };
       if (!ok) {
-        const pageError = publishPageError();
+        const missing = newNotice(/请选择[^\n]{0,40}|必填[^\n]{0,40}/, before.text, pageText());
+        if (missing) return { ok: false, needsInfo: true, error: `平台提示「${missing}」` };
         return {
-          ok: false,
-          error:
-            (clickedConfirm || outcome
-              ? "点了发布，但没看到发布成功的提示；平台可能还在审核，或停在分类 / 标签 / 封面的发布设置里"
-              : "点了发布，但页面没有反应；可能按钮只是打开发布菜单，请到平台里手动完成") +
-            (pageError ? `。页面提示：${pageError}` : "")
+          ok: false, uncertain: true, timeout: true,
+          error: "已点发布，未收到发布回执，请先核对平台作品和审核记录"
         };
       }
       return { ok: true, message: `已自动发布到${cfg.name}` };
@@ -698,14 +692,15 @@
       return {
         ...res,
         message: res.message ? `${res.message}；${pub.message}` : pub.message,
-        detail: { ...(res.detail || {}), published: true, saved: true, waiting: false, waitingStage: null }
+        detail: { ...(res.detail || {}), published: true, waiting: false, waitingStage: null }
       };
     }
     return {
       ...res,
       ok: false,
-      error: `内容已填入，但自动发布没有完成：${pub.error}`,
-      detail: { ...(res.detail || {}), published: false, saved: true, autoPublishError: pub.error }
+      timeout: !!pub.timeout,
+      error: pub.uncertain ? pub.error : `内容已填入，自动发布未完成。${pub.error}`,
+      detail: { ...(res.detail || {}), published: false, waiting: false, uncertain: !!pub.uncertain, needsInfo: !!pub.needsInfo, autoPublishError: pub.error }
     };
   }
 
@@ -719,7 +714,7 @@
         (t) => !t.closest(".CodeMirror") && isVisible(t) && t.getBoundingClientRect().height < 60
       );
     if (titleEl) {
-      setNativeValue(titleEl, payload.title.slice(0, 100));
+      setNativeValue(titleEl, sliceChars(payload.title, 100));
       titleEl.blur();
       report({ stage: "title" });
     }
@@ -816,7 +811,7 @@
         ...res,
         ok: false,
         error: `内容已填入，但自动发布没有完成：${why}`,
-        detail: { ...res.detail, published: false, autoPublishError: why }
+        detail: { ...res.detail, published: false, needsInfo: true, autoPublishError: why }
       };
     }
     return await finishWithAutoPublish("segmentfault", res, payload, report);
@@ -955,7 +950,7 @@
           cut += [...text].length;
           continue;
         }
-        if (text.length > remain) {
+        if ([...text].length > remain) {
           const kept = [...text].slice(0, remain).join("");
           parts.push({ html: textToHtml(kept), text: kept });
           cut += [...text].length - [...kept].length;
@@ -1527,7 +1522,7 @@
 
   async function fillRich(cfg, payload, report = sendProgress) {
     const getImg = imageLookup(payload);
-    const wantTitle = String(payload.title || "").slice(0, cfg.maxTitle || 100);
+    const wantTitle = sliceChars(payload.title, cfg.maxTitle || 100);
     // 标题框可能比正文晚挂载（SPA）：等它出现再写、写完复核。
     // 以前是 `querySelector` 看一眼，没看到就跳过 —— 正文有、标题空，回执还报成功
     let titleOk = await fillTitleWhenReady(cfg.title, wantTitle, { timeout: cfg.titleTimeout || 12000 });
@@ -2042,6 +2037,33 @@
     return (document.body && document.body.innerText) || "";
   }
 
+  function videoNeedsInfo(warning) {
+    return {
+      ok: false, error: `视频已填入，草稿未保存。${warning}`,
+      detail: { video: true, saved: false, needsInfo: true, warning }
+    };
+  }
+
+  // 保存按钮被点击只证明发出了操作。提示可能只出现一瞬，不能睡几秒后凭没有弹窗判断成功。
+  async function videoSaveResult(before, timeout = 12000) {
+    const saved = /保存成功|暂存成功|已保存|已存入草稿箱|draft (?:was )?saved|saved (?:as a draft|to drafts)/i;
+    const issue = /(?:请|需要|未|没有).{0,10}(?:选择|上传|设置|添加|填写).{0,8}(?:封面|标题)|(?:封面|标题).{0,8}(?:必填|不能为空)|(?:没(?:有|能)?|未能?)(?:成功)?保存|保存未成功|保存失败|暂存失败|failed to save/i;
+    const result = await waitFor(() => {
+      const text = pageText();
+      const dialog = [...document.querySelectorAll(".weui-desktop-dialog, .weui-desktop-modal, [role=dialog], [class*=dialog]")]
+        .find((m) => isVisible(m) && /保存|封面|确认|失败|错误|转码/.test(m.innerText || "") &&
+          !before.includes(m.innerText) && !saved.test(m.innerText));
+      if (dialog) return videoNeedsInfo((dialog.innerText || "").replace(/\s+/g, " ").slice(0, 140));
+      const warning = newNotice(issue, before, text);
+      if (warning) return videoNeedsInfo(warning);
+      return newNotice(saved, before, text) ? { ok: true } : null;
+    }, { timeout, interval: 350 });
+    return result || {
+      ok: false, uncertain: true, timeout: true, detail: { video: true },
+      error: "视频已填入，未收到保存回执，请先到平台核对草稿"
+    };
+  }
+
   /** 页面上「上传中 xx%」这类文字里的百分比（找不到返回 null） */
   function percentNear(re) {
     const text = pageText();
@@ -2135,7 +2157,7 @@
         if (success && !editor.textContent.trim() && !root.querySelector(".preview-image")) return { ok: true };
         return null;
       }, { timeout: 60000, interval: 250 });
-      return result || { ok: false, error: "已点发布，但未确认掘金沸点发布成功，请先核对我的沸点，避免重复发布" };
+      return result || { ok: false, uncertain: true, timeout: true, error: "已点发布，但未确认掘金沸点发布成功，请先核对我的沸点，避免重复发布" };
     } finally {
       clearInterval(keepAlive);
     }
@@ -2208,7 +2230,7 @@
       return { ok: true, message, detail: { ...detail, waiting: true, waitingLabel: "已填好待发布" } };
     }
     const pub = await publishJuejinPin(root, editor, report);
-    if (!pub.ok) return { ok: false, error: pub.error, detail: { ...detail, published: false, autoPublishError: pub.error } };
+    if (!pub.ok) return { ok: false, timeout: !!pub.timeout, error: pub.error, detail: { ...detail, published: false, uncertain: !!pub.uncertain, autoPublishError: pub.error } };
     return { ok: true, message: message + "，已自动发布", detail: { ...detail, published: true } };
   }
 
@@ -2406,7 +2428,7 @@
         return bodyEl;
       };
 
-      await fillTitle(titleEl, payload.title.slice(0, 64));
+      await fillTitle(titleEl, sliceChars(payload.title, 64));
       report({ stage: "title" });
       await sleep(400);
 
@@ -2512,7 +2534,7 @@
     /* 掘金：ByteMD + CodeMirror 5 */
     async juejin(payload, report = sendProgress) {
       const TITLE_SEL = "input.title-input, textarea.title-input";
-      const wantTitle = String(payload.title || "").slice(0, 100);
+      const wantTitle = sliceChars(payload.title, 100);
       // 先等编辑器挂载：标题框和它一起渲染，等它就是等页面稳定
       const cm = await waitFor(() => document.querySelector(".CodeMirror")?.CodeMirror, { timeout: 20000 });
       if (!cm) return { ok: false, error: "掘金编辑器没有加载出来" };
@@ -2562,7 +2584,7 @@
     async csdn(payload, report = sendProgress) {
       const titleEl = document.querySelector("input.article-bar__title");
       if (titleEl) {
-        setNativeValue(titleEl, payload.title.slice(0, 100));
+        setNativeValue(titleEl, sliceChars(payload.title, 100));
         titleEl.blur();
         report({ stage: "title" });
       }
@@ -2688,7 +2710,7 @@
       }
 
       // 博客园不再自动点「存为草稿 / 发布」：填好标题、正文和图片后停在编辑页，由用户确认后自己提交。
-      // waitingStage:"editor" 让结果面板把这一项算成「填好了」（绿色），和 IG / FB 的「停在发布前」（黄色）区分开。
+      // waitingStage:"editor" 表示尚需手动保存，和停在分享前区分开。
       const finish = (message) =>
         finishWithAutoPublish("cnblogs", {
           ok: true,
@@ -2708,7 +2730,7 @@
         { timeout: 5000 }
       );
       if (titleEl) {
-        await fillTitle(titleEl, payload.title.slice(0, 100));
+        await fillTitle(titleEl, sliceChars(payload.title, 100));
         report({ stage: "title" });
       }
 
@@ -2924,7 +2946,7 @@
         { timeout: 20000 }
       );
       if (titleEl) {
-        await fillTitle(titleEl, payload.title.slice(0, 100));
+        await fillTitle(titleEl, sliceChars(payload.title, 100));
         report({ stage: "title" });
       }
 
@@ -2982,7 +3004,7 @@
     async zhihu(payload, report = sendProgress) {
       const titleEl = document.querySelector("textarea[placeholder*='请输入标题'], textarea.Input, textarea");
       if (titleEl) {
-        setNativeValue(titleEl, payload.title.slice(0, 100));
+        setNativeValue(titleEl, sliceChars(payload.title, 100));
         titleEl.blur();
       }
       const res = await fillRich(
@@ -3003,7 +3025,7 @@
     async toutiao(payload, report = sendProgress) {
       const titleEl = document.querySelector("textarea[placeholder*='请输入文章标题'], textarea");
       if (titleEl) {
-        setNativeValue(titleEl, payload.title.slice(0, 30));
+        setNativeValue(titleEl, sliceChars(payload.title, 30));
         titleEl.blur();
       }
       const res = await fillRich(
@@ -3263,7 +3285,7 @@
       if (titleEl && payload.title) {
         report({ stage: "title" });
         titleEl.focus();
-        setNativeValue(titleEl, String(payload.title).slice(0, 20));
+        setNativeValue(titleEl, sliceChars(payload.title, 20));
         titleEl.blur();
         await sleep(400);
       }
@@ -3328,7 +3350,7 @@
       });
       if (titleEl && payload.title) {
         report({ stage: "title" });
-        setNativeValue(titleEl, String(payload.title).slice(0, 64));
+        setNativeValue(titleEl, sliceChars(payload.title, 64));
         titleEl.blur();
         await sleep(400);
       }
@@ -3381,7 +3403,7 @@
           (saved ? "，已暂存到草稿箱" : "；草稿靠编辑器自动保存"),
         // 没点到「暂存离开」时靠编辑器自动保存
         autoSaved: !clickedSave,
-        detail: { images: imgIdx, saved, failedImages }
+        detail: { images: imgIdx, saved, failedImages, uncertain: !saved && payload.autoPublish !== true }
       }, payload, report);
     },
 
@@ -3861,7 +3883,7 @@
         }
       }
 
-      const skippedCount = (payload.images || []).length;
+      const skippedCount = payload.skippedImages || (payload.images || []).length;
       if (payload.autoPublish === true) {
         return await finishWithAutoPublish("reddit", {
           ok: true,
@@ -3947,6 +3969,7 @@
       if (!saved) {
         return {
           ok: false,
+          uncertain: true, timeout: true,
           error: `内容已填入 r/${sub}，但等了 30 秒没确认到草稿保存成功。去 Reddit 的「草稿」列表看一眼，确认没存上再重推`
         };
       }
@@ -4030,14 +4053,11 @@
 
       // 有「暂存离开」就点，没有就靠平台自动存草稿
       report({ stage: "save" });
-      let clickedSave = false;
       const saveBtn = [...document.querySelectorAll("button")].find((b) => /^暂存离开$/.test((b.innerText || "").trim()) && isVisible(b));
-      if (saveBtn && safeClick(saveBtn, { allow: /^暂存离开$/ }).ok) {
-        clickedSave = true;
-        await waitFor(() => /保存成功|已保存|暂存成功/.test(pageText()), { timeout: 20000, interval: 500 });
-      } else {
-        await sleep(6000);
-      }
+      const before = pageText();
+      const clickedSave = !!saveBtn && safeClick(saveBtn, { allow: /^暂存离开$/ }).ok;
+      const saved = await videoSaveResult(before, 20000);
+      if (!saved.ok) return saved;
       return {
         ok: true,
         message:
@@ -4045,7 +4065,7 @@
           (topics.total ? `、${topics.done}/${topics.total} 个话题` : "") +
           (topics.failed.length ? `（${topics.failed.map((t) => "#" + t).join(" ")} 没匹配到话题，留作普通文字）` : "") +
           (!titleEl && title ? "；标题框没找到，标题没填" : "") +
-          (clickedSave ? "，已暂存到草稿箱" : "；草稿靠平台自动保存，去草稿箱确认一下"),
+          (clickedSave ? "，已暂存到草稿箱" : "，草稿已自动保存"),
         autoSaved: !clickedSave,
         detail: { video: true, saved: true }
       };
@@ -4119,27 +4139,22 @@
 
       report({ stage: "save" });
       const saveBtn = document.querySelector("#js_submit") || findClickable(["保存", "保存草稿", "保存为草稿"]);
-      if (!saveBtn) {
-        return { ok: false, error: "视频和文字已填入，但没找到「保存」按钮，没有保存；请在打开的页面里自己点保存" };
+      if (!saveBtn) return videoNeedsInfo("没有找到保存按钮，请在公众号页面手动保存");
+      if (saveBtn.disabled || saveBtn.getAttribute("aria-disabled") === "true") {
+        return videoNeedsInfo("保存按钮还未启用，请检查封面、标题和转码进度");
       }
+      const before = pageText();
       const hit = safeClick(saveBtn, { allow: /保存|存草稿|存为草稿/ });
-      if (!hit.ok) return { ok: false, error: `视频和文字已填入，但没有点保存：${hit.error}` };
-      await sleep(4000);
-      let warning = "";
-      const dialog = [...document.querySelectorAll(".weui-desktop-dialog, .weui-desktop-modal, [class*=dialog]")]
-        .filter(isVisible)
-        .find((m) => /保存|封面|确认|失败|错误|转码/.test(m.innerText || ""));
-      if (dialog) {
-        warning = "保存时出现提示：" + (dialog.innerText || "").replace(/\s+/g, " ").slice(0, 140);
-        dismissDialog(dialog);
-      }
+      if (!hit.ok) return videoNeedsInfo(hit.error);
+      const saved = await videoSaveResult(before);
+      if (!saved.ok) return saved;
       return {
         ok: true,
         message:
           `已填入公众号视频消息：视频${titleEl && title ? "、标题" : ""}${descEl && desc ? "、介绍" : ""}` +
-          (warning ? `；${warning}` : "，已保存草稿") +
+          "，已保存草稿" +
           (!titleEl && title ? "；标题框没找到，标题没填" : ""),
-        detail: { video: true, saved: !warning, warning }
+        detail: { video: true, saved: true, needsInfo: !!title && !titleEl }
       };
     },
 
@@ -4193,8 +4208,10 @@
 
       report({ stage: "save" });
       const draftBtn = findClickable(["暂存离开", "存草稿", "保存草稿"]);
+      const before = pageText();
       if (draftBtn && safeClick(draftBtn, { allow: /^(暂存离开|存草稿|保存草稿)$/ }).ok) {
-        await sleep(3000);
+        const saved = await videoSaveResult(before);
+        if (!saved.ok) return saved;
         return {
           ok: true,
           message: `已填入抖音：视频${titleEl && title ? "、标题" : ""}${desc ? "、简介" : ""}，已存草稿`,
@@ -4246,8 +4263,10 @@
       const draftBtn = [...document.querySelectorAll("button, [role=button]")].find(
         (b) => /^(Save draft|保存草稿|存草稿)$/i.test(buttonLabel(b)) && isVisible(b)
       );
+      const before = pageText();
       if (draftBtn && safeClick(draftBtn, { allow: /^(Save draft|保存草稿|存草稿)$/i }).ok) {
-        await sleep(4000);
+        const saved = await videoSaveResult(before);
+        if (!saved.ok) return saved;
         return {
           ok: true,
           message: `已存进 TikTok 草稿：视频${text ? "、描述" : ""}` + (cut ? `（描述超 4000 字，截掉 ${cut} 字）` : ""),
@@ -4430,7 +4449,7 @@
       }
       dlg = await watchaSetMode(dlg, !isPhoto);
 
-      const title = String((payload && payload.title) || "").slice(0, WATCHA_TITLE_MAX);
+      const title = sliceChars(payload?.title, WATCHA_TITLE_MAX);
       report({ stage: "title" });
       if (!(await watchaWriteTitle(dlg, title))) {
         return { ok: false, error: "观猹的标题没能填进去，页面可能改版了" };
@@ -4707,7 +4726,8 @@
       reply(result);
     } catch (e) {
       LOG("处理失败", data.platformId, e);
-      reply({ ok: false, error: String((e && e.message) || e) });
+      const uncertain = clickLog.some((label) => /（自动发布|（确认发布/.test(label) || SAVE_ALLOW.test(label));
+      reply({ ok: false, uncertain, error: String((e && e.message) || e) });
     } finally {
       currentJobId = null;
       currentPlatform = null;

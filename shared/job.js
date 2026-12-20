@@ -110,7 +110,10 @@ export function createFractionTracker() {
 /*                            例如「保存为草稿」「确定（保存提示）」）     */
 /*   autoSaved      boolean   没点任何按钮，靠平台自己自动存草稿          */
 /*   waiting        boolean   停在最终提交前（Instagram / Facebook 发布按钮前、博客园编辑页） */
-/*   waitingStage   "editor"  停在编辑页（内容已填好，算成功，面板用绿色）；其余为 null */
+/*   waitingStage   "editor"  内容只填进编辑页，尚需用户保存或发布        */
+/*   saved          boolean   明确保存 / 未保存，缺失表示没有这项回执      */
+/*   needsInfo      boolean   需在平台补信息或手动保存                   */
+/*   uncertain      boolean   提交结果不明，核实前不重推                 */
 /*   adapterVersion number    页面适配器版本（MAIN world 才读得到，靠结果带回） */
 /*   warning        string    保存时平台弹出的提示（可能为空）            */
 /*   loginRequired  boolean   适配器认出「被踢到登录页 / 卡在安全验证」    */
@@ -119,13 +122,13 @@ export function createFractionTracker() {
 /* ------------------------------------------------------------------ */
 /* 任务与平台的状态字段（background.js startJob / runJob / cancelJob）   */
 /*                                                                     */
-/* job.doc        { id, kind: "article"|"photo"|"", title }  推的是哪篇   */
+/* job.doc        { id, kind: "article"|"photo"|"video"|"", title }     */
 /* job.retryOf    只重试部分平台时，指向上一个任务的 id（否则 null）     */
 /* job.status     running / done / stopped / error                       */
 /* p.status       queued / running / done / error                        */
 /*   - 任务 stopped 时还是 queued 的平台 = 没开始（label「未开始」）       */
 /* p.carried      true：重试时从上一个任务原样带过来的结果，本次没推      */
-/* p.aborted      true：被停止 / 超时叫停，页面停在保存前                 */
+/* p.aborted      true：被停止 / 超时叫停，不能据此断言没有提交           */
 /* p.interrupted  true：后台被回收时正推到一半，可能已部分写入，没有重推  */
 /* p.tabId        这个平台用的标签页；p.attempt 第几次推（同一任务内）    */
 /* ------------------------------------------------------------------ */
@@ -138,39 +141,83 @@ export function createFractionTracker() {
 /* 是绿色「成功」，用户可能就把那个标签页关了。                             */
 /* ------------------------------------------------------------------ */
 
-/** 用户点「停止」时正在推的平台：后台标成 error + label「已停止」（旧记录里的「已取消」也认） */
+// 旧记录没存结构化标记。只匹配原来丢回执、提交后超时的提示，不能把普通上传失败也拦住。
+const LOST_RECEIPT = /未收到(?:发布|保存|推送)?回执|回执(?:丢失|超时)|适配器没有返回结果|页面脚本没有响应|页面脚本\s*5\s*分钟没有动静|页面超过\s*10\s*分钟没有任何进展|点了发布，但(?:没看到|页面没有反应)|已点发布，但未确认|没确认到草稿保存成功|(?:发布|保存|提交)后超时/;
+
+export function isUncertain(p) {
+  if (!p || p.status === "running") return false;
+  if (p.uncertain || p.interrupted || p.timeout || p.label === "结果待核实") return true;
+  if (p.status === "error") {
+    const message = p.message || p.autoPublishError || "";
+    return LOST_RECEIPT.test(message) || (["save", "publish"].includes(p.stage) && /超时|失联|未确认|没有响应/.test(message));
+  }
+  return !!p.status && p.status !== "queued" && p.status !== "done";
+}
+
+/** 已经进入提交阶段才叫停时，任务已停止，但该平台仍需核实。 */
 export function isUserStopped(p) {
-  return !!p && p.status === "error" && (p.label === "已取消" || p.label === "已停止");
+  return !!p && p.status === "error" && !isUncertain(p) && (p.label === "已取消" || p.label === "已停止");
 }
 
 /** 填好了但停在最终提交前、等用户自己去点保存/分享的平台（Instagram / Facebook 没有草稿箱，博客园停在编辑页） */
 export function isWaitingShare(p) {
-  return !!p && p.status === "done" && (!!p.waiting || p.label === "已填好待分享");
+  return !!p && p.status === "done" && !isUncertain(p) && !p.needsInfo &&
+    (!!p.waiting || /^(已填好待分享|已填好待发布|已填好内容|停在发布前)$/.test(p.label));
 }
 
-/**
- * 停在编辑页的那种：内容已经填进页面，只是没点保存（博客园）。
- * 面板和推送记录都按「填好了」算，用绿色；老记录没有 waitingStage 字段，按平台 id 兜一下。
- */
+/** 停在编辑页，老记录没有 waitingStage 字段时按平台 id 兜底。 */
 export function isEditorFilled(p) {
-  if (!p || !p.waiting) return false;
-  return p.waitingStage === "editor" || p.id === "cnblogs";
+  return isWaitingShare(p) && (p.waitingStage === "editor" || p.id === "cnblogs");
 }
 
 /**
- * 一个平台的结局归类：
- *   running 正在推 · pending 排队 / 没开始 · done 已填入草稿 · waiting 填好待确认 ·
- *   stopped 用户停止时正推到一半 · error 失败（含后台回收导致的「已中断」、看门狗叫停）
- * @returns {"running"|"pending"|"done"|"waiting"|"stopped"|"error"}
+ * status 管任务进度，只有结局为 done 才算成功（published 区分发布和草稿）。
+ * @returns {"running"|"pending"|"done"|"waiting"|"needsInfo"|"uncertain"|"stopped"|"error"}
  */
 export function platformOutcome(p) {
   if (!p) return "pending";
   if (p.status === "running") return "running";
+  if (isUncertain(p)) return "uncertain";
   if (p.status === "queued") return "pending";
-  if (p.status === "done") return isWaitingShare(p) ? "waiting" : "done";
   if (isUserStopped(p)) return "stopped";
-  if (p.status === "error") return "error";
-  return "pending";
+  if (p.needsInfo) return "needsInfo";
+  if (p.status === "error") {
+    if (p.label === "已中断" && /任务超时未继续|上一次没有跑完，已放弃/.test(p.message)) return "pending";
+    return "error";
+  }
+  if (isWaitingShare(p)) return "waiting";
+  if (p.status !== "done") return "uncertain";
+  // 沸点直接发布时没有中间草稿（published=true, saved=false）。旧版公众号回执只保留了弹窗提示。
+  if (p.published === true) return "done";
+  if (p.saved === false || (p.saved == null && /^wechat(?:_photo|_video)?$/.test(p.id) && /保存时出现提示|请.{0,8}封面/.test(p.warning))) return "needsInfo";
+  return "done";
+}
+
+/** 只有明确失败、确实没开始或提交前停止的平台能直接接着推。 */
+export function canRetryPlatform(p) {
+  return !!p && ["error", "stopped", "pending"].includes(platformOutcome(p));
+}
+
+function waitingAction(id) {
+  if (id === "cnblogs") return "保存或发布";
+  if (id === "youtube_video") return "确认设置";
+  return ["instagram", "instagram_video", "facebook"].includes(id) ? "分享" : "发布";
+}
+
+/** 实时状态、历史明细共用，避免旧的「已填入草稿」遮住新的待办。 */
+export function platformResultLabel(p) {
+  switch (platformOutcome(p)) {
+    case "done": return p.published === true ? "已发布" : "已存草稿";
+    case "waiting":
+      if (p.saved || p.id === "youtube_video") return "草稿待确认";
+      return isEditorFilled(p) ? "已填入，待保存" : `已填入，待${waitingAction(p.id)}`;
+    case "needsInfo": return /(?:选择|上传|设置|添加|补|缺少)(?:视频)?封面|封面.{0,8}(?:必填|不能为空|未设置)/.test(p.warning || p.message) ? "需补封面" : "需补信息";
+    case "uncertain": return "结果待核实";
+    case "error": return "失败";
+    case "stopped": return "已停止";
+    case "running": return p.label || "处理中";
+    default: return "未开始";
+  }
 }
 
 /** 平台名列表：最多列 3 个，「知乎、掘金 等 5 个」 */
@@ -178,16 +225,6 @@ function nameList(ids, max = 3) {
   const names = ids.map((id) => platformName(id));
   if (names.length <= max) return names.join("、");
   return `${names.slice(0, max).join("、")} 等 ${names.length} 个`;
-}
-
-/** waiting 的平台要用户去做什么：博客园是保存/发布，Instagram/Facebook 是分享 */
-function waitingAction(ids) {
-  const hasCnb = ids.includes("cnblogs");
-  const hasShare = ids.some((id) => id === "instagram" || id === "facebook");
-  if (hasCnb && hasShare) return "保存 / 发布 / 分享";
-  if (hasCnb) return "保存或发布";
-  if (ids.includes("juejin_pin")) return hasShare ? "发布或分享" : "发布";
-  return "分享";
 }
 
 /** 角标配色：文字色每次都要一起设，别留着「有新版」红点的红字（UI-71） */
@@ -206,41 +243,35 @@ const BADGE = {
  *   running  还在推
  *   error    有失败、一个都没成（红）
  *   partial  有失败、也有成功的（红）
- *   waiting  没有失败，但有平台填好了等你去确认（黄；别关那个标签页）
+ *   waiting  有平台待确认、需补信息或结果待核实（黄）
  *   stopped  用户点了停止，其余没出错（灰）
- *   ok       全部填入草稿（绿）
+ *   ok       全部已发布或存入草稿（绿）
  * 优先级：失败 > 待确认 > 已停止 > 成功。计数为 0 的项一律不写。
  *
  * @param {object} job  background.js 的任务对象（status / platforms[]）
  * @param {{ ids?: string[] }} [opts]  只统计这些平台（推送面板只看本页的平台）
  * @returns {{
  *   tone: "running"|"ok"|"waiting"|"stopped"|"error"|"partial",
- *   short: string,     // 悬浮按钮、标签页标题前缀：「✓ 3」「! 1」「1 个待你去分享」「已停止 · 成功 1」「推送中 1 / 3」
+ *   short: string,     // 悬浮按钮、标签页标题前缀
  *   long: string,      // 面板底栏、读屏播报：一两句完整的话
- *   counts: { done:number, waiting:number, error:number, stopped:number, pending:number, running:number, total:number },
+ *   counts: { done:number, published:number, drafts:number, waiting:number, needsInfo:number, uncertain:number, error:number, stopped:number, pending:number, running:number, total:number },
  *   stopped: boolean,  // 这次是不是用户停止的（tone 可能因为有失败而是 error / partial）
- *   ids: { done:string[], waiting:string[], error:string[], stopped:string[], pending:string[], running:string[] },
+ *   ids: Record<string, string[]>,
  *   badge: { text:string, color:string, textColor:string } | null   // 工具栏角标建议（进行中为 null；已停止是灰色 –）
  * }}
  */
 export function summarizeJob(job, opts = {}) {
   const only = opts && Array.isArray(opts.ids) ? opts.ids : null;
   const all = (job && Array.isArray(job.platforms) ? job.platforms : []).filter((p) => p && (!only || only.includes(p.id)));
-  const ids = { done: [], waiting: [], error: [], stopped: [], pending: [], running: [], published: [] };
+  const ids = { done: [], published: [], drafts: [], waiting: [], needsInfo: [], uncertain: [], error: [], stopped: [], pending: [], running: [] };
   all.forEach((p) => {
-    ids[platformOutcome(p)].push(p.id);
-    if (p.status === "done" && p.published) ids.published.push(p.id);
+    const outcome = platformOutcome(p);
+    ids[outcome].push(p.id);
+    if (outcome === "done") ids[p.published === true ? "published" : "drafts"].push(p.id);
   });
-  const counts = {
-    done: ids.done.length,
-    waiting: ids.waiting.length,
-    error: ids.error.length,
-    stopped: ids.stopped.length,
-    pending: ids.pending.length,
-    running: ids.running.length,
-    published: ids.published.length,
-    total: all.length
-  };
+  const counts = Object.fromEntries(Object.entries(ids).map(([key, list]) => [key, list.length]));
+  counts.total = all.length;
+  const finished = counts.total - counts.pending - counts.running;
   const status = job && job.status;
   const userStopped = status === "stopped";
 
@@ -249,7 +280,6 @@ export function summarizeJob(job, opts = {}) {
   }
 
   if (status === "running") {
-    const finished = counts.done + counts.waiting + counts.error + counts.stopped;
     const at = Math.min(finished + 1, counts.total || 1);
     return {
       tone: "running",
@@ -263,7 +293,7 @@ export function summarizeJob(job, opts = {}) {
   }
 
   // 后台没拿到要推的内容：一个平台都没开始就结束了
-  if (status === "error" && counts.done + counts.waiting + counts.error + counts.stopped === 0) {
+  if (status === "error" && !finished) {
     return {
       tone: "error",
       short: "! 推送没开始",
@@ -276,50 +306,39 @@ export function summarizeJob(job, opts = {}) {
   }
 
   let tone;
-  if (counts.error) tone = counts.done + counts.waiting ? "partial" : "error";
-  else if (counts.waiting) tone = "waiting";
-  else if (userStopped) tone = "stopped";
+  if (counts.error) tone = counts.done ? "partial" : "error";
+  else if (counts.waiting || counts.needsInfo || counts.uncertain) tone = "waiting";
+  else if (userStopped || counts.stopped || counts.pending) tone = "stopped";
   else tone = "ok";
 
-  // short：失败、待确认放前面
-  const waitAction = waitingAction(ids.waiting);
-  const bits = [];
-  if (userStopped) {
-    bits.push("已停止");
-    if (counts.done) bits.push(`成功 ${counts.done}`);
-    if (counts.error) bits.push(`失败 ${counts.error}`);
-    if (counts.waiting) bits.push(`${counts.waiting} 个待你去${waitAction}`);
-  } else {
-    if (counts.error) bits.push(`! ${counts.error}`);
-    if (counts.waiting) bits.push(`${counts.waiting} 个待你去${waitAction}`);
-    if (counts.done) bits.push(`✓ ${counts.done}`);
-  }
+  const actions = new Set(ids.waiting.map(waitingAction));
+  const wait = actions.size === 1 ? waitingAction(ids.waiting[0]) : "确认";
+  const bits = [], parts = [];
+  const add = (key, label, detail = "") => {
+    if (!counts[key]) return;
+    bits.push(`${label} ${counts[key]}`);
+    parts.push(detail || `${label} ${counts[key]} 个`);
+  };
+  if (userStopped && !counts.stopped) bits.push("已停止");
+  add("uncertain", "结果待核实", `${counts.uncertain} 个结果待核实（${nameList(ids.uncertain)}）`);
+  add("needsInfo", "需补信息");
+  add("waiting", `待${wait}`, `${counts.waiting} 个待你去${wait}`);
+  add("error", "失败", `失败 ${counts.error} 个（${nameList(ids.error)}）`);
+  add("stopped", "已停止");
+  add("pending", "未开始");
+  add("published", "已发布");
+  add("drafts", "已存草稿");
   const short = bits.join(" · ");
-
-  // long：一句计数 + 要你做的事
-  const parts = [];
-  if (counts.done) parts.push(`成功 ${counts.done} 个`);
-  if (counts.waiting) parts.push(`${counts.waiting} 个待你去${waitAction}`);
-  if (counts.error) parts.push(`失败 ${counts.error} 个（${nameList(ids.error)}）`);
-  if (counts.stopped) parts.push(`中途停下 ${counts.stopped} 个`);
-  if (counts.pending) parts.push(`未开始 ${counts.pending} 个`);
-  let long;
-  if (tone === "ok") {
-    if (!counts.done) long = "推送结束";
-    else if (counts.published === counts.done) long = `推送完成：${counts.done} 个平台都已发布`;
-    else if (counts.published) {
-      long = `推送完成：${counts.done} 个平台，其中 ${counts.published} 个已发布，${counts.done - counts.published} 个已填入草稿`;
-    } else long = `推送完成：${counts.done} 个平台都已填入草稿`;
-  } else {
-    long = `${userStopped ? "已停止" : "推送结束"}：${parts.join("，") || "没有推任何平台"}`;
-  }
+  const lead = userStopped ? "推送已停止" : tone === "ok" && counts.done ? "推送完成" : "推送结束";
+  const long = [lead, parts.join("，")].filter(Boolean).join(" · ");
 
   return { tone, short, long, counts, stopped: userStopped, ids, badge: BADGE[tone] || null };
 }
 
 /** 任务是不是在推这篇文稿（docId 为空的旧任务一律算「不知道是哪篇」，返回 false） */
-export function jobIsForDoc(job, docId) {
-  return !!(job && job.doc && job.doc.id && docId != null && String(job.doc.id) === String(docId));
+export function jobIsForDoc(job, docId, videoId = "") {
+  return !!(job?.doc?.id && docId != null && String(job.doc.id) === String(docId) &&
+    (!videoId || job.doc.videoId === videoId));
 }
 
 /** 面板里还值不值得显示（P1-12）：运行中，或结束 30 分钟内；更早的去「推送记录」里看 */
@@ -331,7 +350,7 @@ export function isJobFresh(job, now = Date.now()) {
   return !!job.finishedAt && now - job.finishedAt < JOB_FRESH_MS;
 }
 
-/** 所有推送平台的显示名（长文 + 图文），结果页、诊断信息共用 */
+/** 所有推送平台的显示名，结果页、诊断信息共用 */
 export const PUSH_PLATFORM_NAMES = {
   wechat: "微信公众号",
   juejin: "稀土掘金",
@@ -350,23 +369,39 @@ export const PUSH_PLATFORM_NAMES = {
   x: "X",
   facebook: "Facebook",
   reddit: "Reddit",
-  watcha: "观猹"
+  watcha: "观猹",
+  xhs_video: "小红书视频",
+  wechat_video: "公众号视频",
+  douyin_video: "抖音",
+  tiktok_video: "TikTok",
+  instagram_video: "Instagram Reels",
+  youtube_video: "YouTube"
 };
 
 export function platformName(id) {
-  return PUSH_PLATFORM_NAMES[id] || id;
+  return Object.hasOwn(PUSH_PLATFORM_NAMES, id) ? PUSH_PLATFORM_NAMES[id] : id;
 }
 
 /** 把适配器结果里的回执字段挑出来，后台写进 job.platforms[] 对应项 */
 export function receiptFields(res) {
   const detail = (res && res.detail) || {};
+  const saved = typeof detail.saved === "boolean" ? detail.saved : null;
+  const waiting = detail.waiting === true;
+  const published = detail.published === true;
+  const needsInfo = detail.needsInfo === true || (!!res?.ok && saved === false && !waiting && !published);
+  // 新回执至少要有一个明确的去向。旧历史没有 saved 字段，读取时另按旧状态兼容。
+  const uncertain = !res || !!(res.uncertain || detail.uncertain || res.timeout) ||
+    (res.ok === true && saved == null && !res.autoSaved && !waiting && !published && !needsInfo) ||
+    (!res.ok && LOST_RECEIPT.test(res.error || detail.autoPublishError || ""));
   return {
-    clicked: Array.isArray(res && res.clicked) ? res.clicked.map((t) => String(t)).slice(0, 12) : null,
+    clicked: Array.isArray(res?.clicked) ? res.clicked.slice(0, 12).map((t) => String(t).slice(0, 80)) : null,
     autoSaved: !!(res && res.autoSaved),
-    waiting: !!detail.waiting,
-    // 停在哪一步："editor" = 内容已填进编辑页（博客园，算填好了）；null = 停在最终发布按钮前（IG / FB）
+    saved, published, waiting, uncertain,
+    needsInfo: needsInfo && !uncertain,
+    timeout: !!res?.timeout,
+    autoPublishError: detail.autoPublishError ? String(detail.autoPublishError).slice(0, 200) : null,
     waitingStage: detail.waitingStage === "editor" ? "editor" : null,
-    published: !!detail.published,
+    waitingLabel: waiting && detail.waitingLabel ? String(detail.waitingLabel).slice(0, 40) : null,
     adapterVersion: res && typeof res.adapterVersion === "number" ? res.adapterVersion : null,
     warning: detail.warning ? String(detail.warning).slice(0, 200) : null,
     // 适配器自己认出来「是被踢到登录页 / 卡在安全验证」：结果面板据此分组，
@@ -382,22 +417,24 @@ export function receiptFields(res) {
 export function receiptText(p) {
   if (!p) return "";
   const clicked = Array.isArray(p.clicked) ? p.clicked : null;
-  if (!clicked) return p.status === "done" ? "页面脚本为旧版，没有带回点击记录" : "";
-  if (p.published) {
+  const outcome = platformOutcome(p);
+  if (!clicked) return p.status === "done" && outcome === "done" ? "页面脚本为旧版，没有带回点击记录" : "";
+  if (outcome === "done" && p.published) {
     return `已发布${clicked.length ? `（点了${clicked.map((t) => `「${t}」`).join("")}）` : ""}`;
   }
   if (clicked.length) {
     const list = clicked.map((t) => `「${t}」`).join("");
-    if (p.waiting) return `只点了${list}，停在发布前一步`;
+    if (outcome === "waiting") return `只点了${list}，停在发布前一步`;
     // 什么值得买：先点入口打开编辑器，草稿由平台自动保存
-    if (p.autoSaved) return `只点了${list}，草稿由平台自动保存`;
-    return `只点了${list}`;
+    if (p.autoSaved && outcome === "done") return `只点了${list}，草稿由平台自动保存`;
+    return `点了${list}`;
   }
-  if (p.waiting) {
-    return p.id === "cnblogs"
+  if (outcome === "waiting") {
+    if (p.saved) return "草稿由平台自动保存，仍需确认设置";
+    return isEditorFilled(p)
       ? "未点击任何保存或发布按钮，停在编辑页"
       : "未点击任何保存或发布按钮，停在发布前一步";
   }
-  if (p.autoSaved) return "未点击任何按钮（平台自动存草稿）";
+  if (p.autoSaved && outcome === "done") return "未点击任何按钮（平台自动存草稿）";
   return "未点击任何按钮";
 }

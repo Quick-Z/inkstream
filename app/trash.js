@@ -251,7 +251,7 @@ export async function purgeFamily(kind, ids) {
       fam.extraPrefixes.forEach((prefix) => keys.push(prefix + id));
     });
     await deleteDocs(keys);
-    dead.forEach((id) => clearTitleOverrides(id));
+    dead.forEach((id) => clearTitleOverrides(id, kind));
   }
   sync(kind === "photo" ? { type: TRASH_SYNC_TYPE, kind: "photo" } : { type: TRASH_SYNC_TYPE });
   return dead.length;

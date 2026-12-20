@@ -32,15 +32,16 @@ export async function startPushJob(platformIds, payload, { attempts = 3, doc = n
 
     // 没回执 / 说已有任务：问一下后台现在到底在跑什么
     const cur = await chrome.runtime.sendMessage({ type: "inkstream:get-job" }).catch(() => null);
-    if (cur && cur.ok && cur.job && cur.job.status === "running") {
-      return { ok: true, job: cur.job, adopted: true };
+    if (cur?.ok && cur.job && (cur.job.status === "running" || (doc?.requestId && doc.requestId === cur.job.requestId))) {
+      return { ok: true, job: cur.job, adopted: cur.job.status === "running" };
     }
     if (res) return res;
     await sleep(400 * (i + 1));
   }
   return {
     ok: false,
-    error: "后台没有响应，请再点一次推送" + (lastErr && lastErr.message ? `（${lastErr.message}）` : "")
+    uncertain: true,
+    error: "未收到后台回执，请先核对推送记录和平台结果" + (lastErr && lastErr.message ? `（${lastErr.message}）` : "")
   };
 }
 

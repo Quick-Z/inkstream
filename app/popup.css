@@ -258,6 +258,9 @@ body {
   color: var(--ink);
 }
 .push-text > span { flex: 0 0 auto; }
+.push-text.is-mixed { flex-wrap: wrap; row-gap: 2px; }
+.push-text.is-mixed .push-title { max-width: calc(100% - 6em); }
+.push-text.is-mixed > span:last-child { flex: 1 1 100%; white-space: normal; }
 /* 只有标题会被截断 */
 .push-text > .push-title {
   flex: 0 1 auto;

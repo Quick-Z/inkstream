@@ -8,7 +8,8 @@
  * 转成 base64 一块块发给页面里的中继（content/bridge.js），中继拼回文件，再随推送指令交给页面脚本。
  */
 
-import { getDoc, putDoc, delDoc } from "./collect-db.js";
+import { getDoc, updateDoc } from "./collect-db.js";
+import { editKey } from "./platform-edits.js";
 
 export const VIDEO_DRAFT_KEY = "video-draft";
 export const VIDEO_FILE_KEY = "video-draft-file";
@@ -35,29 +36,49 @@ export async function loadVideoDraft() {
   return draft && typeof draft === "object" ? draft : null;
 }
 
-export async function saveVideoDraftMeta(meta) {
-  const prev = (await loadVideoDraft()) || {};
-  const next = { ...prev, ...meta, updatedAt: Date.now() };
-  await putDoc(VIDEO_DRAFT_KEY, next);
-  return next;
+function verifyFile(draft, expected) {
+  const current = draft?.file ? draft.file.editId || "legacy" : null;
+  if (expected !== undefined && current !== expected) throw new Error("视频已更换，请重新打开视频页核对。");
 }
 
-/** 换视频：文件和文件信息一起写 */
-export async function saveVideoDraftFile(blob, name) {
-  await putDoc(VIDEO_FILE_KEY, blob);
-  return saveVideoDraftMeta({
-    file: { name: String(name || "video.mp4").slice(0, 200), type: blob.type || "video/mp4", size: blob.size }
+export async function saveVideoDraftMeta(meta, expected) {
+  return updateDoc(VIDEO_DRAFT_KEY, prev => {
+    verifyFile(prev, expected);
+    return { ...prev, ...meta, updatedAt: Date.now() };
   });
 }
 
-export async function loadVideoDraftFile() {
+/** 换视频：文件和文件信息一起写 */
+export async function saveVideoDraftFile(blob, name, meta = {}) {
+  let previous;
+  const draft = await updateDoc(VIDEO_DRAFT_KEY, (prev, store) => {
+    previous = prev;
+    store.put(blob, VIDEO_FILE_KEY);
+    const file = { editId: crypto.randomUUID(), name: String(name || "video.mp4").slice(0, 200), type: blob.type || "video/mp4", size: blob.size };
+    return { ...prev, ...meta, file, updatedAt: Date.now() };
+  });
+  clearVideoEdits(previous);
+  return draft;
+}
+
+function clearVideoEdits(draft) {
+  try { localStorage.removeItem(editKey("video", draft?.file?.editId || "legacy")); } catch { /* 后台无 localStorage */ }
+}
+
+export async function loadVideoDraftFile(expected) {
+  // 先取 Blob 快照再核对稿件编号。换文件与换编号在同一个事务中完成。
   const blob = await getDoc(VIDEO_FILE_KEY);
+  if (expected !== undefined) verifyFile(await loadVideoDraft(), expected);
   return blob instanceof Blob ? blob : null;
 }
 
-export async function clearVideoDraft() {
-  await delDoc(VIDEO_FILE_KEY);
-  await delDoc(VIDEO_DRAFT_KEY);
+export async function clearVideoDraft(expected) {
+  const previous = await updateDoc(VIDEO_DRAFT_KEY, (prev, store) => {
+    verifyFile(prev, expected);
+    store.delete(VIDEO_FILE_KEY);
+    store.delete(VIDEO_DRAFT_KEY);
+  });
+  clearVideoEdits(previous);
 }
 
 /** 文件名后缀 → MIME（采集库里有的视频没记类型） */

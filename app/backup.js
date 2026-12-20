@@ -34,6 +34,9 @@ import { INDEX_KEY as COLLECT_INDEX_KEY, COLLECT_TRASH_KEY } from "../shared/col
 import { makeZip } from "../shared/zip.js";
 import { openZip } from "../shared/unzip.js";
 import { appVersion } from "./version.js";
+import { editScope } from "../shared/platform-edits.js";
+import { CONTENT_PLAN_KEY, cleanContentPlan, withPlanLock } from "../shared/content-plan.js";
+import { COLLECT_LIBRARY_KEY, cleanCollectLibraryRaw, mergeCollectLibraryRaw, replaceLibraryIds } from "./collect-library.js";
 import {
   CS_RULES,
   LEGACY_IDB_KEYS,
@@ -344,15 +347,40 @@ function stripVideos(list) {
  * 只导出白名单里的 localStorage 键（S2 / S7），值也按规则清洗一遍。
  * 短标题只带「这次备份里有的文稿」那几篇，删掉的文稿留下的残余不往外带。
  */
+function backupIds() {
+  return { articles: new Set(), photos: new Set(), collect: new Set() };
+}
+
+function hasOwner(key, ids) {
+  const scoped = docScopedId(key);
+  if (!scoped) return true;
+  const edit = editScope(key);
+  if (edit) return ids[`${edit.moduleKey}s`].has(scoped);
+  return ids.articles.has(scoped) || ids.photos.has(scoped);
+}
+
+function backupSetting(key, raw, ids) {
+  if (!hasOwner(key, ids)) return null;
+  return key === COLLECT_LIBRARY_KEY ? cleanCollectLibraryRaw(raw, ids.collect) : cleanLsValue(key, raw);
+}
+
+// 同一篇的多个平台共用一个存储键。补齐缺少的平台，已有的平台稿整份保留。
+function mergePlatformSetting(key, current, incoming) {
+  if (current == null) return incoming;
+  const local = cleanLsValue(key, current);
+  if (!local) return current;
+  const edits = JSON.parse(local);
+  const additions = Object.entries(JSON.parse(incoming)).filter(([id]) => !Object.hasOwn(edits, id));
+  return additions.length ? JSON.stringify({ ...edits, ...Object.fromEntries(additions) }) : current;
+}
+
 function readLocalStorage(docIds) {
   const out = {};
   try {
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i);
       if (!key || !lsRuleFor(key)) continue;
-      const scoped = docScopedId(key);
-      if (scoped && !docIds.has(scoped)) continue;
-      const value = cleanLsValue(key, localStorage.getItem(key));
+      const value = backupSetting(key, localStorage.getItem(key), docIds);
       if (value != null) out[key] = value;
     }
   } catch (e) {
@@ -451,7 +479,7 @@ export async function createBackup(opts = {}) {
   // 图片 / 视频的 Blob 只留引用，打包时才流式读
   const entries = [];
   const docFiles = [];
-  const docIds = new Set();
+  const docIds = backupIds();
   progress("读取本地文稿…");
   await forEachDocBatched(async (key, raw) => {
     if (typeof key !== "string") {
@@ -487,7 +515,7 @@ export async function createBackup(opts = {}) {
     }
     if (u && u.part === "doc") {
       counts[u.fam] += 1;
-      if (u.fam !== "collect") docIds.add(u.id);
+      docIds[u.fam].add(u.id);
     } else if (!u) counts.other += 1;
     if (u && u.part === "videos") {
       if (!includeVideos) {
@@ -803,7 +831,7 @@ export async function planRestore(backup) {
     collect: { total: 0, add: 0, update: 0, keep: 0, replace: 0 }
   };
   const list = [];
-  const docIds = new Set();
+  const docIds = backupIds();
   const backupTrashed = {};
   for (const fam of FAMILIES) {
     const live = new Set((indexes[fam] || []).map((e) => e.id));
@@ -815,7 +843,7 @@ export async function planRestore(backup) {
     if (backupTrashed[unit.fam].has(unit.id)) unit.trashed = true;
     const s = summary[unit.fam];
     s.total += 1;
-    if (unit.fam !== "collect") docIds.add(unit.id);
+    docIds[unit.fam].add(unit.id);
     unit.backupStamp = stampOf(unit.parts.doc);
     const local = await loadDoc(PREFIX[unit.fam].doc + unit.id).catch(() => null);
     unit.localStamp = stampOf(local);
@@ -832,7 +860,10 @@ export async function planRestore(backup) {
         if (dup && dup.id !== unit.id) {
           const dupStamp = Number(dup.collectedAt) || 0;
           if (unit.backupStamp > dupStamp) unit.replaceIds.push(dup.id);
-          else unit.action = "keep";
+          else {
+            unit.action = "keep";
+            unit.keptId = dup.id;
+          }
         }
       }
     }
@@ -857,12 +888,7 @@ export async function planRestore(backup) {
   const lsKeys = isPlainObject(lsRaw) ? Object.keys(lsRaw).slice(0, 5000) : [];
   for (const key of lsKeys) {
     const rule = lsRuleFor(key);
-    const scoped = docScopedId(key);
-    if (scoped && !docIds.has(scoped)) {
-      settingsSkipped += 1;
-      continue;
-    }
-    const value = rule ? cleanLsValue(key, lsRaw[key]) : null;
+    const value = rule ? backupSetting(key, lsRaw[key], docIds) : null;
     if (value == null) {
       settingsSkipped += 1;
       continue;
@@ -883,7 +909,9 @@ export async function planRestore(backup) {
       }
       continue;
     }
-    if (current !== null) {
+    const merged = rule.merge === "collect" ? mergeCollectLibraryRaw(current, value)
+      : editScope(key) ? mergePlatformSetting(key, current, value) : current;
+    if (current !== null && merged === current) {
       settingsKeep += 1;
       continue;
     }
@@ -906,7 +934,7 @@ export async function planRestore(backup) {
       settingsSkipped += 1;
       continue;
     }
-    if (key in localCs) {
+    if (key in localCs && (key !== CONTENT_PLAN_KEY || !mergePlan(localCs[key], value))) {
       settingsKeep += 1;
       continue;
     }
@@ -973,6 +1001,31 @@ function mergeThemes(localRaw, backupRaw) {
     added += 1;
   });
   return { value: JSON.stringify(local), added };
+}
+
+// 合并不同编号的日程和手填复盘。已有编号以本机为准，未知版本不覆盖。
+function mergePlan(current, incoming, replacements = new Map(), replacedLocal = new Map()) {
+  const merged = current === undefined ? { version: 1, schedules: [], reviews: [] } : cleanContentPlan(current);
+  if (!merged) return null;
+  let changed = false;
+  for (const group of ["schedules", "reviews"]) {
+    for (const { source } of merged[group]) {
+      if (source?.kind !== "collect" || !replacedLocal.has(source.id)) continue;
+      source.id = replacedLocal.get(source.id);
+      changed = true;
+    }
+    const ids = new Set(merged[group].map(row => row.id));
+    const linked = new Set(merged[group].map(row => row.scheduleId).filter(Boolean));
+    for (const row of incoming?.[group] || []) {
+      if (ids.has(row.id) || (row.scheduleId && linked.has(row.scheduleId))) continue;
+      if (row.scheduleId) linked.add(row.scheduleId);
+      const source = row.source?.kind === "collect" && replacements.has(row.source.id)
+        ? { ...row.source, id: replacements.get(row.source.id) } : row.source;
+      merged[group].push({ ...row, source });
+      changed = true;
+    }
+  }
+  return changed ? merged : null;
 }
 
 /** 索引项一律从「写进去的正文」算，备份里索引项的同名字段不能盖过它（S2） */
@@ -1216,13 +1269,38 @@ export async function applyRestore(plan, opts = {}) {
   }
 
   progress("恢复设置…");
-  // localStorage：plan 里已经是过了白名单和校验的值；主题按 id 合并，其他键本机已有的保留本机
+  // 只关联成功恢复或本机已有的文稿。按网址合并素材时，新旧两边都可能更换编号。
+  const restored = backupIds();
+  const replacements = new Map();
+  for (const unit of plan.units) {
+    if (unit.action !== "keep") continue;
+    restored[unit.fam].add(unit.id);
+    if (unit.keptId) replacements.set(unit.id, unit.keptId);
+  }
+  const replacedLocal = new Map();
+  for (const fam of FAMILIES) {
+    for (const unit of written[fam]) {
+      restored[fam].add(unit.id);
+      for (const old of unit.replaceIds) replacedLocal.set(old, unit.id);
+    }
+  }
+  if (replacedLocal.size) {
+    try { replaceLibraryIds(replacedLocal); } catch { result.errors += 1; }
+  }
   Object.keys(plan.ls).forEach((key) => {
-    if (!lsRuleFor(key)) return;
+    if (!lsRuleFor(key) || !hasOwner(key, restored)) return;
     const incoming = plan.ls[key];
     if (typeof incoming !== "string") return;
     try {
       const current = localStorage.getItem(key);
+      if (key === COLLECT_LIBRARY_KEY) {
+        const merged = mergeCollectLibraryRaw(current, incoming, restored.collect, replacements);
+        if (merged && merged !== current) {
+          localStorage.setItem(key, merged);
+          result.settings.add += 1;
+        } else result.settings.keep += 1;
+        return;
+      }
       if (lsRuleFor(key).merge === "themes") {
         const merged = mergeThemes(current, incoming);
         if (merged.added) {
@@ -1232,8 +1310,9 @@ export async function applyRestore(plan, opts = {}) {
         }
         return;
       }
-      if (current === null) {
-        localStorage.setItem(key, incoming);
+      const merged = editScope(key) ? mergePlatformSetting(key, current, incoming) : current ?? incoming;
+      if (merged !== current) {
+        localStorage.setItem(key, merged);
         result.settings.add += 1;
       } else {
         result.settings.keep += 1;
@@ -1243,8 +1322,22 @@ export async function applyRestore(plan, opts = {}) {
     }
   });
 
+  // 与首页共用同一把写锁，避免覆盖恢复期间新增的日程或复盘。
+  if (plan.cs[CONTENT_PLAN_KEY] || replacedLocal.size) {
+    try {
+      await withPlanLock(async () => {
+        const current = await chrome.storage.local.get(CONTENT_PLAN_KEY);
+        const incoming = cleanCsValue(CONTENT_PLAN_KEY, plan.cs[CONTENT_PLAN_KEY]);
+        const merged = mergePlan(current[CONTENT_PLAN_KEY], incoming, replacements, replacedLocal);
+        if (merged) {
+          await chrome.storage.local.set({ [CONTENT_PLAN_KEY]: merged });
+          if (incoming) result.settings.add += 1;
+        } else if (incoming) result.settings.keep += 1;
+      });
+    } catch { result.errors += 1; }
+  }
   // 确认时再查一次，避免用备份覆盖预览后在其他标签页改过的开关。
-  const csKeys = Object.keys(plan.cs);
+  const csKeys = Object.keys(plan.cs).filter(key => key !== CONTENT_PLAN_KEY);
   if (csKeys.length) {
     try {
       const current = await chrome.storage.local.get(csKeys);

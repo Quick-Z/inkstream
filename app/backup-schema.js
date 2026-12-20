@@ -18,6 +18,9 @@ import { JUEJIN_THEME_IDS } from "../shared/juejin-themes.js";
 import { AUTO_PUBLISH_KEY, AUTO_PUBLISH_PLATFORMS } from "../shared/auto-publish.js";
 import { BODY_WRAP_KEY, normalizeBodyWrap, bodyWrapIsEmpty } from "../shared/body-wrap.js";
 import { TITLE_OVERRIDE_PREFIX, TEXT_OVERRIDE_PREFIX } from "./local-residue.js";
+import { cleanPlatformEdits, editScope } from "../shared/platform-edits.js";
+import { COLLECT_LIBRARY_KEY, cleanCollectLibraryRaw } from "./collect-library.js";
+import { CONTENT_PLAN_KEY, cleanContentPlan } from "../shared/content-plan.js";
 
 export { TITLE_OVERRIDE_PREFIX, TEXT_OVERRIDE_PREFIX };
 
@@ -160,6 +163,7 @@ export function cleanTitleOverridesRaw(raw, maxLen = 200) {
  * 没列在这里的键不导出、不恢复。
  */
 export const LS_RULES = {
+  [COLLECT_LIBRARY_KEY]: { label: "素材收藏和合集", validate: cleanCollectLibraryRaw, merge: "collect" },
   "inkstream:appearance": { label: "界面主题", validate: enumOf("light", "dark", "system") },
   "inkstream:themes:v1": { label: "主题", validate: cleanThemesRaw, merge: "themes" },
   "inkstream:default-theme": { label: "默认主题", validate: (raw) => (isSafeId(raw) ? raw : null) },
@@ -195,6 +199,8 @@ const TEXT_OVERRIDE_RULE = { label: "各平台短文案", validate: (raw) => cle
 /** 按文稿存的设置键（短标题 / 短文案）→ 文稿 id；不是这类键返回 null */
 export function docScopedId(key) {
   if (typeof key !== "string") return null;
+  const edit = editScope(key);
+  if (edit && edit.moduleKey !== "video" && isSafeId(edit.id)) return edit.id;
   for (const prefix of [TITLE_OVERRIDE_PREFIX, TEXT_OVERRIDE_PREFIX]) {
     if (key.startsWith(prefix)) {
       const id = key.slice(prefix.length);
@@ -208,6 +214,14 @@ export function docScopedId(key) {
 export function lsRuleFor(key) {
   if (typeof key !== "string") return null;
   if (Object.prototype.hasOwnProperty.call(LS_RULES, key)) return LS_RULES[key];
+  const edit = editScope(key);
+  if (edit) {
+    if (!docScopedId(key)) return null;
+    return { label: "单独调整的平台稿", validate: (raw) => {
+      const value = cleanPlatformEdits(raw, edit.moduleKey);
+      return Object.keys(value).length ? JSON.stringify(value) : null;
+    } };
+  }
   if (docScopedId(key)) return key.startsWith(TEXT_OVERRIDE_PREFIX) ? TEXT_OVERRIDE_RULE : TITLE_OVERRIDE_RULE;
   return null;
 }
@@ -229,6 +243,7 @@ export function cleanLsValue(key, raw) {
 /* ------------------------------------------------------------------ */
 
 export const CS_RULES = {
+  [CONTENT_PLAN_KEY]: { label: "内容计划和复盘", validate: cleanContentPlan },
   "inkstream:inline-platforms": {
     label: "页面采集按钮开关",
     validate(value) {

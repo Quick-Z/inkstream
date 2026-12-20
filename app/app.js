@@ -9,7 +9,8 @@ import { startPushJob } from "../shared/push-client.js";
 import { maybeAutoPush } from "./batch-autopush.js";
 /* @end-dev-only */
 import { createPushOptions, buildPushVariants, slimSegments } from "./push-options.js";
-import { loadBodyWrap, groupWrapped, wrapText } from "../shared/body-wrap.js";
+import { loadBodyWrap } from "../shared/body-wrap.js";
+import { confirmPlatformPlans } from "./platform-editor.js";
 import { getJuejinThemeId, withJuejinTheme } from "../shared/juejin-themes.js";
 import * as pipelineApi from "./pipeline.js";
 import { shrinkImagesForPush, checkPayloadSize } from "./push-images.js";
@@ -71,7 +72,7 @@ import { pushSummaryText, LOGIN_EVENT } from "./push-login.js";
 import { initCodeTools, hideCodeTools } from "./code-tools.js";
 import { initTableTools, hideHandles as hideTableHandles } from "./table-tools.js";
 // 从 app.js 拆出去的编辑器模块（它们也反过来从这里取共享的状态和工具函数）
-import { collectImages, handleFiles, insertImages, missingImages, onDrop, onPaste } from "./import-files.js";
+import { collectImages, handleFiles, insertImages, onDrop, onPaste } from "./import-files.js";
 import { canonMarkdown, commitHistory, currentDocMarkdown, historyIndex, historyStates, historyTimer, initHistoryCaret, redoEdit, resetHistory, scheduleHistoryCommit, setHistoryBefore, setHistoryDirty, undoEdit, updateHistoryButtons } from "./edit-history.js";
 import { aiLockToastAt, checkSlashCaretRich, chooseSlash, chooseSlashActive, closeSlash, handleListEnter, hideBubble, moveSlash, openCardFromBubble, openSlashMenu, openSlashMenuRich, positionSlash, setAiLockToastAt, setSlashToken, slash, slashAnchorRect, slashToken, updateBubble, updateSlashQuery } from "./slash-bubble.js";
 import { applyToolRich, hideLinkPill, isBlankBlock, linkDialog, linkElementAt, linkPill, linkPillShown, linkPillTimer, openLinkDialog, scheduleHideLinkPill, scheduleShowLinkPill, turnBlock } from "./rich-commands.js";
@@ -688,7 +689,11 @@ function docMeta(doc) {
 
 /** 当前文稿的来源 { platform, url, author }；不是采集来的返回 null（跨组约定，其他模块据此判断「是否他人内容」） */
 export function currentDocSource() {
-  return normalizeSource(state.meta && state.meta.source);
+  const single = normalizeSource(state.meta?.source);
+  if (single) return single;
+  const sources = state.meta?.sources;
+  if (!Array.isArray(sources) || !sources.length) return null;
+  return { author: `素材库的 ${sources.length} 条素材`, sources };
 }
 
 function renderDocSource() {
@@ -2362,6 +2367,19 @@ function pushOptionsUi() {
       listEl: els.platformList,
       isSelected: (id) => !!state.selection[id] && !platformDisabled(id),
       getTitle: () => titleOr(state.title, "article"), // UI-46
+      getRawTitle: () => state.title,
+      ensureSaved: () => state.currentId ? undefined : flushIfDirty(),
+      checkArticle: (markdown, id, edit) => {
+        if (edit.body != null) {
+          const missing = new Set();
+          pipelineApi.scanImages(markdown, state.images, missing);
+          if (missing.size) return `平台稿中有 ${missing.size} 张图片未找到，请检查正文。`;
+        }
+        if (id !== "watcha") return "";
+        const { segments } = buildSegments(markdown, state.images, state.theme);
+        const text = segments.filter(s => s.type === "html").map(s => watchaHtmlText(s.html)).join("");
+        return watchaMixedGate({ text, imageCount: segments.filter(s => s.type === "image").length }).reason;
+      },
       wrapModule: "article",
       getDocId: () => state.currentId,
       names: Object.fromEntries(PLATFORMS.map((p) => [p.id, p.name])),
@@ -2427,70 +2445,77 @@ function persistSelection() {
   localStorage.setItem("inkstream:selection", JSON.stringify(state.selection));
 }
 
-async function buildPayload(ids = null) {
+async function buildPayload(ids = null, { confirm = false, automatic = false } = {}) {
   if (isRich()) state.markdown = serializeRich();
-  const markdown = state.markdown;
+  const selectedIds = Array.isArray(ids) ? ids : PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id);
+  const plans = pushOptionsUi().plans(selectedIds, await loadBodyWrap());
+  const { currentId, theme, images: originalImages, title } = state;
+  const markdown = plans.some(p => p.finalBody === state.markdown) ? state.markdown : plans[0]?.finalBody ?? state.markdown;
+  const names = Object.fromEntries(PLATFORMS.map(p => [p.id, p.name]));
+  if (confirm && !await confirmPlatformPlans(plans, names, { automatic })) return null;
+  const blocked = plans.find(plan => plan.blocks.length);
+  if (blocked) throw new Error(`${names[blocked.id]}：${blocked.blocks[0]}`);
+  const groups = new Map([[markdown, []]]);
+  for (const plan of plans) {
+    if (!groups.has(plan.finalBody)) groups.set(plan.finalBody, []);
+    groups.get(plan.finalBody).push(plan);
+  }
   // R9：推送用的这一份图缩到长边 2000 / 单张 ≤3MB，总量再超就继续压（编辑器里的原图不动），规则见 app/push-images.js
-  const usedIds = pipelineApi.scanImages(markdown, state.images).usedImages.map((img) => img.id);
-  const { images: pushImages } = await shrinkImagesForPush(state.images, usedIds);
-  const built = buildSegments(markdown, pushImages, state.theme);
-  const images = built.usedImages.map((img) => ({
+  const unresolved = new Set();
+  const usedIds = new Set();
+  for (const [text, group] of groups) {
+    if (group.length && group.every(p => p.id === "reddit")) continue;
+    for (const img of pipelineApi.scanImages(text, originalImages, unresolved).usedImages) usedIds.add(img.id);
+  }
+  if (unresolved.size) toast(`有 ${unresolved.size} 张图片没匹配到本地文件，会保留原路径`);
+  const { images: pushImages } = await shrinkImagesForPush(originalImages, usedIds);
+  const built = buildSegments(markdown, pushImages, theme);
+  const images = pushImages.filter(img => usedIds.has(img.id)).map((img) => ({
     id: img.id,
     filename: img.filename,
     dataUrl: img.dataUrl
   }));
   const payload = {
-    title: titleOr(state.title, "article"), // UI-46：兜底名和列表一致（未命名文稿）
-    theme: state.theme,
+    title: titleOr(title, "article"),
+    theme,
     // 图片只带 id 和文件名，二进制统一放在 images 里，避免消息体翻倍
-    segments: built.segments.map((seg) =>
-      seg.type === "image"
-        ? { type: "image", image: { id: seg.image.id, filename: seg.image.filename }, alt: seg.alt }
-        : seg
-    ),
+    segments: slimSegments(built.segments),
     images,
     // 只有掘金、思否、CSDN、博客园用 payload.markdown：墨川私有语法（++下划线++ 等）先降成标准写法（P0-3 / R16）
     markdown: pipelineApi.portableMarkdown(built.resolvedMarkdown)
   };
-  // 分平台变体：公众号外链改写（转文末引用/只留文字）、超长平台的短标题；后台推每个平台前合并
-  // 只重试部分平台时（U7）按这次真正要推的平台出变体，别漏了公众号外链改写
-  const selectedIds = Array.isArray(ids) ? ids : PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id);
-  let variants = buildPushVariants({
-    selected: selectedIds,
-    title: payload.title,
-    docId: state.currentId,
-    article: { markdown, images: pushImages, theme: state.theme, buildSegments }
-  });
-  // 设置 →「开头结尾」：按平台把开头、结尾接到原稿前后，再按组重新排版（同样文案的平台只排一次）
-  const wrapCfg = await loadBodyWrap();
-  for (const group of groupWrapped(wrapCfg, "article", selectedIds)) {
-    const wrappedMd = wrapText(markdown, group.wrap);
-    const wb = buildSegments(wrappedMd, pushImages, state.theme);
-    const base = {
-      segments: slimSegments(wb.segments),
-      markdown: pipelineApi.portableMarkdown(wb.resolvedMarkdown)
-    };
-    // 公众号外链改写、头条降级这些变体也要按包好的正文重新出
-    const gv =
-      buildPushVariants({
-        selected: group.ids,
-        title: payload.title,
-        docId: state.currentId,
-        article: { markdown: wrappedMd, images: pushImages, theme: state.theme, buildSegments }
-      }) || {};
-    variants = variants || {};
-    for (const id of group.ids) {
-      variants[id] = { ...(variants[id] || {}), ...base, ...(gv[id] || {}) };
+  // 相同正文只排一次。平台稿仍走外链、语法降级和主题处理，媒体按实际引用过滤。
+  const variants = {};
+  for (const [text, group] of groups) {
+    if (!group.length) continue;
+    const segments = text === markdown ? built : buildSegments(text, pushImages, theme);
+    const auto = buildPushVariants({ selected: group.map(p => p.id), title: payload.title, docId: currentId,
+      article: { markdown: text, images: pushImages, theme, buildSegments } });
+    const imageIds = segments.usedImages.map(img => img.id);
+    for (const { id, finalTitle, article } of group) {
+      const patch = { ...auto?.[id] };
+      if (finalTitle !== payload.title) patch.title = finalTitle;
+      else delete patch.title;
+      if (text !== markdown) {
+        patch.segments ??= slimSegments(segments.segments);
+        patch.markdown = pipelineApi.portableMarkdown(segments.resolvedMarkdown);
+      }
+      if (article) {
+        patch.skippedImages = article.skippedImages;
+        patch.imageIds = [];
+        patch.segments = article.segments;
+        patch.markdown = article.segments.map(seg => seg.text).join("\n\n");
+      } else if (imageIds.length !== images.length || imageIds.some((key, i) => key !== images[i].id)) patch.imageIds = imageIds;
+      if (Object.keys(patch).length) variants[id] = patch;
     }
   }
   // 设置里给掘金选了主题：只改推送变体，原稿里不写这段文件头
   const juejinTheme = getJuejinThemeId();
   if (juejinTheme && selectedIds.includes("juejin")) {
-    variants = variants || {};
     const jm = (variants.juejin && variants.juejin.markdown) || payload.markdown;
     variants.juejin = { ...(variants.juejin || {}), markdown: withJuejinTheme(jm, juejinTheme) };
   }
-  if (variants) payload.variants = variants;
+  if (Object.keys(variants).length) payload.variants = variants;
   return payload;
 }
 
@@ -2536,7 +2561,7 @@ async function runPush(opts = {}) {
   /* @dev-only */ auto = opts.auto === true; /* @end-dev-only */
   let allowed = null;
   try {
-    allowed = auto ? chosen.map((p) => p.id) : await pushPanel().beforeStart(chosen.map((p) => p.id), { retry: !!opts.retryOf });
+    allowed = auto ? chosen.map((p) => p.id) : await pushPanel().beforeStart(chosen.map((p) => p.id));
   } finally {
     pushPreparing = false;
   }
@@ -2550,7 +2575,8 @@ async function runPush(opts = {}) {
   els.btnStartPush.textContent = "准备中…";
   let payload;
   try {
-    payload = await buildPayload(chosen.map((p) => p.id));
+    payload = await buildPayload(chosen.map((p) => p.id), { confirm:true, automatic:auto });
+    if (!payload) { resetPushButton(); return; }
     /* @dev-only */ if (auto) Object.assign(payload, { batch: true, batchToken: opts.batchToken }); /* @end-dev-only */
   } catch (e) {
     resetPushButton();
@@ -2565,10 +2591,6 @@ async function runPush(opts = {}) {
     resetPushButton();
     toast(sizeCheck.message, { tone: "error" });
     return;
-  }
-  const unresolved = missingImages(state.markdown, state.images);
-  if (unresolved.length) {
-    toast(`有 ${unresolved.length} 张图片没匹配到本地文件，会保留原路径`);
   }
   if (sizeCheck.level === "warn") toast(sizeCheck.message);
 
@@ -2586,6 +2608,7 @@ async function runPush(opts = {}) {
     });
     if (!res || !res.ok) {
       resetPushButton();
+      /* @dev-only */ if (auto) throw Object.assign(new Error(res?.error || "未收到推送回执"), { uncertain: !res || res.uncertain }); /* @end-dev-only */
       toast((res && res.error) || "任务启动失败", { tone: "error" });
       return;
     }
@@ -2596,6 +2619,7 @@ async function runPush(opts = {}) {
     /* @dev-only */ if (auto) return res.job; /* @end-dev-only */
   } catch (e) {
     resetPushButton();
+    /* @dev-only */ if (auto) throw e; /* @end-dev-only */
     toast(String(e.message || e), { tone: "error" });
   } finally {
     pushPreparing = false;

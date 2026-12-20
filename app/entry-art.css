@@ -1,4 +1,4 @@
-/* 首页与工具栏弹窗共用，插画以 CSS 背景显示，不重复朗读入口名称。 */
+/* 首页、工具栏弹窗与素材列表共用，插画以 CSS 背景显示。 */
 [data-entry="long"] { --tone: #5095ff; --art: url("home-art/long.svg"); }
 [data-entry="photo"] { --tone: #28b596; --art: url("home-art/photo.svg"); }
 [data-entry="video"] { --tone: #ff995b; --art: url("home-art/video.svg"); }
@@ -7,3 +7,13 @@
 [data-entry="batch"] { --tone: #27badd; --art: url("home-art/batch.svg"); }
 [data-entry="operations"] { --tone: #fc7291; --art: url("home-art/operations.svg"); }
 /* @end-dev-only */
+
+/* 插画自带留白和投影，略大于原来的 18px 信息行，保持标题和行高不变。 */
+.shelf-kind,
+.recent-kind {
+  flex: none;
+  width: 26px;
+  height: 22px;
+  margin: -2px -2px -2px -4px;
+  background: var(--art) center / contain no-repeat;
+}

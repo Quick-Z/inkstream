@@ -30,6 +30,7 @@
 - 分段 / 单选：`.seg`（灰轨白块），选中用 `.active` 或 `[aria-pressed="true"]` / `[aria-checked="true"]`。开关的开启态用蓝色浅底；墨色实心只给主按钮（素材库筛选是记录在案的例外）。
 - 输入：`.input` / `.input-lg`；`type=search` 隐藏原生 ×。复选框、单选统一 `accent-color: var(--accent)`。
 - 标签：`.tag`（灰底小签）· `.tag-solid`（墨色实心，只给「默认」这类状态）· `.eyebrow`（分组小标题）· `.list-head`（侧栏 / 列表头）。
+- 素材列表和首页「最近使用」共用创作入口的三张插画。蓝色纸笔表示长文或文字帖，绿色相片表示图文或图片帖，橙色场记板表示视频。类型名称可悬停查看，也供读屏使用。整行底色留给悬停和选中状态。「最近使用」保留「本地」和「素材库」来源标签，有封面时在标题下显示类型插画，无封面时用插画占据缩略图位置，每行只显示一次。
 - 菜单：`.menu`（`--r-menu`、`--shadow-menu`、hairline 描边）· `.menu-item`（32px / 14px，悬停 `--tint-2`）· 当前项右侧 14px accent 色 SVG 勾（`.menu-check`）· `.menu-item.danger` 默认墨色、悬停或键盘选中时 `--danger-ink` · `.menu-sep` · `.menu-label` · `.menu-kbd`。
 - Toast：`#toast.toast`（`.is-error` / `.is-success`，`.toast-close`，`.toast-action`）；撤销条和普通提示上下堆叠，不互相覆盖。
 - 热区：高频小图标按钮视觉尺寸不变，用 `::after` 把可点区域扩到 28px。
@@ -50,7 +51,7 @@
 | `app/keys.js` | `platformKey(text)`、`platformKeysIn(text)`、`keyFor(mac, win)`、`keyLabel(name)`、`isMac`、`isModKey(e)` | 快捷键记法（⌘ / Ctrl、Esc、Enter） |
 | `app/block-labels.js` | `KIND_LABEL`、`kindLabel(kind)`、`kindAliases(kind)`、`BLOCK_ACTION_LABEL` | 块类型和块操作的统一叫法（分隔线、创建副本…） |
 | `app/nav.js` | `openAppPage(path, {reuse, query, hash, opener})`；`appPageUrl(path, {query, hash})` | 墨川内部页面复用已开的同类标签，外链才新开 |
-| `app/page-switch.js` | 自初始化 | 顶栏品牌胶囊的页面切换器（首页 / 素材库 / 长文 / 图文），图标与首页入口共用 |
+| `app/page-switch.js` | 自初始化 | 顶栏页面切换器按页面键加载 `app/home-art/<key>.svg`。首页用蓝色小屋，其余页面复用首页入口插画，右侧勾选标识当前页。 |
 | `app/busy.js` | `runBusy(btn, busyLabel, fn, opts)`；`isBusy(btnOrKey)` | 按钮进行中状态（aria-busy、防连点） |
 | `app/icons.js` | `ICON.close\|check\|more\|external\|backup\|restore\|cleanup\|article\|photo\|collect\|reset`、`icon(name, size)`、`mountIcons(root)`（`data-icon="close"`） | 线性图标：24 viewBox、描边 1.7、currentColor；关闭键一律用 SVG × |
 | `app/paste-check.js` | `pasteIssue(raw)`、`checkPaste(raw)`、`keepUrlOnPaste(input, onChange)`、`setLiveNote(el, text, kind)`、`SUPPORTED_SITES_TEXT` 等文案常量 | 工具栏弹窗和素材库共用的链接校验与提示文案 |
@@ -98,3 +99,10 @@
 首页用浅色插画区分入口，开发者版第一排为素材库、批量采集和运营三张主卡，第二排用一条白色工具栏收纳长文、图文和视频。商店版将素材库和三个创作入口并列。最近使用和上手指南并排，关闭指南后最近使用占满正文宽度。820px 及以下两栏改为单列，640px 及以下入口纵排。编辑页的侧栏和操作区沿用页头的颜色及细边框，正文纸面与平台预览独立排版。
 
 页面切换菜单依次为首页、采集和运营工具、长文与图文及视频编辑器，组间用分隔线。功能面板标题使用 14px、600 字重。主区域的空状态共用 104 × 90px 插画、14px 标题和 12px 提示，侧栏用小图或单行提示，避免重复说明。设置选中项使用浅蓝背景和蓝色强调，预览纸面保持独立。编辑器主按钮统一为「推送」，面板注明草稿、手动确认及自动发布的区别。
+
+## 9. 素材整理与分发
+
+- 素材库保留平台筛选和搜索，在列表头提供收藏、合集、使用情况筛选和多选。整理操作仅影响用户选中的素材，移出合集不删除素材。来源与关联文稿在详情中查看。
+- 推送面板按平台提供「单独调整」。未修改的字段跟随原稿，修改过的字段可以恢复。预览、限制提示和实际推送使用同一份平台内容，包含设置中的开头结尾。数量、排序、文案编辑和预览均可在本地完成。
+- AI 只在用户主动选择后生成建议，先看建议再决定是否采用。未配置、取消或请求失败时仍可手动编辑、保存和推送。没有单独的 AI 设置要求。
+- 回执区分已发布、草稿、需要用户继续操作、结果待核实和明确失败。结果不明时先核对，避免重复投稿。首页从「最近使用」旁进入待处理、内容计划和复盘，记录使用本地时间，数据留空与数值 0 分开显示。

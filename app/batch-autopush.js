@@ -97,6 +97,7 @@ export async function maybeAutoPush({ kind, docId, title, platforms, blocked = (
     }
     await writeResult({ token: ticket.token, docId, started: true, jobId: job.id, platforms: ids, skipped });
   } catch (e) {
-    await writeResult({ token: ticket.token, docId, started: false, platforms: ids, skipped, error: String((e && e.message) || e) });
+    await writeResult({ token: ticket.token, docId, started: false, platforms: ids, skipped,
+      uncertain: !!e?.uncertain, error: String((e && e.message) || e) });
   }
 }

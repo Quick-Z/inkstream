@@ -156,6 +156,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
   const scheduled = new Set();
   let activeToken;
   let syncFailed = 0;
+  let syncAttention = 0;
 
   function stopBatch(type) {
     stopped = true;
@@ -188,7 +189,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     const token = crypto.randomUUID();
     const ticket = { token, docId, createdAt: Date.now(), group };
     activeToken = token;
-    let tab, finished = false;
+    let tab, finished = false, awaitingReceipt = false;
     try {
       await chrome.storage.session.set({
         [AUTOPUSH_KEY]: { ...ticket, platforms: targets },
@@ -198,6 +199,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       const file = photo ? "photo.html" : "editor.html";
       const url = chrome.runtime.getURL(`app/${file}?doc=${encodeURIComponent(docId)}&autopush=${token}`);
       tab = group ? await openQuietTab(group, url) : await chrome.tabs.create({ url, active: false });
+      awaitingReceipt = true;
 
       let result;
       const readyBy = Date.now() + 60000;
@@ -210,7 +212,10 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
         await sleep(1000);
       }
       if (!result) throw new Error("未收到编辑器回执，请核对推送记录");
-      if (!result.started) throw new Error(result.error || result.skipped.map((s) => s.reason).join("；") || "没有可同步的平台");
+      if (!result.started) {
+        awaitingReceipt = !!result.uncertain;
+        throw new Error(result.error || result.skipped.map((s) => s.reason).join("；") || "没有可同步的平台");
+      }
 
       // 只认可本篇任务的回执。超时或丢失回执后不重发，避免重复发布。
       const deadline = Date.now() + 10 * 60 * 1000;
@@ -228,6 +233,10 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
         await sleep(1500);
       }
       throw new Error("同步超时，请核对平台结果");
+    } catch (error) {
+      if (!awaitingReceipt) throw error;
+      const why = stopped ? "已停止同步" : String(error.message || error);
+      return { status: "uncertain", uncertain: true, waiting: true, reason: `${why}。请到平台核对，避免重复投稿。` };
     } finally {
       activeToken = null;
       await chrome.storage.session.remove([AUTOPUSH_KEY, AUTOPUSH_RESULT_KEY, BATCH_SYNC_KEY]).catch(() => {});
@@ -249,6 +258,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       result = { status: "push-failed", reason, pushFailed: true };
     }
     if (result.pushFailed) syncFailed++;
+    if (result.waiting) syncAttention++;
     const day = await bumpDay((d) => {
       for (const key of ["pushed", "published", "waiting", "pushFailed"]) {
         if (result[key]) d[key] += 1;
@@ -260,6 +270,12 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     if (row) {
       delete row.pending;
       row.status = result.status;
+      if (result.waiting) {
+        row.attention = true;
+        if (result.uncertain) row.status = "uncertain";
+        else if (result.needsInfo) row.status = "needsInfo";
+        if (result.pushFailed) row.status = "sync-partial";
+      }
       row.reason = result.reason;
       await chrome.storage.local.set({ [LOG_KEY]: log });
     }
@@ -493,6 +509,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
         msg = short ? `本轮结束，今天还差 ${short} 条，原因见「采集结果」` : "今天的都采够了";
       }
       if (syncFailed) msg += `，其中 ${syncFailed} 条同步未完成，请查看采集结果`;
+      if (syncAttention) msg += `，${syncAttention} 条待处理`;
       onEnd(msg);
     }
   })();

@@ -55,6 +55,7 @@ Object.assign(globalThis, {
     storage: {
       local: {
         get: async (keys) => Object.fromEntries([keys].flat().filter((k) => k in storage).map((k) => [k, storage[k]])),
+        remove: async keys => { for (const key of [keys].flat()) delete storage[key]; },
         set: async (values) => {
           Object.assign(storage, values);
           for (const [key, newValue] of Object.entries(values)) {
@@ -64,7 +65,7 @@ Object.assign(globalThis, {
       },
       onChanged: { addListener: (fn) => listeners.push(fn) }
     },
-    runtime: { sendMessage: async (msg) => { messages.push(msg); return { ok: true, collect: true }; } }
+    runtime: { sendMessage: async (msg) => { messages.push(msg); return { ok: true, collect: true, push: true }; } }
   },
   location: window.location, history: window.history, MutationObserver: window.MutationObserver,
   HTMLSelectElement: window.HTMLSelectElement,
@@ -78,7 +79,12 @@ after(() => {
 
 test("商店版首页、页面切换器、文稿来源条能定位素材，保留视频发布入口", async () => {
   page("index.html");
-  docs.set("collect-index", [{ id: "post_1", title: "网页素材", platform: "xhs" }]);
+  docs.set("article-index", [{ id: "a1", title: "本地长文", updatedAt: 3 }]);
+  docs.set("photo-index", [{ id: "p1", title: "本地图文", count: 2, cover: "photo.jpg", updatedAt: 4 }]);
+  docs.set("collect-index", [
+    { id: "post_1", title: "网页素材", platform: "xhs", kind: "post", imageCount: 1, cover: "one.jpg", collectedAt: 2 },
+    { id: "post_2", title: "带封面的视频", platform: "instagram", kind: "video", videoCount: 1, imageCount: 1, cover: "clip.jpg", collectedAt: 1 }
+  ]);
   await import("../app/home.js");
   await import("../app/page-switch.js");
   document.dispatchEvent(new window.Event("DOMContentLoaded"));
@@ -88,7 +94,21 @@ test("商店版首页、页面切换器、文稿来源条能定位素材，保�
   assert.ok($('.brand-switch-menu [data-page="collect.html"]'));
   assert.deepEqual([...$(".brand-switch-menu").children].map((el) => el.dataset.page || el.getAttribute("role")),
     ["index.html", "separator", "collect.html", "separator", "editor.html", "photo.html", "video.html"]);
+  assert.deepEqual([...$(".brand-switch-menu").querySelectorAll("img.menu-ico")].map((img) => img.getAttribute("src")),
+    ["home", "collect", "long", "photo", "video"].map((key) => `home-art/${key}.svg`));
   assert.ok($('#recent-list a[href="collect.html?id=post_1"] [data-src="collect"]'));
+  const recent = [...document.querySelectorAll("#recent-list .recent-item")];
+  assert.deepEqual(recent.map((row) => row.getAttribute("href")), ["photo.html?doc=p1", "editor.html?doc=a1", "collect.html?id=post_1", "collect.html?id=post_2"]);
+  assert.deepEqual(recent.map((row) => row.querySelector(".recent-src").textContent), ["本地", "本地", "素材库", "素材库"]);
+  assert.deepEqual(recent.map((row) => row.querySelector(".recent-kind").dataset.entry), ["photo", "long", "photo", "video"]);
+  assert.ok(recent[1].querySelector('.recent-thumb [role="img"][aria-label="长文"]'));
+  assert.ok(recent[2].querySelector('.recent-meta .recent-kind[data-tip="图片帖"]'));
+  assert.ok(recent[2].querySelector(".recent-badge"));
+  assert.match(recent[2].querySelector(".recent-meta-text").textContent, /1 张图/);
+  assert.doesNotMatch(recent[3].querySelector(".recent-meta-text").textContent, /张图/);
+  recent[3].querySelector(".recent-thumb img").dispatchEvent(new window.Event("error"));
+  assert.ok(recent[3].querySelector('.recent-thumb .recent-kind[data-entry="video"]'));
+  assert.ok(recent.every((row) => row.querySelectorAll(".recent-kind").length === 1));
   assert.doesNotMatch(document.body.textContent, /批量采集|飞书|检查更新/);
   const { renderSourceBar } = await import("../app/source-bar.js");
   const bar = document.createElement("div");
@@ -199,4 +219,70 @@ test("商店版设置可切换到页面按钮、备份和清理，五个平台�
   assert.equal(docs.get("collect-trash")[0].entry.id, "gone");
   assert.equal(await docs.get("collect-videos:gone")[0].blob.text(), "video");
   assert.deepEqual(storage[inlineKey], all);
+});
+
+test("商店版备份恢复合并素材编号、平台稿和复盘数据，不带 AI 密钥、回执、已删除素材或视频稿", async () => {
+  const { createBackup, readBackup, planRestore, applyRestore } = await import("../app/backup.js");
+  const { clearFamily } = await import("../app/data.js");
+  const { CONTENT_PLAN_KEY } = await import("../shared/content-plan.js");
+  const { COLLECT_LIBRARY_KEY } = await import("../app/collect-library.js");
+  const { editKey } = await import("../shared/platform-edits.js");
+  const { PUSH_HISTORY_KEY, PENDING_PUSH_HANDLED_KEY } = await import("../shared/push-history.js");
+  docs.clear();
+  localStorage.clear();
+  const original = { id: "incoming", title: "旧港", collectedAt: 20, url: "https://example.org/port" };
+  const newer = { ...original, id: "local", collectedAt: 30 };
+  docs.set("collect:incoming", original);
+  docs.set("collect-index", [original]);
+  docs.set("photo:p1", { title: "海边", body: "原稿", updatedAt: 10 });
+  docs.set("photo-index", [{ id: "p1", title: "海边" }]);
+  const photo = editKey("photo", "p1");
+  const editor = editKey("article", "p1");
+  const video = editKey("video", "clip");
+  const library = { favorites: ["incoming", "missing"], groups: [{ name: "周末", id: "g1", ids: ["incoming", "missing"] }] };
+  localStorage.setItem(COLLECT_LIBRARY_KEY, JSON.stringify(library));
+  localStorage.setItem(photo, JSON.stringify({ x: { title: "新标题", autoPublish: true }, xhs: { body: "备份配文" } }));
+  localStorage.setItem(editor, JSON.stringify({ wechat: { title: "另一类型" } }));
+  localStorage.setItem(video, JSON.stringify({ youtube_video: { title: "样片" } }));
+  localStorage.setItem("inkstream:ai-config", "private-key");
+  const base = { title: "旧港", source: { kind: "collect", id: original.id }, kind: "article", platform: "公众号" };
+  storage[CONTENT_PLAN_KEY] = { version: 1, schedules: [{ ...base, id: "s1", remindAt: 60000, done: true }],
+    reviews: [{ ...base, id: "r1", publishedAt: 30000, scheduleId: "s1", metrics: { h24: { views: 0 } } }] };
+  storage[PUSH_HISTORY_KEY] = [{ id: "job1", doc: { id: "p1", kind: "photo" } }];
+  storage[PENDING_PUSH_HANDLED_KEY] = [JSON.stringify(["job1", "x", "waiting"])];
+  const { blob } = await createBackup();
+  const backup = await readBackup(blob);
+  const ls = JSON.parse(await backup.zip.text("local-storage.json"));
+  const cs = JSON.parse(await backup.zip.text("chrome-storage.json"));
+  assert.deepEqual(JSON.parse(ls[photo]), { x: { title: "新标题" }, xhs: { body: "备份配文" } });
+  assert.deepEqual(JSON.parse(ls[COLLECT_LIBRARY_KEY]).favorites, ["incoming"]);
+  for (const key of [editor, video, "inkstream:ai-config"]) assert.equal(ls[key], undefined);
+  assert.equal(cs[PUSH_HISTORY_KEY], undefined);
+  assert.equal(cs[PENDING_PUSH_HANDLED_KEY], undefined);
+  docs.clear();
+  docs.set("collect:local", newer);
+  docs.set("collect-index", [newer]);
+  localStorage.setItem(photo, JSON.stringify({ xhs: { body: "本机配文" } }));
+  localStorage.setItem(COLLECT_LIBRARY_KEY, JSON.stringify({ groups: [{ name: "周末", id: "g2", ids: [] }] }));
+  const own = { ...base, id: "s2", source: null, remindAt: 20, done: true };
+  storage[CONTENT_PLAN_KEY] = { version: 1, schedules: [own], reviews: [] };
+  const plan = await planRestore(backup);
+  const result = await applyRestore(plan);
+  assert.equal(result.errors, 0);
+  assert.deepEqual(JSON.parse(localStorage.getItem(COLLECT_LIBRARY_KEY)), {
+    favorites: ["local"], groups: [{ id: "g2", name: "周末", ids: ["local"] }]
+  });
+  assert.deepEqual(JSON.parse(localStorage.getItem(photo)), { x: { title: "新标题" }, xhs: { body: "本机配文" } });
+  assert.deepEqual(storage[CONTENT_PLAN_KEY].schedules.map(s => s.id), ["s2", "s1"]);
+  const review = storage[CONTENT_PLAN_KEY].reviews[0];
+  assert.equal(review.source.id, "local");
+  assert.equal(review.metrics.h24.views, 0);
+  assert.equal(review.metrics.h24.likes, null);
+  await clearFamily("photos");
+  assert.equal(localStorage.getItem(photo), null);
+  assert.equal(storage[PENDING_PUSH_HANDLED_KEY], undefined);
+  assert.ok(localStorage.getItem(editor));
+  await clearFamily("collect");
+  assert.equal(localStorage.getItem(COLLECT_LIBRARY_KEY), null);
+  assert.deepEqual(storage[CONTENT_PLAN_KEY], { version: 1, schedules: [own], reviews: [] });
 });

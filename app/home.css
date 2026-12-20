@@ -234,10 +234,10 @@ body.home-body {
   object-fit: cover;
   display: block;
 }
-.recent-thumb svg {
-  width: 18px;
-  height: 18px;
-  opacity: 0.55;
+.recent-thumb .recent-kind {
+  width: 40px;
+  height: 36px;
+  margin: 0;
 }
 /* 只有采集来的（采集库）才挂平台角标，本地文稿没有 —— 有没有它本身就是「出处」信号 */
 .recent-badge {
@@ -284,22 +284,6 @@ body.home-body {
   font-size: var(--fs-xs);
   color: var(--meta);
   letter-spacing: 0.2px;
-}
-/* 形态：长文 / 图文 / 视频 / 帖子，和采集库的 .shelf-kind / .kind-badge 同一个灰底小签（app.css 的 .tag，UI-10） */
-.recent-kind {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--r-xs);
-  background: var(--tint-2);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0.2px;
-  white-space: nowrap;
-  color: var(--meta);
 }
 /* 出处：采集库（采集来的）用墨蓝底，本地（编辑器里的文稿，UI-48 以前叫「编辑中」）用琥珀底 —— 琥珀是「还没收工」的信号，
    和蓝色的库区分开，扫列表时不会把两条一样的标题看成同一条 */

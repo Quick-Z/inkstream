@@ -100,6 +100,7 @@ export function improveSelection() {
 
 /** 块菜单：「技能 → 提升写作 / 续写」；一次只处理一块 */
 function makeBlockMenuEntries(units) {
+  if (!isAIConfigured()) return [];
   const live = (units || []).filter((u) => u && u.isConnected);
   const single = live.length === 1 ? live[0] : null;
   const improve = {

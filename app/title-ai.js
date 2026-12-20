@@ -10,6 +10,7 @@
  */
 
 import {
+  AI_CONFIG_KEY,
   buildTitleMessages,
   chatCompletion,
   hasOriginPermission,
@@ -174,6 +175,15 @@ export function initTitleAI({ button, input, getContent, setTitle, toast, limit 
       setBusy(false);
     }
   }
+
+  function syncAvailability() {
+    button.hidden = !isAIConfigured();
+    if (button.hidden) closeMenu();
+  }
+  syncAvailability();
+  window.addEventListener("storage", e => {
+    if (e.key === AI_CONFIG_KEY || e.key === null) syncAvailability();
+  });
 
   button.addEventListener("click", (e) => {
     e.preventDefault();

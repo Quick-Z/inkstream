@@ -56,6 +56,16 @@ test("首页和弹窗的入口使用同一组插画，运营与批量采集只�
   assert.deepEqual([...home.querySelector(".brand-switch-menu").children].map((item) =>
     item.getAttribute("role") === "separator" ? "|" : item.dataset.page
   ), ["index.html", "|", ...pages(".entry-row a"), "|", ...pages(".home-tools a")]);
+  const menu = home.querySelector(".brand-switch-menu");
+  const items = [...menu.querySelectorAll('[role="menuitem"]')];
+  assert.equal(menu.querySelector('[aria-current="page"] .menu-check')?.closest("button"), items[0]);
+  for (const item of items) {
+    const key = item.dataset.page === "index.html" ? "home" : home.querySelector(`#entries a[href="${item.dataset.page}"]`).dataset.entry;
+    const img = item.querySelector("img.menu-ico");
+    assert.equal(img.getAttribute("src"), `home-art/${key}.svg`);
+    assert.equal(img.getAttribute("alt"), "");
+    assert.ok(existsSync(file(img.getAttribute("src"))));
+  }
   const groups = [...popup.querySelectorAll('#entry-actions [role="group"]')];
   assert.deepEqual(groups.map((group) => keys(group, "a")), [["collect", "operations"], ["long", "photo", "video"]]);
   assert.deepEqual(ENTRIES.find((entry) => entry.key === "collect").extra.plats, Object.keys(FEEDS));

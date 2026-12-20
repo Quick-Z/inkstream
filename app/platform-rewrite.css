@@ -1,0 +1,90 @@
+/* 「单独调整」里的可选写作工具。外壳变量随 app.css / dark.css 切换。 */
+.platform-rewrite {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--hairline);
+  color: var(--ink);
+  font-size: var(--fs-base);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.platform-rewrite [hidden],
+.platform-rewrite-status:empty,
+.platform-rewrite-preview:empty {
+  display: none;
+}
+
+.platform-rewrite-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.platform-rewrite-heading {
+  margin-right: auto;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.platform-rewrite-note,
+.platform-rewrite-status,
+.platform-rewrite-label {
+  color: var(--meta);
+  font-size: var(--fs-sm);
+}
+
+.platform-rewrite-status[data-tone="busy"] { color: var(--link-ink); }
+.platform-rewrite-status[data-tone="ok"] { color: var(--ok-ink); }
+.platform-rewrite-status[data-tone="warn"] { color: var(--warn-ink); }
+.platform-rewrite-status[data-tone="error"] { color: var(--danger-ink); }
+
+.platform-rewrite-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.platform-rewrite-column {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.platform-rewrite-column:last-child .platform-rewrite-label {
+  color: var(--link-ink);
+}
+
+.platform-rewrite-content {
+  flex: 1 1 auto;
+  max-height: min(260px, 32vh);
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--tint-1);
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.platform-rewrite-column:last-child .platform-rewrite-content {
+  background: var(--info-bg);
+}
+
+.platform-rewrite-content strong:not(:empty) {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .platform-rewrite-columns { grid-template-columns: minmax(0, 1fr); }
+  .platform-rewrite-heading { flex-basis: 100%; }
+  .platform-rewrite-actions .btn { flex: 1 1 auto; }
+}

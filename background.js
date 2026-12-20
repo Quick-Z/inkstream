@@ -5,8 +5,8 @@
  * 编辑器页面刷新、关掉再打开，任务都还在，进度也能接着看。
  */
 
-import { labelFor, fractionFor, receiptFields, JOB_FRESH_MS } from "./shared/job.js";
-import { recordPushJob } from "./shared/push-history.js";
+import { labelFor, fractionFor, receiptFields, platformResultLabel, canRetryPlatform, JOB_FRESH_MS } from "./shared/job.js";
+import { loadPushHistory, recordPushJob, unverifiedTargets } from "./shared/push-history.js";
 import { collectUrl, collectableInfo } from "./shared/collect-entry.js";
 import { platformOf } from "./shared/platforms.js";
 import { sourceLink } from "./shared/single-sites.js";
@@ -28,6 +28,8 @@ import { makeZip } from "./shared/zip.js";
 import { isFromExtensionPage, isFromContentScript, armPageAdapter, safeNavigateUrl, clampWaitMs, cleanProgressInfo } from "./shared/msg-guard.js";
 import { /* @dev-only */ checkForUpdate, /* @end-dev-only */ paintActionBadge } from "./shared/update-check.js";
 import { loadAutoPublishMap, autoPublishOn } from "./shared/auto-publish.js";
+import { platformPayload } from "./shared/platform-edits.js";
+import { initContentPlanAlarms } from "./shared/content-plan-alarms.js";
 import { loadVideoDraftFile, chunkRanges, bytesToBase64, VIDEO_MAX_BYTES } from "./shared/video-draft.js";
 
 const JOB_KEY = "inkstream:job";
@@ -100,6 +102,8 @@ const STALL_MS = 10 * 60 * 1000;
 /* 启动与入口                                                          */
 /* ------------------------------------------------------------------ */
 
+initContentPlanAlarms();
+
 chrome.runtime.onInstalled.addListener((details) => {
   // 首次安装直接打开主页；更新后不弹任何页面
   if (details.reason === "install") {
@@ -152,8 +156,12 @@ async function ensureJob() {
 
 async function persistJob() {
   if (!job) return;
-  await chrome.storage.local.set({ [JOB_KEY]: job });
-  noteJobState(job);
+  // 平台结束或用户停止时马上写入，撤销旧进度的延时写入，避免它在切换任务后再广播。
+  clearTimeout(persistTimer);
+  persistTimer = null;
+  const current = job;
+  await chrome.storage.local.set({ [JOB_KEY]: current });
+  noteJobState(current);
 }
 
 /**
@@ -214,6 +222,7 @@ function jobDocMeta(doc, payload) {
   return {
     id: src.id != null ? String(src.id).slice(0, 80) : "",
     kind: src.kind === "photo" || src.kind === "article" || src.kind === "video" ? src.kind : "",
+    ...(src.kind === "video" && src.videoId ? { videoId: String(src.videoId).slice(0, 80) } : {}),
     title
   };
 }
@@ -225,15 +234,34 @@ function jobDocMeta(doc, payload) {
 function carriedPlatforms(prev, ids) {
   if (!prev || !Array.isArray(prev.platforms)) return [];
   return prev.platforms
-    .filter((p) => !ids.includes(p.id) && (p.status === "done" || p.status === "error"))
-    .map((p) => ({ ...p, carried: true }));
+    .filter((p) => !ids.includes(p.id))
+    .map((p) => ({ ...p, carried: true, carriedFrom: p.carriedFrom || prev.id }));
+}
+
+function markInterrupted(p) {
+  if (p.status === "running") {
+    abortTab(p.tabId, "推送中断");
+    p.status = "error";
+    p.interrupted = p.uncertain = true;
+    p.label = "结果待核实";
+    p.message = "推送途中后台中断，请先到平台核对作品和草稿，避免重复推送";
+    p.fraction = 1;
+    p.seconds = Math.round((Date.now() - (p.startedAt || Date.now())) / 1000);
+  } else if (p.status === "queued") {
+    p.label = "未开始";
+    p.message = "任务中断，这个平台没有推送";
+  }
 }
 
 async function startJob(platformIds, payload, opts = {}) {
   const ids = [...new Set((Array.isArray(platformIds) ? platformIds : []).filter((id) => PLATFORMS[id]))];
   if (!ids.length) return { ok: false, error: "没有可推送的平台" };
   if (!payload || typeof payload !== "object") return { ok: false, error: "没有拿到要推送的内容" };
-  await ensureJob();
+  const doc = jobDocMeta(opts.doc, payload);
+  const requestId = typeof opts.doc?.requestId === "string" ? opts.doc.requestId.slice(0, 80) : "";
+  const [, history] = await Promise.all([ensureJob(), loadPushHistory()]);
+  // 编辑器没收到「任务已启动」时会重发同一条消息。即使任务已结束，也只交回那一次的结果。
+  if (requestId && job?.requestId === requestId) return { ok: true, job, adopted: job.status === "running" };
   if (job && job.status === "running") {
     // 上一次任务可能因为 worker 被回收而僵在这里：只有真的还在跑才拦
     const beat = job.updatedAt || job.startedAt || 0;
@@ -241,19 +269,14 @@ async function startJob(platformIds, payload, opts = {}) {
     if (!zombie) return { ok: false, error: "已有推送任务在进行中" };
     job.status = "stopped";
     job.finishedAt = Date.now();
-    job.platforms.forEach((p) => {
-      if (p.status === "running" || p.status === "queued") {
-        if (p.status === "running") {
-          p.interrupted = true;
-          p.message = "上一次推到一半中断了，这个平台可能已写入一部分，请先到草稿箱确认";
-        } else {
-          p.message = "上一次没有跑完，已放弃";
-        }
-        p.status = "error";
-        p.label = "已中断";
-      }
-    });
-    recordPushJob(job).catch(() => {}); // U6：僵死的旧任务也留一条记录
+    job.platforms.forEach(markInterrupted);
+    persistJob().then(emitJob).catch(() => {});
+  }
+  // 只接受针对该平台、该轮回执的手动核对。翻页、旧面板或不同窗口的「重试」不能绕过。
+  const unresolved = unverifiedTargets(doc, ids, history, job);
+  const verified = opts.doc?.verified;
+  if (ids.some((id) => verified?.[id] !== unresolved.find((target) => target.id === id)?.jobId)) {
+    return { ok: false, error: "上一次推送结果待核实，请先去平台核对，再从推送面板手动重推" };
   }
   // R1：上一个任务被停止 / 超时后，它的最后一个平台可能还在收尾（running 仍为 true）。
   // 新任务照样建，先让旧页面停手；runJob 这时会被 running 挡回，旧循环退出后 finally 里补跑。
@@ -262,6 +285,10 @@ async function startJob(platformIds, payload, opts = {}) {
   }
   // 只重试失败的平台（U7）：retryOf 指向刚结束的那个任务时，把其余平台的回执带过来
   const prev = opts.retryOf && job && job.id === opts.retryOf && job.status !== "running" ? job : null;
+  if (opts.retryOf && (!prev || prev.doc?.id !== doc.id || prev.doc?.kind !== doc.kind || prev.doc?.videoId !== doc.videoId ||
+      ids.some((id) => !canRetryPlatform(prev.platforms.find((p) => p.id === id))))) {
+    return { ok: false, error: "推送记录已变化或包含不能直接重试的平台，请重新查看回执" };
+  }
   const carried = carriedPlatforms(prev, ids);
   const queued = ids.map((id) => ({
     id,
@@ -277,7 +304,7 @@ async function startJob(platformIds, payload, opts = {}) {
     return i < 0 ? order.length + ids.indexOf(id) : i;
   };
   const platforms = [...carried, ...queued].sort((a, b) => rank(a.id) - rank(b.id));
-  const id = Date.now().toString(36);
+  const id = crypto.randomUUID();
   job = {
     id,
     startedAt: Date.now(),
@@ -285,7 +312,8 @@ async function startJob(platformIds, payload, opts = {}) {
     finishedAt: null,
     status: "running",
     index: 0,
-    doc: jobDocMeta(opts.doc, payload),
+    doc,
+    requestId,
     retryOf: prev ? prev.id : null,
     platforms
   };
@@ -320,10 +348,15 @@ async function cancelJob(reason = "手动停止" /* @dev-only */, batchToken /* 
     if (p.status === "running") {
       p.status = "error";
       p.label = "已停止";
-      p.message = "已停止：墨川让页面停在保存前，没有点保存；有的平台会自动存草稿，请到草稿箱确认";
+      p.message = "已停止推送，有的平台会自动存草稿，请到草稿箱确认";
       /* @dev-only */
       if (job.batchToken) p.message = "已停止同步，已提交的操作无法撤回，请到平台确认结果";
       /* @end-dev-only */
+      if (["save", "publish"].includes(p.stage) || (!activePush && p.tabId != null)) {
+        p.uncertain = true;
+        p.label = "结果待核实";
+        p.message = "已停止推送，平台可能已收到提交，请先核对作品和草稿";
+      }
       p.aborted = true;
       // SW 重启过的话内存里没有 activePush，按记下的标签页直接通知
       if (p.tabId != null && (!activePush || activePush.tabId !== p.tabId)) abortTab(p.tabId, reason);
@@ -364,11 +397,11 @@ function createPushControl(jobId, platformId) {
     tabId: null,
     cancelled: "",
     whenCancelled: new Promise((r) => (resolveCancel = r)),
-    cancel(reason) {
+    cancel(reason, timeout = false) {
       if (ctl.cancelled) return;
       ctl.cancelled = String(reason || "已停止");
       abortTab(ctl.tabId, ctl.cancelled);
-      resolveCancel({ ok: false, aborted: true, error: ctl.cancelled });
+      resolveCancel({ ok: false, aborted: true, timeout: timeout && !!ctl.inFlight, error: ctl.cancelled });
     }
   };
   return ctl;
@@ -381,6 +414,7 @@ function handleProgress(platformId, rawInfo, tabId) {
   // S1：只认这个平台正在用的那个标签页报上来的进度。别的平台页、被停掉的旧标签页伪造 / 残留的进度一律丢掉
   if (tabId == null || p.tabId == null || p.tabId !== tabId) return;
   const info = cleanProgressInfo(rawInfo);
+  if (info?.stage) p.stage = info.stage;
   p.label = labelFor(info);
   // 只前不后：平台来回切阶段（图 → 文）时进度条不会往回缩
   p.fraction = Math.max(p.fraction || 0, fractionFor(info));
@@ -419,6 +453,7 @@ async function runJob() {
     }
     if (!live()) return;
     if (!payload) {
+      current.platforms.forEach(markInterrupted);
       current.status = "error";
       current.finishedAt = Date.now();
       await save();
@@ -431,19 +466,14 @@ async function runJob() {
     while (live() && current.index < current.platforms.length) {
       const p = current.platforms[current.index];
       // 已经有结果的（含 U7 重试时带过来的 carried）直接跳过
-      if (p.status !== "queued" && p.status !== "running") {
+      if (p.carried || (p.status !== "queued" && p.status !== "running")) {
         current.index += 1;
         continue;
       }
       // R3：开跑时就是 running，说明上一轮（service worker 被回收前）推到一半。
       // 不自动重推（会出重复草稿），标成中断、请用户去草稿箱确认，需要时再单独重试
       if (p.status === "running") {
-        p.status = "error";
-        p.label = "已中断";
-        p.message = "推送途中后台被浏览器回收，这个平台可能已写入一部分，请先到草稿箱确认，需要时再单独重试";
-        p.interrupted = true;
-        p.fraction = 1;
-        p.seconds = Math.round((Date.now() - (p.startedAt || Date.now())) / 1000);
+        markInterrupted(p);
         current.index += 1;
         current.updatedAt = Date.now();
         await save();
@@ -460,16 +490,13 @@ async function runJob() {
       await save();
       if (!live()) break;
 
-      // 分平台变体（公众号外链改写、各平台短标题）：先合并再去掉 variants，内容脚本只看到普通 payload
-      const per = { ...payload, ...((payload.variants && payload.variants[p.id]) || {}) };
-      delete per.variants;
-      // 自动发布只由本机设置决定，不信任页面载荷里的同名字段
-      per.autoPublish = autoPublishOn(autoPublishMap, p.id);
-
       const ctl = createPushControl(current.id, p.id);
       activePush = ctl;
       let res;
       try {
+        const per = platformPayload(payload, p.id);
+        // 自动发布只由本机设置决定，不信任页面载荷里的同名字段
+        per.autoPublish = autoPublishOn(autoPublishMap, p.id);
         /* @dev-only */
         if (payload.batch === true) {
           Object.assign(per, await resolveBatchTarget(payload.batchToken, current.doc, p.id));
@@ -494,22 +521,13 @@ async function runJob() {
       }
 
       if (!live()) break; // 期间被取消，或者已经换成了新任务
-      p.status = res && res.ok ? "done" : "error";
+      Object.assign(p, receiptFields(res));
+      p.status = res?.ok === true && !p.needsInfo && !p.uncertain ? "done" : "error";
       p.fraction = 1;
       p.seconds = Math.round((Date.now() - p.startedAt) / 1000);
-      // Instagram / Facebook 没有草稿箱，博客园改成停在编辑页，都别报「已填入草稿」误导人
-      p.label =
-        res && res.ok
-          ? res.detail && res.detail.published
-            ? "已发布"
-            : res.detail && res.detail.waiting
-              ? res.detail.waitingLabel || "已填好待分享"
-              : "已填入草稿"
-          : "失败";
-      p.message = res && res.ok ? res.message || "" : (res && (res.error || res.message)) || "写入失败";
+      p.message = res?.error || res?.message || (p.uncertain ? "未收到明确回执，请去平台核对" : res?.ok ? "" : "写入失败");
+      p.label = platformResultLabel(p);
       if (res && res.aborted) p.aborted = true;
-      // 点击回执与适配器版本：clicked / autoSaved / waiting / adapterVersion / warning（字段说明见 shared/job.js）
-      Object.assign(p, receiptFields(res));
       if (p.stale && res && res.ok) {
         p.message += "；页面脚本为旧版，重新加载插件后才有进度";
       }
@@ -658,7 +676,7 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
       if (!sent.ok) return { ok: false, aborted: !!sent.aborted, loginRequired: !!sent.loginRequired, error: sent.error };
     }
     const res = withClicks(await sendToTabWithRetry(tab.id, { type: "inkstream:run", platformId, payload }, ctl));
-    if (!res) return { ok: false, error: "页面脚本没有响应，可能是页面还没加载好" };
+    if (!res) return { ok: false, error: "没有连上页面脚本，推送指令未发出" };
     if (res.ok || res.error) return res;
     if (ctl && ctl.cancelled) return { ok: false, aborted: true, error: ctl.cancelled };
     if (res.navigate) {
@@ -674,7 +692,7 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
       await waitForTabComplete(tab.id, 60000);
       continue;
     }
-    return res;
+    return { ...res, ok: false, uncertain: true, error: "未收到明确的推送回执，请去平台核对" };
   }
   return { ok: false, error: "页面流程超过重试次数" };
 }
@@ -718,7 +736,7 @@ async function sendVideoToTab(tabId, payload, onInfo, ctl) {
 
   let blob = null;
   try {
-    blob = await loadVideoDraftFile();
+    blob = await loadVideoDraftFile(info.editId);
   } catch (e) {
     return { ok: false, error: "读不出本地保存的视频：" + String((e && e.message) || e) };
   }
@@ -774,8 +792,11 @@ async function sendToTabWithRetry(tabId, message, ctl = null) {
       await sleep(700);
       continue;
     }
+    // 消息一旦交给中继就可能产生草稿或公开作品。只有明确没有接收端或未执行才能再次发送。
+    if (ctl) ctl.inFlight = true;
     try {
       const res = await chrome.tabs.sendMessage(tabId, { ...message, keys: { req: keys.req, reply: keys.reply } });
+      if (ctl) ctl.inFlight = false;
       if (res && res.unarmed && unarmed < 3) {
         unarmed += 1;
         await sleep(400);
@@ -783,16 +804,20 @@ async function sendToTabWithRetry(tabId, message, ctl = null) {
       }
       if (res) return res;
     } catch (e) {
-      // content script 还没注入，等页面稳定后重试
-      await miss();
+      if (ctl) ctl.inFlight = false;
+      if (/Receiving end does not exist/i.test(String(e?.message || e))) {
+        await miss();
+        await sleep(700);
+        continue;
+      }
     }
+    const missing = { ok: false, uncertain: true, error: "未收到推送回执，未自动重试，请到平台核对作品和草稿" };
     /* @dev-only */
-    // 发布后页面可能立即跳转导致回执丢失，不能把同一篇再发一遍。
     if (message.payload?.batch && message.payload.autoPublish) {
-      return { ok: false, error: "未收到发布回执，未自动重试，请到平台确认是否已经发布" };
+      missing.error = "未收到发布回执，未自动重试，请到平台确认是否已经发布";
     }
     /* @end-dev-only */
-    await sleep(700);
+    return missing;
   }
   return null;
 }
@@ -1705,7 +1730,7 @@ async function resumeIfNeeded() {
   if (running) {
     const beat = job.updatedAt || job.startedAt || 0;
     if (activePush && activePush.jobId === job.id && Date.now() - beat > STALL_MS) {
-      activePush.cancel("页面超过 10 分钟没有任何进展，墨川已让它停手；请到草稿箱确认");
+      activePush.cancel("页面超过 10 分钟没有任何进展，墨川已让它停手，请到平台核对作品和草稿", true);
     }
     return;
   }
@@ -1715,18 +1740,7 @@ async function resumeIfNeeded() {
   if (Date.now() - lastBeat > JOB_MAX_AGE) {
     job.status = "stopped";
     job.finishedAt = Date.now();
-    job.platforms.forEach((p) => {
-      if (p.status === "running") {
-        p.status = "error";
-        p.label = "已中断";
-        p.message = "推送途中后台被浏览器回收，这个平台可能已写入一部分，请先到草稿箱确认";
-        p.interrupted = true;
-      } else if (p.status === "queued") {
-        p.status = "error";
-        p.label = "已中断";
-        p.message = "任务超时未继续";
-      }
-    });
+    job.platforms.forEach(markInterrupted);
     await persistJob();
     emitJob();
     chrome.alarms.clear(ALARM);

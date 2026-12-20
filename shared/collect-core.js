@@ -10,7 +10,7 @@
 
 import { platformOf, PLATFORMS } from "./platforms.js";
 import { normalizeXhsTags } from "./text.js";
-import { putDoc, delDoc, updateDoc, INDEX_KEY, recordKey, imagesKey, videosKey } from "./collect-db.js";
+import { updateDoc, INDEX_KEY, recordKey, imagesKey, videosKey, indexEntryOf } from "./collect-db.js";
 import { armMainWorld, probeMainWorld, COLLECTOR_ARM_EVENT, COLLECTOR_PROBE_EVENT } from "./msg-guard.js";
 import { acquireMediaReferer, releaseMediaReferer } from "./media-referer.js";
 import { muxAudioVideo } from "./mp4-mux.js";
@@ -880,47 +880,23 @@ function buildRecord(res, platform, href, images, videos, cover) {
   };
 }
 
-export function indexEntry(record) {
-  return {
-    id: record.id,
-    platform: record.platform,
-    kind: record.kind,
-    title: record.title,
-    author: record.author,
-    cover: record.cover,
-    url: record.url,
-    imageCount: record.imageCount,
-    videoCount: record.videoCount,
-    collectedAt: record.collectedAt
-  };
-}
+export { indexEntryOf as indexEntry };
 
 async function saveCollection(record, images, videos) {
-  await putDoc(imagesKey(record.id), images);
-  if (videos.length) await putDoc(videosKey(record.id), videos);
-  await putDoc(recordKey(record.id), record);
-
-  // 读-合并-写在同一个事务里：素材库页面同时在删 / 撤销删除时，不会被这里读到的旧列表整份覆盖
-  let oldId = "";
-  let replaced = false;
-  await updateDoc(INDEX_KEY, (current) => {
-    const index = (Array.isArray(current) ? current : []).filter((it) => it && it.id !== record.id);
-    const at = index.findIndex((it) => it.url === record.url);
-    if (at >= 0) {
-      replaced = true;
-      oldId = index[at].id || "";
-      index.splice(at, 1);
-    }
-    index.unshift(indexEntry(record));
-    return index;
+  // 与单篇采集共用编号规则。同链接重采沿用在库的编号，保证收藏、合集、文稿回链继续有效。
+  // 只替换在库素材；最近删除里的旧版本仍可恢复。媒体、正文、索引必须一起提交或回滚。
+  let old;
+  await updateDoc(INDEX_KEY, (current, docs) => {
+    const index = Array.isArray(current) ? current : [];
+    old = record.url && index.find((it) => it?.url === record.url);
+    if (old?.id) record.id = old.id;
+    docs.put(images, imagesKey(record.id));
+    if (videos.length) docs.put(videos, videosKey(record.id));
+    else if (old) docs.delete(videosKey(record.id));
+    docs.put(record, recordKey(record.id));
+    return [indexEntryOf(record), ...index.filter((it) => it && it.id !== record.id)];
   });
-  // 同链接的旧记录：索引已经指向新记录了，再删它的正文和素材
-  if (oldId && oldId !== record.id) {
-    await delDoc(recordKey(oldId)).catch(() => {});
-    await delDoc(imagesKey(oldId)).catch(() => {});
-    await delDoc(videosKey(oldId)).catch(() => {});
-  }
-  return replaced;
+  return !!old;
 }
 
 /* ------------------------------------------------------------------ */

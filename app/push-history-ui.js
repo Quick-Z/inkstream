@@ -3,18 +3,19 @@
  *
  * 数据在 chrome.storage.local "inkstream:push-history"（shared/push-history.js，后台在任务结束时写）。
  * 推送面板里：
- *   - renderLastPush(box, docId)：一行「上次推送：3 个平台 · 11-30 14:02 · 成功 2 · 查看回执」
+ *   - renderLastPush(box, docId)：上次推送的时间、去向和查看回执入口
  *   - openPushHistory({ docId })：时间、文稿、平台、结果、点击回执，可只看这篇
  * 只在本机，不上传。
  */
 
-import { loadPushHistory, lastPushForDoc, entryCounts, clearPushHistory, MAX_ENTRIES } from "../shared/push-history.js";
-import { platformName, receiptText, isUserStopped, isEditorFilled } from "../shared/job.js";
+import { loadPushHistory, lastPushForDoc, clearPushHistory, MAX_ENTRIES } from "../shared/push-history.js";
+import { jobIsForDoc, platformName, receiptText, platformOutcome, platformResultLabel, summarizeJob } from "../shared/job.js";
+import { platformReviewLink } from "./push-result.js";
 import { formatWhen } from "../shared/text.js";
 import { openPushDialog, openModal } from "./push-dialog.js";
 import { toast } from "./delete-undo.js";
 
-const KIND_LABEL = { article: "长文", photo: "图文" };
+const KIND_LABEL = { article: "长文", photo: "图文", video: "视频" };
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -28,50 +29,39 @@ export function fmtShortTime(ts) {
   return formatWhen(ts || Date.now(), { time: "always" });
 }
 
-function countsText(entry) {
-  const c = entryCounts(entry);
-  const parts = [`成功 ${c.ok}`];
-  if (c.failed) parts.push(`失败 ${c.failed}`);
-  if (c.cancelled) parts.push(`停止 ${c.cancelled}`);
-  if (c.notStarted) parts.push(`未开始 ${c.notStarted}`);
-  return parts.join("，");
-}
-
-function statusWord(p) {
-  if (p.status === "done") {
-    if (isEditorFilled(p)) return "已填好内容";
-    return p.waiting ? p.label || "已填好待确认" : p.label || "已填入草稿";
-  }
-  if (p.status === "queued") return p.label || "未开始";
-  if (isUserStopped(p)) return "已停止";
-  return p.label && p.label !== "失败" ? p.label : "失败";
-}
-
 function entryNode(entry, { open = false } = {}) {
   const box = el("details", "push-history-item");
   if (open) box.open = true;
-  const c = entryCounts(entry);
-  box.classList.toggle("has-error", c.failed > 0);
+  const { counts, short, tone } = summarizeJob(entry);
+  box.classList.toggle("has-error", counts.error > 0);
+  box.classList.toggle("has-waiting", tone === "waiting");
   const sum = el("summary", "push-history-sum");
   const title = entry.doc && entry.doc.title ? `《${entry.doc.title}》` : "（没记下是哪篇）";
   const kind = entry.doc && KIND_LABEL[entry.doc.kind] ? KIND_LABEL[entry.doc.kind] : "";
   sum.append(
     el("span", "push-history-time", fmtShortTime(entry.finishedAt || entry.startedAt)),
     el("span", "push-history-doc", kind ? `${kind} · ${title}` : title),
-    el("span", "push-history-count", `${c.total} 个平台 · ${countsText(entry)}`)
+    el("span", "push-history-count", `${counts.total} 个平台 · ${short}`)
   );
   box.appendChild(sum);
 
   const ul = el("ul", "push-history-plats");
   (entry.platforms || []).forEach((p) => {
-    // 停在编辑页（博客园）内容已经填好了，和「已填入草稿」一样算成功；只有停在发布按钮前才是待确认
-    const filled = p.waiting && !isEditorFilled(p);
-    const li = el("li", `push-history-plat is-${p.status === "done" ? (filled ? "waiting" : "ok") : p.status === "queued" ? "idle" : "error"}`);
-    li.append(el("span", "push-history-name", platformName(p.id)), el("span", "push-history-state", statusWord(p)));
+    const outcome = platformOutcome(p);
+    const tone = { done: "ok", pending: "idle", stopped: "idle", error: "error" }[outcome] || "waiting";
+    const li = el("li", `push-history-plat is-${tone}`);
+    const state = el("span", "push-history-state", platformResultLabel(p));
+    if (outcome === "uncertain") {
+      const link = platformReviewLink(p);
+      if (link) state.append(" ", link);
+    }
+    li.append(el("span", "push-history-name", platformName(p.id)), state);
     const receipt = p.status === "done" || p.status === "error" ? receiptText(p) : "";
     const lines = [];
     if (receipt) lines.push(receipt);
     if (p.message) lines.push(p.message);
+    if (p.warning && !p.message?.includes(p.warning)) lines.push(p.warning);
+    if (p.autoPublishError && !p.message?.includes(p.autoPublishError)) lines.push(p.autoPublishError);
     if (p.carried) lines.push("（这一项是重试前那次的结果）");
     if (lines.length) li.appendChild(el("div", "push-history-receipt", lines.join("；")));
     ul.appendChild(li);
@@ -83,13 +73,14 @@ function entryNode(entry, { open = false } = {}) {
 /**
  * 打开推送记录。docId 给了时默认只看这篇，并展开最近一条。
  */
-export async function openPushHistory({ docId = "" } = {}) {
+export async function openPushHistory({ docId = "", videoId = "" } = {}) {
   const all = await loadPushHistory();
   const body = el("div", "push-history");
   const bar = el("div", "push-history-bar");
   const note = el("span", "push-history-note", `只存在这台电脑上，最多留最近 ${MAX_ENTRIES} 次`);
   bar.appendChild(note);
-  let onlyDoc = !!docId && all.some((e) => e.doc && e.doc.id === String(docId));
+  const forDoc = (entry) => jobIsForDoc(entry, docId, videoId);
+  let onlyDoc = !!docId && all.some(forDoc);
   let filter = null;
   if (docId) {
     const label = el("label", "push-history-filter");
@@ -104,7 +95,7 @@ export async function openPushHistory({ docId = "" } = {}) {
 
   function draw() {
     list.textContent = "";
-    const rows = onlyDoc ? all.filter((e) => e.doc && e.doc.id === String(docId)) : all;
+    const rows = onlyDoc ? all.filter(forDoc) : all;
     if (!rows.length) {
       list.appendChild(el("p", "push-history-empty", onlyDoc ? "这篇还没有推送记录" : "还没有推送记录"));
       return;
@@ -167,27 +158,27 @@ export async function openPushHistory({ docId = "" } = {}) {
  * @param {HTMLElement} box
  * @param {string} docId
  */
-export async function renderLastPush(box, docId) {
+export async function renderLastPush(box, docId, videoId = "") {
   if (!box) return;
-  const entry = docId ? await lastPushForDoc(docId).catch(() => null) : null;
+  const entry = docId ? await lastPushForDoc(docId, videoId).catch(() => null) : null;
   box.textContent = "";
   if (!entry) {
     box.hidden = true;
     return;
   }
-  const c = entryCounts(entry);
+  const { counts, short } = summarizeJob(entry);
   box.append(
     el(
       "span",
       "",
-      `上次推送：${c.total} 个平台 · ${fmtShortTime(entry.finishedAt || entry.startedAt)} · ${countsText(entry)}`
+      `上次推送 · ${counts.total} 个平台 · ${fmtShortTime(entry.finishedAt || entry.startedAt)} · ${short}`
     )
   );
   const btn = el("button", "link-btn", "查看回执");
   btn.type = "button";
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
-    openPushHistory({ docId });
+    openPushHistory({ docId, videoId });
   });
   box.appendChild(btn);
   box.hidden = false;

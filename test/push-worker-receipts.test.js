@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
+import { AUTO_PUBLISH_KEY } from "../shared/auto-publish.js";
+import { PUSH_HISTORY_KEY } from "../shared/push-history.js";
+import { platformOutcome } from "../shared/job.js";
+
+// 内存里的 Chrome API。直接经过后台消息入口和任务循环，不运行平台页面或发送网络请求。
+async function worker(t, respond, initial = {}) {
+  const original = globalThis.chrome;
+  t.after(() => { globalThis.chrome = original; });
+  const data = structuredClone(initial);
+  const messages = [];
+  const noop = { addListener() {}, removeListener() {} };
+  const store = {
+    get: async (key) => ({ [key]: structuredClone(data[key]) }),
+    set: async (patch) => Object.assign(data, structuredClone(patch)),
+    remove: async (keys) => { for (const key of [keys].flat()) delete data[key]; }
+  };
+  let listener, tabId = 0;
+  const finished = Promise.withResolvers();
+  const source = { id: "local", url: "chrome-extension://local/app/photo.html" };
+  const page = (msg) => listener(msg, { id: "local", url: "https://x.com/", tab: { id: tabId } });
+  globalThis.chrome = {
+    storage: { local: store, session: store, onChanged: noop },
+    alarms: { onAlarm: noop, clear: async () => {}, create: async () => {}, get: async () => null },
+    runtime: {
+      id: source.id, getURL: (file) => `chrome-extension://local/${file}`,
+      onMessage: { addListener(fn) { listener = fn; } }, onStartup: noop, onInstalled: noop,
+      async sendMessage({ type, job }) {
+        if (type === "inkstream:job" && job.status !== "running") finished.resolve(job);
+      }
+    },
+    scripting: { executeScript: async () => [{ result: { ok: true, version: 35 } }] },
+    tabs: {
+      onRemoved: noop,
+      onUpdated: { ...noop, addListener(fn) { queueMicrotask(() => fn(tabId, { status: "complete" })); } },
+      async create() {
+        tabId++;
+        page({ type: "inkstream:hello", protocol: 3 });
+        return { id: tabId };
+      },
+      get: async () => ({ status: "loading" }),
+      async sendMessage(id, msg) {
+        if (msg.type !== "inkstream:run") return;
+        messages.push(msg);
+        return respond(msg, page);
+      }
+    }
+  };
+  await import(`../background.js?receipt=${crypto.randomUUID()}`);
+  const send = (msg) => new Promise((resolve) => listener(msg, source, (res) => resolve(structuredClone(res))));
+  const start = (platformIds, requestId, retryOf = null, verified = null) => send({
+    type: "inkstream:start-job", platformIds, retryOf, doc: { id: "photo", kind: "photo", requestId, verified },
+    payload: { kind: "photo", autoPublish: true }
+  });
+  const read = async () => {
+    await setImmediate();
+    return data["inkstream:job"];
+  };
+  return { start, read, send, data, messages, finished: finished.promise };
+}
+
+test("后台丢回执不重发，启动消息去重，部分重试保留待核实项，手动核实必须对应最新回执", async (t) => {
+  const w = await worker(t, ({ platformId }) => {
+    if (platformId === "x") throw Error("The message port closed before a response was received.");
+    if (platformId === "facebook") return undefined;
+    return { ok: false, loginRequired: true, error: "没登录" };
+  }, { [AUTO_PUBLISH_KEY]: { x: true } });
+  const ids = ["x", "facebook", "xhs"];
+  assert.equal((await w.start(ids, "first")).ok, true);
+  const job = await w.read();
+  assert.equal(job.status, "done");
+  assert.deepEqual(job.platforms.map(platformOutcome), ["uncertain", "uncertain", "error"]);
+  assert.deepEqual(w.messages.map((msg) => msg.payload.autoPublish), [true, false, false]);
+  assert.equal((await w.start(ids, "first")).job.id, job.id);
+  assert.equal((await w.start(["x"], "second", job.id)).ok, false);
+  assert.equal((await w.start(["x"], "second", null, { x: "old" })).ok, false);
+  assert.equal(w.messages.length, 3);
+  assert.equal((await w.start(["xhs"], "retry", job.id)).ok, true);
+  const next = await w.read();
+  assert.notEqual(next.id, job.id);
+  assert.equal(next.platforms[0].carried, true);
+  assert.equal(w.data[PUSH_HISTORY_KEY][0].platforms[0].uncertain, true);
+  assert.deepEqual(w.messages.map((msg) => msg.platformId), [...ids, "xhs"]);
+  assert.equal((await w.start(["x"], "stale", null, { x: job.id })).ok, false);
+  assert.equal((await w.start(["x"], "manual", null, { x: next.id })).ok, true);
+  await w.read();
+  assert.equal(w.messages.length, 5);
+  assert.equal(w.messages.at(-1).platformId, "x");
+});
+
+test("后台收到明确未执行才重试，页面超时只记一次，旧版 saved=false 不落成功草稿", async (t) => {
+  let attempts = 0;
+  const w = await worker(t, ({ platformId }) => {
+    if (platformId === "x") {
+      if (!attempts++) return { ok: false, unarmed: true };
+      return { ok: false, timeout: true, error: "中继超时" };
+    }
+    return { ok: true, detail: { saved: false, warning: "请设置封面" } };
+  });
+  await w.start(["x", "wechat_photo"], "test");
+  const job = await w.finished;
+  await w.read();
+  assert.equal(attempts, 2);
+  assert.deepEqual(job.platforms.map(platformOutcome), ["uncertain", "needsInfo"]);
+  assert.equal(job.platforms[1].saved, false);
+  assert.equal(job.platforms[1].label, "需补封面");
+});
+
+test("中途停止要区分尚未开始和可能已提交的操作", async (t) => {
+  const w = await worker(t, ({ platformId }, page) => {
+    page({ type: "inkstream:progress", platformId, info: { stage: "publish" } });
+    return new Promise(() => {});
+  });
+  await w.start(["x", "facebook"], "test");
+  await w.read();
+  const { job } = await w.send({ type: "inkstream:cancel-job" });
+  assert.equal(job.status, "stopped");
+  assert.deepEqual(job.platforms.map(platformOutcome), ["uncertain", "pending"]);
+  assert.equal(w.messages.length, 1);
+});
+
+test("恢复过期任务时不再发出指令，保留中断平台和未开始平台的不同回执", async (t) => {
+  const w = await worker(t, () => assert.fail("不应重新执行"), {
+    "inkstream:job": {
+      id: "interrupted", status: "running", startedAt: 1, doc: { id: "photo", kind: "photo" },
+      platforms: [{ id: "x", status: "running", tabId: 7 }, { id: "facebook", status: "queued" }]
+    }
+  });
+  const job = await w.finished;
+  await w.read();
+  assert.deepEqual(job.platforms.map(platformOutcome), ["uncertain", "pending"]);
+  assert.equal(w.messages.length, 0);
+  assert.equal(w.data[PUSH_HISTORY_KEY][0].platforms[0].interrupted, true);
+  assert.equal((await w.start(["x"], "fresh")).ok, false);
+});

@@ -14,7 +14,10 @@ import { startPushJob } from "../shared/push-client.js";
 import { maybeAutoPush } from "./batch-autopush.js";
 /* @end-dev-only */
 import { createPushOptions, buildPushVariants } from "./push-options.js";
-import { loadBodyWrap, wrapTextVariants } from "../shared/body-wrap.js";
+import { loadBodyWrap } from "../shared/body-wrap.js";
+import { mediaVariants } from "./platform-content.js";
+import { confirmPlatformPlans } from "./platform-editor.js";
+import { checkPayloadSize } from "./push-images.js";
 import { loadDoc, saveDoc, deleteDoc } from "./store.js";
 import { wipedSince } from "../shared/wipe.js";
 import { saveErrorText, isQuotaError } from "../shared/idb-error.js";
@@ -36,7 +39,7 @@ import {
   isPhotoListMessage,
   PAGE_ID
 } from "./photo-index.js";
-import { decoratePhotoClip, photoTextVariants } from "./photo-clip.js";
+import { decoratePhotoClip } from "./photo-clip.js";
 // U16：删除不再弹原生 confirm，直接删 + 5 秒内可撤销；回收站和长文共用一套
 // UI-19：提示统一走 pageToast（报错用 { tone: "error" }，停留更久、带 ×）
 import { showUndoToast, toast } from "./delete-undo.js";
@@ -1047,7 +1050,7 @@ function updateCounts() {
   const bodyLen = [...state.body].length;
   els.bodyCount.textContent = `${bodyLen} / ${LIMIT.body}`;
   els.bodyCount.classList.toggle("over", bodyLen > LIMIT.body);
-  els.bodyCount.title = bodyLen > LIMIT.body ? `超出 ${bodyLen - LIMIT.body} 字，推送时只带前 ${LIMIT.body} 字` : "";
+  els.bodyCount.title = bodyLen > LIMIT.body ? "部分平台会截断，推送前可单独调整配文" : "";
 
   els.statImages.textContent = `${state.images.length} 张图`;
   els.statChars.textContent = `${bodyLen} 字`;
@@ -1763,19 +1766,20 @@ function pushOptionsUi() {
       listEl: els.platformList,
       isSelected: (id) => !!state.selection[id],
       getTitle: () => state.title.trim() || "未命名图文",
+      getRawTitle: () => state.title,
+      getBody: () => state.body,
+      getImages: () => state.images,
+      ensureSaved: () => state.currentId ? undefined : flushSave(),
       wrapModule: "photo",
       getDocId: () => state.currentId,
       names: Object.fromEntries(PLATFORMS.map((p) => [p.id, p.name])),
       scan: {
-        wechat_photo: () => ({ text: `${state.title}\n${state.body}` })
+        wechat_photo: plan => ({ text: `${plan.finalTitle}\n${plan.finalBody}` })
       },
       // U9：每个平台会截掉多少张图、多少字（app/photo-clip.js），X 可以填短文案
-      decorate: (extra, id, wrap) =>
+      decorate: (extra, id, wrap, plan, refresh) =>
         decoratePhotoClip(extra, id, {
-          getTitle: () => state.title.trim() || (id === "juejin_pin" ? "" : "未命名图文"),
-          wrap,
-          getBody: () => state.body,
-          getImageCount: () => state.images.length,
+          wrap, plan:plan.clip, editedText:plan.editedText, refresh,
           getDocId: () => state.currentId,
           names: Object.fromEntries(PLATFORMS.map((p) => [p.id, p.name]))
         })
@@ -1820,8 +1824,11 @@ function pushPanel() {
   return pushPanelCtl;
 }
 
-async function buildPayload(ids = null) {
-  const images = state.images.map((img) => ({
+async function buildPayload(ids = null, { confirm = false, automatic = false } = {}) {
+  const selected = Array.isArray(ids) ? ids : PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id);
+  const plans = pushOptionsUi().plans(selected, await loadBodyWrap());
+  const needed = new Set(plans.flatMap(plan => plan.images.map(img => img.id)));
+  const images = state.images.filter(img => needed.has(img.id)).map((img) => ({
     id: img.id,
     filename: img.filename,
     dataUrl: img.dataUrl
@@ -1829,33 +1836,14 @@ async function buildPayload(ids = null) {
   const payload = {
     kind: "photo",
     title: state.title.trim() || "未命名图文",
-    body: state.body.trim().slice(0, LIMIT.body),
+    body: state.body.trim(),
     images
   };
-  // 分平台短标题（只有主标题在该平台超长、且填了短标题时才有）；后台推每个平台前合并
-  // 只重试部分平台时（U7）按这次真正要推的平台出变体
-  const selected = Array.isArray(ids) ? ids : PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id);
-  const variants = buildPushVariants({
-    selected,
-    title: payload.title,
-    docId: state.currentId
-  });
-  // X 的短文案、掘金沸点的空标题（不把「未命名图文」放进正文）
-  const merged = photoTextVariants(variants, {
-    selected,
-    docId: state.currentId,
-    title: payload.title,
-    rawTitle: state.title,
-    body: state.body
-  });
-  // 设置 →「开头结尾」：按平台把开头、结尾接到正文前后（X 的短文案也会包上）
-  const wrapped = wrapTextVariants(merged, {
-    cfg: await loadBodyWrap(),
-    moduleKey: "photo",
-    selected,
-    body: payload.body
-  });
-  if (wrapped) payload.variants = wrapped;
+  const names = Object.fromEntries(PLATFORMS.map(p => [p.id, p.name]));
+  if (confirm && !await confirmPlatformPlans(plans, names, { automatic })) return null;
+  const base = buildPushVariants({ selected, title: payload.title, docId: state.currentId });
+  const variants = mediaVariants(payload, base, plans);
+  if (variants) payload.variants = variants;
   return payload;
 }
 
@@ -1885,20 +1873,24 @@ async function runPush(opts = {}) {
   /* @dev-only */ auto = opts.auto === true; /* @end-dev-only */
   let allowed = null;
   try {
-    allowed = auto ? chosen.map((p) => p.id) : await pushPanel().beforeStart(chosen.map((p) => p.id), { retry: !!opts.retryOf });
+    allowed = auto ? chosen.map((p) => p.id) : await pushPanel().beforeStart(chosen.map((p) => p.id));
   } finally {
     pushPreparing = false;
   }
   if (!allowed || !allowed.length) return;
   chosen = chosen.filter((p) => allowed.includes(p.id));
 
-  const payload = await buildPayload(chosen.map((p) => p.id));
-  /* @dev-only */ if (auto) Object.assign(payload, { batch: true, batchToken: opts.batchToken }); /* @end-dev-only */
-  els.btnStartPush.disabled = true;
-  els.btnStartPush.textContent = "启动中…";
   // 等后台回执期间 ⌘Enter 再按也不重复起任务
   pushPreparing = true;
   try {
+    const payload = await buildPayload(chosen.map((p) => p.id), { confirm:true, automatic:auto });
+    if (!payload) return;
+    const sizeCheck = checkPayloadSize(payload);
+    if (sizeCheck.level === "block") throw new Error(sizeCheck.message);
+    if (sizeCheck.level === "warn") toast(sizeCheck.message);
+    /* @dev-only */ if (auto) Object.assign(payload, { batch: true, batchToken: opts.batchToken }); /* @end-dev-only */
+    els.btnStartPush.disabled = true;
+    els.btnStartPush.textContent = "启动中…";
     // U5：任务记下推的是哪篇；U7：retryOf 让其余平台的回执带进新任务
     const res = await startPushJob(chosen.map((p) => p.id), payload, {
       /* @dev-only */ attempts: auto ? 1 : undefined, /* @end-dev-only */
@@ -1907,6 +1899,7 @@ async function runPush(opts = {}) {
     });
     if (!res || !res.ok) {
       resetPushButton();
+      /* @dev-only */ if (auto) throw Object.assign(new Error(res?.error || "未收到推送回执"), { uncertain: !res || res.uncertain }); /* @end-dev-only */
       toast((res && res.error) || "任务启动失败", { tone: "error" });
       return;
     }
@@ -1917,6 +1910,7 @@ async function runPush(opts = {}) {
     /* @dev-only */ if (auto) return res.job; /* @end-dev-only */
   } catch (e) {
     resetPushButton();
+    /* @dev-only */ if (auto) throw e; /* @end-dev-only */
     toast(String(e.message || e), { tone: "error" });
   } finally {
     pushPreparing = false;

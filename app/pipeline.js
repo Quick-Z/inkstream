@@ -379,13 +379,16 @@ const IMAGE_REF_RE = /!\[([^\]]*)\]\(\s*([^)\s]+)(\s+"(?:[^"\\\n]|\\.)*")?\s*\)/
  * 并按出现顺序返回用到的图片（导出 zip 时按这个顺序编号 01、02…）
  * @returns {{markdown: string, usedImages: Array}}
  */
-function scanImages(markdown, images) {
+function scanImages(markdown, images, missing = null) {
   const index = buildImageIndex(images || []);
   const used = new Map();
   const imageRe = IMAGE_REF_RE;
   const resolved = String(markdown || "").replace(imageRe, (whole, alt, src, title) => {
     const hit = resolveImage(src, index);
-    if (!hit) return whole;
+    if (!hit) {
+      if (missing && !/^(?:https?:|blob:|data:)/i.test(src)) missing.add(src);
+      return whole;
+    }
     used.set(hit.id, hit);
     return `![${alt}](${IMG_SCHEME}${hit.id}${title || ""})`;
   });

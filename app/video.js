@@ -19,7 +19,10 @@ import { paintSaveState } from "./save-state.js";
 import { renderSourceBar } from "./source-bar.js";
 import { pushSummaryText, LOGIN_EVENT } from "./push-login.js";
 import { openAppPage } from "./nav.js";
-import { BODY_WRAP_KEY, loadBodyWrap, wrapTextVariants, wrapFor, wrapNote } from "../shared/body-wrap.js";
+import { BODY_WRAP_KEY, loadBodyWrap, wrapFor, wrapNote } from "../shared/body-wrap.js";
+import { savedPlan, mediaVariants } from "./platform-content.js";
+import { editKey, readPlatformEdits } from "../shared/platform-edits.js";
+import { platformControl, renderIssueCount, confirmPlatformPlans } from "./platform-editor.js";
 import {
   VIDEO_PLATFORMS,
   VIDEO_MAX_BYTES,
@@ -150,9 +153,10 @@ async function loadDraft({ onlyIfNewer = false } = {}) {
   els.bodyInput.value = state.body;
   renderCounts();
   renderSource();
-  const blob = state.file ? await loadVideoDraftFile().catch(() => null) : null;
+  const blob = state.file ? await loadVideoDraftFile(videoSource().docId).catch(() => null) : null;
   if (state.file && !blob) state.file = null;
   showVideo(blob);
+  renderPlatformList();
   paintSaveState(els.saveState, draft ? "saved" : "idle");
 }
 
@@ -259,14 +263,14 @@ async function takeFile(file) {
   paintSaveState(els.saveState, "saving", "保存视频中…");
   try {
     const blob = file.type ? file : new Blob([file], { type: "video/mp4" });
-    const next = await saveVideoDraftFile(blob, file.name);
     // 自己选的视频：之前从采集库带来的出处作废
-    await saveVideoDraftMeta({ source: null, title: state.title, body: state.body });
+    const next = await saveVideoDraftFile(blob, file.name, { source: null, title: state.title, body: state.body });
     state.file = next.file;
     state.source = null;
     loadedAt = Date.now();
     renderSource();
     showVideo(blob);
+    renderPlatformList();
     paintSaveState(els.saveState, "saved", "已保存");
   } catch (e) {
     paintSaveState(els.saveState, "error", "保存失败");
@@ -282,7 +286,7 @@ function onMeta() {
   if (state.file.duration === patch.duration && state.file.width === patch.width) return;
   state.file = { ...state.file, ...patch };
   renderVideoInfo();
-  saveVideoDraftMeta({ file: state.file }).catch(() => {});
+  saveVideoDraftMeta({ file: state.file }, videoSource().docId).catch(() => {});
 }
 
 async function clearVideo() {
@@ -296,7 +300,13 @@ async function clearVideo() {
     confirmLabel: "清空"
   });
   if (!ok) return;
-  await clearVideoDraft().catch(() => {});
+  try {
+    await clearVideoDraft(videoSource().docId);
+  } catch (e) {
+    return toast(e.message || "视频清空失败", { tone: "error" });
+  }
+  clearTimeout(saveTimer);
+  saveTimer = null;
   state.title = "";
   state.body = "";
   state.file = null;
@@ -346,7 +356,7 @@ function scheduleSave() {
 async function saveText() {
   saveTimer = null;
   try {
-    const next = await saveVideoDraftMeta({ title: state.title, body: state.body });
+    const next = await saveVideoDraftMeta({ title: state.title, body: state.body }, videoSource().docId);
     loadedAt = next.updatedAt;
     paintSaveState(els.saveState, "saved", "已保存");
   } catch (e) {
@@ -359,6 +369,9 @@ async function saveText() {
 /* ------------------------------------------------------------------ */
 
 function bindEvents() {
+  window.addEventListener("storage", e => {
+    if (state.file && e.key === editKey("video", videoSource().docId)) updateSummary();
+  });
   const pick = () => els.videoInput.click();
   els.btnPickVideo.addEventListener("click", pick);
   els.btnPickVideo2.addEventListener("click", pick);
@@ -551,7 +564,23 @@ function renderPushSummary() {
   els.pushSummary.classList.toggle("is-warn", warn);
 }
 
+function videoSource() {
+  return { moduleKey: "video", docId: state.file ? state.file.editId || "legacy" : null, title: state.title, body: state.body };
+}
+
 function updateSummary() {
+  for (const { id, name } of VIDEO_PLATFORMS) {
+    const host = els.platformList.querySelector(`[data-id="${id}"] .platform-info`);
+    if (!host) continue;
+    if (!state.selection[id]) {
+      host.querySelector(".pv-control")?.remove();
+      continue;
+    }
+    const plan = savedPlan(videoSource(), id, wrapFor(wrapCfg, "video", id));
+    const mode = id === "instagram_video" ? "手动确认" : id === "douyin_video" ? "暂存或手动确认" : "存草稿";
+    platformControl(host, { id, name, getSource: videoSource, plan, onChange: updateSummary, mode });
+  }
+  renderIssueCount(els.platformList);
   if (!(state.job && isJobFresh(state.job) && !state.running)) renderPushSummary();
   if (pushPanelCtl) pushPanelCtl.refreshSelection();
   else els.btnStartPush.disabled = selectedIds().length === 0 || state.running;
@@ -603,13 +632,21 @@ async function buildPayload(ids) {
     body: state.body.trim(),
     video: {
       token: randomToken(),
+      editId: videoSource().docId,
       name: state.file.name,
       type: state.file.type || "video/mp4",
       size: state.file.size
     }
   };
-  // 设置 →「开头结尾」：按平台把开头、结尾接到简介前后
-  const variants = wrapTextVariants(null, { cfg: await loadBodyWrap(), moduleKey: "video", selected: ids, body: payload.body });
+  const cfg = await loadBodyWrap();
+  const source = videoSource();
+  if (source.docId !== payload.video.editId) throw new Error("视频已更换，请重新打开视频页核对。");
+  source.edits = readPlatformEdits("video", source.docId, { strict: true });
+  const plans = ids.map(id => savedPlan(source, id, wrapFor(cfg, "video", id)));
+  if (!await confirmPlatformPlans(plans, Object.fromEntries(VIDEO_PLATFORMS.map(p => [p.id, p.name])))) return null;
+  const latest = await loadVideoDraft();
+  if (!latest?.file || (latest.file.editId || "legacy") !== source.docId) throw new Error("视频已更换，请重新打开视频页核对。");
+  const variants = mediaVariants(payload, null, plans);
   if (variants) payload.variants = variants;
   return payload;
 }
@@ -642,7 +679,7 @@ async function runPush(opts = {}) {
       clearTimeout(saveTimer);
       await saveText();
     }
-    allowed = await pushPanel().beforeStart(chosen.map((p) => p.id), { retry: !!opts.retryOf });
+    allowed = await pushPanel().beforeStart(chosen.map((p) => p.id));
   } finally {
     pushPreparing = false;
   }
@@ -653,9 +690,11 @@ async function runPush(opts = {}) {
   els.btnStartPush.textContent = "启动中…";
   pushPreparing = true;
   try {
+    const payload = await buildPayload(chosen.map((p) => p.id));
+    if (!payload) { resetPushButton(); return; }
     const res = await startPushJob(
       chosen.map((p) => p.id),
-      await buildPayload(chosen.map((p) => p.id)),
+      payload,
       { doc: { ...pushPanel().docMeta(), kind: "video" }, retryOf: opts.retryOf || null }
     );
     if (!res || !res.ok) {

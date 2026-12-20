@@ -13,6 +13,7 @@
  */
 
 import { titleLength, titleLimit } from "../shared/title-limits.js";
+import { readPlatformEdits } from "../shared/platform-edits.js";
 import { platformName } from "../shared/job.js";
 import { loadTitleOverrides, saveTitleOverride } from "./push-options.js";
 import { openPushDialog } from "./push-dialog.js";
@@ -51,12 +52,16 @@ export function titleOverLimit(ids, title, docId) {
   return overLimit(ids, title, docId);
 }
 
-function overLimit(ids, title, docId) {
+function overLimit(ids, title, docId, moduleKey) {
   const overrides = loadTitleOverrides(docId);
+  const edits = moduleKey ? readPlatformEdits(moduleKey, docId) : {};
   const out = [];
   for (const id of ids || []) {
+    // 单独调整过的标题在最终平台稿中核对，避免再次弹出原稿的短标题建议。
+    if (edits[id]?.title != null) continue;
     const limit = titleLimit(id);
     if (limit == null) continue;
+    if (titleLength(title) <= limit) continue;
     const short = String(overrides[id] || "").trim();
     const text = short || title;
     const len = titleLength(text);
@@ -99,8 +104,8 @@ function warningBody(over, titleText) {
  * @param {{ids:string[], title:string, docId:string, toast:Function, refresh:Function}} opts
  * @returns {Promise<boolean>} true = 继续推送；false = 用户取消 / 停留
  */
-export async function checkTitlesBeforePush({ ids, title, docId, toast, refresh }) {
-  const over = overLimit(ids, title, docId);
+export async function checkTitlesBeforePush({ ids, title, docId, moduleKey, toast, refresh }) {
+  const over = overLimit(ids, title, docId, moduleKey);
   if (!over.length) return true;
 
   // 一次生成能覆盖所有超出平台：按最小上限写，短的标题在宽的平台也用得上
@@ -108,9 +113,7 @@ export async function checkTitlesBeforePush({ ids, title, docId, toast, refresh 
   const config = loadAIConfig();
   const canAI = isAIConfigured(config);
   const { body: warning, head } = warningBody(over, title);
-  const note = canAI
-    ? ""
-    : "在「设置 → AI 配置」里填好 Key，就能让 AI 直接拟一个够短的标题。";
+  const note = "返回后，可在对应平台填写短标题或点「单独调整」。";
 
   let aiBtn = null;
   let closeDialog = null;
@@ -172,7 +175,7 @@ export async function checkTitlesBeforePush({ ids, title, docId, toast, refresh 
       closeDialog = close;
     },
     buttons: [
-      { id: "cancel", label: "取消", focus: !canAI },
+      { id: "cancel", label: "返回调整", focus: !canAI },
       { id: "push", label: "仍然推送" }
     ]
   });

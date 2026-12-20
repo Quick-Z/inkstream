@@ -6,6 +6,8 @@
     <title>首页 · 墨川</title>
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="home.css" />
+    <link rel="stylesheet" href="content-plan.css" />
+    <link rel="stylesheet" href="pending-push.css" />
     <link rel="stylesheet" href="versions.css" />
     <link rel="stylesheet" href="entry-art.css" />
     <link rel="stylesheet" href="dark.css" media="(prefers-color-scheme: dark)" blocking="render" />
@@ -51,6 +53,10 @@
           <span id="recent-note" class="recent-note"></span>
           <!-- UI-28：只列了一部分时给「查看全部」 -->
           <button id="recent-more" class="recent-more" type="button" hidden aria-controls="recent-list" aria-expanded="false">查看全部</button>
+          <button id="content-plan" class="plan-entry" type="button" aria-haspopup="dialog" data-tip="安排本机提醒，记录作品数据">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18m-13 5h3"/></svg>
+            内容计划<span role="status" aria-live="polite"></span>
+          </button>
         </div>
         <ul id="recent-list" class="recent-list"></ul>
       </section>
@@ -62,6 +68,7 @@
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
     <script type="module" src="home.js"></script>
+    <script type="module" src="pending-push.js"></script>
     <script type="module" src="page-switch.js"></script>
     <script type="module" src="a11y.js"></script>
     <script type="module" src="tooltip.js"></script>

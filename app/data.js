@@ -12,6 +12,7 @@
 import { forEachDoc, deleteDocs, clearDocsStore, ARTICLE_TRASH_KEY, PHOTO_TRASH_KEY } from "./store.js";
 import { INDEX_KEY as COLLECT_INDEX_KEY, COLLECT_TRASH_KEY } from "../shared/collect-db.js";
 import { clearLocalResidue, clearTaskResidue, clearPushRecords, clearPushRecordsOfKind } from "./local-residue.js";
+import { clearContentPlan } from "../shared/content-plan.js";
 
 export const DATA_FAMILIES = [
   {
@@ -175,6 +176,7 @@ export async function clearFamily(id) {
   });
   const removed = await deleteDocs(keys);
   clearLocalResidue(id, docIds);
+  await clearContentPlan({ articles: "article", photos: "photo", collect: "collect" }[id]);
   await clearTaskResidue({
     push: id === "articles" || id === "photos",
     collect: id === "collect",
@@ -196,6 +198,7 @@ export async function clearAllData() {
   await clearDocsStore();
   clearLocalResidue("all");
   await clearPushRecords();
+  await clearContentPlan();
   return { ok: true, tasks };
 }
 

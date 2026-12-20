@@ -6,18 +6,19 @@
  *
  * entry = {
  *   id, startedAt, finishedAt, status,
- *   doc: { id, kind: "article"|"photo"|"", title },
+ *   doc: { id, kind: "article"|"photo"|"video"|"", title, videoId? },
  *   retryOf,                        // 只重试部分平台时指向上一次；记录里会替换掉上一次那条
- *   platforms: [{ id, status, label, message, clicked, autoSaved, waiting, waitingStage, warning,
+ *   platforms: [{ id, status, label, message, clicked, autoSaved, saved, published, waiting, waitingStage, warning, needsInfo, uncertain,
  *                 carried, aborted, interrupted, seconds }]
  * }
  *
  * 只存在本机，不上传；推送载荷（正文、图片）不进记录。
  */
 
-import { isUserStopped } from "./job.js";
+import { jobIsForDoc, platformOutcome, summarizeJob } from "./job.js";
 
 export const PUSH_HISTORY_KEY = "inkstream:push-history";
+export const PENDING_PUSH_HANDLED_KEY = "inkstream:pending-push:handled:v1";
 export const MAX_ENTRIES = 60;
 
 const PLATFORM_FIELDS = [
@@ -27,14 +28,24 @@ const PLATFORM_FIELDS = [
   "message",
   "clicked",
   "autoSaved",
+  "saved",
   "waiting",
   "waitingStage",
+  "waitingLabel",
   "published",
+  "needsInfo",
+  "uncertain",
+  "timeout",
+  "stage",
+  "autoPublishError",
+  "loginRequired",
   "warning",
   "carried",
+  "carriedFrom",
   "aborted",
   "interrupted",
   "seconds",
+  "attempt",
   "adapterVersion"
 ];
 
@@ -55,16 +66,17 @@ export function historyEntry(job) {
     doc: {
       id: doc.id ? String(doc.id) : "",
       kind: doc.kind || "",
+      ...(doc.videoId ? { videoId: doc.videoId } : {}),
       title: String(doc.title || "").slice(0, 120)
     },
     platforms: (job.platforms || []).map((p) => {
       const out = {};
       for (const k of PLATFORM_FIELDS) {
-        if (p[k] === undefined || p[k] === null || p[k] === false) continue;
+        if (p[k] == null || (p[k] === false && k !== "saved")) continue;
         out[k] = typeof p[k] === "string" ? p[k].slice(0, 400) : p[k];
       }
       // 任务停了还没开始的平台，状态仍是 queued
-      if (out.status === "queued") out.label = out.label || "未开始";
+      if (out.status === "queued") out.label = "未开始";
       return out;
     })
   };
@@ -112,23 +124,39 @@ export async function removePushHistory(id) {
 export async function clearPushHistory() {
   const s = store();
   if (!s) return;
-  await s.remove(PUSH_HISTORY_KEY);
+  await s.remove([PUSH_HISTORY_KEY, PENDING_PUSH_HANDLED_KEY]);
 }
 
 /** 某篇文稿最近一次推送记录（没有返回 null） */
-export async function lastPushForDoc(docId) {
+export async function lastPushForDoc(docId, videoId = "") {
   if (!docId) return null;
   const list = await loadPushHistory();
-  return list.find((e) => e.doc && e.doc.id === String(docId)) || null;
+  return list.find((e) => jobIsForDoc(e, docId, videoId)) || null;
 }
 
-/** 一条记录的结果统计 */
+/** 同一文稿、每个平台只看最近一次实际推送。新任务还没来得及写入历史时也核对后台快照。 */
+export function unverifiedTargets(doc, ids, history = [], latest) {
+  const pending = new Set(ids);
+  const found = [];
+  const entries = [latest, ...history]
+    .filter((e) => e?.id && e.status !== "running" && Array.isArray(e.platforms))
+    .sort((a, b) => (b.finishedAt || b.startedAt || 0) - (a.finishedAt || a.startedAt || 0));
+  for (const entry of entries) {
+    if (!jobIsForDoc(entry, doc?.id, doc?.videoId) || (entry.doc.kind && doc.kind && entry.doc.kind !== doc.kind)) continue;
+    for (const p of entry.platforms) {
+      if (!pending.has(p?.id)) continue;
+      const outcome = platformOutcome(p);
+      if (outcome === "pending" || outcome === "running") continue;
+      pending.delete(p.id);
+      if (outcome === "uncertain") found.push({ id: p.id, jobId: entry.id });
+    }
+    if (!pending.size) break;
+  }
+  return found;
+}
+
+/** 一条记录的结果统计。保留旧字段，ok 只包含明确发布或存草稿的平台。 */
 export function entryCounts(entry) {
-  const ps = (entry && entry.platforms) || [];
-  const ok = ps.filter((p) => p.status === "done").length;
-  // 用户点了停止时正在推的那个（旧记录写「已取消」）算停止；看门狗叫停的（label 仍是「失败」）算失败
-  const cancelled = ps.filter((p) => isUserStopped(p)).length;
-  const notStarted = ps.filter((p) => p.status === "queued").length;
-  const failed = ps.filter((p) => p.status === "error" && !isUserStopped(p)).length;
-  return { total: ps.length, ok, failed, cancelled, notStarted };
+  const { done: ok, error: failed, stopped: cancelled, pending: notStarted, ...rest } = summarizeJob(entry).counts;
+  return { ...rest, ok, failed, cancelled, notStarted };
 }

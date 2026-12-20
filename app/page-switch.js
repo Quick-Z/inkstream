@@ -2,34 +2,31 @@
  * 墨川 — 顶栏页面切换器（UI-27 / P2-6）
  *
  * 首页、工具、内容编辑器分组。分隔线不进入键盘焦点。
- * 图标复用 entries.js 的 ENTRY_ICONS，跳转复用 nav.js 的 openAppPage（同类页面有开着的就切过去）。
+ * 图标按入口键复用首页插画，跳转复用 nav.js 的 openAppPage（同类页面有开着的就切过去）。
  * 当前页在菜单里打勾，键盘和别的下拉一样（menu-keys.js）。
  */
 
-import { ENTRY_ICONS } from "./entries.js";
 import { ICON } from "./icons.js";
 import { openAppPage } from "./nav.js";
 import { attachMenuKeys } from "./menu-keys.js";
 
-const HOME_ICON =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4 10.5 8-6.5 8 6.5"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></svg>';
 const CHECK_ICON =
   '<svg class="menu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.6 4.4 4.4L19 7.4"/></svg>';
 
 const PAGES = [
-  { key: "home", label: "首页", file: "index.html", icon: HOME_ICON },
+  { key: "home", label: "首页", file: "index.html" },
   null,
-  { key: "collect", label: "素材库", file: "collect.html", icon: ENTRY_ICONS.collect },
+  { key: "collect", label: "素材库", file: "collect.html" },
   /* @dev-only */
-  { key: "batch", label: "批量采集", file: "batch.html", icon: ENTRY_ICONS.batch },
+  { key: "batch", label: "批量采集", file: "batch.html" },
   /* @end-dev-only */
   /* @dev-only */
-  { key: "operations", label: "运营", file: "operations.html", icon: ENTRY_ICONS.operations },
+  { key: "operations", label: "运营", file: "operations.html" },
   /* @end-dev-only */
   null,
-  { key: "long", label: "长文", file: "editor.html", icon: ENTRY_ICONS.long },
-  { key: "photo", label: "图文", file: "photo.html", icon: ENTRY_ICONS.photo },
-  { key: "video", label: "视频", file: "video.html", icon: ENTRY_ICONS.video }
+  { key: "long", label: "长文", file: "editor.html" },
+  { key: "photo", label: "图文", file: "photo.html" },
+  { key: "video", label: "视频", file: "video.html" }
 ];
 
 function currentFile() {
@@ -70,8 +67,9 @@ function init() {
     item.type = "button";
     item.setAttribute("role", "menuitem");
     item.dataset.page = page.file;
-    const ico = el("span", "menu-ico");
-    ico.innerHTML = page.icon;
+    const ico = el("img", "menu-ico");
+    ico.alt = "";
+    ico.src = `home-art/${page.key}.svg`;
     const label = el("span", "menu-label-text", page.label);
     item.append(ico, label);
     if (page.file === here) {

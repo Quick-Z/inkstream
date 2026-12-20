@@ -46,6 +46,92 @@
   color: var(--faint);
 }
 
+/* ---------------- 整理工具 ---------------- */
+
+.shelf-control,
+.shelf-tools select {
+  min-width: 0;
+  height: 28px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--meta);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.shelf-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  padding: 0 6px;
+}
+.shelf-tools {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 1.5fr);
+  gap: 4px;
+  margin: 0 12px 8px;
+}
+.shelf-tools select {
+  width: 100%;
+  text-overflow: ellipsis;
+  padding-left: 4px;
+}
+.shelf-tools option,
+.shelf-tools optgroup { color: var(--ink); background: var(--surface-2); }
+.shelf-tools > .shelf-control, .shelf-tools select { background: var(--tint-1); }
+.shelf-control:hover:not(:disabled), .shelf-tools select:hover { color: var(--ink); background: var(--tint-2); }
+.shelf-control[aria-pressed="true"], .shelf-tools select.is-filtered { color: var(--link-ink); background: var(--info-bg); }
+.shelf-control:disabled { color: var(--faint); background: var(--tint-2); cursor: not-allowed; }
+.shelf-batch:not([hidden]) {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  align-items: center;
+  margin: 0 12px 6px;
+  padding: 5px 0;
+  border-block: 1px solid var(--hairline);
+  color: var(--meta);
+  font-size: var(--fs-sm);
+}
+.shelf-batch label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.shelf-batch input { margin: 0; }
+.shelf-batch .shelf-control { padding: 0 4px; }
+#shelf-selected { margin-right: auto; font-variant-numeric: tabular-nums; }
+#batch-compose:not(:disabled) { color: var(--link-ink); }
+
+/* ---------------- 合集和提纲弹窗 ---------------- */
+
+.collect-dialog .modal-body { padding-inline: 26px; }
+.collect-dialog .modal-head p { overflow-wrap: anywhere; }
+.collect-form, .group-list { display: grid; gap: 12px; min-width: 0; font-size: var(--fs-base); }
+.collect-form label:not([hidden]) { display: grid; gap: 6px; min-width: 0; }
+.collect-form .input { width: 100%; }
+.collect-form p { margin: 0; font-size: var(--fs-sm); line-height: 1.6; }
+.collect-form .collect-error { color: var(--danger-ink); }
+.collect-tip, .group-list, .compose-list { color: var(--meta); }
+.group-list > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.group-list b { min-width: 0; margin-right: auto; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+.group-list span { flex: none; font-size: var(--fs-sm); }
+.compose-list { margin: 0; padding-left: 24px; line-height: 1.85; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .collect-dialog .modal-body { padding-inline: 18px; }
+  .collect-body .modal-actions { width: 100%; align-items: stretch; flex-direction: column-reverse; }
+  .collect-body .modal-foot-note:empty { display: none; }
+  .collect-form .seg { width: 100%; }
+  .collect-form .seg button { flex: 1; padding: 0 4px; }
+  .group-list > div { flex-wrap: wrap; gap: 4px; }
+  .group-list b { flex: 1; min-width: 4em; }
+  .shelf-tools { gap: 2px; margin-inline: 8px; }
+  .shelf-batch:not([hidden]) { margin-inline: 8px; }
+}
+
 /* ---------------- 分批「再显示」 ---------------- */
 
 .shelf-more {

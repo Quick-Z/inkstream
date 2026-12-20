@@ -13,7 +13,6 @@ import { platformIcon } from "../shared/brand-icons.js";
 import {
   getDoc,
   INDEX_KEY,
-  readCollectIndex,
   loadCollection,
   reconcileCollectIndex,
   moveCollectionToTrash,
@@ -22,37 +21,43 @@ import {
   purgeCollectTrash,
   readCollectTrash,
   COLLECT_TRASH_DAYS,
-  putDoc,
+  updateDoc,
   recordKey
 } from "../shared/collect-db.js";
 import { useInkstreamSyntax } from "../shared/md-syntax.js";
+import { PUSH_HISTORY_KEY, MAX_ENTRIES } from "../shared/push-history.js";
 import { normalizeXhsTags, formatWhen, untitledLabel, titleOr, escapeHtml, escapeAttr } from "../shared/text.js";
 /* @dev-only */ import { makeZip } from "../shared/zip.js"; /* @end-dev-only */
 // 形态口径和首页「最近」共用一份，别在这里另写一套
-import { kindOf } from "../shared/kinds.js";
+import { collectionMeta, kindOf } from "../shared/kinds.js";
 import { TRASH_ICON, ENTRY_ICONS } from "./entries.js";
 // UI-19：提示统一走 delete-undo.js 的 toast（报错 tone:"error"）
 import { showUndoToast, toast, confirmDialog } from "./delete-undo.js";
 // UI-26：设置页、转好的文稿都走 nav.js；UI-18：大图遮罩用 bindBackdropClose；UI-39：筛选菜单键盘用 menu-keys.js
 import { openAppPage } from "./nav.js";
-import { bindBackdropClose } from "./push-dialog.js";
+import { bindBackdropClose, modalOpen, trapTab } from "./push-dialog.js";
 import { attachMenuKeys } from "./menu-keys.js";
 import { isBusy } from "./busy.js";
-import { loadVideoDraft, saveVideoDraftFile, saveVideoDraftMeta, videoMimeFor } from "../shared/video-draft.js";
+import { loadVideoDraft, saveVideoDraftFile, videoMimeFor } from "../shared/video-draft.js";
 // UI-36：粘贴校验和工具栏弹窗共用一份
 import { pasteIssue, keepUrlOnPaste, setLiveNote, COLLECTING_LABEL, STOPPED_TEXT } from "./paste-check.js";
-import { createArticleFromRecord, createPhotoFromRecord, PHOTO_LIMIT } from "./collect-convert.js";
+import { createArticleFromRecord, createPhotoFromRecord, createOutlineFromRecords, PHOTO_LIMIT } from "./collect-convert.js";
+import { COLLECT_LIBRARY_KEY, CONVERTED_KEY, readLibrary, changeLibrary, replaceLibraryIds, readConverted } from "./collect-library.js";
+import { USAGE_FILTERS, matchesLibrary, matchesUsage, loadUsageData, usageByRecord, paintUsage } from "./collect-usage.js";
+import { STAR, manageGroups, nameGroup, organizeItems, composeDialog } from "./collect-organize.js";
 // U12 进行中状态 / 已转过提示，R12 搜索与分批画，S12 链接只放行 http(s)
 import {
   safeHttpUrl,
   runBusy,
   findConverted,
+  rememberConverted,
   forgetConverted,
   askReuse,
   mountShelfSearch,
   matchesShelfQuery,
   hasShelfQuery,
   shelfLimit,
+  resetShelfPage,
   showMoreShelf,
   moreRowHtml
 } from "./collect-plus.js";
@@ -105,9 +110,16 @@ const els = {};
 const state = {
   items: [],
   filter: "all",
+  filters: { kind: "", usage: "", group: "", favorite: false },
+  library: readLibrary(),
+  usage: new Map(),
+  usageData: null,
+  selecting: false,
+  selected: new Set(),
   currentId: null,
   job: null,
   busy: false,
+  requested: false,
   urls: []
 };
 
@@ -129,6 +141,8 @@ async function init() {
   [
     "url-input", "btn-collect", "grab-note", "grab-status", "grab-bar", "grab-bar-fill", "grab-label", "grab-cancel",
     "shelf", "shelf-filter", "shelf-toggle", "detail", "toast", "btn-settings",
+    "shelf-kind", "shelf-usage", "shelf-group", "shelf-favorite", "shelf-result", "shelf-manage", "shelf-select",
+    "shelf-batch", "shelf-selected", "shelf-check-all", "batch-favorite", "batch-groups", "batch-compose",
     "shelf-trash", "shelf-trash-count", "trash-modal", "trash-close", "trash-list", "trash-empty",
     "lightbox", "lb-img", "lb-count", "lb-prev", "lb-next", "lb-close", "lb-download"
   ].forEach((id) => {
@@ -159,13 +173,13 @@ async function init() {
   keepUrlOnPaste(els.urlInput, renderGrab);
   if (els.grabCancel) els.grabCancel.addEventListener("click", cancelCollect);
 
-  chrome.runtime.onMessage.addListener((msg) => {
+  globalThis.chrome?.runtime?.onMessage?.addListener?.((msg) => {
     if (msg?.type === "inkstream:inline-saved") syncShelf();
     if (msg?.type === "inkstream:collect-job" && msg.job) onJob(msg.job);
   });
 
-  renderFilters();
-  mountShelfSearch(els.shelf, () => renderShelf());
+  mountShelfSearch(els.shelf, filtersChanged);
+  bindLibrary();
   bindTrash();
 
   const params = new URLSearchParams(location.search);
@@ -176,11 +190,12 @@ async function init() {
   // 还会被后面的任务状态覆盖掉
   await loadList(wanted);
   shelfReady = true;
+  refreshUsage();
   if (syncPending) syncShelf();
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) syncShelf();
+    if (!document.hidden) syncLibrary();
   });
-  if (!syncChannel) window.addEventListener("focus", () => syncShelf());
+  if (!syncChannel) window.addEventListener("focus", () => syncLibrary());
 
   if (preset) {
     // S12：?url= 只预填，由用户点「采集」再开始，别的页面不能借这个地址让后台直接去拉
@@ -197,7 +212,7 @@ async function init() {
   // 拿它跳一次等于把 ?id 指的这条顶掉（就是「点谁都是第一条」的来由）
   prepareTrash();
 
-  const st = await chrome.runtime.sendMessage({ type: "inkstream:collect-status" }).catch(() => null);
+  const st = await Promise.resolve(globalThis.chrome?.runtime?.sendMessage?.({ type: "inkstream:collect-status" })).catch(() => null);
   if (st && st.ok && st.job) onJob(st.job, { restore: true });
 }
 
@@ -212,12 +227,17 @@ async function loadList(wanted) {
   // 链接不在索引里的是索引丢了（补回来），否则它永远看不见，还会被清理页多算一条。
   if (!reconciled) {
     reconciled = true;
-    await reconcileCollectIndex().catch(() => {});
+    await reconcileCollectIndex({ onReplace(replacements) {
+      wanted = replacements.get(wanted) || wanted;
+      migrateLibrary(replacements);
+    } }).catch(() => {});
   }
   await reloadShelf();
   // 地址里带了 id 就开那一条，没带才退回第一条
-  if (wanted && state.items.some((it) => it.id === wanted)) await openDetail(wanted);
-  else if (!state.currentId && state.items.length) await openDetail(state.items[0].id);
+  if (wanted && state.items.some((it) => it.id === wanted)) {
+    revealRow(wanted);
+    await openDetail(wanted);
+  } else if (!state.currentId && state.items.length) await openDetail(state.items[0].id);
   else if (state.currentId) await openDetail(state.currentId, { scroll: false });
 }
 
@@ -263,7 +283,13 @@ async function start(urlOverride) {
   }
   const url = extractUrl(raw);
 
+  if (!globalThis.chrome?.runtime?.sendMessage) {
+    setGrabNote("请在墨川扩展中采集新素材", "error");
+    return;
+  }
+
   state.busy = true;
+  state.requested = true;
   paintBusy(true);
   setStatus("打开页面…", 0.03);
 
@@ -273,6 +299,7 @@ async function start(urlOverride) {
   }));
 
   if (!res || !res.ok) {
+    state.requested = false;
     state.busy = false;
     paintBusy(false);
     setStatus((res && res.error) || "没启动起来", 1, "error");
@@ -287,6 +314,7 @@ async function cancelCollect() {
   await chrome.runtime.sendMessage({ type: "inkstream:collect-cancel" }).catch(() => null);
   const ratio = state.job && state.job.ratio;
   state.busy = false;
+  state.requested = false;
   paintBusy(false);
   setStatus(STOPPED_TEXT, ratio || 0, "stopped");
   els.urlInput.focus();
@@ -306,6 +334,8 @@ function onJob(job, { silent = false, restore = false } = {}) {
   // 恢复旧状态：已经跑完/失败的任务跟这次打开无关，别改选中的素材
   if (restore) return;
 
+  const requested = state.requested;
+  state.requested = false;
   state.busy = false;
   paintBusy(false);
 
@@ -314,9 +344,12 @@ function onJob(job, { silent = false, restore = false } = {}) {
     setTimeout(() => {
       if (!state.busy) hideStatus();
     }, 1800);
-    els.urlInput.value = "";
-    renderGrab();
-    refresh(job.recordId);
+    if (requested) {
+      els.urlInput.value = "";
+      renderGrab();
+    }
+    if (requested && !state.selecting) refresh(job.recordId);
+    else syncShelf();
     if (!silent) toast(job.updated ? "已更新这条素材" : "已存到素材库", { tone: "success" });
     return;
   }
@@ -333,8 +366,10 @@ function onJob(job, { silent = false, restore = false } = {}) {
 
 async function refresh(selectId) {
   await reloadShelf();
-  if (selectId && state.items.some((it) => it.id === selectId)) await openDetail(selectId);
-  else if (!state.currentId && state.items.length) await openDetail(state.items[0].id);
+  if (selectId && visibleRows().some((it) => it.id === selectId)) {
+    revealRow(selectId);
+    await openDetail(selectId, { scroll: state.currentId !== selectId });
+  } else if (!state.currentId && visibleRows().length) await openDetail(visibleRows()[0].id);
 }
 
 /* ------------------------------------------------------------------ */
@@ -346,8 +381,11 @@ let detailRequest = 0;
 async function openDetail(id, { scroll = true } = {}) {
   const request = ++detailRequest;
   const bundle = await loadCollection(id).catch(() => null);
-  if (!bundle || request !== detailRequest) return;
+  if (!bundle?.record || request !== detailRequest || !state.items.some((row) => row.id === id)) return;
   const { record, images, videos } = bundle;
+  const oldTop = !scroll && els.detail.querySelector(".detail-scroll")?.scrollTop;
+  const paneTop = !scroll && els.detail.scrollTop;
+  const wasOpen = !scroll && els.detail.querySelector(".detail-converted")?.open;
 
   // 老记录里的小红书话题还带着 [话题]#，打开时顺手修正
   if (record.platform === "xhs") {
@@ -356,7 +394,9 @@ async function openDetail(id, { scroll = true } = {}) {
     if (text !== record.text || markdown !== record.markdown) {
       record.text = text;
       record.markdown = markdown;
-      putDoc(recordKey(record.id), record).catch(() => {});
+      // 同编号可能已被重采更新。只修正刚读到的版本，不覆盖新版或复活已删记录。
+      updateDoc(recordKey(record.id), (latest) => latest && latest.collectedAt === record.collectedAt
+        ? { ...latest, text, markdown } : undefined).catch(() => {});
     }
   }
 
@@ -450,11 +490,13 @@ async function openDetail(id, { scroll = true } = {}) {
         </div>
         ${downloadBtn}
         <span class="spacer"></span>
+        <button class="btn detail-groups" type="button" data-act="groups" aria-haspopup="dialog"></button>
+        <button class="btn icon-only shelf-star" type="button" data-act="favorite">${STAR}</button>
         <button class="btn btn-danger icon-only" data-act="delete" title="删除这条素材（5 秒内可撤销）" aria-label="删除这条素材">${ICON.trash}</button>
       </div>
     </div>
     <div class="detail-scroll">
-      <p class="detail-converted" hidden></p>
+      <details class="detail-converted"${wasOpen ? " open" : ""}></details>
       ${notesHtml(record, srcUrl)}
       <div class="detail-body${imageFirst ? " is-gallery" : ""}">${body || `<p class="detail-body-empty">这条素材没有可见正文，可打开原帖查看。</p>`}</div>
       ${sideVideos.length ? `<div class="detail-videos"><p class="detail-section-title">视频</p>${sideVideos.map((v, i) => videoBlock(v, `视频 ${i + 1}`)).join("")}</div>` : ""}
@@ -463,6 +505,12 @@ async function openDetail(id, { scroll = true } = {}) {
 
   els.detail.querySelectorAll("[data-act]").forEach((btn) => {
     btn.addEventListener("click", () => onAction(btn.dataset.act, record, images, videos));
+  });
+  els.detail.querySelector(".detail-converted").addEventListener("click", (e) => {
+    const button = e.target.closest("[data-doc]");
+    if (!button) return;
+    if (button.dataset.kind === "video") openAppPage("video.html");
+    else openConvertedDoc(button.dataset.kind, button.dataset.doc);
   });
 
   const viewables = [];
@@ -497,12 +545,9 @@ async function openDetail(id, { scroll = true } = {}) {
   });
   /* @end-dev-only */
 
-  if (scroll && els.detail) {
-    const scroller = els.detail.querySelector(".detail-scroll");
-    if (scroller) scroller.scrollTop = 0;
-  }
-  // UI-40：转过的在动作下面写一行「已转成长文《x》· 打开」
-  paintConverted(record.id);
+  paintDetailTools();
+  els.detail.querySelector(".detail-scroll").scrollTop = oldTop || 0;
+  els.detail.scrollTop = paneTop || 0;
 }
 
 /**
@@ -527,37 +572,22 @@ function notesHtml(record, srcUrl) {
     </div>`;
 }
 
-/** UI-40：这条素材转成过哪篇（文稿已删的不算），写成「已转成长文《x》· 打开」 */
-async function paintConverted(recordId) {
+function paintDetailTools() {
+  const id = state.currentId;
+  const button = els.detail.querySelector('[data-act="groups"]');
+  if (!id || !button) return;
+  const names = state.library.groups.filter((g) => g.ids.has(id)).map((g) => g.name);
+  button.title = names.length ? `整理合集（${names.join("、")}）` : "加入合集";
+  button.setAttribute("aria-label", button.title);
+  button.textContent = names.length ? `合集 · ${names[0]}${names.length > 1 ? ` +${names.length - 1}` : ""}` : "加入合集";
+  const star = els.detail.querySelector('[data-act="favorite"]');
+  const favorite = state.library.favorites.has(id);
+  star.setAttribute("aria-pressed", String(favorite));
+  star.title = favorite ? "取消收藏" : "收藏这条素材";
+  star.setAttribute("aria-label", star.title);
   const box = els.detail.querySelector(".detail-converted");
-  if (!box) return;
-  const [article, photo] = await Promise.all([
-    findConverted(recordId, "article").catch(() => null),
-    findConverted(recordId, "photo").catch(() => null)
-  ]);
-  if (state.currentId !== recordId || !box.isConnected) return;
-  const hits = [];
-  if (article) hits.push({ kind: "article", label: "长文", ...article });
-  if (photo) hits.push({ kind: "photo", label: "图文", ...photo });
-  box.textContent = "";
-  box.hidden = !hits.length;
-  hits.forEach((hit) => {
-    const item = document.createElement("span");
-    item.className = "detail-converted-item";
-    const title = document.createElement("b");
-    title.textContent = titleOr(hit.title, hit.kind);
-    const open = document.createElement("button");
-    open.type = "button";
-    open.className = "detail-converted-open";
-    open.textContent = "打开";
-    open.title = `在新标签页打开这篇${hit.label}`;
-    open.addEventListener("click", () => openConvertedDoc(hit.kind, hit.id));
-    const dot = document.createElement("span");
-    dot.className = "meta-dot";
-    dot.textContent = "·";
-    item.append(`已转成${hit.label}《`, title, "》", dot, open);
-    box.appendChild(item);
-  });
+  if (state.usageData) paintUsage(box, state.usage.get(id));
+  else box.innerHTML = "<summary>正在读取使用记录…</summary>";
 }
 
 /**
@@ -817,6 +847,8 @@ function assetUrl(asset) {
 let askingReuse = false;
 
 async function onAction(act, record, images, videos) {
+  if (act === "favorite") return toggleFavorite([record.id]);
+  if (act === "groups") return organizeItems(state, [record.id], commitLibrary);
   if (act === "copy") {
     try {
       await navigator.clipboard.writeText(safeHttpUrl(record.url));
@@ -871,7 +903,7 @@ async function onAction(act, record, images, videos) {
     askingReuse = true;
     let choice = "new";
     try {
-      const prior = await findConverted(record.id, act);
+      const prior = await findConverted(record.id, act, state.usage.get(record.id)?.docs);
       if (prior) {
         choice = await askReuse({ kindLabel, kind: act, title: prior.title });
         if (choice === "open") await openConvertedDoc(act, prior.id);
@@ -918,12 +950,13 @@ async function toVideoDraft(record, videos) {
   const ext = (String(video.mime || video.blob.type || "").split("/")[1] || "mp4").replace("quicktime", "mov");
   const name = `${(title || "视频").replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 40)}.${ext}`;
   const blob = video.blob.type ? video.blob : new Blob([video.blob], { type: videoMimeFor(name) });
-  await saveVideoDraftFile(blob, name);
-  await saveVideoDraftMeta({
+  const draft = await saveVideoDraftFile(blob, name, {
     title: title.slice(0, 100),
     body: body.slice(0, 5000),
     source: { collectId: record.id, url: safeHttpUrl(record.url), platform: record.platform || "", author: record.author || "" }
   });
+  rememberConverted(record.id, "video", draft.file.editId);
+  refreshUsage();
   await openAppPage("video.html", { reuse: true });
   toast(videos.filter((v) => v && v.blob).length > 1 ? "已带进视频页（这条有多个视频，用的是第一个）" : "已带进视频页", { tone: "success" });
 }
@@ -933,7 +966,7 @@ async function toArticle(record, images) {
   // UI-40：新标签页打开，素材库留在原地
   await openConvertedDoc("article", id);
   toast(`已转成长文《${titleOr(record.title, "article")}》，在新标签页打开了`, { tone: "success" });
-  if (state.currentId === record.id) paintConverted(record.id);
+  refreshUsage();
 }
 
 async function toPhoto(record, images) {
@@ -945,7 +978,7 @@ async function toPhoto(record, images) {
       (dropped ? `（图文最多 ${PHOTO_LIMIT} 张，只放进了前 ${PHOTO_LIMIT} 张）` : ""),
     { tone: "success" }
   );
-  if (state.currentId === record.id) paintConverted(record.id);
+  refreshUsage();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1076,6 +1109,200 @@ function buildArchiveMarkdown(record, images) {
 /* @end-dev-only */
 
 /* ------------------------------------------------------------------ */
+/* 素材整理和使用记录                                                   */
+/* ------------------------------------------------------------------ */
+
+function revealRow(id) {
+  const index = visibleRows().findIndex((row) => row.id === id);
+  if (index < 0) return;
+  if (index >= shelfLimit()) {
+    while (index >= shelfLimit()) showMoreShelf();
+    renderShelf();
+  }
+  els.shelf.children[index]?.scrollIntoView?.({ block: "nearest" });
+}
+
+function filtersChanged() {
+  // 筛选只改变左栏。右边阅读中的素材仍留在原位，不会被空结果或新入库的素材挤掉。
+  resetShelfPage();
+  els.shelf.scrollTop = 0;
+  renderShelf();
+}
+
+function setSelecting(enabled) {
+  state.selecting = enabled;
+  if (!enabled) state.selected.clear();
+  els.shelfSelect.setAttribute("aria-pressed", String(enabled));
+  els.shelfSelect.textContent = enabled ? "取消" : "多选";
+  els.shelfSelect.title = enabled ? "退出多选（Esc）" : "多选素材";
+  els.shelfBatch.hidden = !enabled;
+  els.shelf.classList.toggle("is-selecting", enabled);
+  renderShelf();
+}
+
+function updateSelection(rows = visibleRows()) {
+  const page = rows.slice(0, shelfLimit());
+  const visible = new Set(page.map((row) => row.id));
+  for (const id of state.selected) if (!visible.has(id)) state.selected.delete(id);
+  const n = state.selected.size;
+  const all = els.shelfCheckAll;
+  all.disabled = !page.length;
+  all.checked = n > 0 && n === page.length;
+  all.indeterminate = n > 0 && n < page.length;
+  all.title = `选择当前已显示的 ${page.length} 条素材`;
+  all.setAttribute("aria-label", all.title);
+  els.shelfSelected.textContent = `已选 ${n} 条`;
+  els.batchFavorite.disabled = els.batchGroups.disabled = n === 0;
+  els.batchFavorite.textContent = n && [...state.selected].every((id) => state.library.favorites.has(id)) ? "取消收藏" : "收藏";
+  els.batchCompose.disabled = n < 2;
+  els.batchCompose.title = n < 2 ? "至少选 2 条素材" : "按列表顺序合成一篇可编辑的长文";
+}
+
+function paintShelfTools(rows) {
+  const { filters, library } = state;
+  const count = els.shelfFilter.hidden || hasShelfQuery() || Object.values(filters).some(Boolean) ? String(rows.length) : "";
+  if (els.shelfResult.textContent !== count) els.shelfResult.textContent = count;
+  els.shelfFavorite.setAttribute("aria-pressed", String(filters.favorite));
+  const options = '<option value="">合集</option>' + library.groups.map((g) =>
+    `<option value="${escapeAttr(g.id)}">${escapeHtml(g.name)}</option>`).join("") + '<option value="@create">新建合集…</option>';
+  if (els.shelfGroup.innerHTML !== options) els.shelfGroup.innerHTML = options;
+  const eligible = filters.usage ? visibleRows({ ...filters, usage: "" }) : rows;
+  for (const option of els.shelfUsage.options) {
+    const value = option.value;
+    if (!value) continue;
+    const n = eligible.reduce((sum, it) => sum + Number(matchesUsage(state.usage.get(it.id), value)), 0);
+    const label = `${USAGE_FILTERS[value]} · ${n}`;
+    if (option.textContent !== label) option.textContent = label;
+  }
+  els.shelfUsage.disabled = !state.usageData && !!state.items.length;
+  for (const [select, value] of [[els.shelfGroup, filters.group], [els.shelfKind, filters.kind], [els.shelfUsage, filters.usage]]) {
+    select.value = value;
+    select.classList.toggle("is-filtered", !!value);
+    select.title = select.disabled ? "正在读取使用记录" : value ? select.selectedOptions[0]?.textContent || "" : select.getAttribute("aria-label");
+  }
+  if (state.selecting) updateSelection(rows);
+}
+
+function libraryChanged(library) {
+  state.library = library;
+  if (!library.groups.some((g) => g.id === state.filters.group)) state.filters.group = "";
+  renderShelf();
+  paintDetailTools();
+}
+
+function commitLibrary(change) {
+  const live = new Set(state.items.map((item) => item.id));
+  if (change.ids?.some((id) => !live.has(id))) throw new Error("有素材已被删除，请重新选择");
+  try {
+    libraryChanged(changeLibrary(change));
+  } catch (e) {
+    if (e.name === "QuotaExceededError") throw new Error("本地存储空间不足，未能保存这次整理");
+    throw e;
+  }
+}
+
+function toggleFavorite(ids) {
+  if (!ids.length) return;
+  const remove = ids.every((id) => state.library.favorites.has(id));
+  try {
+    commitLibrary({ action: remove ? "unfavorite" : "favorite", ids });
+  } catch (e) { toast(e.message, { tone: "error" }); }
+}
+
+async function composeSelected() {
+  const rows = visibleRows().filter((row) => state.selected.has(row.id));
+  if (rows.length < 2) return;
+  const group = state.library.groups.find((g) => g.id === state.filters.group);
+  let docId;
+  const choice = await composeDialog(rows, group?.name, async (title) => {
+    if (rows.some((row) => !state.selected.has(row.id))) throw new Error("选择已变化，请重新确认素材");
+    docId = await createOutlineFromRecords(rows.map((row) => row.id), title);
+  });
+  if (choice !== "save") return;
+  setSelecting(false);
+  els.shelfSelect.focus({ preventScroll: true });
+  refreshUsage();
+  await openConvertedDoc("article", docId);
+  toast(`已将 ${rows.length} 条素材合成长文`, { tone: "success" });
+}
+
+function bindLibrary() {
+  els.shelfFavorite.insertAdjacentHTML("afterbegin", STAR);
+  els.shelfFavorite.addEventListener("click", () => {
+    state.filters.favorite = !state.filters.favorite;
+    filtersChanged();
+  });
+  els.shelfManage.addEventListener("click", () => manageGroups(state, commitLibrary));
+  const recent = document.createElement("optgroup");
+  recent.label = `推送 · 本机最近 ${MAX_ENTRIES} 条记录`;
+  for (const [value, label] of Object.entries(USAGE_FILTERS)) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    if (["unused", "converted"].includes(value)) els.shelfUsage.append(option);
+    else recent.append(option);
+  }
+  els.shelfUsage.append(recent);
+  for (const key of ["group", "kind", "usage"]) {
+    const select = document.getElementById(`shelf-${key}`);
+    select.addEventListener("change", () => {
+      if (select.value === "@create") {
+        select.value = state.filters.group;
+        nameGroup(null, commitLibrary);
+        return;
+      }
+      state.filters[key] = select.value;
+      filtersChanged();
+    });
+  }
+  els.shelfSelect.addEventListener("click", () => setSelecting(!state.selecting));
+  els.shelfCheckAll.addEventListener("change", () => {
+    const rows = visibleRows().slice(0, shelfLimit());
+    state.selected = new Set(els.shelfCheckAll.checked ? rows.map((r) => r.id) : []);
+    renderShelf();
+  });
+  els.batchFavorite.addEventListener("click", () => toggleFavorite([...state.selected]));
+  els.batchGroups.addEventListener("click", () => organizeItems(state, [...state.selected], commitLibrary));
+  els.batchCompose.addEventListener("click", composeSelected);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !state.selecting || modalOpen() || isFilterMenuOpen()) return;
+    if (e.target.closest?.("input:not([type=checkbox]),select")) return e.target.blur();
+    e.preventDefault();
+    setSelecting(false);
+    els.shelfSelect.focus({ preventScroll: true });
+  });
+  window.addEventListener("storage", (e) => {
+    if (!e.key || e.key === COLLECT_LIBRARY_KEY) libraryChanged(readLibrary());
+    if (!e.key || e.key === CONVERTED_KEY) refreshUsage();
+  });
+  globalThis.chrome?.storage?.onChanged?.addListener?.((changes, area) => {
+    if (area === "local" && changes[PUSH_HISTORY_KEY]) refreshUsage();
+  });
+}
+
+let usageRequest = 0;
+let sourcesChanged = false;
+async function refreshUsage(reset = false) {
+  const request = ++usageRequest;
+  const data = await loadUsageData(state.items, { reset: reset || sourcesChanged });
+  if (request !== usageRequest) return;
+  sourcesChanged = false;
+  state.usageData = data;
+  state.usage = usageByRecord(state.items, data);
+  if (state.filters.usage) renderShelf();
+  else paintShelfTools(visibleRows());
+  paintDetailTools();
+}
+
+async function syncLibrary(reset = false) {
+  if (reset) sourcesChanged = true;
+  await syncShelf();
+  if (!shelfReady || document.hidden) return;
+  refreshUsage();
+  renderTrashEntry();
+}
+
+/* ------------------------------------------------------------------ */
 /* 同步                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -1110,7 +1337,7 @@ async function reloadShelf({ preserveView = false } = {}) {
   }
   const unchanged = items.length === before.length &&
     items.every((it, i) => it.id === before[i].id && it.collectedAt === before[i].collectedAt);
-  if (!unchanged) applyShelfUpdate(items);
+  if (!unchanged) await applyShelfUpdate(items);
 }
 
 // 可见窗口直接插入新行。首屏尚未读完或标签页在后台时，等页面就绪再补读一次索引。
@@ -1123,15 +1350,41 @@ function syncShelf(entry) {
     syncPending = false;
     return reloadShelf({ preserveView: true });
   }
-  if (state.items.some((it) => it.id === entry.id)) return;
-  const kept = state.items.filter((it) => !entry.url || it.url !== entry.url);
+  if (state.items.some((it) => it.id === entry.id && it.collectedAt === entry.collectedAt)) return;
+  const kept = state.items.filter((it) => it.id !== entry.id && (!entry.url || it.url !== entry.url));
   const added = kept.length === state.items.length ? entry : null;
-  applyShelfUpdate([entry, ...kept], added);
+  return applyShelfUpdate([entry, ...kept], added);
 }
 
-function applyShelfUpdate(items, added = null) {
+function migrateLibrary(replacements) {
+  try {
+    state.library = replaceLibraryIds(replacements);
+    if (state.usageData) state.usageData.converted = readConverted();
+  } catch { toast("同链接素材已更新，未能迁移收藏和合集", { tone: "error" }); }
+}
+
+async function applyShelfUpdate(items, added = null) {
+  if (!added) {
+    // 兼容旧后台换编号的重采通知。不能把留在最近删除里的旧版悄悄并给新版。
+    const ids = new Set(items.map((it) => it.id));
+    const byUrl = new Map(items.filter((it) => it.url).map((it) => [it.url, it.id]));
+    const replacements = new Map();
+    for (const row of state.items) {
+      if (ids.has(row.id) || !byUrl.has(row.url)) continue;
+      replacements.set(row.id, byUrl.get(row.url));
+    }
+    if (replacements.size) {
+      const before = state.items;
+      const trash = await readCollectTrash();
+      if (state.items !== before) return reloadShelf({ preserveView: true });
+      for (const row of trash) replacements.delete(row.id);
+      for (const [from, to] of replacements) if (state.selected.delete(from)) state.selected.add(to);
+      if (replacements.size) migrateLibrary(replacements);
+    }
+  }
   const current = state.items.find((it) => it.id === state.currentId);
   state.items = items;
+  if (!added && state.usageData) state.usage = usageByRecord(items, state.usageData);
   // 在顶部直接看到新素材。翻到中间时，把第一条可见记录固定在原位置。
   const shelf = els.shelf;
   let anchor;
@@ -1150,7 +1403,7 @@ function applyShelfUpdate(items, added = null) {
   const next = current && state.items.find((it) => it.id === current.id || (current.url && it.url === current.url));
   if (next && next.id === current.id && next.collectedAt === current.collectedAt) return;
   const target = next || visibleRows()[0];
-  if (target) openDetail(target.id);
+  if (target) openDetail(target.id, { scroll: !next });
   else if (current) showDetailEmpty("请选择素材", "从列表中选择一条素材查看详情。");
 }
 
@@ -1161,13 +1414,28 @@ if (syncChannel) {
       syncShelf(msg.entry);
       return;
     }
-    if (!msg || msg.type !== "wiped") return;
-    if (msg.scope !== "collect" && msg.scope !== "all") return;
     if (!els.shelf) return;
+    if (msg?.type === "collect" || msg?.type === "restored") {
+      syncLibrary(msg.type === "restored");
+      return;
+    }
+    if (["saved", "deleted", "created", "trash"].includes(msg?.type) ||
+        (msg?.type === "wiped" && ["articles", "photos"].includes(msg.scope))) {
+      if (!document.hidden) refreshUsage(msg.type === "wiped");
+      return;
+    }
+    if (msg?.type !== "wiped" || !["collect", "all"].includes(msg.scope)) return;
+    usageRequest++;
+    state.usageData = null;
+    state.usage.clear();
+    state.library = readLibrary();
+    state.filters = { kind: "", usage: "", group: "", favorite: false };
     state.items = [];
     state.filter = "all";
-    renderShelf();
+    setSelecting(false);
+    renderTrashEntry();
     showDetailEmpty("素材库已清空", "贴一个链接，或者从别的平台再采一条。");
+    refreshUsage(true);
     toast("素材库已被清空");
   });
 }
@@ -1260,7 +1528,7 @@ function onFilterClick(e) {
   if (option) {
     state.filter = option.dataset.filter;
     closeFilterMenu();
-    renderShelf();
+    filtersChanged();
     const trigger = filterTriggerEl();
     if (trigger) trigger.focus({ preventScroll: true });
     return;
@@ -1362,25 +1630,28 @@ function renderFilters() {
 }
 
 /** 列表里此刻看得见的素材（筛选 + 搜索之后），删除后选相邻那条也按它算 */
-function visibleRows() {
+function visibleRows(filters = state.filters) {
   return state.items.filter(
-    (it) => (state.filter === "all" || it.platform === state.filter) && matchesShelfQuery(it)
+    (it) => (state.filter === "all" || it.platform === state.filter) && matchesShelfQuery(it) &&
+      matchesLibrary(it, filters, state.library, state.usage)
   );
 }
 
 function renderShelf(added = null) {
   renderFilters();
   const rows = visibleRows();
+  // 新入库不让已经勾选的页尾条目突然消失。全选仍只选用户操作时已显示的条目。
+  if (state.selected.size && rows.length > shelfLimit()) {
+    const last = rows.findLastIndex((it) => state.selected.has(it.id));
+    while (last >= shelfLimit()) showMoreShelf();
+  }
+  paintShelfTools(rows);
   if (els.shelfToggle) els.shelfToggle.dataset.count = String(rows.length);
   // 新素材没命中当前的筛选或搜索，只更新数量。
   if (added && rows[0] !== added) return;
 
   if (!rows.length) {
-    const emptyText = hasShelfQuery()
-      ? "没有标题或作者匹配的素材"
-      : state.items.length
-        ? "这个平台还没有素材"
-        : "还没有素材";
+    const emptyText = !state.items.length ? "还没有素材" : hasShelfQuery() ? "没有匹配的素材" : "没有符合筛选条件的素材";
     els.shelf.innerHTML = `<li class="shelf-empty">${emptyText}</li>`;
     return;
   }
@@ -1388,7 +1659,10 @@ function renderShelf(added = null) {
   // R12：一次只画前一批，其余点「再显示」，上千条时不再一口气解码所有封面
   const limit = shelfLimit();
   const rest = rows.length - limit;
-  if (added) {
+  const focused = els.shelf.contains(document.activeElement) ? document.activeElement : null;
+  const focusId = focused?.closest("[data-id]")?.dataset.id;
+  const top = els.shelf.scrollTop;
+  if (added && els.shelf.querySelectorAll(".shelf-item").length + 1 >= Math.min(rows.length, limit)) {
     // 增量插入，保留旧行、封面和键盘焦点。超出当前页的末行收回「再显示」。
     els.shelf.querySelector(".shelf-empty, .shelf-more")?.remove();
     els.shelf.insertAdjacentHTML("afterbegin", shelfItemHtml(added));
@@ -1397,6 +1671,12 @@ function renderShelf(added = null) {
     els.shelf.innerHTML = rows.slice(0, limit).map(shelfItemHtml).join("");
   }
   if (rest > 0) els.shelf.insertAdjacentHTML("beforeend", moreRowHtml(rest));
+  if (focused && !focused.isConnected) {
+    const row = [...els.shelf.children].find((el) => el.dataset.id === focusId);
+    const control = focused.matches("button, input") ? row?.querySelector(`.${focused.classList[0]}`) : row;
+    (control || row || els.shelf.querySelector(".shelf-item") || els.shelfSelect).focus({ preventScroll: true });
+  }
+  if (!added) els.shelf.scrollTop = top;
 }
 
 function shelfItemHtml(it) {
@@ -1409,48 +1689,64 @@ function shelfItemHtml(it) {
       ? `<span class="shelf-thumb-plat">${platformIcon(it.platform, 24)}</span>`
       : `<span class="shelf-thumb-word" style="color:${tone.ink}">${escapeHtml(tone.text)}</span>`;
   const showBadge = !!platIcon && !!it.cover;
-  const bits = [];
-  if (it.imageCount) bits.push(`${it.imageCount} 张图`);
-  if (it.videoCount > 1) bits.push(`${it.videoCount} 个视频`);
+  const { entry, kindLabel, bits } = collectionMeta(it);
   bits.push(formatWhen(it.collectedAt));
-  const kind = kindOf(it);
+  const favorite = state.library.favorites.has(it.id);
+  const selected = state.selected.has(it.id);
+  const favoriteLabel = favorite ? "取消收藏" : "收藏";
   return `
-    <li class="shelf-item${it.id === state.currentId ? " active" : ""}" data-id="${escapeAttr(it.id)}">
+    <li class="shelf-item${it.id === state.currentId ? " active" : ""}${selected ? " is-checked" : ""}" data-id="${escapeAttr(it.id)}" tabindex="0">
+      ${state.selecting ? `<input type="checkbox" class="shelf-check" aria-label="选择《${escapeAttr(it.title || UNTITLED)}》"${selected ? " checked" : ""} />` : ""}
       <span class="shelf-thumb-wrap">
         <span class="shelf-thumb">${thumbBody}</span>
         ${showBadge ? `<span class="shelf-badge" aria-hidden="true">${platIcon}</span>` : ""}
       </span>
       <span class="shelf-text">
         <span class="shelf-title">${escapeHtml(it.title || UNTITLED)}</span>
-        <span class="shelf-meta"><span class="shelf-kind" data-kind="${escapeAttr(kind.kind)}">${escapeHtml(kind.label)}</span><span class="shelf-meta-text">${escapeHtml(bits.join(" · "))}</span></span>
+        <span class="shelf-meta">
+          <span class="shelf-kind" data-entry="${entry}" role="img" aria-label="${escapeAttr(kindLabel)}" data-tip="${escapeAttr(kindLabel)}"></span>
+          <span class="shelf-meta-text">${escapeHtml(bits.join(" · "))}</span>
+        </span>
       </span>
-      <button class="shelf-del" type="button" data-del="${escapeAttr(it.id)}" title="删除这条素材（5 秒内可撤销）" aria-label="删除这条素材">${TRASH_ICON}</button>
+      ${state.selecting ? "" : `<span class="shelf-row-actions">
+        <button class="shelf-star" type="button" data-star aria-pressed="${favorite}" title="${favoriteLabel}" aria-label="${favoriteLabel}《${escapeAttr(it.title || UNTITLED)}》">${STAR}</button>
+        <button class="shelf-del" type="button" data-del="${escapeAttr(it.id)}" title="删除这条素材（5 秒内可撤销）" aria-label="删除这条素材">${TRASH_ICON}</button>
+      </span>`}
     </li>
   `;
 }
 
 function onShelfClick(e) {
   if (e.target.closest("[data-shelf-more]")) {
+    const at = shelfLimit();
+    const focus = e.target === document.activeElement;
     showMoreShelf();
     const top = els.shelf.scrollTop;
     renderShelf();
+    if (focus) els.shelf.children[at]?.focus({ preventScroll: true });
     els.shelf.scrollTop = top;
     return;
   }
-  const id = e.target.closest("[data-id]")?.dataset.id;
+  const row = e.target.closest("[data-id]");
+  const id = row?.dataset.id;
   if (!id) return;
+  if (state.selecting) {
+    const checked = !state.selected.has(id);
+    if (checked) state.selected.add(id);
+    else state.selected.delete(id);
+    row.querySelector(".shelf-check").checked = checked;
+    row.classList.toggle("is-checked", checked);
+    updateSelection();
+    return;
+  }
+  if (e.target.closest("[data-star]")) return toggleFavorite([id]);
   if (e.target.closest("[data-del]")) {
     const item = state.items.find((it) => it.id === id);
     if (item) deleteCollectWithUndo(id, item.title);
   } else openDetail(id);
 }
 
-/**
- * U16：删一条素材。正文、图片、视频先留一份在内存里（取出来的 Blob 在引用期间一直可读），
- * 5 秒内点「撤销」原样写回、索引项插回原位；没撤销才忘掉「已转成长文 / 图文」的标记。
- * UI-37：删的是当前这条就选中相邻的下一条（没有就上一条）；撤销后重新选中恢复的那条。
- * UI-38：素材不进「最近删除」（既定设计），提示里写明只有 5 秒。
- */
+/** 只挪动索引，不重新读取媒体。撤销和从最近删除恢复都保留收藏、合集和转稿关联。 */
 async function deleteCollectWithUndo(id, title) {
   const name = titleOr(title, "collect");
   const wasCurrent = state.currentId === id;
@@ -1458,14 +1754,14 @@ async function deleteCollectWithUndo(id, title) {
   const focusWasInside = !!(document.activeElement && (els.shelf.contains(document.activeElement) || els.detail.contains(document.activeElement)));
   const shown = visibleRows();
   const at = shown.findIndex((it) => it.id === id);
-  const neighbor = at >= 0 ? shown[at + 1] || shown[at - 1] || null : null;
+  const neighbor = at >= 0 ? shown[at + 1] || shown[at - 1] || null : shown[0];
 
-  const held = await loadCollection(id).catch(() => null);
-  const before = await readCollectIndex();
-  const pos = before.findIndex((it) => it.id === id);
-  const entry = pos >= 0 ? before[pos] : null;
-  // C：挪进「最近删除」，正文和图片原样留在库里，30 天内都能恢复
-  await moveCollectionToTrash(id, entry);
+  try {
+    if (!await moveCollectionToTrash(id)) return;
+  } catch (e) {
+    toast(e.message || "删除失败", { tone: "error" });
+    return;
+  }
   if (wasCurrent) {
     state.urls.forEach((u) => URL.revokeObjectURL(u));
     state.urls = [];
@@ -1478,23 +1774,13 @@ async function deleteCollectWithUndo(id, title) {
   }
   if (focusWasInside) focusActiveRow();
   notifySync();
-  if (!held || !entry) {
-    forgetConverted(id);
-    toast(`已删除《${name}》`);
-    return;
-  }
+  renderTrashEntry();
+  refreshUsage();
   // 标题太长会把「5 秒内可撤销」挤出撤销条：只截标题
   const short = Array.from(name).length > 24 ? `${Array.from(name).slice(0, 23).join("")}…` : name;
-  showUndoToast(`已删除《${short}》· 5 秒内可撤销（之后进最近删除）`, {
-    onExpire: () => {
-      forgetConverted(id);
-      renderTrashEntry();
-    },
+  showUndoToast(`已移到最近删除《${short}》· 5 秒内可撤销`, {
     onUndo: async () => {
-      await restoreCollectionFromTrash(id);
-      await reloadShelf();
-      await openDetail(id);
-      notifySync();
+      await restoreItem(id, true);
       toast(`已恢复《${name}》`, { tone: "success" });
     }
   });
@@ -1508,19 +1794,40 @@ async function deleteCollectWithUndo(id, title) {
 function bindTrash() {
   els.shelfTrash?.addEventListener("click", openTrash);
   els.trashClose?.addEventListener("click", closeTrash);
-  els.trashModal?.addEventListener("mousedown", (e) => {
-    if (e.target === els.trashModal) closeTrash();
-  });
+  bindBackdropClose(els.trashModal, closeTrash);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && els.trashModal && !els.trashModal.hidden) closeTrash();
+    if (els.trashModal.hidden || e.defaultPrevented || modalOpen(els.trashModal)) return;
+    if (e.key === "Escape") closeTrash();
+    else trapTab(e, els.trashModal);
   });
   els.trashEmpty?.addEventListener("click", emptyTrash);
 }
 
+async function restoreItem(id, select = false) {
+  if (!await restoreCollectionFromTrash(id)) throw new Error("这条素材已不在最近删除中");
+  await reloadShelf();
+  await refreshUsage();
+  if (select || !state.currentId) {
+    revealRow(id);
+    await openDetail(id);
+  }
+  notifySync();
+  await renderTrashEntry();
+  if (!els.trashModal.hidden) els.trashClose.focus();
+}
+
+function forgetItems(ids) {
+  forgetConverted(ids);
+  try {
+    state.library = changeLibrary({ action: "forget", ids });
+  } catch { toast("素材已删除，清理收藏和合集时出错", { tone: "error" }); }
+  notifySync();
+  refreshUsage();
+}
+
 /** 打开素材库时清一遍过期的（30 天），再把「最近删除」入口的数量画出来 */
 async function prepareTrash() {
-  const purged = await purgeCollectTrash().catch(() => 0);
-  if (purged) await reloadShelf();
+  await purgeCollectTrash({ onDrop: forgetItems }).catch(() => 0);
   renderTrashEntry();
 }
 
@@ -1560,11 +1867,10 @@ function renderTrashList(list) {
   els.trashList.querySelectorAll("[data-restore]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const id = btn.dataset.restore;
-      await restoreCollectionFromTrash(id).catch(() => null);
-      await reloadShelf();
-      notifySync();
-      await renderTrashEntry();
-      toast("已恢复到素材列表", { tone: "success" });
+      try {
+        await restoreItem(id);
+        toast("已恢复到素材列表", { tone: "success" });
+      } catch (e) { toast(e.message || "恢复失败", { tone: "error" }); }
     });
   });
   els.trashList.querySelectorAll("[data-drop]").forEach((btn) => {
@@ -1577,9 +1883,14 @@ function renderTrashList(list) {
         danger: true
       }).catch(() => false);
       if (!ok) return;
-      await dropCollectTrashItem(id).catch(() => {});
-      await renderTrashEntry();
-      toast("已彻底删除");
+      try {
+        if (await dropCollectTrashItem(id)) {
+          forgetItems([id]);
+          toast("已彻底删除");
+        }
+        await renderTrashEntry();
+        els.trashClose.focus();
+      } catch (e) { toast(e.message || "删除失败", { tone: "error" }); }
     });
   });
 }
@@ -1593,6 +1904,7 @@ async function openTrash() {
 
 function closeTrash() {
   if (els.trashModal) els.trashModal.hidden = true;
+  (els.shelfTrash.hidden ? els.shelfSelect : els.shelfTrash).focus({ preventScroll: true });
 }
 
 async function emptyTrash() {
@@ -1605,9 +1917,12 @@ async function emptyTrash() {
     danger: true
   }).catch(() => false);
   if (!ok) return;
-  await purgeCollectTrash({ force: true }).catch(() => 0);
-  await renderTrashEntry();
-  toast("已清空最近删除");
+  try {
+    await purgeCollectTrash({ force: true, ids: new Set(list.map((row) => row.id)), onDrop: forgetItems });
+    await renderTrashEntry();
+    els.trashClose.focus();
+    toast("已清空最近删除");
+  } catch (e) { toast(e.message || "清空最近删除失败", { tone: "error" }); }
 }
 
 /** 详情区的空状态（没选中、刚删掉、库被清空） */
@@ -1626,7 +1941,7 @@ function focusActiveRow() {
   if (!li) return;
   if (li.tabIndex < 0) li.tabIndex = 0;
   li.focus({ preventScroll: true });
-  li.scrollIntoView({ block: "nearest" });
+  li.scrollIntoView?.({ block: "nearest" });
 }
 
 /* ------------------------------------------------------------------ */

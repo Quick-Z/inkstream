@@ -86,7 +86,7 @@ function memoryDb(docs) {
   } }) };
 }
 
-async function run(t, { syncWhen = "end", stop, fail, video = false } = {}) {
+async function run(t, { syncWhen = "end", stop, fail, missing, video = false } = {}) {
   const original = { chrome: globalThis.chrome, indexedDB: globalThis.indexedDB };
   t.after(() => Object.assign(globalThis, original));
   const ls = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -128,6 +128,7 @@ async function run(t, { syncWhen = "end", stop, fail, video = false } = {}) {
         if (type === "inkstream:batch-cancel-sync") events.push("cancel " + token);
         if (type === "inkstream:get-job") {
           const { token, docId, source } = session[BATCH_SYNC_KEY];
+          if (source === missing) return null;
           const doc = { id: docId, kind: "article" };
           const { autoPublish } = await resolveBatchTarget(token, doc, "zhihu");
           const p = { id: "zhihu", status: fail === source ? "error" : "done", published: autoPublish };
@@ -151,6 +152,14 @@ test("整轮采完才开始同步，一篇失败不阻塞后续，日志原位�
   assert.equal(day.published, 1);
   assert.equal(day.pushFailed, 1);
   assert.equal(day.pushed, 0);
+});
+
+test("委托送达后丢失回执，结果单列待核实，不重复启动或计为失败", async t => {
+  const { events, day, log } = await run(t, { missing: "xhs" });
+  assert.deepEqual(log.map(row => row.status), ["published", "uncertain"]);
+  assert.equal(day.waiting, 1);
+  assert.equal(day.pushFailed, 0);
+  assert.equal(events.filter(e => e === "sync xhs").length, 1);
 });
 
 test("逐条同步先推送再采下一条", async (t) => {

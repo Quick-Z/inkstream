@@ -33,9 +33,11 @@ import {
 const STATUS = {
   saved: { text: "已存", group: "success" },
   pushed: { text: "已推草稿", group: "success" },
-  pending: { text: "待同步", group: "success" },
+  pending: { text: "待同步", group: "pending" },
   published: { text: "已发布", group: "success" },
-  waiting: { text: "待确认", group: "success" },
+  waiting: { text: "待确认", group: "attention" },
+  uncertain: { text: "结果待核实", group: "attention" },
+  needsInfo: { text: "需补信息", group: "attention" },
   synced: { text: "已同步", group: "success" },
   "sync-partial": { text: "部分失败", group: "failed" },
   skipped: { text: "跳过", group: "skipped" },
@@ -239,7 +241,7 @@ async function renderSummary(configChanged = false) {
   if (total > done) parts.push(`今天共采 ${total} 条`);
   if (day.pushed) parts.push(`已推草稿 ${day.pushed} 条`);
   if (day.published) parts.push(`已发布 ${day.published} 条`);
-  if (day.waiting) parts.push(`待确认 ${day.waiting} 条`);
+  if (day.waiting) parts.push(`待处理 ${day.waiting} 条`);
   if (day.skipped) parts.push(`跳过 ${day.skipped} 条`);
   if (day.failed) parts.push(`失败 ${day.failed} 条`);
   if (day.pushFailed) parts.push(`同步未完成 ${day.pushFailed} 条`);
@@ -347,7 +349,8 @@ async function renderLog() {
   if (!log.length) filter = "all";
   els.filters.hidden = els.logClear.hidden = !log.length;
   for (const btn of els.filters.children) btn.setAttribute("aria-pressed", String(btn.dataset.filter === filter));
-  const items = log.filter((it) => filter === "all" || STATUS[it.status]?.group === filter);
+  const resultOf = it => run && it.pending === run.batchId ? STATUS.pending : STATUS[it.status] || { text: it.status, group: "skipped" };
+  const items = log.filter(it => filter === "all" || resultOf(it).group === filter || (filter === "attention" && it.attention));
   els.log.hidden = !items.length;
   els.logEmpty.hidden = !!items.length;
   els.logEmpty.querySelector("p").textContent = log.length ? "没有符合条件的结果" : run ? "正在采集" : "还没有采集结果";
@@ -360,7 +363,7 @@ async function renderLog() {
     const badge = el("span", "batch-badge");
     badge.innerHTML = platform ? platformIcon(it.platform, 24) : ICON.collect;
     thumb.appendChild(badge);
-    if ((it.recordId || it.url) && (STATUS[it.status]?.group === "success" || it.status === "push-failed" || it.status === "sync-partial")) {
+    if ((it.recordId || it.url) && (["success", "attention"].includes(STATUS[it.status]?.group) || it.status === "push-failed" || it.status === "sync-partial")) {
       thumb.item = it;
       if (previewObserver && !previews.has(it.recordId || postKey(it))) previewObserver.observe(thumb);
       else showPreview(thumb);
@@ -375,7 +378,7 @@ async function renderLog() {
     }
     main.appendChild(title);
     main.appendChild(el("span", "batch-note", [platform?.label || "批量采集", it.reason].filter(Boolean).join(" · ")));
-    const st = run && it.pending === run.batchId ? STATUS.pending : STATUS[it.status] || { text: it.status, group: "skipped" };
+    const st = resultOf(it);
     li.append(thumb, main, el("span", `tag is-${st.group}`, st.text), el("time", "batch-note", formatWhen(it.at, { time: "always" })));
     list.appendChild(li);
   }

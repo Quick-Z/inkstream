@@ -1,0 +1,66 @@
+/* 首页 · 推送待办 */
+.pending-push-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font: 500 var(--fs-sm)/1.5 var(--sans);
+  color: var(--shell-meta);
+  cursor: pointer;
+}
+.pending-push-entry[hidden], .pending-push-modal .pane-empty[hidden] { display: none; }
+.pending-push-entry:is(:hover, :focus-visible) { background: var(--tint-2); color: var(--ink); }
+.pending-push-entry span {
+  padding: 1px 5px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--r-sm);
+}
+.pending-push-entry span, .pending-push-meta .tag {
+  color: var(--warn-ink);
+  background: var(--warn-bg);
+}
+.pending-push-meta .tag[data-outcome="error"] { color: var(--danger-ink); background: var(--danger-bg); }
+
+.pending-push-modal {
+  color: var(--ink);
+  font-size: var(--fs-base);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.pending-push-modal .modal-body { padding: 4px 26px 6px; }
+.pending-push-modal .modal-foot { flex-wrap: wrap; gap: 10px; }
+.pending-push-modal :is(.modal-head p, .modal-foot-note), .pending-push-meta, .pending-push-item p {
+  font-size: var(--fs-sm);
+  color: var(--meta);
+}
+.pending-push-modal .seg { max-width: 100%; }
+.pending-push-modal .pane-empty { padding: 20px 0 28px; }
+.pending-push-list { margin: 6px 0 0; padding: 0; list-style: none; }
+.pending-push-item { padding: 16px 0; }
+.pending-push-item + .pending-push-item { border-top: 1px solid var(--hairline); }
+.pending-push-meta, .pending-push-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.pending-push-meta b { color: var(--ink); font-weight: 500; }
+.pending-push-item h3 { margin: 6px 0 0; font-size: var(--fs-md); font-weight: 600; }
+.pending-push-item p { margin: 2px 0 10px; }
+.pending-push-actions .btn.tiny { min-height: 28px; font-size: var(--fs-sm); }
+.pending-push-mark { margin-left: auto; }
+
+@media (max-width: 640px) {
+  .modal-mask:has(> .pending-push-modal) { padding: 8px; }
+  .pending-push-modal { max-height: calc(100dvh - 16px); }
+  .pending-push-modal .modal-head { padding: 16px 16px 8px; }
+  .pending-push-modal .modal-body { padding: 4px 14px; }
+  .pending-push-modal .modal-foot { padding: 12px 14px; }
+  .pending-push-modal .modal-actions { width: 100%; }
+  .pending-push-modal .modal-actions .btn { flex: 1; }
+  .pending-push-actions .btn.tiny { padding-inline: 7px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pending-push-modal { animation: none; }
+}

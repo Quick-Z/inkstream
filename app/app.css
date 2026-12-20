@@ -3826,21 +3826,19 @@ select.te-input {
 }
 .brand-switch-menu .menu-item {
   flex-shrink: 0;
+  padding: 4px 10px 4px 6px;
+  gap: 6px;
 }
 .brand-switch-menu .menu-item.is-active {
   background: var(--info-bg);
   color: var(--link-ink);
   font-weight: 600;
 }
-.brand-switch-menu .is-active .menu-ico { color: inherit; }
+/* 插画自带留白和投影，按原比例放进 32px 菜单行。 */
 .brand-switch-menu .menu-ico {
-  display: grid;
-  place-items: center;
-}
-.brand-switch-menu .menu-ico svg {
-  display: block;
-  width: 16px;
-  height: 16px;
+  width: 28px;
+  height: 24px;
+  object-fit: contain;
 }
 .brand-switch-menu .menu-label-text {
   flex: 1 1 auto;
@@ -4418,6 +4416,7 @@ select.te-input {
   min-width: 0;
 }
 
+.title-ai-btn[hidden] { display: none; }
 .title-ai-btn,
 .title-clear-btn {
   flex: 0 0 auto;

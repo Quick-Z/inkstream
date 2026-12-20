@@ -294,10 +294,11 @@ a.batch-log-title:is(:hover, :focus-visible) {
   background: var(--danger-bg);
   color: var(--danger-ink);
 }
-.batch-log .is-partial {
+.batch-log .is-partial, .batch-log .is-attention {
   background: var(--warn-bg);
   color: var(--warn-ink);
 }
+#batch-filters { flex-wrap: wrap; }
 
 /* 平台设置使用共用弹窗，只有表单区需要滚动。 */
 .batch-options .modal-body {

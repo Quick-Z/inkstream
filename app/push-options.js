@@ -19,6 +19,10 @@ import { AUTO_PUBLISH_KEY, loadAutoPublishMap, autoPublishOn } from "../shared/a
 import { BODY_WRAP_KEY, loadBodyWrap, wrapFor, wrapNote } from "../shared/body-wrap.js";
 import { decorateLoginLine } from "./push-login.js";
 import { openModal } from "./push-dialog.js";
+import { savedPlan } from "./platform-content.js";
+import { editKey, readPlatformEdits } from "../shared/platform-edits.js";
+import { loadTextOverrides } from "./photo-clip.js";
+import { platformControl, renderIssueCount } from "./platform-editor.js";
 import { toast } from "./delete-undo.js";
 import {
   buildShortTitleMessages,
@@ -331,7 +335,47 @@ export function createPushOptions(ctx) {
   const names = ctx.names || {};
   const pipe = ctx.pipeline || null;
   const isArticle = !!(ctx.getArticle && pipe && typeof pipe.buildSegments === "function");
-  let scanSeq = 0;
+  const scans = new WeakMap();
+  const moduleKey = ctx.wrapModule;
+  function contentSource(strict = false) {
+    const docId = ctx.getDocId();
+    const article = isArticle ? ctx.getArticle() : null;
+    const raw = {
+      moduleKey, docId, title: ctx.getRawTitle?.() ?? ctx.getTitle(), fallbackTitle: ctx.getTitle(),
+      body: article?.markdown ?? ctx.getBody?.() ?? "", images: article?.images ?? ctx.getImages?.() ?? [],
+      buildArticle: article ? text => pipe.buildSegments(text, article.images, article.theme) : null,
+      checkArticle: ctx.checkArticle, edits: readPlatformEdits(moduleKey, docId, { strict })
+    };
+    const titles = loadTitleOverrides(docId);
+    const texts = isArticle ? {} : loadTextOverrides(docId);
+    return id => ({ ...raw, shortTitle: titles[id] || "", shortText: texts[id] || "" });
+  }
+  function plans(ids, cfg) {
+    const source = contentSource(true);
+    return ids.map(id => savedPlan(source(id), id, wrapFor(cfg, moduleKey, id)));
+  }
+  function renderArticle(result, plan) {
+    const article = ctx.getArticle();
+    const hosts = PLATFORM_LINK_HOSTS[plan.id];
+    const portable = MARKDOWN_PLATFORM_IDS.includes(plan.id) && pipe.portableMarkdown;
+    const markdown = portable ? pipe.portableMarkdown(plan.finalBody) : plan.finalBody;
+    const built = plan.article || pipe.buildSegments(markdown, article.images, article.theme, {
+      ...(hosts ? { linkMode: "footnote", internalHosts: hosts } : {}),
+      degrade: syntaxDegradeFor(plan.id, markdown) || undefined
+    });
+    const paper = el("div", "pv-article");
+    paper.setAttribute("style", themeStyles(article.theme).body);
+    // 在惰性模板中移除远程图片，预览过程中不向第三方发起请求。
+    const template = document.createElement("template");
+    template.innerHTML = pipe.previewHtml(built.segments, article.theme);
+    template.content.querySelectorAll("a").forEach(a => a.removeAttribute("href"));
+    for (const img of template.content.querySelectorAll("img")) {
+      if (plan.id === "reddit") img.remove();
+      else if (!/^data:image\//i.test(img.getAttribute("src"))) img.replaceWith("[外部图片]");
+    }
+    paper.append(template.content);
+    result.appendChild(paper);
+  }
   // 自动发布开关：异步读，读到后重画一次；设置页里改了开关，这里也跟着更新
   let autoPublishMap = {};
   loadAutoPublishMap()
@@ -360,6 +404,10 @@ export function createPushOptions(ctx) {
       .catch(() => {});
   if (ctx.wrapModule) {
     refreshWrap();
+    window.addEventListener("storage", e => {
+      const docId = ctx.getDocId();
+      if (docId && [editKey(moduleKey, docId), OVERRIDE_PREFIX + docId, "inkstream:text-overrides:" + docId].includes(e.key)) sync();
+    });
     try {
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area === "local" && changes[BODY_WRAP_KEY]) refreshWrap();
@@ -374,8 +422,8 @@ export function createPushOptions(ctx) {
     for (const platformId of EXTERNAL_LINK_PLATFORMS) {
       if (scan[platformId]) continue;
       const hosts = PLATFORM_LINK_HOSTS[platformId];
-      scan[platformId] = () => {
-        const r = pipe.inspectLinks(ctx.getArticle().markdown, { internalHosts: hosts });
+      scan[platformId] = (plan) => {
+        const r = pipe.inspectLinks(plan.text, { internalHosts: hosts });
         return { text: r.text, links: r.links.length };
       };
     }
@@ -384,16 +432,17 @@ export function createPushOptions(ctx) {
   function sync() {
     const list = ctx.listEl;
     if (!list) return;
+    const source = contentSource();
     // 稿子里用到的墨川私有语法：一次 sync 只算一遍，只有勾了 Markdown 平台时才会去算
     let usage = null;
-    const syntaxUsed = () => {
-      if (usage) return usage;
+    const syntaxUsed = plan => {
+      if (usage && usage.text === plan.text) return usage.items;
       try {
-        usage = typeof pipe.portableSyntaxUsage === "function" ? pipe.portableSyntaxUsage(ctx.getArticle().markdown) : [];
+        usage = { text: plan.text, items: pipe.portableSyntaxUsage?.(plan.text) || [] };
       } catch (e) {
-        usage = [];
+        return [];
       }
-      return usage;
+      return usage.items;
     };
     list.querySelectorAll(".platform-item[data-id]").forEach((li) => {
       const id = li.dataset.id;
@@ -409,18 +458,26 @@ export function createPushOptions(ctx) {
         host.appendChild(extra);
         li.classList.add("po-has-extra");
       }
-      updateTitleLine(extra, id);
-      updateLinkNotice(extra, id);
-      updateAutoPublishLine(extra, id);
       const wrap = wrapFor(wrapCfg, ctx.wrapModule, id);
+      const plan = savedPlan(source(id), id, wrap);
+      updateTitleLine(extra, id, plan);
+      updateLinkNotice(extra, id, plan.text);
+      updateAutoPublishLine(extra, id);
       updateWrapLine(extra, wrap);
       // U4：没登录的平台在勾选时就提示，并给「去登录」（app/push-login.js）
       decorateLoginLine(extra, id);
-      if (isArticle) updateSyntaxNote(extra, id, syntaxUsed);
+      if (isArticle) updateSyntaxNote(extra, id, () => syntaxUsed(plan));
       // 页面自己的附加行（图文页：各平台会截掉多少图 / 字，见 photo-clip.js）
-      if (typeof ctx.decorate === "function") ctx.decorate(extra, id, wrap);
-      if (extra.querySelector(".po-drain")) refreshScan(extra, id);
+      if (typeof ctx.decorate === "function") ctx.decorate(extra, id, wrap, plan, sync);
+      if (extra.querySelector(".po-drain")) refreshScan(extra, id, plan);
+      platformControl(extra, {
+        id, name:names[id], getSource:() => contentSource()(id), plan, onChange:sync,
+        mode: autoPublishOn(autoPublishMap, id) ? "直接发布" : ["instagram", "cnblogs", "watcha", "juejin_pin"].includes(id)
+          ? "手动确认" : id === "facebook" ? "草稿或手动确认" : "存草稿",
+        ensureSaved:ctx.ensureSaved, renderArticle
+      });
     });
+    renderIssueCount(list);
   }
 
   /** P0-3：Markdown 平台拿到的是降级后的 Markdown，稿子里用了墨川私有语法时灰字提示一句 */
@@ -458,9 +515,11 @@ export function createPushOptions(ctx) {
       const count = el("span", "po-short-count");
       input.addEventListener("input", () => {
         saveTitleOverride(ctx.getDocId(), id, input.value);
-        updateTitleLine(extra, id);
+        sync();
       });
-      wrap.append(input, buildShortTitleAI(id, input, extra), count);
+      wrap.append(input);
+      if (isAIConfigured(loadAIConfig())) wrap.append(buildShortTitleAI(id, input, extra));
+      wrap.append(count);
       // 这一行是一个控件（输入框 + AI 按钮 + 计数），光标统一成手型：
       // 只要行内出现两种光标（文本 / 箭头 / 手型），指针在图标或输入框边缘一抖就会来回跳。
       // 写在 style 上而不是只靠 CSS：扩展页会缓存样式表，改 CSS 后不重载就还是旧样子。
@@ -573,23 +632,23 @@ export function createPushOptions(ctx) {
   }
 
   /** 稿件里实际的外链数（平台站内链接不算）；没有外链时整行说明不显示（P1-3） */
-  function externalLinkCount(id) {
+  function externalLinkCount(id, markdown) {
     if (!isArticle) return 0;
     const hosts = PLATFORM_LINK_HOSTS[id];
     if (!hosts || !pipe || typeof pipe.inspectLinks !== "function") return 0;
     try {
-      const r = pipe.inspectLinks(ctx.getArticle().markdown, { internalHosts: hosts });
+      const r = pipe.inspectLinks(markdown, { internalHosts: hosts });
       return (r.links || []).length;
     } catch (e) {
       return 0;
     }
   }
 
-  function updateLinkNotice(extra, id) {
+  function updateLinkNotice(extra, id, markdown) {
     if (!isArticle || !EXTERNAL_LINK_PLATFORMS.includes(id)) return;
     const row = extra.querySelector(".po-linkmode.is-note");
     if (!row) return;
-    const count = externalLinkCount(id);
+    const count = externalLinkCount(id, markdown);
     row.hidden = count === 0;
     const note = row.querySelector(".po-link-note");
     if (note) note.textContent = `外链 ${count} 个，推送时会在链接后加 [n] 并整理到文末参考链接`;
@@ -690,7 +749,7 @@ export function createPushOptions(ctx) {
         if (!picked) return;
         input.value = picked;
         saveTitleOverride(ctx.getDocId(), id, picked);
-        updateTitleLine(extra, id);
+        sync();
         toast("已填好短标题", { tone: "success" });
       } catch (err) {
         toast(String((err && err.message) || err), { tone: "error" });
@@ -713,29 +772,30 @@ export function createPushOptions(ctx) {
     }
   }
 
-  function updateTitleLine(extra, id) {
+  function updateTitleLine(extra, id, plan) {
     const line = extra.querySelector(".po-title-line");
-    const title = ctx.getTitle();
+    const title = (plan.edit.title ?? ctx.getTitle()).trim();
     const len = titleLength(title);
     const limit = titleLimit(id);
     if (limit == null) {
       line.className = "po-title-line";
-      line.textContent = NO_TITLE_FIELD.has(id) ? `没有标题栏，标题并进正文第一行` : `标题 ${len} 字 · 不限`;
+      line.textContent = NO_TITLE_FIELD.has(id) ? (plan.title ? "标题并入正文" : "仅发送正文") : `标题 ${len} 字 · 不限`;
       return;
     }
     const over = len > limit;
-    line.className = "po-title-line" + (over ? " is-over" : "");
+    line.className = "po-title-line" + (plan.titleCut ? " is-over" : "");
     line.textContent = "";
-    const count = el("span", "po-title-count", `标题 ${len} / ${limit}`);
+    const count = el("span", "po-title-count", `${plan.usingShortTitle ? "短标题" : "标题"} ${titleLength(plan.title)} / ${limit}`);
     count.title = `上限 ${limit} 字（${titleLimitSource(id)}）`;
     line.appendChild(count);
 
     const wrap = extra.querySelector(".po-short");
     if (!wrap) return;
     const input = wrap.querySelector("input");
+    if (document.activeElement !== input) input.value = loadTitleOverrides(ctx.getDocId())[id] || "";
     const short = input.value.trim();
-    wrap.classList.toggle("hidden", !over);
-    if (over) {
+    wrap.classList.toggle("hidden", !over || plan.edit.title != null);
+    if (over && plan.edit.title == null) {
       const name = names[id] || "这个平台";
       line.appendChild(
         el(
@@ -770,18 +830,19 @@ export function createPushOptions(ctx) {
     return row;
   }
 
-  async function refreshScan(extra, id) {
+  async function refreshScan(extra, id, plan) {
     const box = extra.querySelector(".po-drain");
     if (!box) return;
-    const seq = ++scanSeq;
+    const seq = (scans.get(box) || 0) + 1;
+    scans.set(box, seq);
     let info;
     try {
-      info = scan[id]() || { text: "" };
+      info = scan[id](plan) || { text: "" };
     } catch (e) {
       return;
     }
     const mod = await loadDrainage();
-    if (seq !== scanSeq || !box.isConnected) return;
+    if (seq !== scans.get(box) || !box.isConnected) return;
 
     const hits = mod && typeof mod.scanDrainage === "function" ? mod.scanDrainage(info.text || "") || [] : [];
     const label = (mod && mod.DRAINAGE_LABEL) || {};
@@ -820,19 +881,20 @@ export function createPushOptions(ctx) {
   function openWechatPreview() {
     if (!isArticle) return;
     const article = ctx.getArticle();
-    const mode = getWechatLinkMode();
-    const built = pipe.buildSegments(article.markdown, article.images, article.theme, { linkMode: mode });
+    const [plan] = plans(["wechat"], wrapCfg);
+    const mode = "footnote";
+    const built = pipe.buildSegments(plan.finalBody, article.images, article.theme, { linkMode: mode, internalHosts: PLATFORM_LINK_HOSTS.wechat });
     const theme = themeStyles(article.theme);
     const label = (WECHAT_LINK_MODES.find((m) => m.id === mode) || {}).label || "保留";
     showPreviewModal({
-      title: ctx.getTitle(),
+      title: plan.finalTitle,
       note: `外链：${label}。其他平台照常保留可点的链接。`,
       html: pipe.previewHtml(built.segments, article.theme),
       bodyStyle: theme.body
     });
   }
 
-  return { sync };
+  return { sync, plans };
 }
 
 /* ------------------------------------------------------------------ */

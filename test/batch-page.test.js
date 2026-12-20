@@ -443,6 +443,18 @@ test("关闭平台保留设置，进度和高额度提示只看已开启的平�
   assert.equal(find("#batch-summary").textContent, "3 / 65 条");
 });
 
+test("批量页待确认、需补信息和待核实都进待处理，混合回执也能按失败查看", async t => {
+  const rows = ["published", "waiting", "needsInfo", "uncertain", "sync-partial"].map(status => ({
+    status, platform: "x", at: Date.now(), attention: status === "sync-partial"
+  }));
+  const find = await loadPage(t, { [LOG_KEY]: rows });
+  for (const [group, expected] of [["success", ["已发布"]], ["attention", ["待确认", "需补信息", "结果待核实", "部分失败"]], ["failed", ["部分失败"]]]) {
+    find(`[data-filter="${group}"]`).click();
+    await tick();
+    assert.deepEqual([...find("#batch-log").querySelectorAll(".tag")].map(node => node.textContent), expected);
+  }
+});
+
 test("批量页筛选结果包含推送失败，清空前确认，不影响今日进度", async (t) => {
   const data = {
     [DAY_KEY]: { date: today(), counts: { x: 1 } },

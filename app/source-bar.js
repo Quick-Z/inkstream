@@ -56,6 +56,25 @@ export function renderSourceBar(el, source) {
     who.textContent = src.author;
     parts.push(who);
   }
+  if (Array.isArray(source.sources)) {
+    const select = document.createElement("select");
+    select.className = "source-bar-link";
+    select.setAttribute("aria-label", "在素材库查看来源");
+    const Option = el.ownerDocument.defaultView.Option;
+    select.add(new Option("在素材库查看…", ""));
+    for (const [index, item] of source.sources.entries()) {
+      const row = normalizeSource(item);
+      if (!row?.id) continue;
+      const label = [platformById(row.platform)?.label || row.platform, row.author].filter(Boolean).join(" · ");
+      select.add(new Option(`${index + 1}. ${label || "素材"}`, row.id));
+    }
+    select.addEventListener("change", () => {
+      const id = select.value;
+      select.value = "";
+      if (id) openAppPage("collect.html", { query: { id } }).catch(() => {});
+    });
+    if (select.options.length > 1) parts.push(select);
+  }
   const href = safeHttpUrl(src.url);
   if (href) {
     const a = document.createElement("a");

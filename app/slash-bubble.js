@@ -11,6 +11,7 @@ import { inlineStates } from "./inline-ops.js";
 import { platformKey } from "./keys.js";
 import { sourceListContinuation, highlightActive, HIGHLIGHT_ICON } from "./editor-syntax.js";
 import { improveSelection, AI_SPARK_ICON, continueAtCaret } from "./ai-writer.js";
+import { isAIConfigured } from "./ai-config.js";
 import { mountBubbleTurn } from "./block-select.js";
 import { EDITOR_COMMANDS, applyTool, autosave, blockOf, currentDocSource, els, isRich, listItemHostOf, placeCaretEnd, placeCaretStart, runEditorCommand, scheduleRender, setPendingImageBlock, state, syncFromRich } from "./app.js";
 import { commitHistory } from "./edit-history.js";
@@ -95,11 +96,10 @@ function openSlash(opts) {
 
 function renderSlashMenu() {
   const menu = els.slashMenu;
-  // AI 续写只在所见即所得模式出现；源码模式没有块光标，先不给这个入口
+  const aiAvailable = slash.rich && isAIConfigured();
   const groups = searchSlash(slash.query, { turnInto: slash.rich })
     .map((g) => {
-      if (slash.rich) return g;
-      const items = g.items.filter((item) => !item.richOnly);
+      const items = g.items.filter(item => (slash.rich || !item.richOnly) && (item.action !== "ai-continue" || aiAvailable));
       return items.length ? { group: g.group, items } : null;
     })
     .filter(Boolean);
@@ -414,7 +414,7 @@ function buildBubble(rich) {
     bar.appendChild(btn);
   });
   // AI 写作（Notion 的 Improve writing）：选中文字后直接点；结果在原文里显示词级 diff
-  if (rich) {
+  if (rich && isAIConfigured()) {
     const aiBtn = document.createElement("button");
     aiBtn.type = "button";
     aiBtn.className = "bubble-btn bubble-btn-ai";

@@ -17,6 +17,7 @@
 import { summarizeJob, isJobFresh } from "./job.js";
 import { IS_STORE } from "./edition.js";
 import { formatWhen } from "./text.js";
+import { loadContentPlan, planReminders } from "./content-plan.js";
 
 export const REPO = "Quick-Z/inkstream";
 export const RELEASES_URL = `https://github.com/${REPO}/releases`;
@@ -392,6 +393,16 @@ export async function paintActionBadge(result) {
       if (chrome.action.setBadgeTextColor) {
         await chrome.action.setBadgeTextColor({ color: sum.badge.textColor });
       }
+      return;
+    }
+    // 推送回执已读或过期后，恢复尚未处理的本机提醒。更新红点和数字可以同时显示。
+    const plan = await loadContentPlan().catch(() => null);
+    const count = plan && planReminders(plan.schedules).due.length;
+    if (count) {
+      await chrome.action.setBadgeBackgroundColor({ color: "#cb912f" });
+      await chrome.action.setBadgeTextColor?.({ color: "#1f1e1b" });
+      await chrome.action.setBadgeText({ text: count > 99 ? "99+" : String(count) });
+      await setDotIcon(!!update?.hasUpdate);
       return;
     }
     if (update && update.hasUpdate) {

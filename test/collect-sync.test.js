@@ -13,9 +13,15 @@ const hooks = registerHooks({
       export * from "./collect-db.js?keys";
       export const docs = new Map();
       export const getDoc = async key => structuredClone(docs.get(key));
+      export const getDocsBatch = async keys => Promise.all(keys.map(getDoc));
       export const putDoc = async (key, value) => docs.set(key, structuredClone(value));
       export const delDoc = async key => docs.delete(key);
-      export const updateDoc = async (key, mutate) => putDoc(key, mutate(await getDoc(key)));
+      export const updateDoc = async (key, mutate, related = []) => {
+        const store = { put: (value, id) => putDoc(id, value), delete: delDoc };
+        const next = mutate(await getDoc(key), store, ...related.map(id => docs.get(id)));
+        if (next !== undefined) await putDoc(key, next);
+        return getDoc(key);
+      };
       export const readCollectIndex = async () => (await getDoc('collect-index')) || [];
       export const loadCollection = async id => ({record: await getDoc('collect:' + id), images: [], videos: []});
     ` };
@@ -30,6 +36,24 @@ const { window } = globalThis;
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const $ = (sel) => document.querySelector(sel);
 const titles = () => [...document.querySelectorAll(".shelf-title")].map((el) => el.textContent);
+
+test("视频替换后平台稿独立，旧窗口不能误传新视频、改简介或清空新视频", async () => {
+  const video = await import("../shared/video-draft.js");
+  const { writePlatformEdit, readPlatformEdits } = await import("../shared/platform-edits.js");
+  const old = await video.saveVideoDraftFile(new Blob(["first"]), "video.mp4");
+  const first = old.file.editId;
+  writePlatformEdit("video", first, "douyin_video", { title: "独立标题" });
+  const changed = await video.saveVideoDraftFile(new Blob(["newer"]), "video.mp4", { body: "新简介" });
+  assert.notEqual(first, changed.file.editId);
+  assert.deepEqual(readPlatformEdits("video", first), {});
+  await assert.rejects(video.loadVideoDraftFile(first), /视频已更换/);
+  await assert.rejects(video.saveVideoDraftMeta({ body: "旧窗口" }, first), /视频已更换/);
+  await assert.rejects(video.clearVideoDraft(first), /视频已更换/);
+  assert.equal((await video.loadVideoDraft()).body, "新简介");
+  assert.equal(await (await video.loadVideoDraftFile(changed.file.editId)).text(), "newer");
+  await video.clearVideoDraft(changed.file.editId);
+  assert.equal(await video.loadVideoDraft(), null);
+});
 
 async function openShelf(t) {
   const notices = [];
@@ -92,10 +116,18 @@ test("批量页逐条保存，另一个窗口的素材库实时插入并保留�
   assert.equal($(".shelf-item.active"), row);
   $(".shelf-title").click();
   await tick();
+  $(".detail-scroll").scrollTop = 135;
+  $('[data-act="favorite"]').click();
+  $("#shelf-select").click();
+  $(".shelf-item.active .shelf-check").click();
   save("second", "白鹭（更新）", "first");
   await tick();
   assert.equal($(".detail-title").textContent, "白鹭（更新）");
   assert.equal($(".shelf-item.active").dataset.id, "second");
+  assert.equal($(".detail-scroll").scrollTop, 135);
+  assert.equal($('[data-act="favorite"]').getAttribute("aria-pressed"), "true");
+  assert.equal($(".shelf-item.active .shelf-check").checked, true);
+  $("#shelf-select").click();
   assert.equal(titles().length, 3);
 
   $('[data-filter="xhs"]').click();
@@ -133,4 +165,51 @@ test("批量页逐条保存，另一个窗口的素材库实时插入并保留�
   assert.equal(titles().length, 123);
   assert.equal($(".shelf-item.active").dataset.id, "second");
   assert.equal($("[data-shelf-more]"), null);
+
+  await t.test("多选全选限于操作时已显示的素材，前后台新入库都不会被自动勾选", async () => {
+    const detail = $(".detail-scroll");
+    $("#shelf-select").click();
+    $("#shelf-check-all").click();
+    assert.equal($("#shelf-selected").textContent, "已选 123 条");
+    save("incoming", "新入库");
+    document.hidden = true;
+    for (let i = 0; i < 120; i++) save(`extra${i}`, `后台 ${i}`);
+    document.hidden = false;
+    document.dispatchEvent(new window.Event("visibilitychange"));
+    await tick();
+    assert.equal($("#shelf-selected").textContent, "已选 123 条");
+    assert.equal($("#shelf-check-all").indeterminate, true);
+    assert.equal($('[data-id="incoming"] input').checked, false);
+    assert.equal($('[data-id="extra1"] input').checked, false);
+    assert.equal($('[data-id="second"] input').checked, true);
+    assert.equal($(".detail-scroll"), detail);
+    $("#shelf-select").click();
+  });
+
+  await t.test("新入库的素材复用首页三张插画，类型名称供悬停和读屏使用", () => {
+    assert.ok($('link[rel="stylesheet"][href="entry-art.css"]'));
+    for (const [kind, imageCount, videoCount, art, label] of [
+      ["article", 3, 1, "long", "长文"],
+      ["gallery", 4, 0, "photo", "图文"],
+      ["video", 1, 1, "video", "视频"],
+      ["post", 0, 0, "long", "帖子"],
+      ["post", 1, 0, "photo", "图片帖"],
+      ["post", 1, 2, "video", "视频帖"],
+      [undefined, 1, 1, "video", "视频"]
+    ]) {
+      const id = `kind-${kind}-${art}`;
+      const entry = { id, title: id, platform: "xhs", kind, imageCount, videoCount, collectedAt: Date.now() };
+      sender.postMessage({ type: "collect", entry });
+      const icon = $(".shelf-item:first-child .shelf-kind");
+      assert.equal(icon.dataset.entry, art, id);
+      assert.equal(icon.getAttribute("role"), "img");
+      assert.equal(icon.getAttribute("aria-label"), label);
+      assert.equal(icon.dataset.tip, label);
+      assert.equal(icon.childNodes.length, 0);
+      const meta = icon.nextElementSibling.textContent;
+      if (art === "video") assert.doesNotMatch(meta, /1 张图/);
+      else if (imageCount) assert.ok(meta.includes(`${imageCount} 张图`));
+      if (videoCount > 1) assert.ok(meta.includes(`${videoCount} 个视频`));
+    }
+  });
 });

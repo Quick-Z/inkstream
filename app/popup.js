@@ -636,18 +636,6 @@ function pushJobFresh(pj) {
   return !!(pj && Array.isArray(pj.platforms) && pj.platforms.length && isJobFresh(pj));
 }
 
-/** 一句话结局：成功 2 · 失败 1 · 1 个待你去确认（计数为 0 的不写） */
-function pushResultText(sum) {
-  const c = sum.counts;
-  const bits = [];
-  if (sum.stopped) bits.push("已停止");
-  if (c.done) bits.push(`成功 ${c.done}`);
-  if (c.waiting) bits.push(`${c.waiting} 个待你去确认`);
-  if (c.error) bits.push(`失败 ${c.error}`);
-  if (c.stopped && !sum.stopped) bits.push(`中途停下 ${c.stopped}`);
-  return bits.join(" · ") || sum.short || "推送结束";
-}
-
 function paintPushLine(pj) {
   pushJob = pj;
   const line = els.pushLine;
@@ -659,20 +647,21 @@ function paintPushLine(pj) {
   }
   const sum = summarizeJob(pj);
   const doc = pj.doc || {};
-  const kind = doc.kind === "photo" ? "photo" : "article";
-  const title = titleOr(doc.title, kind);
+  const kind = doc.kind || "article";
+  const title = kind === "video" ? doc.title || "未命名视频" : titleOr(doc.title, kind);
   // 标题太长时只截标题，结局那半句一定看得见
   let lead;
   let tail;
   if (sum.tone === "running") {
     const c = sum.counts;
-    const finished = c.done + c.waiting + c.error + c.stopped;
+    const finished = c.total - c.running - c.pending;
     lead = "正在推送《";
     tail = `》 · ${finished} / ${c.total || 1}`;
   } else {
     lead = "上次推送《";
-    tail = `》：${pushResultText(sum)}`;
+    tail = `》 · ${sum.short || "推送结束"}`;
   }
+  const mixed = sum.tone !== "running" && tail.length > 16;
   const text = `${lead}${title}${tail}`;
 
   line.textContent = "";
@@ -683,8 +672,13 @@ function paintPushLine(pj) {
   dot.setAttribute("aria-hidden", "true");
   const span = document.createElement("span");
   span.className = "push-text";
+  if (mixed) span.classList.add("is-mixed");
   span.setAttribute("aria-label", text);
   const leadEl = document.createElement("span");
+  if (mixed) {
+    lead = "上次推送 · ";
+    tail = sum.short;
+  }
   leadEl.textContent = lead;
   const titleEl = document.createElement("span");
   titleEl.className = "push-title";
@@ -696,7 +690,7 @@ function paintPushLine(pj) {
   btn.type = "button";
   btn.className = "pop-link push-view";
   btn.textContent = "查看";
-  btn.title = `打开这篇${kind === "photo" ? "图文" : "长文"}，看每个平台的结果`;
+  btn.title = kind === "video" ? "打开视频页查看推送记录" : `打开这篇${kind === "photo" ? "图文" : "长文"}，看每个平台的结果`;
   btn.addEventListener("click", openPushedDoc);
   line.append(dot, span, btn);
   line.classList.remove("hidden");
@@ -705,6 +699,7 @@ function paintPushLine(pj) {
 /** 「查看」：打开推送的那一篇（已经开着同一篇的标签就切过去），推送面板会自己接上这次的结果 */
 function openPushedDoc() {
   const doc = (pushJob && pushJob.doc) || {};
+  if (doc.kind === "video") return openAndClose("video.html");
   const page = doc.kind === "photo" ? "photo.html" : "editor.html";
   const id = doc.id ? String(doc.id) : "";
   if (!id) {

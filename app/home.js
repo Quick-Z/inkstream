@@ -9,15 +9,17 @@ import { loadDoc } from "./store.js";
 import { platformById, PLATFORMS as COLLECT_PLATFORMS } from "../shared/platforms.js";
 import { accountById } from "../shared/accounts.js";
 import { platformIcon } from "../shared/brand-icons.js";
-import { kindOf } from "../shared/kinds.js";
+import { collectionMeta, KIND_LABEL } from "../shared/kinds.js";
 import { formatWhen, untitledLabel, escapeHtmlText as escapeAttr } from "../shared/text.js";
 import { loadPushHistory } from "../shared/push-history.js";
-import { entryGroups, ENTRY_ICONS, arrowIcon } from "./entries.js";
+import { platformOutcome } from "../shared/job.js";
+import { entryGroups, arrowIcon } from "./entries.js";
 import { renderVersionFooter } from "./version.js";
 import { mountUpdateDot } from "../shared/update-check.js";
 import { recoverPhotoIndex } from "./photo-index.js";
 import { openAppPage } from "./nav.js";
 import { CLOSE_ICON_SVG } from "./push-dialog.js";
+import { mountContentPlan } from "./content-plan.js";
 // P2-5 / UI-38：「最近删除」入口，长文和图文合在一起（删除的稿子不在索引里，这里的「最近」天然不显示它们）
 import { mountTrashEntry } from "./trash.js";
 
@@ -35,6 +37,7 @@ async function init() {
   els.recentNote = document.getElementById("recent-note");
   els.recentMore = document.getElementById("recent-more");
   els.onboard = document.getElementById("onboard");
+  els.updatePlanSources = mountContentPlan(document.getElementById("content-plan"), () => collect({ posts: false }));
 
   // 有新版时设置齿轮右上角挂个小红点，点进去直接落在「关于与支持」
   let settingsHash = "";
@@ -162,7 +165,7 @@ async function readPosts(fresh) {
  * 一行 = 一项内容。source 只有两种：
  *   collect —— 采集库里的素材，头图左上角带平台图标
  *   local   —— 长文 / 图文编辑器里的那份（本地文稿）
- * 采集转成图文/长文后会多出一条标题和头图完全一样的记录，区分只能靠 kind + source 两个标识。
+ * 采集转成图文/长文后可能标题和头图都一样，类型插画和来源标签可以帮助区分。
  */
 async function collect({ posts: freshPosts = true } = {}) {
   const [articles, photos, posts] = await Promise.all([
@@ -172,8 +175,8 @@ async function collect({ posts: freshPosts = true } = {}) {
   ]);
   const rows = [
     ...articles.map((a) => ({
-      kind: "long",
-      kindLabel: "长文",
+      entry: "long",
+      kindLabel: KIND_LABEL.article,
       source: "local",
       id: a.id,
       title: docTitle(a, untitledLabel("article")),
@@ -184,8 +187,8 @@ async function collect({ posts: freshPosts = true } = {}) {
       href: `editor.html?doc=${encodeURIComponent(a.id)}`
     })),
     ...photos.map((p) => ({
-      kind: "photo",
-      kindLabel: "图文",
+      entry: "photo",
+      kindLabel: KIND_LABEL.gallery,
       source: "local",
       id: p.id,
       title: docTitle(p, untitledLabel("photo")),
@@ -196,39 +199,21 @@ async function collect({ posts: freshPosts = true } = {}) {
       plat: null,
       href: `photo.html?doc=${encodeURIComponent(p.id)}`
     })),
-    ...posts.map((c) => {
-      const kind = kindOf(c);
-      const bits = [];
-      if (c.imageCount) bits.push(`${c.imageCount} 张图`);
-      // 单个视频不用再报数量，形态标签已经说明是视频了；多视频才值得占宽度
-      if (c.videoCount > 1) bits.push(`${c.videoCount} 个视频`);
-      return {
-        kind: kind.kind,
-        kindLabel: kind.label,
-        source: "collect",
-        id: c.id,
-        title: docTitle(c, untitledLabel("collect")),
-        updatedAt: c.collectedAt || 0,
-        bits,
-        cover: c.cover || null,
-        // 平台名不再写进文字行（角标已经说明），但图标得留一个 id
-        plat: platformById(c.platform) ? c.platform : null,
-        href: `collect.html?id=${encodeURIComponent(c.id)}`
-      };
-    })
+    ...posts.map((c) => ({
+      ...collectionMeta(c),
+      contentKind: c.kind,
+      source: "collect",
+      id: c.id,
+      title: docTitle(c, untitledLabel("collect")),
+      updatedAt: c.collectedAt || 0,
+      cover: c.cover || null,
+      plat: platformById(c.platform) ? c.platform : null,
+      href: `collect.html?id=${encodeURIComponent(c.id)}`
+    }))
   ];
   rows.sort((a, b) => b.updatedAt - a.updatedAt);
   rows.counts = { articles: articles.length, photos: photos.length, posts: posts.length };
   return rows;
-}
-
-/** 没有头图时的占位图形：形态一眼能看出来，别再一律画成文稿 */
-const PLAY_GLYPH = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.6 5.9v12.2a1 1 0 0 0 1.53.85l9.5-6.1a1 1 0 0 0 0-1.7l-9.5-6.1a1 1 0 0 0-1.53.85Z"/></svg>`;
-
-function thumbGlyph(kind) {
-  if (kind === "long") return ENTRY_ICONS.long;
-  if (kind === "video") return PLAY_GLYPH;
-  return ENTRY_ICONS.photo;
 }
 
 /** UI-28：「长文 8 · 图文 3 · 素材 13」（为 0 的不写），和下面列表同一个口径 */
@@ -249,6 +234,7 @@ async function renderRecent(opts = {}) {
   date.dateTime = now.toLocaleDateString("sv-SE");
   date.textContent = `${now.getMonth() + 1}月${now.getDate()}日 ${now.toLocaleDateString("zh-CN", { weekday: "long" })}`;
   const rows = await collect(opts);
+  els.updatePlanSources(rows);
   els.recentList.innerHTML = "";
   els.recentNote.textContent = "";
   els.recentNote.removeAttribute("title");
@@ -291,8 +277,15 @@ async function renderRecent(opts = {}) {
     wrap.className = "recent-thumb-wrap";
     const thumb = document.createElement("span");
     thumb.className = "recent-thumb";
+    const kindIcon = document.createElement("span");
+    kindIcon.className = "recent-kind";
+    kindIcon.dataset.entry = row.entry;
+    kindIcon.setAttribute("role", "img");
+    kindIcon.setAttribute("aria-label", row.kindLabel);
+    kindIcon.dataset.tip = row.kindLabel;
     if (row.cover) {
       const img = document.createElement("img");
+      img.addEventListener("error", () => thumb.replaceChildren(kindIcon), { once: true });
       img.src = row.cover;
       img.alt = "";
       // 「查看全部」后可能有几百条：屏幕外的头图等滚到了再解码
@@ -300,7 +293,8 @@ async function renderRecent(opts = {}) {
       img.decoding = "async";
       thumb.appendChild(img);
     } else {
-      thumb.innerHTML = thumbGlyph(row.kind);
+      // 无封面时用同一张插画占位，标题下不重复放图标。
+      thumb.appendChild(kindIcon);
     }
     wrap.appendChild(thumb);
     if (row.plat) {
@@ -320,9 +314,7 @@ async function renderRecent(opts = {}) {
     // 第二行：形态（长文/图文/视频）+ 出处（采集库/本地）+ 数量与时间
     const meta = document.createElement("span");
     meta.className = "recent-meta";
-    const kindChip = document.createElement("span");
-    kindChip.className = "recent-kind";
-    kindChip.textContent = row.kindLabel;
+    if (row.cover) meta.appendChild(kindIcon);
     const srcChip = document.createElement("span");
     srcChip.className = "recent-src";
     srcChip.dataset.src = row.source;
@@ -337,7 +329,7 @@ async function renderRecent(opts = {}) {
     rest.className = "recent-meta-text";
     // UI-51：时间统一写法
     rest.textContent = [...row.bits, formatWhen(row.updatedAt)].filter(Boolean).join(" · ");
-    meta.append(kindChip, srcChip, rest);
+    meta.append(srcChip, rest);
 
     text.append(title, meta);
     a.append(wrap, text);
@@ -433,7 +425,7 @@ async function paintOnboarding(rows) {
     pin: pinned === true || !!st.marks.pin,
     login: !!st.marks.login || checkedLogin(),
     first: rows.length > 0,
-    push: pushes.length > 0
+    push: pushes.some(job => job.platforms?.some(p => platformOutcome(p) === "done"))
   };
   const count = Object.values(done).filter(Boolean).length;
   if (count === 4) {

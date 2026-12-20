@@ -2,7 +2,7 @@
  * 墨川 — 推送面板的任务控制（长文 editor.html 与图文 photo.html 共用）
  *
  *   U2  推送中「停止」：面板底部 + 右下角悬浮进度旁各一个，点了先确认，再发 inkstream:cancel-job
- *   U3  平台状态用后台给的 p.label：停在最终发布按钮前的（Instagram / Facebook）黄色，停在编辑页的（博客园）绿色
+ *   U3  平台状态按回执归类，待确认、需补信息、待核实都用黄色
  *   U4  开始推送前探测登录态：没登录的平台先问「跳过 / 仍然推 / 先去登录」
  *   U5  任务绑定文稿：别的文稿的任务只在顶部说明「正在推送《A》」，不当成本篇进度；adopted 时 toast
  *   U6  「推送记录」入口 + 「上次推送」一行；任务结束时页面在后台就改标题「✓ 推送完成」
@@ -18,6 +18,8 @@ import { cancelPushJob } from "../shared/push-client.js";
 import {
   jobIsForDoc,
   platformName,
+  platformOutcome,
+  canRetryPlatform,
   jobFraction,
   summarizeJob,
   isJobFresh,
@@ -26,13 +28,16 @@ import {
 import { probePushLogins, loginUrlForPush, loginNameForPush } from "../shared/account-probe.js";
 import { openPushDialog, trapTab, overlayOpen, announce, bindBackdropClose } from "./push-dialog.js";
 import { openPushHistory, renderLastPush } from "./push-history-ui.js";
-import { renderPushResult, platformStatusView } from "./push-result.js";
+import { loadPushHistory, unverifiedTargets } from "../shared/push-history.js";
+import { renderPushResult, platformStatusView, platformReviewLink } from "./push-result.js";
 import { checkTitlesBeforePush } from "./push-title-check.js";
 import { redditSubreddit } from "./push-options.js";
 import { paintActionBadge } from "../shared/update-check.js";
 import { titleOr } from "../shared/text.js";
+import { NO_TITLE_FIELD } from "../shared/title-limits.js";
+import { readPlatformEdits } from "../shared/platform-edits.js";
 
-const KIND_LABEL = { article: "长文", photo: "图文" };
+const KIND_LABEL = { article: "长文", photo: "图文", video: "视频" };
 // 以前写死的标题前缀（兼容旧会话里可能残留的写法）
 const LEGACY_TITLE_FLAG_RE = /^(✓ 推送完成|! 推送有失败) · /;
 
@@ -83,6 +88,8 @@ export function createPushPanel(cfg) {
   let foreign = null; // 别的文稿的任务（最近一次 renderForeign 的）
   let retryIds = [];
   let dialogBusy = false;
+  let checking = false;
+  let verified = null;
   const seenStatus = new Map(); // `${jobId}:${platformId}` -> status（读屏播报用）
   const seenJob = new Map(); // jobId -> status
   const state = cfg.state || {}; // 页面状态（running / job / jobSeenAt；两个编辑器结构一样）
@@ -113,7 +120,7 @@ export function createPushPanel(cfg) {
   historyBtn.type = "button";
   historyBtn.addEventListener("click", (e) => {
     e.stopPropagation();
-    openPushHistory({ docId: docId() });
+    openPushHistory({ docId: docId(), videoId: videoId() });
   });
   const head = modal ? modal.querySelector(".platform-head") : null;
   if (head) {
@@ -167,14 +174,22 @@ export function createPushPanel(cfg) {
     return d.id != null && d.id !== "" ? String(d.id) : "";
   }
 
+  // 视频编辑器只有一个草稿槽，换文件时要把两次的回执分开。
+  const videoId = () => kind === "video" ? state.file?.editId || "" : "";
+
   function docMeta() {
     const d = cfg.getDoc() || {};
-    return { id: docId(), kind, title: String(d.title || "").slice(0, 120) };
+    // startPushJob 重发同一条启动消息时沿用 requestId。核实结果只随这次手动操作交给后台。
+    return {
+      id: docId(), kind, title: String(d.title || "").slice(0, 120), requestId: crypto.randomUUID(),
+      ...(videoId() ? { videoId: videoId() } : {}),
+      ...(verified && verified.docId === docId() && verified.videoId === videoId() ? { verified: verified.targets } : {})
+    };
   }
 
   function isMine(job) {
     if (!job) return false;
-    if (!jobIsForDoc(job, docId())) return false;
+    if (!jobIsForDoc(job, docId(), videoId())) return false;
     return !job.doc.kind || job.doc.kind === kind;
   }
 
@@ -408,12 +423,10 @@ export function createPushPanel(cfg) {
       titleHint.hidden = true;
       return;
     }
-    const ids = cfg.getSelected();
-    const fallback = `标题为空，将用《${titleOr("", kind)}》`;
-    titleHint.textContent = ids.includes("juejin_pin")
-      ? (ids.length === 1 ? "标题为空，掘金沸点只带正文和图片" : fallback + "，掘金沸点除外")
-      : fallback;
-    titleHint.hidden = false;
+    const edits = readPlatformEdits(kind, docId());
+    const ids = cfg.getSelected().filter(id => edits[id]?.title == null && !NO_TITLE_FIELD.has(id));
+    titleHint.hidden = kind === "video" || !ids.length;
+    titleHint.textContent = titleHint.hidden ? "" : `原稿标题为空，沿用原稿的独立标题栏将填入《${titleOr("", kind)}》`;
   }
 
   /** 任务的完整渲染：平台状态、进度、结果区、底栏、主按钮、悬浮按钮（UI-73 / UI-76 / UI-78） */
@@ -460,7 +473,7 @@ export function createPushPanel(cfg) {
       if (!jobIds.has(id)) setStatus(id, "idle", "");
     });
     job.platforms.forEach((p) => {
-      const view = platformStatusView(p);
+      const view = platformStatusView(p, !running);
       setStatus(p.id, view.cls, view.text, view.detail);
     });
     paintRunningFilter(job, running);
@@ -471,7 +484,8 @@ export function createPushPanel(cfg) {
       box: document.getElementById("push-result"),
       platformIds: pageIds(),
       page: cfg.page,
-      onRetry: (ids) => cfg.runPush({ only: ids, retryOf: running ? null : job.id })
+      onRetry: (ids) => retryCurrent(ids, job.id),
+      onVerify: (id) => current?.id === job.id && startChecked([id])
     });
 
     if (els.statusbarNote) {
@@ -506,32 +520,27 @@ export function createPushPanel(cfg) {
       stopBtn.hidden = true;
       clearInterval(jobTicker);
       jobTicker = null;
-      retryIds = mine.filter((p) => p.status === "error" || p.status === "queued").map((p) => p.id);
+      retryIds = mine.filter(canRetryPlatform).map((p) => p.id);
       if (els.btnStartPush) {
         if (retryIds.length) {
           mode = "retry";
-          // 「剩下的」只算真的还没开始的；停在中途的也在这个按钮里重推，但得说出来
-          const notStarted = mine.filter((p) => p.status === "queued").length;
-          const stoppedMid = retryIds.length - notStarted;
-          const stopFam = "停止了的";
-          els.btnStartPush.textContent = sum.counts.error
+          const { error, pending, stopped } = sum.counts;
+          els.btnStartPush.textContent = error === retryIds.length
             ? `重试失败的 ${retryIds.length} 个`
-            : stoppedMid && notStarted
-              ? `接着推 ${retryIds.length} 个（${notStarted} 个没开始 + ${stoppedMid} 个${stopFam}）`
-              : stoppedMid
-                ? `把${stopFam} ${stoppedMid} 个再推一遍`
-                : `接着推剩下的 ${notStarted} 个`;
+            : pending === retryIds.length ? `接着推未开始的 ${pending} 个`
+            : stopped === retryIds.length ? `重推已停止的 ${stopped} 个`
+            : `接着推 ${retryIds.length} 个`;
           els.btnStartPush.disabled = false;
           againBtn.hidden = false;
         } else {
           mode = "again";
-          els.btnStartPush.textContent = "再推一次";
+          els.btnStartPush.textContent = sum.ids.uncertain.some((id) => cfg.getSelected().includes(id)) ? "核实后再推" : "再推一次";
           els.btnStartPush.disabled = !cfg.getSelected().length;
           againBtn.hidden = true;
         }
       }
       if (els.pushSummary) {
-        els.pushSummary.classList.remove("is-warn");
+        els.pushSummary.classList.toggle("is-warn", sum.tone === "waiting");
         els.pushSummary.textContent = finishedSummary(job);
       }
       flagFinished(job, sum);
@@ -561,8 +570,65 @@ export function createPushPanel(cfg) {
 
   /* ---------------- 主按钮 / 重试 / 再推（U7） ---------------- */
 
+  function retryCurrent(ids, jobId) {
+    if (checking || dialogBusy || current?.id !== jobId || state.running || !isMine(current)) return;
+    const only = mineOf(current).filter((p) => ids.includes(p.id) && canRetryPlatform(p)).map((p) => p.id);
+    if (only.length) return cfg.runPush({ only, retryOf: jobId });
+  }
+
+  // 即使面板的 30 分钟展示期已过，也要按文稿和平台核对历史。确认只对本轮和此次选中的平台有效。
+  async function startChecked(ids) {
+    if (checking || dialogBusy || state.running) return;
+    const doc = { id: docId(), kind, videoId: videoId() };
+    checking = true;
+    try {
+      const [history, stored] = await Promise.all([
+        loadPushHistory(), globalThis.chrome?.storage?.local?.get("inkstream:job").catch(() => null)
+      ]);
+      const targets = unverifiedTargets(doc, ids, [current || state.job, ...history], stored?.["inkstream:job"]);
+      if (current && summaryOf(current).ids.uncertain.some((id) => ids.includes(id) && !targets.some((t) => t.id === id))) {
+        cfg.toast("平台回执已变化，请重新打开推送面板核对记录");
+        return;
+      }
+      if (targets.length) {
+        const body = el("div");
+        const links = el("div", "push-login-links");
+        for (const target of targets) {
+          const p = current?.id === target.jobId && current.platforms.find((p) => p.id === target.id);
+          const link = platformReviewLink(p || target, `核对${platformName(target.id)}`);
+          if (link) links.append(link);
+        }
+        const label = el("label", "push-verify-check");
+        const check = el("input");
+        check.type = "checkbox";
+        label.append(check, "我已核对以上平台，确认没有这次投稿或草稿");
+        body.append(links, label);
+        const choice = await openPushDialog({
+          title: "核实后再推送",
+          text: `${names(targets.map((t) => t.id))} 上次的结果待核实。请先查看已发布、审核中和草稿记录，避免重复投稿。`,
+          body,
+          buttons: [
+            { id: "cancel", label: "取消", focus: true },
+            { id: "repush", label: `确认重推 ${ids.length} 个平台`, kind: "primary", disabled: true }
+          ],
+          onOpen: ({ box }) => {
+            const button = box.querySelector('[data-id="repush"]');
+            check.addEventListener("change", () => { button.disabled = !check.checked; });
+          }
+        });
+        if (choice !== "repush" || !check.checked) return;
+        verified = { docId: doc.id, videoId: doc.videoId, targets: Object.fromEntries(targets.map((t) => [t.id, t.jobId])) };
+      }
+      if (doc.id !== docId() || doc.videoId !== videoId() || state.running || mode === "foreign") return;
+      return await cfg.runPush({ only: ids });
+    } finally {
+      checking = false;
+      verified = null;
+    }
+  }
+
   async function primary({ keyboard = false } = {}) {
-    if (dialogBusy) return;
+    if (dialogBusy || checking) return;
     if (mode === "running") return;
     if (mode === "foreign") {
       cfg.toast(foreign ? foreignText(foreign) : "另一篇正在推送，等它推完再推这篇");
@@ -572,54 +638,55 @@ export function createPushPanel(cfg) {
       cfg.toast(`这次推送已经结束。要${mode === "retry" ? "重试" : "再推一次"}请点「${els.btnStartPush.textContent}」，免得重复存草稿`);
       return;
     }
-    if (mode === "retry" && current) return cfg.runPush({ only: retryIds.slice(), retryOf: current.id });
+    if (mode === "retry" && current) return retryCurrent(retryIds, current.id);
     if (mode === "again" && current) return pushAgain();
-    return cfg.runPush({});
+    return startChecked(cfg.getSelected());
   }
 
   async function pushAgain() {
-    if (dialogBusy) return;
+    if (dialogBusy || checking || state.running) return;
     const selected = cfg.getSelected();
     if (!selected.length) {
       cfg.toast("先选一个平台");
       return;
     }
-    const done = current ? mineOf(current).filter((p) => p.status === "done" && selected.includes(p.id)) : [];
+    const done = current ? mineOf(current).filter((p) => ["done", "waiting", "needsInfo"].includes(platformOutcome(p)) && selected.includes(p.id)) : [];
     const dup = done.map((p) => p.id);
     if (dup.length) {
       const fb = dup.includes("facebook") ? "Facebook 只能留一条草稿，已有草稿时会报错。" : "";
       dialogBusy = true;
       const choice = await openPushDialog({
         title: "确认再次推送？",
-        text: `${names(dup)} 上一次已推送。` +
+        text: `${names(dup)} 上一次已填入内容。` +
           (done.some((p) => p.published) ? "已发布的内容可能会重复发布。" : "") +
-          (done.some((p) => p.waiting) ? "停在发布前的内容会重新填入新标签页。" : "") +
-          (done.some((p) => !p.waiting && !p.published) ? "已保存的平台可能会多一份草稿。" : "") + fb,
+          (done.some((p) => platformOutcome(p) !== "done") ? "仍需处理的内容会重新填入新标签页。" : "") +
+          (done.some((p) => platformOutcome(p) === "done" && !p.published) ? "已保存的平台可能会多一份草稿。" : "") + fb,
         buttons: [
           { id: "cancel", label: "取消", focus: true },
-          ...(retryIds.length && current ? [{ id: "retry", label: `只重试失败的 ${retryIds.length} 个` }] : []),
+          ...(retryIds.length && current ? [{ id: "retry", label: `只重试 ${retryIds.length} 个` }] : []),
           { id: "all", label: `仍然推这 ${selected.length} 个`, kind: "primary" }
         ]
       });
       dialogBusy = false;
-      if (choice === "retry" && current) return cfg.runPush({ only: retryIds.slice(), retryOf: current.id });
+      if (choice === "retry" && current) return retryCurrent(retryIds, current.id);
       if (choice !== "all") return;
     }
-    return cfg.runPush({});
+    return startChecked(selected);
   }
 
   /* ---------------- 开始前：标题检查 + 登录检查（U4） ---------------- */
 
-  async function beforeStart(ids, { retry = false } = {}) {
+  async function beforeStart(ids) {
     if (dialogBusy) return null;
-    // 重试失败的平台时标题没变，不再拦一次
-    if (!retry) {
+    // 等待重试时用户也可能改过原稿或平台稿。视频标题在最终预览里统一核对。
+    if (kind !== "video") {
       dialogBusy = true;
       let ok = false;
       try {
         const doc = typeof cfg.getDoc === "function" ? cfg.getDoc() : null;
         ok = await checkTitlesBeforePush({
           ids,
+          moduleKey: kind,
           title: (doc && doc.title) || "",
           docId: (doc && doc.id) || "",
           toast: cfg.toast,
@@ -701,7 +768,7 @@ export function createPushPanel(cfg) {
     const choice = await openPushDialog({
       title: "停止这次推送？",
       text:
-        "正在推的平台会停在保存前、不再点任何按钮（有的平台会自己存草稿，请到草稿箱确认）；已经推完的平台草稿会保留；还没开始的不会再推。",
+        "墨川会通知正在推送的页面停手，未开始的平台不会再推。已提交的操作无法撤回，请到平台核对作品和草稿。",
       buttons: [
         { id: "cancel", label: "继续推送", focus: true },
         { id: "stop", label: "停止", kind: "danger" }
@@ -759,7 +826,7 @@ export function createPushPanel(cfg) {
       fabHideTimer = null;
     }
     fab.classList.remove("hidden", "done", "waiting", "stopped", "error", "running");
-    fab.classList.add(sum.tone === "partial" ? "error" : sum.tone);
+    fab.classList.add(sum.tone === "partial" ? "error" : sum.tone === "ok" ? "done" : sum.tone);
     if (els.jobFabText) els.jobFabText.textContent = sum.short || (running ? "推送中…" : "推送结束");
     if (fabStop) {
       fabStop.classList.toggle("hidden", !running);
@@ -832,7 +899,7 @@ export function createPushPanel(cfg) {
   // U5：切到别的文稿时，面板 / 悬浮按钮立刻按新文稿重画（上一篇的结果不能留着冒充这一篇的）
   let lastDocId = null;
   setInterval(() => {
-    const id = docId();
+    const id = videoId() || docId();
     if (lastDocId === null) {
       lastDocId = id;
       return;
@@ -923,7 +990,7 @@ export function createPushPanel(cfg) {
       lastLine.hidden = true;
       return;
     }
-    renderLastPush(lastLine, docId())
+    renderLastPush(lastLine, docId(), videoId())
       .then(() => {
         if (current) lastLine.hidden = true; // 读记录期间本篇的任务已经显示出来了
       })
@@ -1071,6 +1138,7 @@ export function createPushPanel(cfg) {
     }
     if (mode === "again" && els.btnStartPush) {
       els.btnStartPush.disabled = count === 0;
+      els.btnStartPush.textContent = current && summaryOf(current).ids.uncertain.some((id) => cfg.getSelected().includes(id)) ? "核实后再推" : "再推一次";
       return;
     }
     // retry：重试的是失败的那些，和当前勾选无关，保持可点

@@ -13,7 +13,8 @@
  */
 
 import { IS_STORE } from "../shared/edition.js";
-import { receiptText, platformName, isUserStopped, isEditorFilled } from "../shared/job.js";
+import { receiptText, platformName, platformOutcome, platformResultLabel, PUSH_PLATFORM_NAMES } from "../shared/job.js";
+import { safeNavigateUrl } from "../shared/msg-guard.js";
 import { cachedLoginStatus, loginUrlForPush, loginNameForPush } from "../shared/account-probe.js";
 import { trapTab, CLOSE_ICON_SVG } from "./push-dialog.js";
 
@@ -158,8 +159,8 @@ function renderReceipts(listEl, job) {
     }
     el.textContent = text;
     // S1：回执是页面里的适配器自己报的，以平台草稿箱为准
-    el.title = `${text}（由页面脚本 ${p.adapterVersion ? `v${p.adapterVersion} ` : ""}自报，以平台草稿箱为准）`;
-    el.classList.toggle("is-auto", !(p.clicked && p.clicked.length));
+    el.title = `${text}（由页面脚本 ${p.adapterVersion ? `v${p.adapterVersion} ` : ""}自报，以平台记录为准）`;
+    el.classList.toggle("is-auto", !p.clicked?.length || platformOutcome(p) !== "done");
     renderPlatformNote(li, p);
   });
 }
@@ -170,27 +171,45 @@ function renderReceipts(listEl, job) {
  */
 const NOTE_WORTHY_RE = /没放|截掉|截成|没传上去|没匹配到|超\s*\d|超过|失败|请确认|停在|旧版|中断/;
 
+/** 从回执回到平台。只激活仍在该平台的标签页，历史记录只用已知入口，不留带登录参数的网址。 */
+export function platformReviewLink(p, text = "去平台核对") {
+  if (!Object.hasOwn(PUSH_PLATFORM_NAMES, p?.id)) return null;
+  const url = loginUrlForPush(p.id) || {
+    douyin_video: "https://creator.douyin.com/",
+    tiktok_video: "https://www.tiktok.com/tiktokstudio",
+    youtube_video: "https://studio.youtube.com/"
+  }[p.id];
+  if (!safeNavigateUrl(p.id, url)) return null;
+  const link = h("a", { class: "btn tiny", href: url, target: "_blank", rel: "noopener noreferrer", text });
+  link.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    if (p.tabId == null || !globalThis.chrome?.tabs?.get || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    const tab = await chrome.tabs.get(p.tabId).catch(() => null);
+    if (tab && safeNavigateUrl(p.id, tab.url)) {
+      const active = await chrome.tabs.update(tab.id, { active: true }).catch(() => null);
+      if (active) {
+        if (tab.windowId != null) chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+        return;
+      }
+    }
+    chrome.tabs.create({ url });
+  });
+  return link;
+}
+
 function renderPlatformNote(li, p) {
   let note = li.querySelector(".platform-note");
   const lines = [];
-  if (p && p.status === "done") {
-    if (p.waiting) {
-      // 先说我这一项填了什么，再说你要做什么；停在编辑页的那条不用催「别关」两次
-      if (p.message) lines.push(String(p.message));
-      lines.push(
-        p.id === "cnblogs"
-          ? "内容只在这个标签页里，别关它；确认后自己点「存为草稿」或「发布」"
-          : "内容只在那个标签页里，别关它；确认后在平台上手动点分享 / 发布"
-      );
-    }
-    // 只把「有事要你知道」的说明摆出来（截掉、没放、没传上去、停在最终提交前…），普通的「已填入 n 段」留在悬停里
-    if (!p.waiting && p.message && NOTE_WORTHY_RE.test(String(p.message))) lines.push(String(p.message));
-    if (p.warning && !String(p.message || "").includes(p.warning)) lines.push(`平台提示：${p.warning}`);
-  }
-  // UI-77：失败原文放到名字下面，状态列只留「失败」两个字
-  if (p && p.status === "error" && !isUserStopped(p)) {
-    lines.push(String(p.message || p.label || "写入失败"));
-    if (p.carried) lines.push("上一次的结果，这次没有重推");
+  const outcome = platformOutcome(p);
+  if (p && !["pending", "running"].includes(outcome)) {
+    if (p.message && (outcome !== "done" || NOTE_WORTHY_RE.test(p.message))) lines.push(p.message);
+    if (p.warning && !lines.some((line) => line.includes(p.warning))) lines.push(p.warning);
+    if (outcome === "waiting" && !p.saved && p.id !== "youtube_video") lines.push("请保留平台标签页，手动完成最后一步");
+    if (outcome === "needsInfo" && p.saved !== true) lines.push("请在平台页面补充信息并手动保存");
+    if (outcome === "error" && !lines.length) lines.push("写入失败");
+    if (outcome === "uncertain" && !lines.length) lines.push("请先去平台核对作品和草稿");
+    if (p.carried) lines.push("这是上一次的结果，本次没有重推");
   }
   if (!lines.length) {
     if (note) note.remove();
@@ -200,48 +219,26 @@ function renderPlatformNote(li, p) {
     note = h("div", { class: "platform-note" });
     (li.querySelector(".platform-info") || li).appendChild(note);
   }
-  note.classList.toggle("is-waiting", !!p.waiting && !isEditorFilled(p));
-  note.classList.toggle("is-error", p.status === "error" && !isUserStopped(p));
-  note.textContent = lines.join("；");
+  note.classList.toggle("is-waiting", ["waiting", "needsInfo", "uncertain"].includes(outcome));
+  note.classList.toggle("is-error", outcome === "error");
+  note.textContent = lines.join("。 ");
+  if ((outcome === "waiting" || outcome === "needsInfo") && p.tabId != null) {
+    const link = platformReviewLink(p, "回到平台");
+    if (link) note.append(" ", link);
+  }
 }
 
-/**
- * 推送平台的显示状态（U3）：文案用后台算好的 p.label。
- * 停在编辑页（博客园）算填好了，用绿色，和「已填入草稿」同一档；
- * 只有停在最终发布按钮前（Instagram / Facebook）才用黄色，那是真没写完。
- */
-export function platformStatusView(p) {
+/** 任务结束后，排队中的平台统一显示「未开始」。 */
+export function platformStatusView(p, finished = false) {
   if (!p) return { cls: "idle", text: "" };
-  if (p.status === "running") {
+  const outcome = platformOutcome(p);
+  if (outcome === "running") {
     const secs = Math.max(0, Math.round((Date.now() - (p.startedAt || Date.now())) / 1000));
     return { cls: "running", text: `${p.label || "处理中"} · ${secs}s` };
   }
-  if (p.status === "done") {
-    if (p.waiting) {
-      const atEditor = isEditorFilled(p);
-      // 状态列只有 44% 宽：编辑页那条固定写 5 个字（「已填好，停在编辑页」会折成两行，很难看），
-      // 措辞要说清「内容已经填进去了」，不能只是「在编辑页」，否则看着像只把页面打开了；
-      // 旧脚本带回来的长 label 也在这里统一收短
-      const text = atEditor ? "已填好内容" : p.label && p.label !== "已填入草稿" ? p.label : "已填好待分享";
-      return {
-        cls: atEditor ? "done" : "waiting",
-        text,
-        detail:
-          (p.message ? p.message + "\n" : "") +
-          (atEditor
-            ? "停在编辑页：内容只在那个标签页里，别关它；确认后自己点「存为草稿」或「发布」"
-            : "停在发布前一步：这个平台没有草稿箱，别关那个标签页")
-      };
-    }
-    return { cls: "done", text: p.label || "已填入草稿", detail: p.message || "" };
-  }
-  if (p.status === "error") {
-    if (isUserStopped(p)) return { cls: "cancelled", text: "已停止", detail: p.message || "" };
-    // UI-77：状态列只放短标签，错误原文由 renderPlatformNote 放到名字下方
-    return { cls: "error", text: "失败", detail: p.message || p.label || "" };
-  }
-  if (p.status === "queued") return { cls: "idle", text: p.label || "排队中" };
-  return { cls: "idle", text: p.label || "" };
+  const cls = { stopped: "cancelled", pending: "idle", done: "done", error: "error" }[outcome] || "waiting";
+  const text = outcome === "pending" && p.status === "queued" && !finished && !p.carried ? p.label || "排队中" : platformResultLabel(p);
+  return { cls, text, detail: p.message || p.warning || "" };
 }
 
 /* ------------------------------------------------------------------ */
@@ -302,7 +299,8 @@ function buildDiagnostics(job, failed, page) {
   failed.forEach((p) => {
     lines.push(`[${platformName(p.id)}] ${p.id}`);
     lines.push(`适配器版本：${p.adapterVersion ? "v" + p.adapterVersion : "未知（页面脚本可能是旧版）"}`);
-    lines.push(`错误：${redactText(p.message || "写入失败")}`);
+    lines.push(`结果：${platformResultLabel(p)}`);
+    if (p.message) lines.push(`说明：${redactText(p.message)}`);
     if (Array.isArray(p.clicked)) {
       lines.push(`点过的按钮：${p.clicked.length ? p.clicked.map((t) => `「${t}」`).join("") : "无"}`);
     }
@@ -425,7 +423,7 @@ function openDiagPreview({ mode, text, url }) {
 const LOGIN_ERROR_RE = /没登录|未登录|还没有?登录|请先.{0,12}登录|确认.{0,16}已经?登录|登录(已)?(过期|失效)|重新登录|token|未授权/i;
 
 export function isLoginFailure(p) {
-  if (!p || p.status !== "error" || isUserStopped(p)) return false;
+  if (platformOutcome(p) !== "error") return false;
   // 适配器自己认出来的（被踢到登录页 / 卡在安全验证）优先，
   // 它比「猜 message」和 cookie 探测都准：探测会把游客 Cookie 当成已登录
   if (p.loginRequired) return true;
@@ -468,15 +466,6 @@ function renderLoginFailure(box, failed, onRetry) {
 
 function renderFailure(box, job, failed, page) {
   const wrap = resultBlock("is-error", `${failed.map((p) => platformName(p.id)).join("、")} 没推成功`);
-  const interrupted = failed.filter((p) => p.interrupted);
-  if (interrupted.length) {
-    wrap.appendChild(
-      h("p", {
-        class: "push-result-note is-warn",
-        text: `${interrupted.map((p) => platformName(p.id)).join("、")} 推到一半中断了，可能已经写进去一部分：重试前先去草稿箱看一眼，免得重复。`
-      })
-    );
-  }
   wrap.appendChild(
     h("p", {
       class: "push-result-note",
@@ -521,6 +510,23 @@ function renderFailure(box, job, failed, page) {
   box.appendChild(wrap);
 }
 
+function renderUncertain(box, job, p, page, onVerify) {
+  const wrap = resultBlock("is-waiting", `${platformName(p.id)} · 结果待核实`);
+  wrap.appendChild(h("p", {
+    class: "push-result-note is-warn",
+    text: "平台可能已经收到内容。请先核对已发布、审核中和草稿记录，常规重试会跳过这个平台。"
+  }));
+  wrap.appendChild(h("div", { class: "push-result-actions" }, [
+    platformReviewLink(p),
+    h("button", {
+      type: "button", class: "btn tiny", text: "复制诊断",
+      onclick: () => openDiagPreview({ mode: "copy", text: buildDiagnostics(job, [p], page) })
+    }),
+    onVerify && h("button", { type: "button", class: "btn tiny", text: "核实后重推", onclick: () => onVerify(p.id) })
+  ]));
+  box.appendChild(wrap);
+}
+
 /* ------------------------------------------------------------------ */
 /* 对外                                                                */
 /* ------------------------------------------------------------------ */
@@ -533,7 +539,7 @@ let lastKey = "";
  *   list：平台列表 <ul>；box：结果区容器（缺省时在 list 后面补一个）；
  *   platformIds：本页面有的平台（另一页面发起的任务不在这里出清单）
  */
-export function renderPushResult(job, { list, box, platformIds, page = "editor", onRetry = null } = {}) {
+export function renderPushResult(job, { list, box, platformIds, page = "editor", onRetry = null, onVerify = null } = {}) {
   if (!job || !list) return;
   renderReceipts(list, job);
 
@@ -552,7 +558,7 @@ export function renderPushResult(job, { list, box, platformIds, page = "editor",
   }
 
   // 结果不变就不重画（renderJob 会被反复调用，别让按钮闪、别重复 fetch）
-  const key = JSON.stringify([job.id, job.status, mine.map((p) => [p.id, p.status, p.message, p.clicked])]);
+  const key = JSON.stringify([job.id, job.status, mine.map((p) => [p.id, platformOutcome(p), p.message, p.clicked, p.loginRequired])]);
   if (key === lastKey && el.childNodes.length) {
     el.hidden = false;
     return;
@@ -560,21 +566,13 @@ export function renderPushResult(job, { list, box, platformIds, page = "editor",
   lastKey = key;
   el.textContent = "";
 
-  // 用户自己点了停止的不算失败，不给诊断
-  const failed = mine.filter((p) => p.status === "error" && !isUserStopped(p));
-  const done = mine.filter((p) => p.status === "done");
+  const failed = mine.filter((p) => platformOutcome(p) === "error");
   const loginFailed = failed.filter(isLoginFailure);
   const otherFailed = failed.filter((p) => !loginFailed.includes(p));
-  if (!failed.length && !done.length) {
-    el.hidden = true;
-    return;
-  }
+  for (const p of mine) if (platformOutcome(p) === "uncertain") renderUncertain(el, job, p, page, onVerify);
   // U8：上面是没推成功的（没登录的单独一组）；全部成功时结果区只留作者小字，不再列待办清单
   if (loginFailed.length) renderLoginFailure(el, loginFailed, onRetry);
   if (otherFailed.length) renderFailure(el, job, otherFailed, page);
-  if (done.length) {
-    const allOk = !failed.length && job.status === "done" && done.length === mine.length;
-    if (allOk) renderThanks(el, job);
-  }
+  if (job.status === "done" && mine.every((p) => platformOutcome(p) === "done")) renderThanks(el, job);
   el.hidden = !el.childNodes.length;
 }

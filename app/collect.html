@@ -6,6 +6,7 @@
     <title>素材库 · 墨川</title>
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="progress.css" />
+    <link rel="stylesheet" href="entry-art.css" />
     <link rel="stylesheet" href="collect.css" />
     <link rel="stylesheet" href="collect-plus.css" />
     <link rel="stylesheet" href="a11y.css" />
@@ -54,11 +55,29 @@
       <section class="shelf">
         <aside class="shelf-list">
           <div class="shelf-head">
-            <h2 class="pane-title">素材</h2>
-            <!-- 筛选器就是数量本身（「全部 11」），右上角只留它一个，不再单独报条数 -->
+            <h2 class="pane-title">素材<span id="shelf-result" aria-live="polite"></span></h2>
             <div id="shelf-filter" class="filter-row"></div>
-            <!-- UI-29：窄屏（≤980）列表可以收起，详情不被挤；宽屏不显示 -->
+            <button type="button" id="shelf-manage" class="shelf-control" aria-haspopup="dialog">管理合集</button>
+            <button type="button" id="shelf-select" class="shelf-control" aria-pressed="false" aria-controls="shelf-batch shelf">多选</button>
             <button id="shelf-toggle" class="shelf-toggle" type="button" aria-expanded="true" aria-controls="shelf">收起列表</button>
+          </div>
+          <div id="shelf-tools" class="shelf-tools" role="group" aria-label="筛选素材">
+            <button id="shelf-favorite" class="shelf-control" type="button" aria-pressed="false" title="只看已收藏的素材">收藏</button>
+            <select id="shelf-group" aria-label="按合集筛选"><option value="">合集</option></select>
+            <select id="shelf-kind" aria-label="按类型筛选">
+              <option value="">类型</option>
+              <option value="long" title="含文字帖">长文</option>
+              <option value="photo" title="含图片帖">图文</option>
+              <option value="video" title="含视频帖">视频</option>
+            </select>
+            <select id="shelf-usage" aria-label="按使用和推送情况筛选"><option value="">使用情况</option></select>
+          </div>
+          <div id="shelf-batch" class="shelf-batch" role="group" aria-label="整理已选素材" hidden>
+            <label><input id="shelf-check-all" type="checkbox" />全选</label>
+            <span id="shelf-selected" role="status"></span>
+            <button id="batch-favorite" type="button" class="shelf-control" disabled>收藏</button>
+            <button id="batch-groups" type="button" class="shelf-control" aria-haspopup="dialog" disabled>整理合集</button>
+            <button id="batch-compose" type="button" class="shelf-control" aria-haspopup="dialog" disabled>合成长文</button>
           </div>
           <ul id="shelf" class="shelf-items"></ul>
           <button id="shelf-trash" class="shelf-trash" type="button" hidden>最近删除<span id="shelf-trash-count" class="shelf-trash-count"></span></button>
