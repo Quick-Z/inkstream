@@ -1,15 +1,13 @@
 /**
- * 墨川 — 批量采集的「推到草稿箱」在编辑器这一侧（开发者版）
+ * 墨川 — 批量采集的同步任务在编辑器这一侧（开发者版）
  *
  * 批量采集页把素材转成文稿后，在 chrome.storage.session 里写一张一次性的「委托单」
  *   { token, docId, platforms, createdAt, group }
  * 再打开 editor.html / photo.html?doc=<id>&autopush=<token>。编辑器打开这一篇后：
  *   1. 核对 token 和文稿 id，对不上或超过 10 分钟就不理（普通打开编辑器不会触发）；
  *   2. 把不弹窗就推不了的平台先挑出来跳过：没登录、标题超长、Reddit 没填社区；
- *   3. 剩下的照常走编辑器自己的推送（排版、开头结尾、各平台变体都和手动推一样），只存草稿；
+ *   3. 照常走编辑器的排版、开头结尾和平台变体，是否直接发布由后台核对；
  *   4. 结果写回 session，批量采集页据此记一笔，再关掉这个标签页。
- *
- * 自动发布开关对这里不生效：后台按 payload.batch 标记强制只存草稿。
  */
 import { probePushLogins } from "../shared/account-probe.js";
 import { openQuietTab } from "../shared/quiet-tabs.js";
@@ -43,7 +41,7 @@ async function takeTicket(docId) {
 }
 
 /**
- * @param {{kind: "article"|"photo", docId: string, title: string, platforms: {id: string, name: string}[], blocked?: (id: string) => string, run: (ids: string[], batchRunId?: string) => Promise<void>}} opts
+ * @param {{kind: "article"|"photo", docId: string, title: string, platforms: {id: string, name: string}[], blocked?: (id: string) => string, run: (ids: string[], batchToken: string) => Promise<object>}} opts
  *   platforms：这个编辑器能推的平台；blocked：这篇此刻不能推到某平台的原因（比如观猹长文门槛），能推返回空串；
  *   run：编辑器自己的 runPush({ only, auto })
  */
@@ -92,9 +90,12 @@ export async function maybeAutoPush({ kind, docId, title, platforms, blocked = (
   }
   // 等编辑器把这一篇渲染完（预览、主题），再整理推送内容
   await sleep(1500);
-  await writeResult({ token: ticket.token, docId, started: true, platforms: ids, skipped, startedAt: Date.now() });
   try {
-    await run(ids, ticket.group?.runId);
+    const job = await run(ids, ticket.token);
+    if (!job || job.batchToken !== ticket.token || job.doc?.id !== docId) {
+      throw new Error("未能启动本篇同步，请检查编辑器内容或已有推送任务");
+    }
+    await writeResult({ token: ticket.token, docId, started: true, jobId: job.id, platforms: ids, skipped });
   } catch (e) {
     await writeResult({ token: ticket.token, docId, started: false, platforms: ids, skipped, error: String((e && e.message) || e) });
   }

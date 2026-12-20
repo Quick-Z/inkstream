@@ -89,9 +89,11 @@ async function openPage(runId, platform, keyword, quiet, windowId) {
 }
 
 async function navigate(runId, platform, keyword, quiet, windowId, signal) {
+  // 整轮结束只需要一组有效的后台标签页。上个平台若超时被清理，用新编号建空白组。
+  const syncOnly = platform === null && quiet;
   const feed = FEEDS[platform];
-  if (!feed) return { ok: false, error: `暂不支持「${platform}」` };
-  const url = keyword ? feed.searchUrl(keyword) : feed.homeUrl();
+  if (!syncOnly && !feed) return { ok: false, error: `暂不支持「${platform}」` };
+  const url = syncOnly ? null : keyword ? feed.searchUrl(keyword) : feed.homeUrl();
   let win = await windowFor(runId);
   signal.throwIfAborted();
   if (!win && quiet) {
@@ -108,6 +110,7 @@ async function navigate(runId, platform, keyword, quiet, windowId, signal) {
     if ((win.groupId != null) !== quiet) return CLOSED;
     if (!(await feedTab(win))) return CLOSED;
     signal.throwIfAborted();
+    if (syncOnly) return { ok: true, group: win };
     await chrome.tabs.update(win.tabId, { url });
   } else {
     // 单独一个普通窗口、不抢焦点：看得见墨川在干什么，随时可以关掉
@@ -284,6 +287,9 @@ export function handleBatchMessage(msg, sendResponse, senderTab) {
       return false;
     case "inkstream:batch-open":
       reply(openPage(runId, String(msg.platform || ""), String(msg.keyword || "").trim(), msg.quiet !== false, senderTab?.windowId));
+      return true;
+    case "inkstream:batch-sync-group":
+      reply(openPage(runId, null, "", true, senderTab?.windowId));
       return true;
     case "inkstream:batch-scan":
       reply(scanPage(runId, String(msg.platform || ""), !!msg.scroll));

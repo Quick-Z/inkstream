@@ -1,5 +1,6 @@
 /** 批量采集页和后台定时任务共用的设置与每日进度（开发者版）。 */
 import { FEEDS } from "./feed-scan.js";
+import { isAutoPublishPlatform } from "./auto-publish.js";
 
 export const CONFIG_KEY = "inkstream:batch-config";
 export const DAY_KEY = "inkstream:batch-day";
@@ -49,8 +50,11 @@ export function defaultPlatformConfig(id = "xhs") {
     media: "any", // any | image | video
     blockWords: [],
     after: "save", // save | push
+    syncWhen: "end", // end：整轮采完后；each：每采一条
     pushArticle: [],
-    pushPhoto: []
+    pushPhoto: [],
+    publishArticle: [],
+    publishPhoto: []
   };
 }
 
@@ -82,6 +86,11 @@ export function normalizeConfig(raw) {
     const c = (raw && raw.platforms && raw.platforms[id]) || {};
     const daily = Number(c.daily);
     const minLikes = Number(c.minLikes);
+    const pushArticle = [...new Set(list(c.pushArticle).filter((target) => ARTICLE_TARGETS.includes(target)))];
+    const pushPhoto = [...new Set(list(c.pushPhoto).filter((target) => PHOTO_TARGETS.includes(target)))];
+    // 直接发布必须是对应类型已勾选的同步目标。取消同步后不保留公开发布授权。
+    const publish = (targets, selected) => c.after === "push" && Array.isArray(selected)
+      ? targets.filter((target) => isAutoPublishPlatform(target) && selected.includes(target)) : [];
     out.platforms[id] = {
       // 旧设置用 0 条表示暂停。新增平台须手动开启，不改变已有计划。
       enabled: (typeof c.enabled === "boolean" ? c.enabled : d.enabled) && daily !== 0,
@@ -93,8 +102,12 @@ export function normalizeConfig(raw) {
       media: ["any", "image", "video"].includes(c.media) ? c.media : "any",
       blockWords: list(c.blockWords),
       after: c.after === "push" ? "push" : "save",
-      pushArticle: list(c.pushArticle).filter((x) => ARTICLE_TARGETS.includes(x)),
-      pushPhoto: list(c.pushPhoto).filter((x) => PHOTO_TARGETS.includes(x))
+      // 旧版推草稿设置继续逐条执行。新增的同步默认整轮采完后再做。
+      syncWhen: c.syncWhen === "each" || (c.after === "push" && c.syncWhen == null) ? "each" : "end",
+      pushArticle,
+      pushPhoto,
+      publishArticle: publish(pushArticle, c.publishArticle),
+      publishPhoto: publish(pushPhoto, c.publishPhoto)
     };
   }
   return out;
@@ -119,7 +132,7 @@ export function today(now = new Date()) {
 }
 
 function emptyDay() {
-  return { date: today(), counts: {}, skipped: 0, failed: 0, pushed: 0, pushFailed: 0 };
+  return { date: today(), counts: {}, skipped: 0, failed: 0, pushed: 0, published: 0, waiting: 0, pushFailed: 0 };
 }
 
 export async function loadDay() {

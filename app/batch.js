@@ -1,16 +1,19 @@
 /** 墨川 — 批量采集页（开发者版）。运行逻辑和持久化在 batch-run.js。 */
 import { FEEDS } from "../shared/feed-scan.js";
+import { AUTO_PUBLISH_KEY, autoPublishOn, isAutoPublishPlatform, loadAutoPublishMap } from "../shared/auto-publish.js";
 import { getDoc, recordKey, videosKey, readCollectIndex } from "../shared/collect-db.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { formatWhen, titleOr } from "../shared/text.js";
 import { ICON, mountIcons } from "./icons.js";
 import { openAppPage } from "./nav.js";
 import { openModal } from "./push-dialog.js";
+import { attachMenuKeys } from "./menu-keys.js";
 import { confirmDialog, toast } from "./delete-undo.js";
 import {
   BATCH_PLATFORMS,
   ARTICLE_TARGET_LIST,
   PHOTO_TARGET_LIST,
+  TARGET_NAMES,
   CONFIG_KEY,
   DAY_KEY,
   TRIGGER_KEY,
@@ -30,6 +33,11 @@ import {
 const STATUS = {
   saved: { text: "已存", group: "success" },
   pushed: { text: "已推草稿", group: "success" },
+  pending: { text: "待同步", group: "success" },
+  published: { text: "已发布", group: "success" },
+  waiting: { text: "待确认", group: "success" },
+  synced: { text: "已同步", group: "success" },
+  "sync-partial": { text: "部分失败", group: "failed" },
   skipped: { text: "跳过", group: "skipped" },
   partial: { text: "未采满", group: "partial" },
   failed: { text: "失败", group: "failed" },
@@ -61,6 +69,8 @@ const els = {
 
 const idleHint = els.live.textContent;
 let cfg;
+let publishMap = {};
+let refreshTargets;
 let configRevision = 0;
 let displayedDay;
 let run = null;
@@ -171,6 +181,7 @@ function setProgress(bar, count, target) {
 async function renderSummary(configChanged = false) {
   const day = await loadDay();
   displayedDay = day.date;
+  if (configChanged) refreshTargets?.();
   // 定时设置只影响下一轮，采集中仍可调整或关闭。
   els.schedule.disabled = false;
   els.schedule.checked = cfg.schedule.enabled;
@@ -189,7 +200,7 @@ async function renderSummary(configChanged = false) {
   let total = 0, done = 0, target = 0;
   for (const row of els.rows.children) {
     const id = row.dataset.id;
-    const { enabled, daily, keywords, after } = platforms[id];
+    const { enabled, daily, keywords, after, syncWhen, publishPhoto, publishArticle } = platforms[id];
     const count = day.counts[id] || 0;
     // 暂停或调低额度后，多采的条数只计入今日总数，不能抵掉其他平台的额度。
     total += count;
@@ -209,8 +220,15 @@ async function renderSummary(configChanged = false) {
     const source = keywords.length ? `关键词：${keywords.join("、")}` : "首页推荐";
     const desc = row.querySelector(".inline-plat-desc");
     desc.textContent = enabled ? source : count ? `已采 ${count} 条 · 已关闭` : "已关闭";
-    row.querySelector(".tag").hidden = !enabled || after !== "push";
-    desc.dataset.tip = `${source} · ${after === "push" ? "再推到草稿箱" : "只存素材库"}`;
+    const tag = row.querySelector(".tag");
+    const direct = [...new Set([...publishPhoto, ...publishArticle])].filter((target) => autoPublishOn(publishMap, target));
+    const timing = syncWhen === "end" ? "整轮采完后" : "每采一条";
+    tag.hidden = !enabled || after !== "push";
+    tag.classList.toggle("is-public", !!direct.length);
+    const hasTargets = platforms[id].pushPhoto.length || platforms[id].pushArticle.length;
+    tag.textContent = !hasTargets ? "未选目标" : direct.length ? "直接发布" : syncWhen === "end" ? "采完同步" : "逐条同步";
+    const destinations = direct.length ? `，直接发布到${direct.map((target) => TARGET_NAMES[target]).join("、")}` : "";
+    desc.dataset.tip = `${source} · ${after === "push" && hasTargets ? timing + "同步" + destinations : "只存素材库"}`;
   }
 
   const enabled = Object.values(platforms).filter((rule) => rule.enabled);
@@ -220,9 +238,11 @@ async function renderSummary(configChanged = false) {
   const parts = [];
   if (total > done) parts.push(`今天共采 ${total} 条`);
   if (day.pushed) parts.push(`已推草稿 ${day.pushed} 条`);
+  if (day.published) parts.push(`已发布 ${day.published} 条`);
+  if (day.waiting) parts.push(`待确认 ${day.waiting} 条`);
   if (day.skipped) parts.push(`跳过 ${day.skipped} 条`);
   if (day.failed) parts.push(`失败 ${day.failed} 条`);
-  if (day.pushFailed) parts.push(`推送失败 ${day.pushFailed} 条`);
+  if (day.pushFailed) parts.push(`同步未完成 ${day.pushFailed} 条`);
   els.stats.textContent = parts.join(" · ");
   els.stats.hidden = !parts.length;
   els.summary.replaceChildren(el("strong", "", String(done)), ` / ${target} 条`);
@@ -340,7 +360,7 @@ async function renderLog() {
     const badge = el("span", "batch-badge");
     badge.innerHTML = platform ? platformIcon(it.platform, 24) : ICON.collect;
     thumb.appendChild(badge);
-    if (["saved", "pushed", "push-failed"].includes(it.status) && (it.recordId || it.url)) {
+    if ((it.recordId || it.url) && (STATUS[it.status]?.group === "success" || it.status === "push-failed" || it.status === "sync-partial")) {
       thumb.item = it;
       if (previewObserver && !previews.has(it.recordId || postKey(it))) previewObserver.observe(thumb);
       else showPreview(thumb);
@@ -355,7 +375,7 @@ async function renderLog() {
     }
     main.appendChild(title);
     main.appendChild(el("span", "batch-note", [platform?.label || "批量采集", it.reason].filter(Boolean).join(" · ")));
-    const st = STATUS[it.status] || { text: it.status, group: "skipped" };
+    const st = run && it.pending === run.batchId ? STATUS.pending : STATUS[it.status] || { text: it.status, group: "skipped" };
     li.append(thumb, main, el("span", `tag is-${st.group}`, st.text), el("time", "batch-note", formatWhen(it.at, { time: "always" })));
     list.appendChild(li);
   }
@@ -373,6 +393,60 @@ const SOURCE_NOTES = {
   douyin: "首页推荐来自抖音精选。按关键词搜索视频前，请先在当前浏览器登录抖音。",
   kuaishou: "首页推荐来自快手发现。未登录时，搜索结果可能只显示部分作品。"
 };
+
+// 一张设置表只保留一个菜单。将它放在当前卡片内，滚动时始终跟随卡片。
+function syncModeMenu(menu) {
+  const choices = [...menu.querySelectorAll('[role="menuitemradio"]')];
+  for (const option of choices) {
+    const check = el("span", "menu-check");
+    check.innerHTML = ICON.check;
+    option.append(check);
+  }
+  let current, detachKeys;
+  function outside(event) {
+    if (!menu.contains(event.target) && !current.trigger.contains(event.target)) close();
+  }
+  function close() {
+    if (!current) return;
+    current.trigger.setAttribute("aria-expanded", "false");
+    current = null;
+    menu.hidden = true;
+    detachKeys?.();
+    document.removeEventListener("pointerdown", outside, true);
+    document.removeEventListener("focusin", outside, true);
+  }
+  function open(control) {
+    const repeated = current === control;
+    close();
+    const { card, trigger, t } = control;
+    if (repeated || trigger.hidden || trigger.disabled) return;
+    current = control;
+    for (const option of choices) {
+      option.setAttribute("aria-checked", String(option.value === trigger.value));
+      option.disabled = option.value === "publish" && !autoPublishOn(publishMap, t.id);
+    }
+    card.append(menu);
+    menu.setAttribute("aria-labelledby", trigger.id);
+    trigger.setAttribute("aria-expanded", "true");
+    menu.hidden = false;
+    const bounds = card.closest(".modal-body").getBoundingClientRect();
+    const rect = card.getBoundingClientRect();
+    const below = bounds.bottom - rect.bottom;
+    menu.classList.toggle("is-up", below < menu.offsetHeight + 8 && rect.top - bounds.top > below);
+    detachKeys = attachMenuKeys(menu, { onClose: close, returnFocus: trigger });
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+  }
+  menu.addEventListener("click", (event) => {
+    const choice = event.target.closest("button");
+    if (!current || !choice || choice.disabled) return;
+    const { trigger, setDirect } = current;
+    close();
+    trigger.focus({ preventScroll: true });
+    setDirect(choice.value === "publish");
+  });
+  return { open, close };
+}
 
 function openOptions(id) {
   const c = cfg.platforms[id];
@@ -419,22 +493,89 @@ function openOptions(id) {
     push.hidden = after !== "push";
     update(id, { after });
   });
+  segment("syncWhen", c.syncWhen, (syncWhen) => update(id, { syncWhen }));
+  field("f-publish-settings").onclick = () => openAppPage("settings.html", { hash: "publish" });
 
-  for (const [key, box, targets] of [
-    ["pushPhoto", field("f-push-photo"), PHOTO_TARGET_LIST],
-    ["pushArticle", field("f-push-article"), ARTICLE_TARGET_LIST]
+  // 每个目标单独选同步方式。即使平台已允许自动发布，这里新勾选的目标仍然默认存草稿。
+  const menu = syncModeMenu(field("f-sync-menu"));
+  const controls = [];
+  for (const [key, publishKey, type, box, targets] of [
+    ["pushPhoto", "publishPhoto", "图文", field("f-push-photo"), PHOTO_TARGET_LIST],
+    ["pushArticle", "publishArticle", "长文", field("f-push-article"), ARTICLE_TARGET_LIST]
   ]) {
     for (const t of targets) {
+      const card = el("div", "batch-target");
       const label = el("label");
       const cb = el("input");
       cb.type = "checkbox";
       cb.value = t.id;
-      cb.checked = c[key].includes(t.id);
-      label.append(cb, t.name);
-      box.appendChild(label);
+      label.innerHTML = platformIcon(t.id, 22);
+      label.append(el("span", "batch-target-name", t.name), cb);
+      const trigger = el("button", "batch-sync-mode");
+      trigger.type = "button";
+      trigger.id = `sync-${key}-${t.id}`;
+      const targetName = t.name.endsWith(type) ? t.name : t.name + type;
+      trigger.setAttribute("aria-label", `${targetName}同步方式`);
+      trigger.disabled = !isAutoPublishPlatform(t.id);
+      if (!trigger.disabled) {
+        trigger.setAttribute("aria-haspopup", "menu");
+        trigger.setAttribute("aria-controls", "f-sync-menu");
+        trigger.setAttribute("aria-expanded", "false");
+      }
+      card.append(label, trigger);
+      box.appendChild(card);
+      const setDirect = async (direct) => {
+        if (!cb.checked || direct === cfg.platforms[id][publishKey].includes(t.id)) return;
+        if (direct) {
+          if (!autoPublishOn(publishMap, t.id) || !await confirmDialog({
+            title: `直接发布到${t.name}？`,
+            text: `从${FEEDS[id].label}采集的${type}会通过当前登录账号公开发布，手动和定时采集都会生效。请确认已取得发布授权。`,
+            confirmLabel: "开启直接发布"
+          })) return;
+          if (!form.isConnected || !cb.checked || !autoPublishOn(publishMap, t.id)) return;
+        }
+        const selected = cfg.platforms[id][publishKey].filter((target) => target !== t.id);
+        if (direct) selected.push(t.id);
+        update(id, { [publishKey]: selected });
+      };
+      const control = { card, cb, trigger, key, publishKey, type, t, setDirect };
+      controls.push(control);
+      trigger.onclick = () => menu.open(control);
+      trigger.onkeydown = (event) => {
+        if (!["ArrowDown", "ArrowUp"].includes(event.key) || event.defaultPrevented) return;
+        event.preventDefault();
+        menu.open(control);
+      };
     }
-    box.addEventListener("change", () => update(id, { [key]: [...box.querySelectorAll("input:checked")].map((x) => x.value) }));
+    box.addEventListener("change", (e) => {
+      if (e.target.matches("input")) update(id, { [key]: [...box.querySelectorAll("input:checked")].map((x) => x.value) });
+    });
   }
+  refreshTargets = () => {
+    menu.close();
+    const rule = cfg.platforms[id];
+    field("sync-photo-count").textContent = `已选 ${rule.pushPhoto.length} / ${PHOTO_TARGET_LIST.length}`;
+    field("sync-article-count").textContent = `已选 ${rule.pushArticle.length} / ${ARTICLE_TARGET_LIST.length}`;
+    field("sync-when-note").textContent = rule.syncWhen === "end"
+      ? "所有平台采集结束后，按入库顺序逐篇同步。中途停止会取消尚未开始的同步。"
+      : "每条入库后立即同步，完成后继续采集下一条。";
+    const direct = [];
+    for (const { card, cb, trigger, key, publishKey, type, t } of controls) {
+      cb.checked = rule[key].includes(t.id);
+      trigger.hidden = !cb.checked;
+      const active = rule[publishKey].includes(t.id);
+      const enabled = active && autoPublishOn(publishMap, t.id);
+      trigger.value = active ? "publish" : "draft";
+      trigger.textContent = enabled ? "直接发布" : active ? "发布已暂停" : "存草稿";
+      trigger.setAttribute("aria-description", trigger.textContent);
+      card.classList.toggle("is-public", enabled);
+      if (enabled) direct.push(`${t.name}（${type}）`);
+    }
+    const warning = field("f-publish-warning");
+    warning.hidden = !direct.length;
+    warning.textContent = `手动和定时采集都会直接发布到${direct.join("、")}，内容可能立即公开。`;
+  };
+  refreshTargets();
   keywords.onchange = () => update(id, { keywords: keywords.value });
   field("f-block").onchange = (e) => update(id, { blockWords: e.target.value });
   field("f-skip-ads").onchange = (e) => update(id, { skipAds: e.target.checked });
@@ -445,6 +586,7 @@ function openOptions(id) {
     title: `${FEEDS[id].label} 采集设置`,
     size: "m",
     className: "batch-options",
+    onClose: () => { menu.close(); refreshTargets = null; },
     body: form,
     footNote: run ? "修改自动保存，下次采集时生效" : "修改自动保存",
     buttons: [{ id: "done", label: "完成", kind: "primary" }]
@@ -550,6 +692,7 @@ window.addEventListener("beforeunload", (e) => {
 });
 window.addEventListener("pagehide", () => {
   if (run?.config.quiet) run.close();
+  else run?.stop();
 });
 
 /* ---------------- 启动 ---------------- */
@@ -560,7 +703,7 @@ async function init() {
   $("btn-library").addEventListener("click", () => openAppPage("collect.html"));
   $("btn-settings").addEventListener("click", () => openAppPage("settings.html", { hash: "accounts" }));
   els.logClear.innerHTML = ICON.cleanup;
-  cfg = await loadConfig();
+  [cfg, publishMap] = await Promise.all([loadConfig(), loadAutoPublishMap()]);
   initRows();
   await Promise.all([renderSummary(), renderLog()]);
   // 定时任务留下的页面可能隔天才会切回来，不能让昨天的「今日已完成」锁住手动按钮。
@@ -604,6 +747,11 @@ async function init() {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "session" && changes[TRIGGER_KEY]?.newValue) checkScheduledRun();
     if (area !== "local") return;
+    if (changes[AUTO_PUBLISH_KEY]) {
+      publishMap = changes[AUTO_PUBLISH_KEY].newValue || {};
+      refreshTargets?.();
+      renderSummary();
+    }
     if (changes[CONFIG_KEY]) reloadConfig();
     else if (changes[DAY_KEY]) renderSummary();
     if (changes[LOG_KEY]) renderLog();

@@ -166,15 +166,35 @@
             <h3 id="after-title">采集后</h3>
             <div class="seg" role="group" aria-labelledby="after-title">
               <button type="button" name="after" value="save">只存素材库</button>
-              <button type="button" name="after" value="push">再推到草稿箱</button>
+              <button type="button" name="after" value="push">同步到平台</button>
             </div>
           </div>
           <div id="f-push" hidden>
-            <p>图文推送到</p>
-            <div id="f-push-photo" class="batch-chips"></div>
-            <p>纯文字转成长文，推送到</p>
-            <div id="f-push-article" class="batch-chips"></div>
-            <p class="batch-note">仅推送到草稿箱，正文附原作者和原链接。视频只存入素材库。转载前请取得授权。</p>
+            <div class="batch-field">
+              <h3 id="sync-when-title">同步时间</h3>
+              <div class="seg" role="group" aria-labelledby="sync-when-title">
+                <button type="button" name="syncWhen" value="each">每采一条</button>
+                <button type="button" name="syncWhen" value="end">整轮采完后</button>
+              </div>
+            </div>
+            <p id="sync-when-note" class="batch-note"></p>
+            <div class="batch-target-heading">
+              <h4 id="sync-photo-title">图文同步平台</h4>
+              <span id="sync-photo-count" class="batch-note"></span>
+            </div>
+            <div id="f-push-photo" class="batch-targets" role="group" aria-labelledby="sync-photo-title"></div>
+            <div class="batch-target-heading">
+              <h4 id="sync-article-title">长文同步平台</h4>
+              <span id="sync-article-count" class="batch-note"></span>
+            </div>
+            <div id="f-push-article" class="batch-targets" role="group" aria-labelledby="sync-article-title"></div>
+            <div id="f-sync-menu" class="menu batch-sync-menu" role="menu" hidden>
+              <button class="menu-item" type="button" role="menuitemradio" value="draft">存草稿</button>
+              <button class="menu-item danger" type="button" role="menuitemradio" value="publish">直接发布</button>
+            </div>
+            <p class="batch-note">纯文字转为长文，图文和长文附原作者与原链接。视频只存素材库。</p>
+            <p class="batch-note">默认存草稿，没有草稿箱时停在发布前。直接发布需在<button id="f-publish-settings" class="link-btn" type="button">设置 → 自动发布</button>中开启对应平台。</p>
+            <p id="f-publish-warning" class="batch-note" role="status" hidden></p>
           </div>
         </div>
       </form>

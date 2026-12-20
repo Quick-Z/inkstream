@@ -251,7 +251,7 @@ async function init() {
     title: els.titleInput.value,
     platforms: PLATFORMS,
     blocked: (id) => (platformDisabled(id) ? watchaArticleGateNow().reason || "这篇暂时不能推" : ""),
-    run: (ids, batchRunId) => runPush({ only: ids, auto: true, batchRunId })
+    run: (ids, batchToken) => runPush({ only: ids, auto: true, batchToken })
   }).catch(() => {});
   /* @end-dev-only */
 }
@@ -2531,7 +2531,7 @@ async function runPush(opts = {}) {
   // U4：先看登录态，没登录的平台问一句（跳过 / 仍然推 / 先去登录）
   if (pushPreparing) return;
   pushPreparing = true;
-  // auto：开发者版自动推草稿时不弹对话框（要弹窗的平台在发起前已经跳过）
+  // auto：开发者版同步时不弹对话框（要弹窗的平台在发起前已经跳过）
   let auto = false;
   /* @dev-only */ auto = opts.auto === true; /* @end-dev-only */
   let allowed = null;
@@ -2551,7 +2551,7 @@ async function runPush(opts = {}) {
   let payload;
   try {
     payload = await buildPayload(chosen.map((p) => p.id));
-    /* @dev-only */ if (auto) Object.assign(payload, { batch: true, batchRunId: opts.batchRunId }); /* @end-dev-only */
+    /* @dev-only */ if (auto) Object.assign(payload, { batch: true, batchToken: opts.batchToken }); /* @end-dev-only */
   } catch (e) {
     resetPushButton();
     toast("整理推送内容失败：" + String((e && e.message) || e), { tone: "error" });
@@ -2580,6 +2580,7 @@ async function runPush(opts = {}) {
   try {
     // U5：任务记下推的是哪篇；U7：retryOf 让其余平台的回执带进新任务
     const res = await startPushJob(chosen.map((p) => p.id), payload, {
+      /* @dev-only */ attempts: auto ? 1 : undefined, /* @end-dev-only */
       doc: pushPanel().docMeta(),
       retryOf: opts.retryOf || null
     });
@@ -2592,6 +2593,7 @@ async function runPush(opts = {}) {
     state.jobSeenAt = Date.now();
     startJobView(res.job);
     pushPanel().onStarted(res);
+    /* @dev-only */ if (auto) return res.job; /* @end-dev-only */
   } catch (e) {
     resetPushButton();
     toast(String(e.message || e), { tone: "error" });

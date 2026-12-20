@@ -66,6 +66,18 @@ test("商店版去掉批量采集和专用图标，保留 Instagram 发布", () 
   assert.ok(storeManifest(src).host_permissions.includes("https://*.instagram.com/*"));
 });
 
+test("商店版删除批量同步和直接发布委托，保留编辑器自己的发布开关", () => {
+  assert.ok(STORE_DROP_FILES.includes("shared/batch-sync.js"));
+  assert.ok(STORE_FORBIDDEN.includes("resolveBatchTarget"));
+  assert.ok(STORE_FORBIDDEN.includes("batchToken"));
+  for (const file of ["app/app.js", "app/photo.js", "background.js"]) {
+    const src = fs.readFileSync(path.join(ROOT, file), "utf8");
+    assert.match(src, /batchToken/);
+    assert.doesNotMatch(stripDevOnly(src), /batchToken|resolveBatchTarget|batch-sync/);
+  }
+  assert.match(stripDevOnly(fs.readFileSync(path.join(ROOT, "background.js"), "utf8")), /autoPublishOn\(autoPublishMap, p.id\)/);
+});
+
 test("定时采集只在开发者版注册，商店版去掉闹钟和专用模块", () => {
   for (const file of ["shared/batch-config.js", "shared/batch-schedule.js"]) {
     assert.ok(STORE_DROP_FILES.includes(file));

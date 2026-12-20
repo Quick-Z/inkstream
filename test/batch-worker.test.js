@@ -125,6 +125,19 @@ test("后台模式先静音折叠再导航，重启后复用两页，详情需�
   assert.ok(events.every(([op]) => !["open", "show", "close", "activate"].includes(op)));
 });
 
+test("整轮同步复用现有标签组，超时清理后只建新的静音空白组", async (t) => {
+  const { send, events, opened, tabs } = await openBatch(t, { quiet: true });
+  assert.deepEqual((await send("sync-group")).group, opened.group);
+  await send("close");
+  const { group } = await send("sync-group", "new");
+  assert.equal(group.runId, "new");
+  assert.equal(tabs.size, 2);
+  assert.equal(events.filter(([op]) => op === "navigate").length, 1);
+  assert.ok([...tabs.values()].every((tab) => tab.url === "about:blank" && tab.mutedInfo.muted));
+  await send("close", "new");
+  assert.equal(tabs.size, 0);
+});
+
 test("无法折叠时清理空白标签，不加载任何平台页面", async (t) => {
   const { opened, tabs, events } = await openBatch(t, { quiet: true, failCollapse: true });
   assert.equal(opened.stopped, true);

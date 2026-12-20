@@ -21,6 +21,7 @@ import { initAgentLink } from "./shared/agent-link.js";
 import { agentStopJob } from "./shared/agent-tasks.js";
 import { handleBatchMessage, openBatchDraft } from "./shared/batch-worker.js";
 import { initBatchSchedule } from "./shared/batch-schedule.js";
+import { resolveBatchTarget } from "./shared/batch-sync.js";
 import { acquireMediaReferer, releaseMediaReferer, clearMediaReferer } from "./shared/media-referer.js";
 import { makeZip } from "./shared/zip.js";
 /* @end-dev-only */
@@ -288,6 +289,9 @@ async function startJob(platformIds, payload, opts = {}) {
     retryOf: prev ? prev.id : null,
     platforms
   };
+  /* @dev-only */
+  if (payload.batch === true) job.batchToken = payload.batchToken;
+  /* @end-dev-only */
   pendingPayload = { jobId: id, payload };
   await chrome.storage.local.set({ [JOB_KEY]: job, [PAYLOAD_KEY]: payload });
   chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
@@ -300,8 +304,11 @@ async function startJob(platformIds, payload, opts = {}) {
  * 取消推送（U2 的「停止」发 inkstream:cancel-job）。
  * 只改任务状态不够：正在跑的平台要让页面停手（R8），runJob 的旧循环也要立刻退出（R1）。
  */
-async function cancelJob(reason = "手动停止") {
+async function cancelJob(reason = "手动停止" /* @dev-only */, batchToken /* @end-dev-only */) {
   await ensureJob();
+  /* @dev-only */
+  if (batchToken && (job?.batchToken !== batchToken || job.status !== "running")) return { ok: true };
+  /* @end-dev-only */
   if (!job || job.status !== "running") {
     if (activePush) activePush.cancel(reason);
     return { ok: true, job };
@@ -314,6 +321,9 @@ async function cancelJob(reason = "手动停止") {
       p.status = "error";
       p.label = "已停止";
       p.message = "已停止：墨川让页面停在保存前，没有点保存；有的平台会自动存草稿，请到草稿箱确认";
+      /* @dev-only */
+      if (job.batchToken) p.message = "已停止同步，已提交的操作无法撤回，请到平台确认结果";
+      /* @end-dev-only */
       p.aborted = true;
       // SW 重启过的话内存里没有 activePush，按记下的标签页直接通知
       if (p.tabId != null && (!activePush || activePush.tabId !== p.tabId)) abortTab(p.tabId, reason);
@@ -455,12 +465,18 @@ async function runJob() {
       delete per.variants;
       // 自动发布只由本机设置决定，不信任页面载荷里的同名字段
       per.autoPublish = autoPublishOn(autoPublishMap, p.id);
-      /* @dev-only */ if (payload.batch === true) per.autoPublish = false; /* @end-dev-only */
 
       const ctl = createPushControl(current.id, p.id);
       activePush = ctl;
       let res;
       try {
+        /* @dev-only */
+        if (payload.batch === true) {
+          Object.assign(per, await resolveBatchTarget(payload.batchToken, current.doc, p.id));
+          delete per.batchToken;
+          if (!live()) break;
+        }
+        /* @end-dev-only */
         res = await pushToPlatform(
           p.id,
           per,
@@ -600,7 +616,7 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
   /* @end-dev-only */
   if (!tab) tab = await chrome.tabs.create({ url: platform.start, active: true });
   // 自动发布要靠页面里的按钮走完最后一步：把窗口也带到前台，避免后台标签页被节流 / 按钮不响应
-  if (payload.autoPublish && tab.windowId != null) {
+  if (payload.autoPublish && tab.windowId != null /* @dev-only */ && !payload.batch /* @end-dev-only */) {
     chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
   }
   // R3：记下这个平台用的标签页，SW 重启后取消也能找到它
@@ -770,6 +786,12 @@ async function sendToTabWithRetry(tabId, message, ctl = null) {
       // content script 还没注入，等页面稳定后重试
       await miss();
     }
+    /* @dev-only */
+    // 发布后页面可能立即跳转导致回执丢失，不能把同一篇再发一遍。
+    if (message.payload?.batch && message.payload.autoPublish) {
+      return { ok: false, error: "未收到发布回执，未自动重试，请到平台确认是否已经发布" };
+    }
+    /* @end-dev-only */
     await sleep(700);
   }
   return null;
@@ -1597,6 +1619,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   /* @dev-only：批量任务 */
+  if (msg.type === "inkstream:batch-cancel-sync" && typeof msg.token === "string" && msg.token) {
+    cancelJob("已停止批量同步", msg.token).then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
+  }
   if (String(msg.type).startsWith("inkstream:batch-")) return handleBatchMessage(msg, sendResponse, sender.tab);
   /* @end-dev-only */
 
