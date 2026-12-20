@@ -5,6 +5,18 @@ body.batch-body {
   --batch-pad: 20px;
 }
 .batch-body [hidden] { display: none !important; }
+.batch-overview .pane-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+#batch-start {
+  height: 32px;
+  min-width: 102px;
+  padding-inline: 10px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-base);
+}
+#batch-start.primary:enabled:not(:hover) { background: var(--shell-ink); border-color: transparent; }
 #batch-start .batch-stop, #batch-start .batch-done,
 #batch-start:is(.danger, .is-complete) .batch-play { display: none; }
 #batch-start.danger .batch-stop, #batch-start.is-complete .batch-done { display: inline; }
@@ -16,7 +28,7 @@ body.batch-body {
   overflow-wrap: anywhere;
 }
 .batch-summary {
-  margin-left: auto;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
   color: var(--shell-meta);
 }
@@ -34,6 +46,20 @@ body.batch-body {
 }
 .batch-mode label { cursor: pointer; }
 .batch-mode + .batch-note { margin-top: 4px; }
+.batch-schedule { gap: 12px; }
+.batch-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--shell-meta);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+.batch-time .input {
+  padding-inline: 8px;
+  font-variant-numeric: tabular-nums;
+}
 #batch-live.is-live { color: var(--link-ink); }
 .batch-platforms .inline-plat-list {
   margin: 0;
@@ -42,6 +68,21 @@ body.batch-body {
 .batch-platforms .inline-plat {
   gap: 8px;
   padding-block: 10px;
+}
+.batch-platform-link {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: inherit;
+  border-radius: var(--r-sm);
+  color: inherit;
+  text-decoration: none;
+}
+.batch-platform-link:is(:hover, :focus-visible) .inline-plat-title {
+  color: var(--link-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .batch-platforms .inline-plat-title { font-size: var(--fs-md); color: var(--shell-ink); }
 /* 控件足够高时只让平台列表滚动，矮窗口保留整栏滚动。 */
@@ -251,6 +292,10 @@ a.batch-log-title:is(:hover, :focus-visible) {
   background: var(--danger-bg);
   color: var(--danger-ink);
 }
+.batch-log .is-partial {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
 
 /* 平台设置使用共用弹窗，只有表单区需要滚动。 */
 .batch-options .modal-body {
@@ -376,6 +421,7 @@ a.batch-log-title:is(:hover, :focus-visible) {
     grid-template-columns: 32px minmax(0, 1fr) auto auto;
     gap: 8px 10px;
   }
+  .batch-platform-link { grid-column: 1 / 3; }
   .batch-daily {
     grid-area: 2 / 2 / auto / -1;
     justify-self: start;

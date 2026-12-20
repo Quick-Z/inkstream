@@ -14,120 +14,11 @@ import { openQuietTab } from "../shared/quiet-tabs.js";
 import { readCollectIndex, loadCollection } from "../shared/collect-db.js";
 import { createArticleFromRecord, createPhotoFromRecord } from "./collect-convert.js";
 import { AUTOPUSH_KEY, AUTOPUSH_RESULT_KEY } from "./batch-autopush.js";
+import { BATCH_PLATFORMS, DAY_KEY, TARGET_NAMES, loadConfig, loadDay, normalizeConfig } from "../shared/batch-config.js";
+export * from "../shared/batch-config.js";
 
-export const CONFIG_KEY = "inkstream:batch-config";
-export const DAY_KEY = "inkstream:batch-day";
 export const LOG_KEY = "inkstream:batch-log";
 const LOG_MAX = 300;
-
-/** 顺序就是面板上的顺序 */
-export const BATCH_PLATFORMS = Object.keys(FEEDS);
-const DEFAULT_ENABLED = ["xhs", "x", "instagram"];
-
-/** 推长文 / 推图文能选的平台（和 editor / photo 编辑器里的平台列表一致） */
-export const ARTICLE_TARGET_LIST = [
-  { id: "wechat", name: "微信公众号" },
-  { id: "juejin", name: "稀土掘金" },
-  { id: "segmentfault", name: "思否" },
-  { id: "csdn", name: "CSDN" },
-  { id: "cnblogs", name: "博客园" },
-  { id: "cto51", name: "51CTO" },
-  { id: "zhihu", name: "知乎" },
-  { id: "toutiao", name: "头条号" },
-  { id: "smzdm", name: "什么值得买" },
-  { id: "xhs_article", name: "小红书写长文" },
-  { id: "reddit", name: "Reddit" },
-  { id: "watcha", name: "观猹" }
-];
-export const PHOTO_TARGET_LIST = [
-  { id: "xhs", name: "小红书" },
-  { id: "wechat_photo", name: "公众号贴图" },
-  { id: "juejin_pin", name: "掘金沸点" },
-  { id: "instagram", name: "Instagram" },
-  { id: "x", name: "X" },
-  { id: "facebook", name: "Facebook" },
-  { id: "reddit", name: "Reddit" },
-  { id: "watcha", name: "观猹" }
-];
-const ARTICLE_TARGETS = ARTICLE_TARGET_LIST.map((t) => t.id);
-const PHOTO_TARGETS = PHOTO_TARGET_LIST.map((t) => t.id);
-const TARGET_NAMES = Object.fromEntries([...ARTICLE_TARGET_LIST, ...PHOTO_TARGET_LIST].map((t) => [t.id, t.name]));
-
-export function defaultPlatformConfig(id = "xhs") {
-  return {
-    enabled: DEFAULT_ENABLED.includes(id),
-    daily: 10,
-    keywords: [],
-    skipAds: true,
-    skipCollected: true,
-    minLikes: 0,
-    media: "any", // any | image | video
-    blockWords: [],
-    after: "save", // save | push
-    pushArticle: [],
-    pushPhoto: []
-  };
-}
-
-const list = (v) =>
-  (Array.isArray(v) ? v : String(v || "").split(/[\n,，、]/))
-    .map((s) => String(s).trim())
-    .filter(Boolean)
-    .slice(0, 50);
-
-/** 把存储里读出来的东西整理成完整、合法的设置（字段缺了补默认值，数字不合法改回默认） */
-export function normalizeConfig(raw) {
-  const out = { quiet: raw?.quiet !== false, platforms: {} };
-  for (const id of BATCH_PLATFORMS) {
-    const d = defaultPlatformConfig(id);
-    const c = (raw && raw.platforms && raw.platforms[id]) || {};
-    const daily = Number(c.daily);
-    const minLikes = Number(c.minLikes);
-    out.platforms[id] = {
-      // 旧设置用 0 条表示暂停。新增平台须手动开启，不改变已有计划。
-      enabled: (typeof c.enabled === "boolean" ? c.enabled : d.enabled) && daily !== 0,
-      daily: Number.isInteger(daily) && daily >= 0 ? daily : d.daily,
-      keywords: list(c.keywords),
-      skipAds: c.skipAds !== false,
-      skipCollected: c.skipCollected !== false,
-      minLikes: Number.isInteger(minLikes) && minLikes >= 0 ? minLikes : 0,
-      media: ["any", "image", "video"].includes(c.media) ? c.media : "any",
-      blockWords: list(c.blockWords),
-      after: c.after === "push" ? "push" : "save",
-      pushArticle: list(c.pushArticle).filter((x) => ARTICLE_TARGETS.includes(x)),
-      pushPhoto: list(c.pushPhoto).filter((x) => PHOTO_TARGETS.includes(x))
-    };
-  }
-  return out;
-}
-
-export async function loadConfig() {
-  const got = await chrome.storage.local.get(CONFIG_KEY).catch(() => ({}));
-  return normalizeConfig(got[CONFIG_KEY]);
-}
-
-export async function saveConfig(cfg) {
-  const clean = normalizeConfig(cfg);
-  await chrome.storage.local.set({ [CONFIG_KEY]: clean });
-  return clean;
-}
-
-/* ---------------- 每天的计数 ---------------- */
-
-export function today(now = new Date()) {
-  const p = (n) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
-}
-
-function emptyDay() {
-  return { date: today(), counts: {}, skipped: 0, failed: 0, pushed: 0, pushFailed: 0 };
-}
-
-export async function loadDay() {
-  const got = await chrome.storage.local.get(DAY_KEY).catch(() => ({}));
-  const d = got[DAY_KEY];
-  return d && d.date === today() ? { ...emptyDay(), ...d, counts: { ...(d.counts || {}) } } : emptyDay();
-}
 
 async function bumpDay(mut) {
   const d = await loadDay();
@@ -172,6 +63,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const REQUEST_LIMITS = {
   "inkstream:batch-open": [25000, "打开平台页面"],
   "inkstream:batch-scan": [15000, "读取帖子列表"],
+  "inkstream:batch-ig-more": [50000, "Instagram 小窗补采"],
   "inkstream:batch-collect": [120000, "读取帖子或下载媒体"],
   "inkstream:get-job": [15000, "查询推送进度"]
 };
@@ -244,7 +136,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
         else if (res.error) stopReason = res.error;
         return res;
       }
-      if (msg.type === "inkstream:batch-collect" && !res?.retryable) return res;
+      if (msg.type === "inkstream:batch-ig-more" || (msg.type === "inkstream:batch-collect" && !res?.retryable)) return res;
       if (attempt >= delays.length || res?.retryable === false) return res;
       const delay = delays[attempt];
       onStatus(`${label}暂时失败，${delay / 1000} 秒后重试（${attempt + 1}/${delays.length}）`);
@@ -318,7 +210,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     }
   }
 
-  async function runPlatform(platform, rule, quiet) {
+  async function runPlatform(platform, rule, quiet, instagramAssist) {
     const label = FEEDS[platform].label;
     const problem = async (title, reason, url, notice = reason) => {
       onIssue(platform, notice);
@@ -347,18 +239,36 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       let idle = 0;
       let openSource = true;
       let opened;
-      let usedTimeline = false;
+      const backgroundHome = quiet && platform === "instagram" && !kw;
+      const initialLeft = left();
+      const initialFailed = day.failed || 0;
+      let supplement = false;
+      let supplementNote = "";
       let looked = 0;
       const lookLimit = left() * 8 + 30;
       while (!stopped && left() > 0 && idle < 5 && looked < lookLimit) {
-        if (openSource) {
-          onStatus(opened ? `${label}：加载下一批首页推荐` : `${label}：打开${where}`);
-          opened = await request({ type: "inkstream:batch-open", platform, keyword: kw, quiet }, `${label}：打开页面`);
-          if (stopped) return;
-          if (!opened?.ok) return problem(where, opened?.error || "页面没打开", sourceUrl);
+        let res;
+        if (supplement) {
+          onStatus("Instagram：后台没有新推荐，正在用静音小窗补读列表，读完自动关闭");
+          const screen = globalThis.screen;
+          res = await request({
+            type: "inkstream:batch-ig-more", platform,
+            bounds: screen && { right: screen.availLeft + screen.availWidth, bottom: screen.availTop + screen.availHeight },
+            exclude: [...seen, ...(rule.skipCollected ? have : [])],
+            needed: left() + 1, budget: lookLimit - looked,
+            rule: { ...filters, skipAds: rule.skipAds }
+          }, "Instagram 小窗补采");
+          supplementNote = res?.note || "";
+        } else {
+          if (openSource) {
+            onStatus(opened ? `${label}：加载下一批首页推荐` : `${label}：打开${where}`);
+            opened = await request({ type: "inkstream:batch-open", platform, keyword: kw, quiet }, `${label}：打开页面`);
+            if (stopped) return;
+            if (!opened?.ok) return problem(where, opened?.error || "页面没打开", sourceUrl);
+          }
+          onStatus(openSource ? `${label}：读取${where}的帖子列表` : `${label}：翻页查找新帖子，已看 ${seen.size} 条`);
+          res = await request({ type: "inkstream:batch-scan", platform, scroll: !openSource }, `${label}：读取列表`);
         }
-        onStatus(openSource ? `${label}：读取${where}的帖子列表` : `${label}：翻页查找新帖子，已看 ${seen.size} 条`);
-        const res = await request({ type: "inkstream:batch-scan", platform, scroll: !openSource }, `${label}：读取列表`);
         if (stopped) return;
         if (!res || !res.ok) {
           return problem(where, res?.error || "读取列表时后台没有响应", sourceUrl);
@@ -373,10 +283,9 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
         }
         const fresh = res.cards.filter((c) => !seen.has(c.key));
         idle = fresh.length ? 0 : idle + 1;
-        // 有些 Instagram 后台页只返回首批推荐，滚动也不挂载新卡片。复用任务页
-        // 重新加载首页，沿用已看列表、空轮次数和采集上限，搜索页不走这个分支。
-        usedTimeline ||= !!res.fromTimeline;
-        openSource = !openSource && quiet && platform === "instagram" && !kw && usedTimeline && !fresh.length;
+        // 无论 DOM 还是预载数据都可能只给首屏。先滚动、再原页刷新，
+        // 仍无新增才补读一次。单帖始终由原来的后台详情页处理。
+        openSource = !openSource && backgroundHome && seen.size > 0 && !fresh.length;
         for (const card of fresh) {
           if (stopped || left() <= 0 || looked >= lookLimit) break;
           seen.add(card.key);
@@ -450,13 +359,27 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
             await wait(4000, 12000);
           }
         }
+        if (supplement) break;
+        supplement = backgroundHome && instagramAssist && seen.size > 0 && idle >= 3 && opened.group?.runId === runId;
       }
       if (stopped || left() <= 0) continue;
+      if (backgroundHome && seen.size) {
+        const saved = initialLeft - left();
+        const failed = (day.failed || 0) - initialFailed;
+        const skipped = seen.size - saved - failed;
+        const reason = [
+          supplementNote || (looked >= lookLimit ? "已达到本轮浏览上限" : "暂时没有更多符合条件的新帖"),
+          `本轮已存 ${saved} 条`, skipped && `跳过 ${skipped} 条`, failed && `采集失败 ${failed} 条`, `今天还差 ${left()} 条`
+        ].filter(Boolean).join(" · ");
+        await addLog({ platform, status: "partial", title: where, reason });
+        onChange();
+        continue;
+      }
       // 这个来源翻完了还没采够：说清楚为什么，别让人对着「跑完了」猜
       const reason = !seen.size
         ? "连续翻页仍未读到帖子，请检查登录状态或平台页面"
         : `看了 ${seen.size} 条，能采的都采了（其余被规则跳过或采集失败）`;
-      if (!seen.size && !kw) return problem(where, reason, sourceUrl);
+      if (!seen.size && !kw) return problem(where, supplementNote || reason, sourceUrl);
       await addLog({ platform, status: "failed", title: where, reason });
       onChange();
     }
@@ -476,7 +399,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       for (const id of active) {
         if (stopped) break;
         try {
-          await runPlatform(id, cfg.platforms[id], cfg.quiet);
+          await runPlatform(id, cfg.platforms[id], cfg.quiet, cfg.instagramAssist);
         } catch (error) {
           if (stopped) break;
           const reason = String(error?.message || error);

@@ -9,14 +9,15 @@ const cards = (...keys) => ({
 });
 
 // 只模拟扩展消息和本地存储，重试、去重、计数都走真实运行器。
-async function run(t, { daily = 1, alsoX = false, instagramDaily = 0, quiet, stopOnWait = false, open, scan, collect, close, keywords = ["旅行"] } = {}) {
+async function run(t, { daily = 1, alsoX = false, instagramDaily = 0, quiet, stopOnWait = false, open, scan, collect, close,
+  keywords = ["旅行"], instagramAssist, instagramKeywords = [], assist } = {}) {
   const platforms = {
     xhs: { daily, keywords, skipCollected: false },
     x: { daily: 1, enabled: alsoX, skipCollected: false },
-    instagram: { enabled: instagramDaily > 0, daily: instagramDaily, skipCollected: false }
+    instagram: { enabled: instagramDaily > 0, daily: instagramDaily, skipCollected: false, keywords: instagramKeywords }
   };
   const store = {};
-  const calls = { open: [], scan: [], collect: [], show: [], stop: [], close: [] };
+  const calls = { open: [], scan: [], collect: [], show: [], stop: [], close: [], "ig-more": [] };
   let task;
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
@@ -42,6 +43,7 @@ async function run(t, { daily = 1, alsoX = false, instagramDaily = 0, quiet, sto
       const n = calls[op].push({ ...msg, at: now });
       if (op === "open") return open?.(n, msg) ?? ok;
       if (op === "scan") return scan?.(n, msg) ?? cards("a");
+      if (op === "ig-more") return assist(msg);
       if (op === "collect") return collect?.(n, msg) ?? ok;
       if (op === "close") return close?.(n, msg) ?? ok;
       return ok;
@@ -49,7 +51,7 @@ async function run(t, { daily = 1, alsoX = false, instagramDaily = 0, quiet, sto
   };
   const issues = [];
   const summary = await new Promise((onEnd) => {
-    task = startRun({ config: { platforms, quiet }, onEnd, onIssue: (id, reason) => issues.push({ id, reason }) });
+    task = startRun({ config: { platforms, quiet, instagramAssist }, onEnd, onIssue: (id, reason) => issues.push({ id, reason }) });
   });
   return { calls, summary, issues, counts: store[DAY_KEY]?.counts ?? {}, log: store[LOG_KEY] ?? [] };
 }
@@ -84,6 +86,52 @@ test("Instagram 一直返回同一批首页推荐时按空轮上限结束，不�
   assert.equal(calls.collect.length, 1);
   assert.deepEqual(counts, { instagram: 1 });
 });
+
+const igCards = (...ids) => ({
+  ok: true, cards: ids.map((key) => ({ key, title: key, url: `https://www.instagram.com/p/${key}/` }))
+});
+const igRun = {
+  daily: 0, instagramDaily: 10,
+  open: (_, msg) => ({ ok: true, group: { runId: msg.runId } }),
+  scan: () => igCards("1", "2", "3")
+};
+
+test("Instagram 后台一直重复首屏，先原页刷新，再用一次小窗补齐十条，跨来源去重", async (t) => {
+  const { calls, counts, log } = await run(t, {
+    ...igRun,
+    assist: () => igCards("2", "3", "4", "5", "6", "7", "8", "9", "10", "11")
+  });
+  assert.equal(calls.open.length, 2);
+  assert.equal(calls["ig-more"].length, 1);
+  assert.deepEqual(calls["ig-more"][0].exclude, ["1", "2", "3"]);
+  assert.deepEqual(counts, { instagram: 10 });
+  assert.equal(calls.collect.length, 10);
+  assert.equal(new Set(calls.collect.map((m) => m.url)).size, 10);
+  assert.ok(log.every((entry) => entry.status === "saved"));
+});
+
+test("小窗仍然推荐重复帖子时，只记未采满和实际条数，不反复弹窗", async (t) => {
+  const { calls, counts, log } = await run(t, { ...igRun, assist: () => igCards("1", "2", "3", "4") });
+  assert.equal(calls["ig-more"].length, 1);
+  assert.equal(counts.instagram, 4);
+  assert.equal(log[0].status, "partial");
+  assert.match(log[0].reason, /已存 4 条.*还差 6 条/);
+  assert.ok(!log.some((e) => e.status === "failed"));
+});
+
+for (const [reason, patch] of [
+  ["关闭补采", { instagramAssist: false }],
+  ["独立窗口模式", { quiet: false }],
+  ["关键词搜索", { instagramKeywords: ["旅行"] }],
+  ["首次已达标", { instagramDaily: 3 }],
+  ["平台要求登录", { scan: () => ({ loginWall: true, cards: [], ok: true }) }],
+  ["刷新后已达标", { instagramDaily: 4, scan: (n) => n < 3 ? igCards("1","2","3") : igCards("4") }]
+]) {
+  test(`Instagram ${reason}时不打开补采小窗`, async (t) => {
+    const { calls } = await run(t, { ...igRun, ...patch });
+    assert.equal(calls["ig-more"].length, 0);
+  });
+}
 
 for (const [op, stage] of [["open", "打开平台页面"], ["scan", "读取帖子列表"], ["collect", "读取帖子或下载媒体"]]) {
   test(`批量采集：${stage}不回包，提示阶段、跳过剩余关键词，清理也卡住仍能接着采`, async (t) => {

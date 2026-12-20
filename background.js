@@ -20,6 +20,7 @@ import {
 import { initAgentLink } from "./shared/agent-link.js";
 import { agentStopJob } from "./shared/agent-tasks.js";
 import { handleBatchMessage, openBatchDraft } from "./shared/batch-worker.js";
+import { initBatchSchedule } from "./shared/batch-schedule.js";
 import { acquireMediaReferer, releaseMediaReferer, clearMediaReferer } from "./shared/media-referer.js";
 import { makeZip } from "./shared/zip.js";
 /* @end-dev-only */
@@ -1725,6 +1726,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 /* @dev-only */
 // SW 被回收后重新起来时也把检查更新的闹钟补上（Chrome 只有重装才会清掉，但补一次不亏）
 ensureUpdateAlarm();
+initBatchSchedule();
 /* @end-dev-only */
 
 // service worker 被回收后重新启动时，把没跑完的任务接着跑

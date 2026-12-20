@@ -50,6 +50,8 @@ test("商店版去掉批量采集和专用图标，保留 Instagram 发布", () 
   assert.ok(STORE_DROP_FILES.includes("app/home-art/batch.svg"));
   assert.ok(STORE_FORBIDDEN.includes("scanInstagramFeed"));
   assert.ok(STORE_DROP_FILES.includes("shared/quiet-tabs.js"));
+  assert.ok(STORE_DROP_FILES.includes("shared/batch-instagram.js"));
+  assert.ok(STORE_FORBIDDEN.includes("readInstagramWindow"));
   assert.ok(STORE_FORBIDDEN.includes("chrome.tabGroups"));
   for (const name of ["Facebook", "Pinterest", "Threads", "Douyin", "Kuaishou"]) {
     assert.ok(STORE_DROP_FILES.includes(`shared/feed-${name.toLowerCase()}.js`), name);
@@ -62,6 +64,19 @@ test("商店版去掉批量采集和专用图标，保留 Instagram 发布", () 
   assert.ok(src.permissions.includes("tabGroups"));
   assert.ok(!storeManifest(src).permissions.includes("tabGroups"));
   assert.ok(storeManifest(src).host_permissions.includes("https://*.instagram.com/*"));
+});
+
+test("定时采集只在开发者版注册，商店版去掉闹钟和专用模块", () => {
+  for (const file of ["shared/batch-config.js", "shared/batch-schedule.js"]) {
+    assert.ok(STORE_DROP_FILES.includes(file));
+    assert.ok(fs.existsSync(path.join(ROOT, file)));
+  }
+  for (const word of ["定时采集", "inkstream-batch-daily", "initBatchSchedule"]) {
+    assert.ok(STORE_FORBIDDEN.includes(word));
+  }
+  const src = fs.readFileSync(path.join(ROOT, "background.js"), "utf8");
+  assert.match(src, /initBatchSchedule\(\)/);
+  assert.doesNotMatch(stripDevOnly(src), /batch-schedule|initBatchSchedule/);
 });
 
 test("商店版去掉运营页、关键词点赞及其入口，保留小红书和 Instagram 发布", () => {

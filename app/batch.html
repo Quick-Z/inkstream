@@ -19,14 +19,6 @@
       </div>
       <div class="top-actions">
         <button id="btn-library" class="btn" type="button" title="打开素材库"><span>素材库</span></button>
-        <button id="batch-start" class="btn primary" type="button" disabled>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
-            <path class="batch-play" d="M7 4.5 19 12 7 19.5Z"/>
-            <rect class="batch-stop" x="5" y="5" width="14" height="14" rx="2"/>
-            <path class="batch-done" d="m5 12 4.5 4.5L19 7"/>
-          </svg>
-          <span id="batch-start-label">开始采集</span>
-        </button>
         <button id="btn-settings" class="icon-btn" type="button" title="设置" aria-label="设置"><span>设置</span></button>
       </div>
     </header>
@@ -37,11 +29,30 @@
           <div class="pane-head">
             <h1 id="batch-title" class="pane-title">今日采集</h1>
             <div id="batch-summary" class="batch-summary"></div>
+            <button id="batch-start" class="btn primary" type="button" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                <path class="batch-play" d="M7 4.5 19 12 7 19.5Z"/>
+                <rect class="batch-stop" x="5" y="5" width="14" height="14" rx="2"/>
+                <path class="batch-done" d="m5 12 4.5 4.5L19 7"/>
+              </svg>
+              <span id="batch-start-label">开始采集</span>
+            </button>
           </div>
           <div id="batch-progress" class="ink-bar" role="progressbar" aria-label="今日采集进度" aria-valuemin="0" aria-valuenow="0">
             <span></span>
           </div>
           <p id="batch-stats" class="batch-note" hidden></p>
+          <div class="batch-mode batch-schedule">
+            <label for="batch-schedule">定时采集</label>
+            <label class="batch-time">每天
+              <input id="batch-time" class="input" type="time" aria-label="每日采集时间" required disabled />
+            </label>
+            <label class="inline-switch">
+              <input id="batch-schedule" type="checkbox" role="switch" aria-describedby="batch-schedule-note" disabled />
+              <span class="inline-switch-track" aria-hidden="true"></span>
+            </label>
+          </div>
+          <p id="batch-schedule-note" class="batch-note" hidden>浏览器运行时按本地时间自动开始，无需提前打开本页。</p>
           <div class="batch-mode">
             <label for="batch-quiet">后台采集</label>
             <label class="inline-switch">
@@ -86,15 +97,17 @@
 
     <template id="batch-row">
       <li class="inline-plat">
-        <span class="inline-plat-icon"></span>
-        <div class="inline-plat-main">
-          <div class="inline-plat-title"><span class="tag" hidden>推草稿</span></div>
-          <div class="inline-plat-desc"></div>
-          <div class="batch-platform-progress" hidden>
-            <div class="ink-bar" role="progressbar" aria-valuemin="0"><span></span></div>
-            <span class="batch-amount" aria-hidden="true"></span>
+        <a class="batch-platform-link" target="_blank" rel="noopener noreferrer">
+          <span class="inline-plat-icon"></span>
+          <div class="inline-plat-main">
+            <div class="inline-plat-title"><span class="tag" hidden>推草稿</span></div>
+            <div class="inline-plat-desc"></div>
+            <div class="batch-platform-progress" hidden>
+              <div class="ink-bar" role="progressbar" aria-valuemin="0"><span></span></div>
+              <span class="batch-amount" aria-hidden="true"></span>
+            </div>
           </div>
-        </div>
+        </a>
         <label class="batch-daily">每天<input class="input" type="number" min="0" step="1" />条</label>
         <button class="icon-btn batch-gear" type="button" aria-haspopup="dialog">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
@@ -120,6 +133,10 @@
           </div>
           <textarea id="f-keywords" class="input" rows="3" aria-label="搜索关键词" placeholder="每行一个关键词，留空则采集首页推荐" hidden></textarea>
           <p id="source-note" class="batch-note" hidden></p>
+          <div id="instagram-assist" class="batch-checks" hidden>
+            <label><input id="f-ig-assist" type="checkbox" aria-describedby="ig-assist-note" />后台推荐不足时用静音小窗补采</label>
+            <p id="ig-assist-note" class="batch-note">仅用于 Instagram 首页。每轮最多打开一次，读完列表自动关闭。关闭此选项可全程只用后台标签组。</p>
+          </div>
         </div>
 
         <div class="batch-group">

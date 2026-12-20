@@ -13,12 +13,15 @@ import {
   PHOTO_TARGET_LIST,
   CONFIG_KEY,
   DAY_KEY,
+  TRIGGER_KEY,
   LOG_KEY,
   defaultPlatformConfig,
   loadConfig,
   normalizeConfig,
   saveConfig,
+  today,
   loadDay,
+  hasRemaining,
   loadLog,
   clearLog,
   startRun
@@ -28,6 +31,7 @@ const STATUS = {
   saved: { text: "已存", group: "success" },
   pushed: { text: "已推草稿", group: "success" },
   skipped: { text: "跳过", group: "skipped" },
+  partial: { text: "未采满", group: "partial" },
   failed: { text: "失败", group: "failed" },
   "push-failed": { text: "推送失败", group: "failed" }
 };
@@ -37,6 +41,9 @@ const els = {
   start: $("batch-start"),
   startLabel: $("batch-start-label"),
   enabled: $("batch-enabled"),
+  schedule: $("batch-schedule"),
+  time: $("batch-time"),
+  scheduleNote: $("batch-schedule-note"),
   quiet: $("batch-quiet"),
   modeNote: $("batch-mode-note"),
   summary: $("batch-summary"),
@@ -55,6 +62,7 @@ const els = {
 const idleHint = els.live.textContent;
 let cfg;
 let configRevision = 0;
+let displayedDay;
 let run = null;
 let releaseLock = null;
 let filter = "all";
@@ -100,6 +108,10 @@ function initRows() {
     const label = FEEDS[id].label;
     const row = $("batch-row").content.firstElementChild.cloneNode(true);
     row.dataset.id = id;
+    const link = row.querySelector(".batch-platform-link");
+    link.href = FEEDS[id].homeUrl();
+    link.title = `在新标签页打开${label}首页`;
+    link.setAttribute("aria-label", link.title);
     row.querySelector(".inline-plat-icon").innerHTML = platformIcon(id, 32);
     row.querySelector(".inline-plat-title").prepend(label);
     row.querySelector('[role="progressbar"]').setAttribute("aria-label", `${label}今日采集进度`);
@@ -158,12 +170,21 @@ function setProgress(bar, count, target) {
 
 async function renderSummary(configChanged = false) {
   const day = await loadDay();
+  displayedDay = day.date;
+  // 定时设置只影响下一轮，采集中仍可调整或关闭。
+  els.schedule.disabled = false;
+  els.schedule.checked = cfg.schedule.enabled;
+  els.time.disabled = !cfg.schedule.enabled;
+  els.scheduleNote.hidden = !cfg.schedule.enabled;
+  if (els.time !== document.activeElement) els.time.value = cfg.schedule.time;
   // 其他标签页改动开关时，本轮仍按点击开始时的平台和额度显示。
   const { platforms, quiet } = run?.config ?? cfg;
   els.quiet.checked = quiet;
   els.quiet.disabled = !!run;
+  const assist = (run?.config ?? cfg).instagramAssist && platforms.instagram.enabled && !platforms.instagram.keywords.length;
   els.modeNote.textContent = quiet
-    ? "静音运行，不另开窗口。浏览器冻结折叠页时，墨川会展开自己的标签组。请勿手动切换组内页面。"
+    ? "静音运行，浏览器冻结折叠页时可能展开标签组。" +
+      (assist ? "Instagram 推荐不足时会短暂打开静音小窗，可在平台设置中关闭。" : "不另开窗口，请勿切换组内页面。")
     : "单独打开采集窗口。需要登录或验证时，窗口会切到前台。";
   let total = 0, done = 0, target = 0;
   for (const row of els.rows.children) {
@@ -214,10 +235,22 @@ async function renderSummary(configChanged = false) {
     els.start.dataset.tip = complete ? "今天已采够，可以调高每天的条数" : !target ? "请先开启采集平台" : "开始采集";
     if (!target) els.live.textContent = "请先开启至少一个采集平台。";
     else if (configChanged) els.live.textContent = idleHint;
+    els.live.hidden = cfg.schedule.enabled && els.live.textContent === idleHint;
+    renderEmptyHint();
   }
 }
 
 /* ---------------- 采集结果 ---------------- */
+
+function renderEmptyHint() {
+  if (els.logEmpty.hidden) return;
+  const hint = els.logEmpty.querySelector("span");
+  if (!els.filters.hidden) hint.textContent = "换个筛选条件试试。";
+  else if (run) hint.textContent = "每条素材处理完成后，结果会显示在这里。";
+  else if (cfg.schedule.enabled && Object.values(cfg.platforms).some((rule) => rule.enabled)) {
+    hint.textContent = `已设置每天 ${cfg.schedule.time} 自动采集，结果会显示在这里。`;
+  } else hint.textContent = "开启要采集的平台，点击「开始采集」。";
+}
 
 // 缩略图只读本地素材。旧日志没有素材编号，同平台按作品编号匹配，兼容链接参数变化。
 const previews = new Map();
@@ -298,9 +331,7 @@ async function renderLog() {
   els.log.hidden = !items.length;
   els.logEmpty.hidden = !!items.length;
   els.logEmpty.querySelector("p").textContent = log.length ? "没有符合条件的结果" : run ? "正在采集" : "还没有采集结果";
-  els.logEmpty.querySelector("span").textContent = log.length ? "换个筛选条件试试。" : run
-    ? "每条素材处理完成后，结果会显示在这里。"
-    : "开启要采集的平台，点击「开始采集」。";
+  renderEmptyHint();
   const list = document.createDocumentFragment();
   for (const it of items) {
     const li = el("li");
@@ -351,6 +382,9 @@ function openOptions(id) {
   const push = field("f-push");
   field("source-note").textContent = SOURCE_NOTES[id] || "";
   field("source-note").hidden = !SOURCE_NOTES[id];
+  const assist = field("f-ig-assist");
+  assist.checked = cfg.instagramAssist;
+  assist.onchange = () => updateConfig({ instagramAssist: assist.checked });
   keywords.value = c.keywords.join("\n");
   field("f-block").value = c.blockWords.join("\n");
   field("f-skip-ads").checked = c.skipAds;
@@ -371,8 +405,10 @@ function openOptions(id) {
     });
   }
   keywords.hidden = !c.keywords.length;
+  field("instagram-assist").hidden = id !== "instagram" || !keywords.hidden;
   segment("source", keywords.hidden ? "home" : "search", (value) => {
     keywords.hidden = value === "home";
+    field("instagram-assist").hidden = id !== "instagram" || !keywords.hidden;
     if (keywords.hidden) {
       keywords.value = "";
       update(id, { keywords: [] });
@@ -430,6 +466,8 @@ function showIssue(id, reason) {
 }
 
 function setRunning(on) {
+  els.live.hidden = false;
+  els.start.classList.remove("is-complete");
   els.startLabel.textContent = on ? "停止" : "开始采集";
   els.start.dataset.tip = on ? "停止采集" : "开始采集";
   els.start.classList.toggle("danger", on);
@@ -449,28 +487,34 @@ function startOrStop() {
     run.stop();
     return;
   }
-  const config = cfg;
+  startBatch(cfg);
+}
+
+function startBatch(config, scheduled = false) {
+  if (run) return;
   // 同一时间只许一个批量采集页在跑（开了两个标签页时另一个点不动）
   navigator.locks.request("inkstream-batch", { ifAvailable: true }, (lock) => {
     if (!lock) {
-      els.live.textContent = "另一个批量采集页正在跑，先到那边停下";
+      els.live.hidden = false;
+      els.live.textContent = scheduled ? "其他页面正在采集，已跳过本次定时采集。" : "另一个批量采集页正在跑，先到那边停下";
       return undefined;
     }
     return new Promise((resolve) => {
       releaseLock = resolve;
       els.issues.replaceChildren();
       setRunning(true);
-      els.live.textContent = "准备中…请保持本页打开。";
+      const prefix = scheduled ? "定时采集 · " : "";
+      els.live.textContent = prefix + "准备中…请保持本页打开。";
       const task = startRun({
         config,
         onPlatform: setActivePlatform,
         onIssue: showIssue,
-        onStatus: (t) => (els.live.textContent = `${t}（请保持本页打开）`),
+        onStatus: (t) => (els.live.textContent = `${prefix}${t}（请保持本页打开）`),
         onEnd: (t) => {
           run = null;
           setActivePlatform(null);
           setRunning(false);
-          els.live.textContent = t;
+          els.live.textContent = prefix + t;
           renderSummary();
           renderLog();
           if (releaseLock) releaseLock();
@@ -482,6 +526,21 @@ function startOrStop() {
       renderLog();
     });
   });
+}
+
+// 已打开的控制页通过存储事件接单，新打开的页面在初始化后补读。两者可能同时发生。
+let lastTrigger;
+async function checkScheduledRun() {
+  const { session } = chrome.storage;
+  const trigger = (await session.get(TRIGGER_KEY))[TRIGGER_KEY];
+  if (!trigger || (await chrome.tabs.getCurrent())?.id !== trigger.tabId || lastTrigger === trigger.sentAt) return;
+  lastTrigger = trigger.sentAt;
+  await session.remove(TRIGGER_KEY);
+  const age = Date.now() - trigger.sentAt;
+  if (run || age < 0 || age > 60000) return;
+  const [config, day] = await Promise.all([loadConfig(), loadDay()]);
+  if (!config.schedule.enabled || config.schedule.time !== trigger.time || !hasRemaining(config, day)) return;
+  startBatch(config, true);
 }
 
 window.addEventListener("beforeunload", (e) => {
@@ -504,6 +563,23 @@ async function init() {
   cfg = await loadConfig();
   initRows();
   await Promise.all([renderSummary(), renderLog()]);
+  // 定时任务留下的页面可能隔天才会切回来，不能让昨天的「今日已完成」锁住手动按钮。
+  window.addEventListener("focus", () => {
+    if (displayedDay !== today()) {
+      renderSummary(true);
+      renderLog();
+    }
+  });
+  els.schedule.addEventListener("change", () => {
+    updateConfig({ schedule: { ...cfg.schedule, enabled: els.schedule.checked } });
+  });
+  els.time.addEventListener("change", () => {
+    if (!els.time.validity.valid) {
+      els.time.value = cfg.schedule.time;
+      return;
+    }
+    updateConfig({ schedule: { ...cfg.schedule, time: els.time.value } });
+  });
   els.quiet.addEventListener("change", () => updateConfig({ quiet: els.quiet.checked }));
   els.start.addEventListener("click", startOrStop);
   els.filters.addEventListener("click", (e) => {
@@ -526,11 +602,13 @@ async function init() {
   });
   // 运行中以存储变更为准，跳过已采过的帖子只更新数量，不重复重绘整个结果列表。
   chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "session" && changes[TRIGGER_KEY]?.newValue) checkScheduledRun();
     if (area !== "local") return;
     if (changes[CONFIG_KEY]) reloadConfig();
     else if (changes[DAY_KEY]) renderSummary();
     if (changes[LOG_KEY]) renderLog();
   });
+  if (chrome.storage.session) await checkScheduledRun();
 }
 
 init();

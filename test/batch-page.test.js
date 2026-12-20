@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-import { CONFIG_KEY, DAY_KEY, LOG_KEY, today } from "../app/batch-run.js";
+import { FEEDS } from "../shared/feed-scan.js";
+import { CONFIG_KEY, DAY_KEY, LOG_KEY, TRIGGER_KEY, today } from "../app/batch-run.js";
 
 const html = readFileSync(new URL("../app/batch.html", import.meta.url), "utf8");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -37,9 +38,13 @@ function mockLibrary(t, docs) {
   return reads;
 }
 
-async function loadPage(t, data) {
+async function loadPage(t, data, { session = {}, sendMessage } = {}) {
   const { window } = new JSDOM(html, { url: "http://localhost/app/batch.html" });
   const chrome = { storage: {
+    session: {
+      get: async (key) => ({ [key]: structuredClone(session[key]) }),
+      remove: async (key) => { delete session[key]; }
+    },
     local: {
       get: async (key) => ({ [key]: structuredClone(data[key]) }),
       set: async (value) => Object.assign(data, structuredClone(value)),
@@ -47,6 +52,8 @@ async function loadPage(t, data) {
     },
     onChanged: { addListener(fn) { this.emit = fn; } }
   } };
+  chrome.tabs = { getCurrent: async () => ({ id: 42 }) };
+  chrome.runtime = { sendMessage };
   const globals = { window, document: window.document, Node: window.Node, chrome };
   const previous = Object.fromEntries(Object.keys(globals).map((key) => [key, globalThis[key]]));
   Object.assign(globalThis, globals);
@@ -60,11 +67,146 @@ async function loadPage(t, data) {
   return (selector) => window.document.querySelector(selector);
 }
 
+test("定时采集默认关闭，按分钟设置后自动保存，关闭再开启保留所选时间", async (t) => {
+  const data = { [CONFIG_KEY]: { quiet: false, platforms: { xhs: { daily: 5 } } } };
+  const find = await loadPage(t, data);
+  const toggle = find(".batch-overview #batch-schedule");
+  const time = find(".batch-overview #batch-time");
+  assert.equal(toggle.checked, false);
+  assert.equal(time.disabled, true);
+  assert.equal(time.value, "10:00");
+  toggle.click();
+  await tick();
+  assert.equal(time.disabled, false);
+  assert.equal(find("#batch-schedule-note").hidden, false);
+  assert.deepEqual(data[CONFIG_KEY].schedule, { enabled: true, time: "10:00" });
+  time.value = "00:05";
+  time.dispatchEvent(new document.defaultView.Event("change"));
+  await tick();
+  assert.equal(data[CONFIG_KEY].schedule.time, "00:05");
+  assert.match(find("#batch-log-empty span").textContent, /每天 00:05 自动采集/);
+  time.value = "";
+  time.dispatchEvent(new document.defaultView.Event("change"));
+  assert.equal(time.value, "00:05");
+  toggle.click();
+  await tick();
+  assert.deepEqual(data[CONFIG_KEY].schedule, { enabled: false, time: "00:05" });
+  toggle.click();
+  await tick();
+  assert.deepEqual(data[CONFIG_KEY].schedule, { enabled: true, time: "00:05" });
+  assert.equal(data[CONFIG_KEY].quiet, false);
+  assert.equal(data[CONFIG_KEY].platforms.xhs.daily, 5);
+});
+
+test("定时采集页跨天再次切到前台，刷新当天进度并恢复手动开始按钮", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 5, 1, 20).getTime() });
+  const find = await loadPage(t, {
+    [CONFIG_KEY]: { schedule: { enabled: true, time: "10:00" } },
+    [DAY_KEY]: { date: today(), counts: { xhs: 10, x: 10, instagram: 10 } }
+  });
+  assert.equal(find("#batch-start-label").textContent, "今日已完成");
+  t.mock.timers.setTime(new Date(2026, 5, 2, 8).getTime());
+  document.defaultView.dispatchEvent(new document.defaultView.Event("focus"));
+  await tick();
+  assert.equal(find("#batch-summary").textContent, "0 / 30 条");
+  assert.equal(find("#batch-start").disabled, false);
+  assert.equal(find("#batch-start-label").textContent, "开始采集");
+});
+
+test("新开的控制页收到定时任务自动采剩余额度，刷新或重复通知不重跑", async (t) => {
+  mockLocks(t);
+  const schedule = { enabled: true, time: "10:00" };
+  const data = {
+    [CONFIG_KEY]: { schedule, platforms: {
+      xhs: { daily: 2, keywords: ["出游"], skipCollected: false }, x: { daily: 0 }, instagram: { daily: 0 }
+    } },
+    [DAY_KEY]: { date: today(), counts: { xhs: 1 } }
+  };
+  const trigger = { tabId: 42, time: schedule.time, sentAt: Date.now() };
+  const session = { [TRIGGER_KEY]: trigger };
+  const opened = [];
+  const find = await loadPage(t, data, { session, async sendMessage(msg) {
+    if (msg.type === "inkstream:batch-open") opened.push([msg.platform, msg.keyword, msg.quiet]);
+    if (msg.type === "inkstream:batch-scan") return { ok: true, cards: [{ key: "a", url: "https://www.xiaohongshu.com/explore/a" }] };
+    return { ok: true, recordId: "a" };
+  } });
+  assert.equal(session[TRIGGER_KEY], undefined);
+  assert.deepEqual(opened, [["xhs", "出游", true]]);
+  assert.equal(data[DAY_KEY].counts.xhs, 2);
+  assert.equal(find("#batch-start-label").textContent, "今日已完成");
+  assert.match(find("#batch-live").textContent, /定时采集.*采够/);
+  globalThis.chrome.storage.onChanged.emit({ [TRIGGER_KEY]: { newValue: trigger } }, "session");
+  await tick();
+  assert.equal(opened.length, 1);
+});
+
+test("已打开的页面只接收发给自己的有效任务，手动采集期间不会被定时任务停止", async (t) => {
+  mockLocks(t);
+  const session = {};
+  const calls = [];
+  const config = { schedule: { enabled: true, time: "10:00" }, platforms: {
+    xhs: { skipCollected: false }, x: { daily: 0 }, instagram: { daily: 0 }
+  } };
+  const find = await loadPage(t, { [CONFIG_KEY]: config }, { session, async sendMessage(msg) {
+    calls.push(msg.type);
+    if (msg.type === "inkstream:batch-open") return new Promise(() => {});
+    return { ok: true };
+  } });
+  let sentAt = Date.now() - 100;
+  const trigger = async (patch = {}) => {
+    const value = { tabId: 42, time: "10:00", sentAt: sentAt++, ...patch };
+    session[TRIGGER_KEY] = value;
+    globalThis.chrome.storage.onChanged.emit({ [TRIGGER_KEY]: { newValue: value } }, "session");
+    await tick();
+  };
+  await trigger({ tabId: 7 });
+  assert.equal(session[TRIGGER_KEY].tabId, 7);
+  await trigger({ time: "11:00" });
+  await trigger({ sentAt: Date.now() - 90000 });
+  config.schedule.enabled = false;
+  await trigger();
+  config.schedule.enabled = true;
+  assert.deepEqual(calls, []);
+  const button = find(".batch-overview #batch-start");
+  button.click();
+  await tick();
+  await trigger();
+  assert.deepEqual(calls, ["inkstream:batch-open"]);
+  assert.equal(find("#batch-start-label").textContent, "停止");
+  button.click();
+  await tick();
+  await trigger();
+  assert.match(find("#batch-live").textContent, /定时采集/);
+  assert.equal(calls.filter((type) => type === "inkstream:batch-open").length, 2);
+  button.click();
+  await tick();
+});
+
+test("八个平台的图标和名称在新标签页打开首页，关闭采集和关键词模式也可用", async (t) => {
+  const data = { [CONFIG_KEY]: { platforms: { xhs: { enabled: false }, instagram: { keywords: ["旅行"] } } } };
+  const find = await loadPage(t, data);
+  const rows = find("#batch-rows");
+  assert.equal(rows.querySelectorAll("a[href]").length, 8);
+  for (const row of rows.children) {
+    const feed = FEEDS[row.dataset.id];
+    const link = row.querySelector(".inline-plat-icon").closest("a");
+    assert.equal(row.querySelector(".inline-plat-title").closest("a"), link);
+    assert.equal(link.href, feed.homeUrl());
+    assert.equal(link.target, "_blank");
+    assert.ok(link.relList.contains("noopener") && link.relList.contains("noreferrer"));
+    assert.ok(link.getAttribute("aria-label").includes(feed.label));
+    assert.equal(link.querySelector("input, button, label"), null);
+  }
+  assert.ok(find('[data-id="xhs"]').classList.contains("is-paused"));
+  assert.equal(find('[data-id="instagram"] .batch-platform-link').href, "https://www.instagram.com/");
+});
+
 test("原有计划升级后五个新增平台默认关闭，图标、开关和来源说明齐全", async (t) => {
   const data = { [CONFIG_KEY]: { platforms: { xhs: { enabled: false }, x: { daily: 0 }, instagram: { daily: 5 } } } };
   const find = await loadPage(t, data);
   assert.equal(find("#batch-rows").children.length, 8);
-  assert.ok(find(".topbar .top-actions #batch-start"));
+  assert.ok(find(".batch-controls .batch-overview .pane-head #batch-start"));
+  assert.equal(find(".topbar #batch-start"), null);
   assert.ok(find(".task-controls #batch-rows"));
   assert.ok(find(".task-results #batch-log"));
   assert.equal(find("#batch-enabled").textContent, "已开启 1 / 8");
@@ -86,6 +228,30 @@ test("原有计划升级后五个新增平台默认关闭，图标、开关和�
   assert.equal(find("#batch-summary").textContent, "0 / 55 条");
   assert.equal(find("#batch-enabled").textContent, "已开启 6 / 8");
   assert.equal(find("#batch-warn").hidden, true, "高额度提示按单个平台判断");
+});
+
+test("Instagram 首页可以关闭小窗补采，搜索页隐藏该开关，未采满不列为单帖失败", async (t) => {
+  const data = { [LOG_KEY]: [
+    { status: "partial", platform: "instagram", title: "首页推荐", reason: "今天还差 2 条", at: Date.now() },
+    { status: "failed", platform: "instagram", title: "单帖失败", at: Date.now() }
+  ] };
+  const find = await loadPage(t, data);
+  assert.equal(find(".batch-log .is-partial").textContent, "未采满");
+  find('[data-filter="failed"]').click();
+  await tick();
+  assert.equal(find("#batch-log").childElementCount, 1);
+  assert.match(find("#batch-log").textContent, /单帖失败/);
+  assert.match(find("#batch-mode-note").textContent, /静音小窗/);
+  find('[data-id="instagram"] .batch-gear').click();
+  assert.equal(find("#instagram-assist").hidden, false);
+  const option = find("#f-ig-assist");
+  assert.equal(option.checked, true);
+  option.click();
+  await tick();
+  assert.equal(data[CONFIG_KEY].instagramAssist, false);
+  assert.match(find("#batch-mode-note").textContent, /不另开窗口/);
+  find('button[value="search"]').click();
+  assert.equal(find("#instagram-assist").hidden, true);
 });
 
 test("原有计划默认后台采集，可切回独立窗口，修改平台时保留选择", async (t) => {

@@ -14,6 +14,7 @@
  */
 import { collectableInfo, collectUrl } from "./collect-core.js";
 import { FEEDS, contentSkipReason, scrollFeed } from "./feed-scan.js";
+import { readInstagramWindow } from "./batch-instagram.js";
 import { createQuietGroup, closeQuietGroup, quietFeedTab, openQuietTab } from "./quiet-tabs.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -24,6 +25,7 @@ const windowKey = (runId) => `inkstream:batch-window:${runId}`;
 const CLOSED = { ok: false, closed: true, error: "采集页已关闭、移出或标签组状态已改变" };
 const collecting = new Map();
 const opening = new Map();
+const assisting = new Map();
 class FrozenPageError extends Error {}
 
 async function windowFor(runId) {
@@ -170,6 +172,25 @@ async function scanPage(runId, platform, scroll) {
   };
 }
 
+// 仅允许当前的后台 Instagram 首页批次申请补采。小窗和普通采集页分开管理，
+// 不把小窗当成详情页或草稿页，关闭批次时也能独立取消。
+async function assistInstagram(runId, msg) {
+  if (assisting.has(runId)) return { ok: false, error: "本轮正在补采" };
+  const controller = new AbortController();
+  assisting.set(runId, controller);
+  const checkGroup = async () => {
+    const win = await windowFor(runId);
+    if (win?.groupId == null) return false;
+    const tab = await quietFeedTab(win);
+    return tab && !tab.pendingUrl && tab.url?.split(/[?#]/)[0] === FEEDS.instagram.homeUrl();
+  };
+  try {
+    return await readInstagramWindow(msg, controller.signal, checkGroup);
+  } finally {
+    assisting.delete(runId);
+  }
+}
+
 async function collectOne(runId, platform, url, filters) {
   const mine = new AbortController();
   collecting.set(runId, mine);
@@ -232,6 +253,7 @@ async function collectOne(runId, platform, url, filters) {
 async function closeWindow(runId) {
   opening.get(runId)?.abort();
   collecting.get(runId)?.abort();
+  assisting.get(runId)?.abort();
   const win = await windowFor(runId);
   if (!win) return { ok: true };
   if (win.groupId != null) await closeQuietGroup(win);
@@ -266,12 +288,16 @@ export function handleBatchMessage(msg, sendResponse, senderTab) {
     case "inkstream:batch-scan":
       reply(scanPage(runId, String(msg.platform || ""), !!msg.scroll));
       return true;
+    case "inkstream:batch-ig-more":
+      reply(assistInstagram(runId, msg));
+      return true;
     case "inkstream:batch-collect":
       reply(collectOne(runId, msg.platform, String(msg.url || ""), msg.filters));
       return true;
     case "inkstream:batch-stop":
       opening.get(runId)?.abort();
       collecting.get(runId)?.abort();
+      assisting.get(runId)?.abort();
       sendResponse({ ok: true });
       return false;
     case "inkstream:batch-close":
