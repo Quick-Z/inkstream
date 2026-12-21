@@ -114,6 +114,8 @@ export const STORE_DROP_FILES = [
   "app/operations-run.js",
   "app/operations-rules.js",
   "shared/operations-schedule.js",
+  "shared/operations-comment.js",
+  "shared/operations-comment-dom.js",
   "shared/operations-xhs.js",
   "shared/operations-instagram.js"
 ];
@@ -179,6 +181,8 @@ export const STORE_FORBIDDEN = [
   "inkstream:operations",
   "openOperationPresets",
   "initOperationsSchedule",
+  "operationCommentStep",
+  "inkstream:operations-ai-config",
   "inkstream-operations-next",
   "xhsLikeStep",
   "xhsBrowseDetail",

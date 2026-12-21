@@ -1,6 +1,6 @@
 /** 运营（开发者版）。后台保存任务进度，帖子明细只留在本页。 */
 import { OPERATIONS, actionSummary, effectiveRule, matchText, operationConfig, operationPlan, words } from "./operations-rules.js";
-import { editPlatform, openOperationPresets, ruleEditor } from "./operations-form.js";
+import { commentAIReady, editPlatform, openOperationPresets, ruleEditor } from "./operations-form.js";
 import { OPERATIONS_JOB, operationsActive } from "../shared/operations-schedule.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { formatWhen } from "../shared/text.js";
@@ -12,7 +12,7 @@ import { openModal } from "./push-dialog.js";
 const $ = (id) => document.getElementById(id);
 const showView = bindViews($("task-views"));
 const settingsKey = "inkstream:operations";
-const labels = { browsed: "已浏览", liked: "已点赞", skipped: "跳过", failed: "未确认" };
+const labels = { browsed: "已浏览", liked: "已点赞", commented: "已评论", skipped: "跳过", failed: "未确认" };
 const ids = Object.keys(OPERATIONS);
 let config = readConfig();
 let jobId;
@@ -78,7 +78,8 @@ function renderPlan() {
       summary.textContent = [terms.join("、"), timing, rule.repeat ? "每天重复" : ""].filter(Boolean).join(" · ");
     }
     row.querySelector(".op-amount").textContent = actionSummary({
-      browseLimit: rule.browse && rule.browseLimit, likeLimit: rule.like && rule.likeLimit
+      browseLimit: rule.browse && rule.browseLimit, likeLimit: rule.like && rule.likeLimit,
+      commentLimit: rule.comment && rule.commentLimit
     });
   }
   let rules;
@@ -92,8 +93,10 @@ function renderPlan() {
   if (rules) {
     const browseLimit = rules.reduce((sum, rule) => sum + rule.browseLimit, 0);
     const likeLimit = rules.reduce((sum, rule) => sum + rule.likeLimit, 0);
-    $("total").textContent = actionSummary({ browseLimit, likeLimit });
-    $("welcome-note").textContent = likeLimit ? "点击「开始」后，将使用当前登录账号点赞。" : "本次只浏览，不会点赞。";
+    const commentLimit = rules.reduce((sum, rule) => sum + (rule.commentLimit || 0), 0);
+    $("total").textContent = actionSummary({ browseLimit, likeLimit, commentLimit });
+    $("welcome-note").textContent = commentLimit ? "点击「开始」后，将使用当前登录账号自动公开评论。" :
+      likeLimit ? "点击「开始」后，将使用当前登录账号点赞。" : "本次只浏览，不会点赞。";
     trial(rules);
   }
   controls();
@@ -203,7 +206,7 @@ function resetResults() {
   controls();
 }
 
-// 同一篇可同时计入浏览和点赞，「全部」按帖子去重。切换平台时重算本平台的数量。
+// 一篇帖子可计入多项操作，「全部」按帖子去重。
 function showResults(added) {
   const rows = $("results").children;
   const site = $("site-filter").value;
@@ -230,8 +233,10 @@ function showResults(added) {
 
 function addResult(item) {
   const row = $("result-row").content.firstElementChild.cloneNode(true);
-  const groups = new Set(["all", item.status]);
+  const groups = new Set(["all"]);
   if (item.browsed) groups.add("browsed");
+  if (item.commented) groups.add("commented");
+  groups.add(item.status);
   row.dataset.groups = [...groups].join(" ");
   row.dataset.platform = item.platform;
   row.dataset.state = item.status;
@@ -243,9 +248,15 @@ function addResult(item) {
   title.href = item.url;
   title.textContent = item.title;
   title.title = item.title;
-  row.querySelector(".op-note").textContent = [item.author, item.reason || `命中「${item.keyword}」`].filter(Boolean).join(" · ");
-  const outcome = item.status === "skipped" ? "跳过点赞" : item.status === "failed" ? "点赞未确认" : labels[item.status];
-  row.querySelector(".tag").textContent = item.browsed && item.status !== "browsed" ? `已浏览 · ${outcome}` : labels[item.status];
+  row.querySelector(".op-note").textContent = [item.author, item.commentReason, item.reason,
+    !item.reason && !item.commentReason && `命中「${item.keyword}」`].filter(Boolean).join(" · ");
+  if (item.commentText) {
+    const text = document.createElement("p");
+    text.className = "op-comment-text";
+    text.textContent = item.commentText;
+    row.querySelector(".op-copy").append(text);
+  }
+  row.querySelector(".tag").textContent = [...groups].slice(1).map(key => labels[key]).join(" · ");
   const key = `${item.platform}:${item.key}`;
   const previous = resultRows.get(key);
   if (previous) previous.replaceWith(row);
@@ -275,9 +286,9 @@ function paintJob(job) {
   pending = operationsActive(job);
   if (!pending) stopping = false;
   const summary = [];
-  for (const [counter, key, label] of [["browsed", "browseLimit", "浏览"], ["liked", "likeLimit", "点赞"]]) {
-    const total = job.tasks.reduce((sum, task) => sum + task.rule[key], 0);
-    const count = job.tasks.reduce((sum, task) => sum + task[counter], 0);
+  for (const [counter, key, label] of [["browsed", "browseLimit", "浏览"], ["liked", "likeLimit", "点赞"], ["commented", "commentLimit", "评论"]]) {
+    const total = job.tasks.reduce((sum, task) => sum + (task.rule[key] || 0), 0);
+    const count = job.tasks.reduce((sum, task) => sum + (task[counter] || 0), 0);
     if (total) summary.push(pending ? `${label} ${count} / ${total}` : `已${label} ${count} 条`);
   }
   const note = stopping ? "正在停止…" : job.status === "running" ? `${OPERATIONS[job.platform].label}执行中` :
@@ -309,7 +320,13 @@ async function sendTask(action) {
   const starting = action === "start";
   if (starting === pending || stopping) return;
   if (starting) {
-    try { operationPlan(config); }
+    try {
+      if (operationPlan(config).some(rule => rule.commentLimit) && !commentAIReady()) {
+        showView("task-controls");
+        $("config-error").textContent = "请先到设置中配置 AI，或关闭评论";
+        return;
+      }
+    }
     catch (error) {
       showView("task-controls");
       if (error.platform) {

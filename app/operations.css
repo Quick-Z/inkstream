@@ -363,3 +363,33 @@
   .op-quota .op-seconds { margin-right: 0; gap: 3px; }
   .op-actions .op-line { flex-wrap: wrap; }
 }
+
+/* 只有开启评论后才展开语言和提示词。 */
+.op-ai-settings { color: var(--link-ink); }
+.op-ai-settings [data-icon] { display: flex; }
+.op-operation:has(input:disabled:not(:checked)) { color: var(--shell-meta); }
+.op-operation input:disabled { cursor: not-allowed; }
+.op-comment-options { margin-top: 6px; border-radius: var(--r-md); background: var(--tint-1); }
+.op-comment-options summary { padding: 10px 14px; cursor: pointer; font-weight: 500; }
+.op-language-summary { float: right; color: var(--shell-meta); font-size: var(--fs-sm); }
+.op-comment-options[open] .op-language-summary { display: none; }
+.op-comment-settings {
+  display: grid;
+  gap: 12px;
+  padding: 4px 14px 14px;
+}
+.op-comment-settings label { font-weight: 500; line-height: 22px; }
+.op-comment-settings label:first-child { display: flex; align-items: center; justify-content: space-between; }
+.op-comment-settings textarea.input { margin-top: 5px; background: var(--surface-2); font-size: var(--fs-base); }
+.op-comment-text { padding: 8px 10px; margin: 6px 0 0; background: var(--tint-1); border-radius: var(--r-sm); line-height: 1.6; }
+.op-result[data-state="commented"] .tag { background: var(--ok-bg); color: var(--ok-ink); }
+@media (max-width: 1050px) {
+  #filters { flex-wrap: wrap; }
+  .op-result { grid-template-columns: 28px minmax(0,1fr); gap: 4px 10px; }
+  .op-result .tag { grid-column: 2; justify-self: start; }
+}
+@media (max-width: 535px) {
+  .operations-body .top-actions { display: contents; }
+  .operations-body #start, .operations-body #stop { margin-left: auto; }
+  #total:not(:empty) { width: 100%; order: 2; padding: 0; text-align: center; }
+}

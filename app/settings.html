@@ -376,6 +376,7 @@
           <div class="card settings-card">
             <h1 class="settings-h1">AI 配置</h1>
             <p class="settings-desc">长文编辑器里的「提升写作」「续写」、标题旁的「AI 起标题」，以及推送前的「AI 拟短标题」会用到这里的配置。选一个服务商，填上 API Key，保存后就能用；也可以选「自定义」填中转站、Ollama 或自建网关：OpenAI 兼容的 <code>/chat/completions</code> 和 Anthropic Messages 的 <code>/messages</code> 都支持。</p>
+            <!-- @dev-only --><p class="settings-note">运营中的「评论」也使用这里的 AI 服务。需在运营页单独开启，开始任务后会自动生成并公开发表评论。</p><!-- @end-dev-only -->
 
             <div class="ai-form">
               <div class="ai-field">
@@ -748,7 +749,7 @@
                 <li>推送时，墨川使用浏览器里已有的登录状态，向你选择的平台提交内容。</li>
                 <li data-store-only hidden>当你主动采集或转存时，墨川会读取指定帖子的可见内容。访问尚未授权的站点或你勾选的媒体所需的域名时，会按需申请权限。转入编辑器后仍需你手动发起推送。</li>
                 <!-- @dev-only --><li>采集时会访问指定平台和它的图片、视频服务。</li><!-- @end-dev-only -->
-                <!-- @dev-only --><li>「运营」任务需保持浏览器开启。点击「开始」后，后台会按设置的时间将关键词发给对应平台，读取搜索结果和帖子详情。只对开启点赞的平台使用登录账号点赞。配置、方案和进度保存在本机，试匹配文字和帖子明细只在当前页显示。</li><!-- @end-dev-only -->
+                <!-- @dev-only --><li>运营任务需保持浏览器开启。后台按设置的时间搜索并读取帖子，只在开启相应操作的平台使用当前账号点赞或公开评论。开启评论后，原帖文字、评论要求和候选评论会发送给选定的 AI 服务。配置、方案、进度和每日评论计数保存在本机。</li><!-- @end-dev-only -->
 <!-- @dev-only -->                <li>「检查更新」会向 GitHub 的公开接口读一次版本号（只读，不带你写的东西，也不带账号信息），结果缓存 6 小时；除此之外，只有你使用「提升写作」「续写」「AI 起标题」「AI 拟短标题」时会请求你配置的 AI 接口，使用「翻译」时会请求所选翻译服务的接口（默认 <code>translate.googleapis.com</code>，第一次用会申请这个域名的访问权限）。</li><!-- @end-dev-only -->
               </ul>
             </div>

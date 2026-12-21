@@ -8,6 +8,12 @@ export const OPERATIONS = {
   instagram: { ...instagramOperations, enabledByDefault: false }
 };
 export const MAX_LIKES = 20;
+export const MAX_COMMENTS = 20;
+export const COMMENT_LANGUAGES = {
+  auto: "跟随原帖", "zh-CN": "简体中文", "zh-TW": "繁體中文", en: "English", ja: "日本語",
+  ko: "한국어", es: "Español", fr: "Français", de: "Deutsch", pt: "Português", it: "Italiano",
+  ru: "Русский", ar: "العربية", th: "ไทย", vi: "Tiếng Việt", id: "Bahasa Indonesia"
+};
 export const MAX_BROWSES = 20;
 export const MAX_BROWSE_SECONDS = 60;
 export const MAX_KEYWORDS = 10;
@@ -35,8 +41,13 @@ function draft(raw) {
     exclude: typeof raw?.exclude === "string" ? raw.exclude : "",
     matchAll: raw?.matchAll === true,
     // 过去的「开始点赞」需要另行确认。旧规则只沿用数量，不能自动获得点赞授权。
-    browse: typeof raw?.browse === "boolean" ? raw.browse : raw?.like !== true,
+    browse: typeof raw?.browse === "boolean" ? raw.browse : raw?.like !== true && raw?.comment !== true,
     like: raw?.like === true,
+    comment: raw?.comment === true,
+    commentLimit: String(raw?.commentLimit ?? 3),
+    commentLanguage: typeof raw?.commentLanguage === "string" ? raw.commentLanguage : "auto",
+    commentPrompt: typeof raw?.commentPrompt === "string" ? raw.commentPrompt : "",
+    commentAvoid: typeof raw?.commentAvoid === "string" ? raw.commentAvoid : "",
     browseLimit: String(raw?.browseLimit ?? raw?.limit ?? 5),
     browseMin: String(raw?.browseMin ?? raw?.browseSeconds ?? 2),
     browseMax: String(raw?.browseMax ?? raw?.browseSeconds ?? 6),
@@ -71,14 +82,17 @@ export function effectiveRule(config, id) {
 
 export function operationRule(raw) {
   const { keywords, exclude, matchAll, browse, like, browseLimit, likeLimit, browseMin, browseMax,
-    workHours, workStart, workEnd, repeat } = draft(raw);
+    workHours, workStart, workEnd, repeat, comment, commentLimit, commentLanguage, commentPrompt, commentAvoid } = draft(raw);
   const terms = words(keywords);
   const omitted = words(exclude);
   const all = matchAll === true && terms.length > 1;
   function invalid(field, message) {
     throw Object.assign(new Error(message), { field });
   }
-  if (!browse && !like) invalid("browse", "请至少开启浏览或点赞");
+  if (!browse && !like && !comment) invalid("browse", "请至少开启浏览、点赞或评论中的一项");
+  if (comment && !Object.hasOwn(COMMENT_LANGUAGES, commentLanguage)) invalid("commentLanguage", "请选择评论语言");
+  if (comment && commentPrompt.length > 500) invalid("commentPrompt", "评论要求最多 500 字");
+  if (comment && commentAvoid.length > 500) invalid("commentAvoid", "反向提示词最多 500 字");
   if (!terms.length) invalid("keywords", "请填写至少一个关键词");
   if (terms.length > MAX_KEYWORDS || terms.some((s) => s.length > 50)) invalid("keywords", `最多 ${MAX_KEYWORDS} 个关键词，每个最多 50 个字`);
   const blocked = terms.filter((term) => omitted.some((word) => fold(term).includes(fold(word))));
@@ -103,6 +117,10 @@ export function operationRule(raw) {
     browseLimit: browse ? amount("browseLimit", browseLimit, MAX_BROWSES, "浏览条数") : 0,
     browseMin: min, browseMax: max, repeat,
     ...(workHours && { workStart, workEnd }),
+    ...(comment && {
+      commentLimit: amount("commentLimit", commentLimit, MAX_COMMENTS, "每日评论条数"),
+      commentLanguage, commentPrompt: commentPrompt.trim(), commentAvoid: commentAvoid.trim()
+    }),
     likeLimit: like ? amount("likeLimit", likeLimit, MAX_LIKES, "点赞条数") : 0
   };
 }
@@ -115,8 +133,9 @@ export function timeSummary(rule) {
   return (rule.workStart ? `${rule.workStart}–${rule.workEnd}` : "24 小时内") + (rule.repeat ? " · 每天重复" : "");
 }
 
-export function actionSummary({ browseLimit, likeLimit }) {
-  return [browseLimit && `浏览 ${browseLimit} 条`, likeLimit && `点赞 ${likeLimit} 条`].filter(Boolean).join(" · ");
+export function actionSummary({ browseLimit, likeLimit, commentLimit }) {
+  return [browseLimit && `浏览 ${browseLimit} 条`, likeLimit && `点赞 ${likeLimit} 条`,
+    commentLimit && `评论 ${commentLimit} 条/天`].filter(Boolean).join(" · ");
 }
 
 /** 搜索只提供候选。试匹配和执行对同一段文字使用相同判定。 */

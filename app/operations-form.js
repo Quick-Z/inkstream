@@ -1,7 +1,14 @@
 /** 运营页和单个平台共用一套表单。方案只保存配置快照，不包含帖子或任务状态。 */
-import { MAX_KEYWORDS, MAX_LIKES, MAX_BROWSES, MAX_BROWSE_SECONDS, OPERATIONS, actionSummary, operationConfig, operationPlan, operationRule, timeSummary, wordEntries, words } from "./operations-rules.js";
+import { MAX_KEYWORDS, MAX_LIKES, MAX_BROWSES, MAX_BROWSE_SECONDS, MAX_COMMENTS, COMMENT_LANGUAGES, OPERATIONS, actionSummary, operationConfig, operationPlan, operationRule, timeSummary, wordEntries, words } from "./operations-rules.js";
+import { AI_CONFIG_KEY, isAIConfigured, loadAIConfig, validateAIConfig } from "./ai-config.js";
+import { openAppPage } from "./nav.js";
 import { openModal } from "./push-dialog.js";
 import { ICON, icon } from "./icons.js";
+
+export function commentAIReady() {
+  const config = loadAIConfig();
+  return isAIConfigured(config) && !validateAIConfig(config);
+}
 
 // 编辑时保留原文和输入法组合状态。失焦后显示去重的词，点击词可选中原文修改。
 function wordBox(input, changed) {
@@ -57,7 +64,7 @@ export function ruleEditor(box, rule, onChange) {
   for (const [name, el] of Object.entries(inputs)) {
     const group = el.closest(".op-field");
     el.id = prefix + name;
-    if (el.tagName === "TEXTAREA") group.querySelector("label").htmlFor = el.id;
+    if (el.tagName === "TEXTAREA" && !el.closest("label")) group.querySelector("label").htmlFor = el.id;
     const error = group.querySelector(".op-error");
     error.id = prefix + (group.dataset.action || group.dataset.group || name) + "-error";
     el.setAttribute("aria-describedby", error.id);
@@ -65,6 +72,24 @@ export function ruleEditor(box, rule, onChange) {
   }
   const renderTags = { keywords: wordBox(keywords, changed), exclude: wordBox(inputs.exclude, changed) };
   inputs.likeLimit.max = String(MAX_LIKES);
+  inputs.commentLimit.max = String(MAX_COMMENTS);
+  for (const [id, label] of Object.entries(COMMENT_LANGUAGES)) inputs.commentLanguage.append(new Option(label, id));
+  const setup = box.querySelector(".op-ai-settings");
+  const options = box.querySelector(".op-comment-options");
+  setup.onclick = () => openAppPage("settings.html", { hash: "ai" });
+  function syncAI() {
+    const ready = commentAIReady();
+    setup.hidden = ready;
+    // 用户清除 AI 配置后仍能关掉已有方案里的评论。
+    inputs.comment.disabled = !ready && !inputs.comment.checked;
+  }
+  function configChanged(event) {
+    if (!event.key || event.key === AI_CONFIG_KEY) {
+      syncAI();
+      validate();
+    }
+  }
+  window.addEventListener("storage", configChanged);
   inputs.browseLimit.max = String(MAX_BROWSES);
   inputs.browseMin.max = inputs.browseMax.max = String(MAX_BROWSE_SECONDS);
   for (const button of match.children) {
@@ -90,17 +115,24 @@ export function ruleEditor(box, rule, onChange) {
     let problem;
     try { operationRule(read()); }
     catch (error) { problem = error; }
+    if (inputs.comment.checked && !commentAIReady()) problem = { field: "comment", message: "请先到设置中配置 AI，或关闭评论" };
     for (const el of box.querySelectorAll(".op-error")) el.textContent = "";
     for (const [name, el] of Object.entries(inputs)) {
       const invalid = name === problem?.field && (attempted || name !== "keywords" || words(el.value).length > 0);
       el.setAttribute("aria-invalid", String(invalid));
       if (invalid) el.closest(".op-field").querySelector(".op-error").textContent = problem.message;
     }
-    if (focus && problem) inputs[problem.field].focus();
+    if (focus && problem) {
+      if (options.contains(inputs[problem.field])) options.open = true;
+      inputs[problem.field].focus();
+    }
     return !problem;
   }
 
   function refresh() {
+    syncAI();
+    options.hidden = !inputs.comment.checked;
+    options.querySelector(".op-language-summary").textContent = COMMENT_LANGUAGES[inputs.commentLanguage.value] || "选择语言";
     const count = words(keywords.value).length;
     box.querySelector(".op-count").textContent = `${count} / ${MAX_KEYWORDS}`;
     match.hidden = count < 2;
@@ -125,6 +157,7 @@ export function ruleEditor(box, rule, onChange) {
 
   function changed(name, value) {
     if (name === "matchAll") matchAll = value;
+    if (name === "comment") options.open = value;
     renderTags[name]?.();
     refresh();
     onChange?.(name, value);
@@ -136,12 +169,13 @@ export function ruleEditor(box, rule, onChange) {
       else if (el.value !== next[name]) el.value = next[name];
     }
     matchAll = next.matchAll;
+    options.open = !!next.comment && !onChange;
     attempted = false;
     Object.values(renderTags).forEach(render => render());
     refresh();
   }
   set(rule);
-  return { set, read, validate };
+  return { set, read, validate, dispose: () => window.removeEventListener("storage", configChanged) };
 }
 
 export async function editPlatform(id, config, update) {
@@ -163,7 +197,7 @@ export async function editPlatform(id, config, update) {
   await openModal({
     title: `${OPERATIONS[id].label} · 单独设置`, size: "s", body: box, buttons,
     text: (entry.useDefault && entry.custom ? "已载入上次的设置。" : "") + "保存后此平台不再跟随总配置。",
-    initialFocus: '[name="browse"]'
+    initialFocus: '[name="browse"]', onClose: editor.dispose
   });
 }
 

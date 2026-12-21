@@ -7,7 +7,7 @@ import { initOperationsSchedule, operationWindow, OPERATIONS_JOB, OPERATIONS_ALA
 const at = (day, hour, minute = 0) => new Date(2026, 5, day, hour, minute).getTime();
 const morning = { keywords: "海边", workHours: true, workStart: "09:00", workEnd: "12:00" };
 
-function setup(t, now, perform) {
+function setup(t, now, perform, loadAI) {
   t.mock.timers.enable({ apis: ["Date"], now });
   const old = globalThis.chrome;
   t.after(() => { globalThis.chrome = old; });
@@ -36,7 +36,7 @@ function setup(t, now, perform) {
     options.onResult({ platform: rule.platform, status: rule.likeLimit ? "liked" : "browsed", key, title: "不保存的标题", browsed: !!rule.browseLimit });
     return 1;
   }
-  let scheduler = initOperationsSchedule(run);
+  let scheduler = initOperationsSchedule(run, loadAI);
   return {
     data, calls,
     get job() { return data[OPERATIONS_JOB]; },
@@ -45,7 +45,7 @@ function setup(t, now, perform) {
     async restart(time) {
       t.mock.timers.setTime(time);
       alarm = null;
-      scheduler = initOperationsSchedule(run);
+      scheduler = initOperationsSchedule(run, loadAI);
       await globalThis.chrome.runtime.onStartup.emit();
     },
     async fire(time) {
@@ -144,4 +144,69 @@ test("验证限制、上轮点赞回执不明均停止自动化，不重试", as
   assert.equal(s.job.status, "error");
   assert.match(s.job.message, /未确认/);
   assert.equal(s.calls.length, 1);
+});
+
+const config = { apiKey: "private-key", baseUrl: "https://ai.example.com/v1", model: "model" };
+const commentOnly = { ...morning, comment: true, commentLimit: 1, commentAvoid: "不提问" };
+
+test("后台启动和实际执行前都检查 AI 配置，关闭后不会把帖子交给模型", async t => {
+  let current;
+  const s = setup(t, at(1, 8), undefined, async () => current);
+  await assert.rejects(s.start(commentOnly), /AI 配置/);
+  assert.equal(s.job, undefined);
+  current = config;
+  await s.start(commentOnly);
+  assert.doesNotMatch(JSON.stringify(s.job), /private-key|ai.example.com/);
+  current = null;
+  await s.fire(at(1, 9));
+  assert.equal(s.job.status, "error");
+  assert.match(s.job.message, /AI 配置/);
+  assert.equal(s.calls.length, 0);
+});
+
+test("评论额度分平台按本机日期累计，停止、重启和重复开任务不能重置，次日重新计算", async t => {
+  const s = setup(t, at(1, 9), async ({ comments, rules, onResult }) => {
+    assert.equal(rules[0].commentLimit, 1);
+    assert.equal(comments.eligible("a"), true);
+    assert.equal(await comments.reserve("a"), true);
+    await comments.settle("a", "commented");
+    assert.equal(comments.eligible("a"), false);
+    const item = { platform: rules[0].platform, key: "a", status: "commented", commented: true, commentAttempted: true };
+    onResult(item);
+    return 1;
+  }, async () => config);
+  const platforms = { instagram: { enabled: true } };
+  await s.start(commentOnly, platforms);
+  assert.equal(s.job.status, "done");
+  assert.equal(s.calls.length, 2);
+  assert.deepEqual(s.job.tasks.map(task => task.commented), [1, 1]);
+  assert.doesNotMatch(JSON.stringify(s.data), /private-key|ai.example.com|不提问/);
+  await s.stop();
+  await s.restart(at(1, 11));
+  await s.start(commentOnly, platforms);
+  assert.equal(s.calls.length, 2);
+  assert.match(s.job.message, /今日评论已达上限/);
+  await s.restart(at(2, 10));
+  await s.start(commentOnly);
+  assert.equal(s.calls.length, 3);
+  await s.stop(true);
+  assert.deepEqual(s.data, {});
+});
+
+test("回执丢失保留占用，不重试同一条评论，关闭评论时不依赖 AI", async t => {
+  let requested = 0;
+  const s = setup(t, at(1, 9), async ({ comments, rules }) => {
+    if (!rules[0].commentLimit) return 0;
+    assert.equal(await comments.reserve("unknown"), true);
+    throw new Error("回执丢失");
+  }, async () => { requested++; return config; });
+  await s.start(commentOnly);
+  assert.equal(s.job.status, "error");
+  assert.match(s.job.message, /评论结果未确认/);
+  await s.start(commentOnly);
+  assert.equal(s.calls.length, 1);
+  const before = requested;
+  await s.start(morning);
+  assert.equal(requested, before);
+  assert.equal(s.calls.length, 2);
 });

@@ -1246,15 +1246,15 @@ async function pingOffscreen() {
 
 /** 确保 offscreen 页面在：MV3 的 service worker 里没有 URL.createObjectURL，只能借它生成 blob 地址 */
 async function ensureOffscreen() {
-  if (offscreenReady) return true;
+  if (offscreenReady && await hasOffscreenDocument()) return true;
   if (!chrome.offscreen) return false;
 
   if (!(await hasOffscreenDocument()) && !offscreenCreating) {
     offscreenCreating = chrome.offscreen
       .createDocument({
         url: OFFSCREEN_PATH,
-        reasons: ["BLOBS"],
-        justification: "把页面按钮下载的内容打包成 zip，并生成临时下载地址"
+        reasons: ["BLOBS", "LOCAL_STORAGE"],
+        justification: "生成下载地址，并为已开启的运营评论读取本机 AI 配置"
       })
       .catch(() => {
         /* 已经存在时创建会报错，下面继续 ping */
@@ -1780,7 +1780,10 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 // SW 被回收后重新起来时也把检查更新的闹钟补上（Chrome 只有重装才会清掉，但补一次不亏）
 ensureUpdateAlarm();
 initBatchSchedule();
-const operationsSchedule = initOperationsSchedule();
+const operationsSchedule = initOperationsSchedule(undefined, async () => {
+  if (!(await ensureOffscreen())) throw new Error("无法读取 AI 配置，请重新打开浏览器");
+  return chrome.runtime.sendMessage({ type: "inkstream:operations-ai-config" });
+});
 /* @end-dev-only */
 
 // service worker 被回收后重新启动时，把没跑完的任务接着跑

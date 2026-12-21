@@ -107,6 +107,10 @@ test("商店版去掉运营页、关键词点赞及其入口，保留小红书�
   assert.ok(STORE_FORBIDDEN.includes("xhsLikeStep"));
   assert.ok(STORE_FORBIDDEN.includes("xhsBrowseDetail"));
   assert.ok(STORE_FORBIDDEN.includes("initOperationsSchedule"));
+  assert.ok(STORE_FORBIDDEN.includes("operationCommentStep"));
+  assert.ok(STORE_FORBIDDEN.includes("inkstream:operations-ai-config"));
+  assert.ok(STORE_DROP_FILES.includes("shared/operations-comment.js"));
+  assert.ok(STORE_DROP_FILES.includes("shared/operations-comment-dom.js"));
   assert.ok(STORE_FORBIDDEN.includes("inkstream-operations-next"));
   for (const file of ["background.js", "app/data.js", "app/settings.html"]) {
     const src = fs.readFileSync(path.join(ROOT, file), "utf8");

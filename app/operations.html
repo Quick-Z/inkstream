@@ -72,6 +72,7 @@
             <button type="button" data-filter="all" aria-pressed="true">全部</button>
             <button type="button" data-filter="browsed" aria-pressed="false">已浏览</button>
             <button type="button" data-filter="liked" aria-pressed="false">已点赞</button>
+            <button type="button" data-filter="commented" aria-pressed="false">已评论</button>
             <button type="button" data-filter="skipped" aria-pressed="false">跳过</button>
             <button type="button" data-filter="failed" aria-pressed="false" hidden>未确认</button>
           </div>
@@ -134,6 +135,37 @@
           </div>
           <p class="op-error" role="alert"></p>
         </div>
+        <div class="op-field" data-action="comment">
+          <div class="op-line">
+            <label class="op-operation">
+              <span class="inline-switch"><input type="checkbox" role="switch" name="comment" /><span class="inline-switch-track" aria-hidden="true"></span></span>
+              评论
+            </label>
+            <button class="op-link op-ai-settings" type="button" hidden>去配置 AI <span data-icon="external" data-icon-size="13"></span></button>
+            <div class="op-quota" hidden>
+              每天
+              <div class="op-stepper">
+                <button type="button" aria-label="减少每日评论条数" data-step="-1">−</button>
+                <input name="commentLimit" aria-label="每日评论条数上限" type="number" min="1" step="1" required />
+                <button type="button" aria-label="增加每日评论条数" data-step="1">+</button>
+              </div>条
+            </div>
+          </div>
+          <details class="op-comment-options" hidden>
+            <summary>评论规则 <span class="op-language-summary"></span></summary>
+            <div class="op-comment-settings">
+              <label>评论语言<select name="commentLanguage" class="input"></select></label>
+              <label>评论要求
+                <textarea class="input" name="commentPrompt" maxlength="500" rows="1" placeholder="选填，例如 只讨论作者提到的拍摄技巧"></textarea>
+              </label>
+              <label>反向提示词
+                <textarea class="input" name="commentAvoid" maxlength="500" rows="2" placeholder="例如 不要营销、套话、提问或表情符号"></textarea>
+              </label>
+              <p class="op-note">原帖文字会发给 AI，评论由当前账号公开发表。</p>
+            </div>
+          </details>
+          <p class="op-error" role="alert"></p>
+        </div>
       </div>
       <div class="op-field op-timing" data-group="time">
         <div class="op-line">
@@ -190,10 +222,11 @@
       <div class="op-help">
         <p><b>浏览</b>打开匹配的帖子，按设置的秒数停留。浏览条数统计的是完成停留的帖子，不代表平台记录的阅读量。</p>
         <p><b>点赞</b>使用当前登录账号点赞，已赞或状态不明的帖子只跳过点赞。两项都开时先浏览再点赞，各自达到上限后停止。</p>
+        <p><b>评论</b>先在设置中配置 AI。按关键词筛选后，读取小红书正文或 Instagram 配文，生成并检查评论。反向提示词描述要避开的内容，AI 判断可能出错。每天按本机日期分平台计数，重启任务不会清零。</p>
         <p><b>匹配范围</b>小红书只看标题。Instagram 需要逐条打开详情读取作者配文和话题标签。关闭浏览后不会额外停留。</p>
         <p><b>关键词</b>按输入顺序搜索，重复的词和帖子只处理一次。选「全部词」时，同一篇帖子必须包含所有关键词。</p>
         <p><b>跳过条件</b>命中任一排除词或平台标为广告的帖子会跳过。</p>
-        <p><b>数量</b>每个平台每次各 1 到 20 条，所有关键词共用。单独设置的平台使用自己的整套规则。</p>
+        <p><b>数量</b>每个平台的浏览和点赞上限按轮计算，评论上限按本机自然日计算。各项可设 1 到 20 条，多个关键词共用。单独设置的平台使用自己的整套规则。</p>
         <p><b>执行时间</b>默认从开始起 24 小时内分批执行。指定工作时间后按本机时间运行，结束时间早于开始时间表示跨夜。勾选「每天重复」后每轮重新计数。</p>
         <p><b>后台运行</b>可关闭运营页，请保持浏览器开启。浏览器重新启动时只继续有效时段内的任务。明细仅在打开的运营页中显示。</p>
       </div>
