@@ -98,10 +98,10 @@
 }
 .ink-keys-foot a {
   color: var(--link-ink);
-  text-decoration: none;
+  text-underline-offset: 3px;
 }
-.ink-keys-foot a:hover {
-  text-decoration: underline;
+.ink-keys-foot a:is(:hover, :focus-visible) {
+  color: var(--shell-ink);
 }
 
 /* 编辑区右下角的「?」 */

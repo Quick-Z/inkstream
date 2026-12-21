@@ -53,8 +53,7 @@
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: var(--r-pill);
   background: rgba(255, 255, 255, 0.1);
-  /* 深底上的链接蓝：和 app.css 的 .toast-action 同一个值 */
-  color: #8ec5ff;
+  color: inherit;
   font-family: var(--sans);
   font-size: 12px;
   font-weight: 600;
@@ -69,6 +68,7 @@
 /* UI-83：不再只换底色，焦点框全站一个画法（toast 内边距 8px，放得下 2px 偏移 + 2px 框） */
 .undo-toast-btn:focus-visible {
   outline: var(--focus-ring);
+  outline-color: #8ec5ff;
   outline-offset: var(--focus-offset);
 }
 /* 倒计时：底边一条细线从满到空；鼠标停在上面时暂停 */
@@ -308,8 +308,8 @@
   background: var(--tint-1);
 }
 .ver-item.active {
-  background: rgba(35, 131, 226, 0.07);
-  border-color: rgba(35, 131, 226, 0.2);
+  background: var(--selected-bg);
+  border-color: var(--selected-line);
 }
 /* 列表在滚动容器里，焦点框往里收，免得被 overflow 裁掉 */
 .ver-item:focus-visible {

@@ -159,7 +159,7 @@ body.bg-dragging.bg-drag-copy * {
 .block-menu-input::placeholder {
   color: var(--faint);
 }
-/* UI-67：当前项 = 最右侧 14px 强调色勾（排在快捷键提示后面，没勾的行也留位，提示列对齐） */
+/* UI-67：当前项右侧显示 14px 墨色勾，其他行留位以对齐快捷键。 */
 .block-menu-check {
   order: 1;
   flex: 0 0 14px;
@@ -167,9 +167,10 @@ body.bg-dragging.bg-drag-copy * {
   font-size: 14px;
   line-height: 1;
   text-align: center;
-  color: var(--accent);
+  color: var(--shell-ink);
   visibility: hidden;
 }
+.block-menu-item.is-current { background: var(--selected-bg); }
 .block-menu-item.is-current .block-menu-check {
   visibility: visible;
 }

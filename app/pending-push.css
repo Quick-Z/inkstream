@@ -31,7 +31,8 @@
   line-height: 1.45;
   color: var(--shell-ink);
 }
-.home-pending-row:is(:hover, :focus-visible), .home-pending-more:hover { background: var(--tint-1); }
+.home-pending-row:is(:hover, :focus-visible) { background: var(--tint-1); }
+.home-pending-more:is(:hover, :focus-visible) { color: var(--shell-ink); background: var(--tint-2); }
 .pending-push-icon { flex: none; justify-content: center; min-width: 24px; color: var(--shell-meta); }
 .pending-push-icon .plat-ico { display: block; border-radius: var(--r-sm); }
 .home-pending-text { flex: 1; min-width: 0; }
@@ -57,7 +58,7 @@
 .history-toolbar { gap: 10px 14px; margin-bottom: 8px; }
 .history-tabs { max-width: 100%; flex-wrap: wrap; }
 .history-tabs > button { height: 30px; padding-inline: 16px; font-size: var(--fs-base); color: var(--shell-meta); }
-.history-tabs > button[aria-selected="true"] { color: var(--link-ink); font-weight: 600; }
+.history-tabs > button[aria-selected="true"] { color: var(--shell-ink); font-weight: 600; }
 .history-status, .history-note, .pending-push-meta, .pending-push-text p {
   font-size: var(--fs-sm);
   line-height: 1.6;

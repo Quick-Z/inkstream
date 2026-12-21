@@ -1,7 +1,9 @@
 /* 墨川 — 工具栏弹窗 */
 
 :root {
-  --ink: #202938;
+  --shell-ink: #202938;
+  --shell-meta: #626e7f;
+  --ink: var(--shell-ink);
   --sub: #787774;
   --faint: #9b9a97;
   --line: rgba(55, 53, 47, 0.09);
@@ -24,7 +26,7 @@
   --warn-ink: #8a5d0f;
   --danger-ink: #b03b3b;
   --ok-ink: #0f7b6c;
-  --link-ink: #2265a8;
+  --link-ink: var(--shell-meta);
   --warn-bg: rgba(203, 145, 47, 0.1);
   --danger-bg: rgba(235, 87, 87, 0.08);
   --ok-bg: rgba(15, 123, 108, 0.08);
@@ -74,9 +76,9 @@ body {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
-/* UI-5：复选框、单选统一强调色 */
+/* UI-5：复选框、单选统一墨色 */
 :where(input[type="checkbox"], input[type="radio"], input[type="range"]) {
-  accent-color: var(--accent);
+  accent-color: var(--shell-ink);
 }
 
 .pop-head {
@@ -378,8 +380,8 @@ body {
   min-width: 0;
 }
 .pop-links { display:flex; align-items:center; justify-content:space-between; border-top:1px solid var(--line); padding-top:8px; }
-.pop-links a { padding:3px 5px; color:var(--meta); font-size:12px; border-radius:var(--r-sm); text-decoration:none; }
-.pop-links a:hover { color:var(--link-ink); background:var(--tint-2); }
+.pop-links a { padding:3px 5px; color:var(--link-ink); font-size:12px; border-radius:var(--r-sm); text-decoration:none; }
+.pop-links a:is(:hover, :focus-visible) { color:var(--shell-ink); background:var(--tint-2); }
 .pop-tasks .pop-entry { min-height:44px; flex-direction:row; gap:6px; padding:4px 8px; font-size:13px; }
 .pop-tasks .pop-entry::before { width:36px; height:32px; }
 .pop-content .pop-entry { min-height:63px; border-color:transparent; background:transparent; }
@@ -448,4 +450,4 @@ body {
   line-height: 1.5;
   cursor: pointer;
 }
-.collect-option input { margin: 0; accent-color: var(--accent); }
+.collect-option input { margin: 0; }

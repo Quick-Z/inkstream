@@ -29,7 +29,7 @@ body.collect-body {
   margin-top: 12px;
 }
 .grab-links .link-btn { color: var(--link-ink); font-size: var(--fs-sm); text-decoration: none; }
-.grab-links .link-btn:hover { text-decoration: underline; }
+.grab-links .link-btn:is(:hover, :focus-visible) { color: var(--shell-ink); text-decoration: underline; }
 
 .grab-box {
   margin-top: 0;
@@ -326,8 +326,10 @@ body.collect-body {
   outline-offset: -2px;
   background: var(--tint-2);
 }
-/* 当前项只靠右侧 accent 勾标出（UI-67），不再铺底色，免得和悬停混在一起 */
+/* 已选平台与页面切换菜单使用相同的底色和勾。 */
 .filter-option.is-active {
+  background: var(--selected-bg);
+  color: var(--shell-ink);
   font-weight: 600;
 }
 .filter-option-ico {
@@ -353,13 +355,13 @@ body.collect-body {
   font-variant-numeric: tabular-nums;
 }
 .filter-option.is-active .filter-option-count {
-  color: var(--sub);
+  color: var(--meta);
 }
 .filter-check {
   flex: 0 0 auto;
   width: 14px;
   height: 14px;
-  color: var(--accent);
+  color: var(--shell-ink);
   opacity: 0;
 }
 .filter-option.is-active .filter-check {
@@ -402,8 +404,8 @@ body.collect-body {
 }
 .shelf-items:not(.is-selecting) .shelf-item.active,
 .shelf-item.is-checked {
-  background: var(--info-bg);
-  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  background: var(--selected-bg);
+  border-color: var(--selected-line);
 }
 /* UI-37：当前这条始终露出删除按钮（和长文 / 图文侧栏的 .article-item.active .article-del 一致） */
 .shelf-item.active .shelf-del,
@@ -904,7 +906,8 @@ body.collect-body {
   font: inherit;
   cursor: pointer;
 }
-.detail-converted-open:hover {
+.detail-converted-open:is(:hover, :focus-visible) {
+  color: var(--shell-ink);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -951,9 +954,10 @@ body.collect-body {
 }
 .detail-body a {
   color: var(--link-ink);
-  text-decoration: none;
-  border-bottom: 1px solid rgba(35, 131, 226, 0.28);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
+.detail-body a:is(:hover, :focus-visible) { color: var(--shell-ink); }
 .detail-body ul,
 .detail-body ol {
   padding-left: 22px;
@@ -1037,7 +1041,7 @@ body.collect-body {
   transition: box-shadow 0.18s var(--ease);
 }
 .gallery-tile:hover {
-  box-shadow: inset 0 0 0 1px rgba(35, 131, 226, 0.34);
+  box-shadow: inset 0 0 0 1px var(--selected-line);
 }
 .gallery-tile:focus-visible {
   outline: 2px solid var(--accent);
@@ -1276,7 +1280,7 @@ body.collect-body {
   cursor: zoom-in;
 }
 .detail-body img[data-img]:hover {
-  outline: 2px solid rgba(35, 131, 226, 0.28);
+  outline: 2px solid var(--selected-line);
   outline-offset: 2px;
 }
 
@@ -1566,4 +1570,4 @@ body.collect-body {
   line-height: 1.5;
   cursor: pointer;
 }
-.collect-option input { margin: 0; accent-color: var(--accent); }
+.collect-option input { margin: 0; }

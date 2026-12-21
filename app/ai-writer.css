@@ -1,8 +1,7 @@
 /*
  * 墨川 — 长文编辑器里的 AI 改写卡片与词级 diff
  *
- * 长文编辑区永远是浅色纸面（见 dark.css 顶部说明），所以这里写死浅色，
- * 不跟外壳的深色变量走。
+ * 长文编辑区和 .ai-status-card 始终使用浅色纸面（见 dark.css）。
  */
 
 /* 浮条上的「提升写作」：和格式按钮之间留一条细线 */
@@ -145,18 +144,18 @@
 }
 
 .ai-status-btn.is-accept {
-  background: #e5f2fc;
-  color: #2383e2;
+  background: var(--selected-bg);
+  color: var(--shell-ink);
 }
 
 .ai-status-btn.is-accept:hover {
-  background: #d8ebfa;
+  background: var(--hairline-strong);
 }
 
 .ai-status-btn:focus-visible,
 .ai-status-link:focus-visible {
-  outline: 2px solid rgba(35, 131, 226, 0.45);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .ai-status-link {
@@ -165,14 +164,15 @@
   border: none;
   border-radius: 6px;
   background: none;
-  color: #2383e2;
+  color: var(--link-ink);
   font: inherit;
   font-size: 12.5px;
   cursor: pointer;
 }
 
-.ai-status-link:hover {
-  background: rgba(35, 131, 226, 0.08);
+.ai-status-link:is(:hover, :focus-visible) {
+  color: var(--shell-ink);
+  background: var(--tint-2);
 }
 
 .ai-spinner {

@@ -323,13 +323,13 @@
   background: var(--tint-1);
 }
 .po-title-cand:has(input:checked) {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: var(--selected-bg);
+  color: var(--shell-ink);
 }
 .po-title-cand input {
   flex: 0 0 auto;
   margin: 0;
   transform: translateY(1px);
-  accent-color: var(--accent);
 }
 .po-title-cand-text {
   flex: 1 1 auto;

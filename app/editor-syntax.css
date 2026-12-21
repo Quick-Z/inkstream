@@ -125,10 +125,10 @@
   z-index: 45;
   pointer-events: none;
   box-sizing: border-box;
-  border: 2px solid rgba(35, 131, 226, 0.95);
+  border: 2px solid var(--selected-line);
   border-radius: 4px;
-  background: rgba(35, 131, 226, 0.13);
-  box-shadow: 0 0 0 4px rgba(35, 131, 226, 0.08);
+  background: var(--tint-3);
+  box-shadow: 0 0 0 4px var(--tint-3);
 }
 .ink-img-select-mask[hidden] {
   display: none;
@@ -140,7 +140,7 @@
   padding: 2px 7px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.92);
-  color: var(--link-ink, #2265a8);
+  color: var(--shell-ink);
   font: 600 var(--fs-xs, 11px) / 1.5 var(--sans, sans-serif);
   letter-spacing: 0.3px;
   box-shadow: 0 1px 3px rgba(15, 15, 15, 0.12);
@@ -223,9 +223,9 @@
   color: var(--ink, #37352f);
 }
 .callout-pick-type.is-on {
-  border-color: var(--accent, #2383e2);
-  background: var(--info-bg, rgba(35, 131, 226, 0.08));
-  color: var(--ink, #37352f);
+  border-color: var(--selected-line);
+  background: var(--selected-bg);
+  color: var(--shell-ink);
 }
 .callout-pick-emoji {
   font-size: 17px;

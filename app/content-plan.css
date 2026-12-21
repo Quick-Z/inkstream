@@ -35,7 +35,9 @@
   transform: rotate(45deg);
   margin: 0 4px 0 1px;
 }
-:is(.plan-entry, .plan-link, .plan-nav, .plan-compact, .plan-slot):is(:hover, :focus-visible) { background: var(--tint-1); }
+:is(.plan-entry, .plan-link):is(:hover, :focus-visible) { color: var(--shell-ink); background: var(--tint-2); }
+:is(.plan-nav, .plan-compact, .plan-slot):is(:hover, :focus-visible) { background: var(--tint-1); }
+.plan-link:not(.plan-arrow) { text-decoration: underline; text-underline-offset: 3px; }
 .plan-entry span:empty { display: none; }
 .plan-entry span, .plan-item :is([data-status="missed"], [data-status="due"]), .plan-actions .plan-due {
   color: var(--warn-ink);
@@ -72,9 +74,9 @@
 .plan-mini-week i { width: 4px; height: 4px; border-radius: 50%; }
 .plan-mini-week .has-items { background: var(--accent); }
 .plan-week small { font-size: var(--fs-xs); }
-:is(.plan-mini-week, .plan-week) [aria-current="date"], .plan-week [aria-pressed="true"] { background: var(--info-bg); color: var(--link-ink); }
+:is(.plan-mini-week, .plan-week) [aria-current="date"] { background: var(--tint-2); color: var(--shell-ink); }
 :is(.plan-mini-week, .plan-week) :is([aria-pressed="true"], [aria-current="date"]) b { color: inherit; }
-.plan-week [aria-pressed="true"] { border-color: var(--accent); }
+.plan-week [aria-pressed="true"] { background: var(--selected-bg); color: var(--shell-ink); border-color: var(--selected-line); }
 .plan-mini-week [aria-pressed="true"] { background: var(--shell-ink); color: var(--on-ink); }
 .plan-mini-week [aria-pressed="true"] .has-items { background: currentColor; }
 .plan-agenda { border-top: 1px solid var(--shell-edge); padding-top: 7px; color: var(--shell-meta); }
@@ -94,7 +96,8 @@
 :is(.plan-slot, .plan-compact) b { color: var(--shell-ink); font-weight: 500; }
 .plan-slot small { font-size: var(--fs-xs); }
 .plan-compact { display: none; }
-.btn.plan-quick-add { width: 100%; margin-top: 11px; height: 32px; border-color: var(--shell-edge); color: var(--link-ink); font-size: var(--fs-base); }
+.btn.plan-quick-add { width: 100%; margin-top: 11px; height: 32px; border-color: var(--shell-edge); color: var(--shell-ink); font-size: var(--fs-base); }
+.btn.plan-quick-add:is(:hover, :focus-visible) { background: var(--tint-1); border-color: var(--hairline-strong); }
 
 /* 16 周，按列排列。未来的日期仅占位。 */
 #home-heatmap { padding-block: 11px; }
@@ -110,7 +113,7 @@
 .plan-cell[data-level="1"] { background: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
 .plan-cell[data-level="2"] { background: color-mix(in srgb, var(--accent) 53%, var(--surface)); }
 .plan-cell[data-level="3"] { background: color-mix(in srgb, var(--accent) 77%, var(--surface)); }
-.plan-cell[data-level="4"] { background: var(--link-ink); }
+.plan-cell[data-level="4"] { background: var(--info-ink); }
 button.plan-cell { cursor: pointer; }
 button.plan-cell:is(:hover, :focus-visible, [aria-pressed="true"]) { outline: 2px solid var(--shell-ink); outline-offset: 1px; }
 .plan-heat-hint { line-height: 20px; }
@@ -124,8 +127,12 @@ button.plan-cell:is(:hover, :focus-visible, [aria-pressed="true"]) { outline: 2p
 #plan-page .plan-heat { width: min(100%, 340px); justify-self: center; }
 #plan-page .pane-empty { padding: 8px 0 20px; }
 #plan-page .btn.tiny { min-height: 30px; font-size: var(--fs-sm); }
-#plan-page :is(a, .plan-item-title button) { color: var(--link-ink); text-decoration: none; }
-#plan-page :is(a, .plan-item-title button):hover { text-decoration: underline; text-underline-offset: 3px; }
+.plan-item-title :is(a, button) { color: var(--shell-ink); text-decoration: none; }
+.plan-item-title :is(a, button):is(:hover, :focus-visible), .plan-published a:is(:hover, :focus-visible) {
+  color: var(--shell-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .plan-nav { display: grid; place-items: center; width: 34px; height: 34px; color: var(--shell-meta); }
 .plan-nav::before { width: 6px; height: 6px; margin: 0; }
 .plan-nav[data-act="prev"]::before { transform: rotate(225deg); }
@@ -143,7 +150,7 @@ button.plan-cell:is(:hover, :focus-visible, [aria-pressed="true"]) { outline: 2p
 .plan-item-title button { overflow-wrap: anywhere; }
 .plan-item-title b { font-size: var(--fs-md); font-weight: 500; }
 .plan-item [data-status="done"] { background: var(--ok-bg); color: var(--ok-ink); }
-.plan-item [data-status="upcoming"] { background: var(--info-bg); color: var(--link-ink); }
+.plan-item [data-status="upcoming"] { background: var(--info-bg); color: var(--info-ink); }
 .plan-note { margin: 0; font-size: var(--fs-sm); color: var(--shell-meta); }
 .plan-comparison { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: right; }
 .plan-comparison :is(th, td) { border-bottom: 1px solid var(--hairline); padding: 9px 10px; }
@@ -153,7 +160,7 @@ button.plan-cell:is(:hover, :focus-visible, [aria-pressed="true"]) { outline: 2p
 .plan-comparison small { display: block; font-size: var(--fs-xs); color: var(--meta); }
 .plan-review-row { grid-template-columns: minmax(0, 1fr) minmax(320px, 45%) auto; gap: 4px 16px; }
 .plan-published { grid-column: 1; }
-.plan-published a { margin-left: 6px; }
+.plan-published a { margin-left: 6px; color: var(--link-ink); text-underline-offset: 3px; }
 .plan-values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; gap: 6px; }
 .plan-review-row .plan-values { grid-column: 2; grid-row: 1 / 3; text-align: right; }
 .plan-review-row > button { grid-column: 3; grid-row: 1 / 3; }

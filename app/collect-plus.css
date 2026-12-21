@@ -86,7 +86,11 @@
 .shelf-tools optgroup { color: var(--ink); background: var(--surface-2); }
 .shelf-tools > .shelf-control, .shelf-tools select { background: var(--tint-1); }
 .shelf-control:hover:not(:disabled), .shelf-tools select:hover { color: var(--ink); background: var(--tint-2); }
-.shelf-control[aria-pressed="true"], .shelf-tools select.is-filtered { color: var(--link-ink); background: var(--info-bg); }
+.shelf-control[aria-pressed="true"], .shelf-tools select.is-filtered {
+  color: var(--shell-ink);
+  background: var(--selected-bg);
+  box-shadow: inset 0 0 0 1px var(--selected-line);
+}
 .shelf-control:disabled { color: var(--faint); background: var(--tint-2); cursor: not-allowed; }
 .shelf-batch:not([hidden]) {
   flex: none;
@@ -104,7 +108,7 @@
 .shelf-batch input { margin: 0; }
 .shelf-batch .shelf-control { padding: 0 4px; }
 #shelf-selected { margin-right: auto; font-variant-numeric: tabular-nums; }
-#batch-compose:not(:disabled) { color: var(--link-ink); }
+#batch-compose:not(:disabled) { color: var(--shell-ink); }
 
 /* ---------------- 合集和提纲弹窗 ---------------- */
 

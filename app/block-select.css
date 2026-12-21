@@ -14,7 +14,7 @@
 }
 /* 图片盖住了底色：给图片描一圈 */
 #wysiwyg [data-blocksel] img {
-  outline: 2px solid rgba(35, 131, 226, 0.55);
+  outline: 2px solid var(--selected-line);
   outline-offset: 2px;
 }
 /* 分隔线本身只有一像素高：上下撑开一点底色 */
@@ -43,15 +43,15 @@
   white-space: pre;
 }
 
-/* 页边框选的蓝框（挂在 body 下，fixed） */
+/* 页边框选的浮层覆盖在浅色纸面上。 */
 .ink-blocksel-marquee {
   position: fixed;
   left: 0;
   top: 0;
   z-index: 45;
-  border: 1px solid rgba(35, 131, 226, 0.5);
+  border: 1px solid var(--selected-line);
   border-radius: 2px;
-  background: rgba(35, 131, 226, 0.08);
+  background: var(--tint-3);
   pointer-events: none;
   will-change: transform, width, height;
 }

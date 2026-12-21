@@ -196,7 +196,8 @@ body.home-body {
 .recent-more[hidden] {
   display: none;
 }
-.recent-more:hover {
+.recent-more:is(:hover, :focus-visible) {
+  color: var(--shell-ink);
   background: var(--tint-2);
 }
 .recent-list {
@@ -346,7 +347,7 @@ body.home-body {
   transform: rotate(45deg);
 }
 .onboard-toggle[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 3px; }
-.onboard-toggle:hover { color: var(--link-ink); }
+.onboard-toggle:is(:hover, :focus-visible) { color: var(--shell-ink); background: var(--tint-1); }
 .onboard-mark {
   display: grid;
   place-items: center;
@@ -359,13 +360,13 @@ body.home-body {
   color: var(--shell-meta);
 }
 .onboard-mark svg { width: 14px; height: 14px; }
-.onboard-toggle[aria-expanded="true"] .onboard-mark { background: var(--info-bg); color: var(--link-ink); }
+.onboard-toggle[aria-expanded="true"] .onboard-mark { background: var(--selected-bg); color: var(--shell-ink); }
 .is-done .onboard-toggle .onboard-mark { background: var(--ok-bg); color: var(--ok-ink); }
 .is-done .onboard-toggle b { color: var(--shell-meta); }
 .onboard-text { padding: 0 6px 16px 33px; font-size: var(--fs-base); line-height: 1.6; color: var(--shell-meta); }
 .onboard-acts:not(:empty) { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
 .onboard-acts .btn { height: 28px; font-size: var(--fs-sm); }
-.onboard-acts .btn:first-child { background: var(--info-bg); border-color: transparent; color: var(--link-ink); font-weight: 500; }
+.onboard-acts .btn:first-child { background: var(--tint-2); border-color: var(--shell-edge); color: var(--shell-ink); font-weight: 500; }
 .onboard-acts .btn:first-child:hover { border-color: currentColor; }
 .onboard-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 

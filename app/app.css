@@ -43,7 +43,11 @@
   --warn-ink: #8a5d0f;
   --danger-ink: #b03b3b;
   --ok-ink: #0f7b6c;
-  --link-ink: #2265a8;
+  /* 导航与选中态跟随外壳。蓝色留给焦点、进度和数据。 */
+  --link-ink: var(--shell-meta);
+  --selected-bg: color-mix(in srgb, var(--shell-ink) 8%, var(--surface));
+  --selected-line: color-mix(in srgb, var(--shell-meta) 90%, var(--surface));
+  --info-ink: #2265a8;
   --warn-bg: rgba(203, 145, 47, 0.1);
   --danger-bg: rgba(235, 87, 87, 0.08);
   --ok-bg: rgba(15, 123, 108, 0.08);
@@ -99,9 +103,9 @@ html:has(> body.settings-page.modal-open) {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
-/* UI-5：复选框、单选、滑块统一用强调色（各组件不要再单独改 accent-color） */
+/* UI-5：复选框、单选、滑块统一用外壳墨色。 */
 :where(input[type="checkbox"], input[type="radio"], input[type="range"]) {
-  accent-color: var(--accent);
+  accent-color: var(--shell-ink);
 }
 /* UI-6：type=search 不要 Chrome 自带的蓝色 ×，需要清除就自己画 */
 input[type="search"]::-webkit-search-cancel-button,
@@ -458,13 +462,14 @@ body {
   border-color: currentcolor;
   border-image: none;
   background: none;
-  color: var(--sub);
+  color: var(--link-ink);
   font-size: 12px;
   cursor: pointer;
   padding: 0px;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.link-btn:enabled:is(:hover, :focus-visible) { color: var(--shell-ink); }
 .icon-btn {
   width: 34px;
   height: 34px;
@@ -633,7 +638,7 @@ textarea.input {
 }
 
 /* UI-7 菜单：r10 / --shadow-menu / hairline 描边；条目 32px / 14px，悬停或键盘选中 --tint-2。
- * 当前项右侧放 .menu-check（14px 强调色勾）；危险项平时墨色，选中时才变红。键盘交互见 app/menu-keys.js。 */
+ * 当前项右侧放 .menu-check（14px 墨色勾）；危险项平时墨色，选中时才变红。键盘交互见 app/menu-keys.js。 */
 .menu {
   display: flex;
   flex-direction: column;
@@ -688,6 +693,13 @@ textarea.input {
   outline: var(--focus-ring);
   outline-offset: -2px;
 }
+.brand-switch-menu .menu-item.is-active,
+.menu-item[aria-checked="true"],
+.sel-item.is-current {
+  background: var(--selected-bg);
+  color: var(--shell-ink);
+  font-weight: 600;
+}
 .menu-item.danger:hover,
 .menu-item.danger:focus-visible,
 .menu-item.danger.is-active,
@@ -720,7 +732,7 @@ textarea.input {
   width: 14px;
   height: 14px;
   margin-left: auto;
-  color: var(--accent);
+  color: var(--shell-ink);
 }
 .menu-kbd {
   flex: 0 0 auto;
@@ -966,8 +978,8 @@ textarea.input {
   padding-inline: 16px 12px;
 }
 .sidebar-head .btn {
-  color: var(--link-ink);
-  background: var(--info-bg);
+  color: var(--shell-ink);
+  background: var(--tint-2);
   border-color: transparent;
   border-radius: var(--r-sm);
   gap: 4px;
@@ -1041,12 +1053,12 @@ textarea.input {
   transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
 }
 .article-item:hover {
-  background: rgba(55, 53, 47, 0.035);
+  background: var(--tint-1);
 }
-/* 选中态和采集库同色：淡蓝底 + 蓝边，不是压一层灰 */
+/* 当前文稿和素材库共用选中态，焦点框独立显示。 */
 .article-item.active {
-  background: rgba(35, 131, 226, 0.07);
-  border-color: rgba(35, 131, 226, 0.2);
+  background: var(--selected-bg);
+  border-color: var(--selected-line);
 }
 .article-item-thumb {
   flex: 0 0 auto;
@@ -1092,7 +1104,7 @@ textarea.input {
   word-break: break-word;
 }
 .article-item.active .article-item-title {
-  color: var(--ink);
+  color: var(--shell-ink);
 }
 .article-item-meta {
   font-size: var(--fs-xs);
@@ -1432,15 +1444,16 @@ textarea.input {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 当前项：右侧 14px 强调色勾（和 .menu-check 一致） */
+/* 当前项与 .menu-check 一致。 */
 .theme-option-check {
   width: 14px;
   height: 14px;
   margin-top: 2px;
   flex: 0 0 auto;
-  color: var(--accent);
+  color: var(--shell-ink);
   opacity: 0;
 }
+.theme-option.active { background: var(--selected-bg); }
 .theme-option.active .theme-option-check {
   opacity: 1;
 }
@@ -1673,11 +1686,11 @@ textarea.input {
   transition: background 0.15s var(--ease), border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
 }
 .platform-item:hover {
-  background: rgba(55, 53, 47, 0.05);
+  background: var(--tint-1);
 }
 .platform-item.checked {
-  background: rgba(55, 53, 47, 0.055);
-  border-color: transparent;
+  background: var(--selected-bg);
+  border-color: var(--selected-line);
   box-shadow: none;
 }
 .platform-item input[type="checkbox"] {
@@ -1754,7 +1767,7 @@ textarea.input {
 }
 /* UI-1 / P1-7：进行中用蓝色，黄色只留给「等你处理」（待分享、会被截断） */
 .platform-status.running {
-  color: var(--link-ink);
+  color: var(--info-ink);
 }
 .platform-status.done {
   color: var(--ok-ink);
@@ -1769,7 +1782,7 @@ textarea.input {
   background: transparent;
 }
 .platform-item.is-disabled.checked:hover {
-  background: rgba(55, 53, 47, 0.055);
+  background: var(--selected-bg);
 }
 .spinner {
   display: inline-block;
@@ -1998,7 +2011,7 @@ html.has-undo-toast .toast {
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: var(--r-pill);
   background: rgba(255, 255, 255, 0.1);
-  color: #8ec5ff;
+  color: inherit;
   font-family: var(--sans);
   font-size: 12px;
   font-weight: 600;
@@ -2121,8 +2134,8 @@ html:has(body.settings-page.modal-open) {
   color: var(--ink);
 }
 .settings-nav-item.active {
-  background: var(--info-bg);
-  color: var(--link-ink);
+  background: var(--selected-bg);
+  color: var(--shell-ink);
   font-weight: 600;
 }
 .settings-nav-item.active svg {
@@ -2174,10 +2187,6 @@ html:has(body.settings-page.modal-open) {
 }
 
 /* 只改设置外壳，预览、示例与编辑器纸面的配色保持独立。 */
-.settings-page {
-  --selected-bg: color-mix(in srgb, var(--accent) 6%, var(--surface-2));
-  --selected-line: color-mix(in srgb, var(--accent) 38%, var(--shell-edge));
-}
 .settings-page .settings-card .btn:not(.tiny) {
   border-radius: var(--r-md);
   font-size: var(--fs-base);
@@ -2196,7 +2205,7 @@ html:has(body.settings-page.modal-open) {
 }
 .settings-page :is(.te-segment, .seg) > :is(.active, [aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]) {
   background: var(--surface-3);
-  color: var(--link-ink);
+  color: var(--shell-ink);
   font-weight: 600;
   box-shadow: inset 0 0 0 1px var(--selected-line), var(--shadow-btn);
 }
@@ -2214,7 +2223,7 @@ html:has(body.settings-page.modal-open) {
   border-color: var(--selected-line);
 }
 .settings-page :is(.option-card:has(input:checked) .option-title, .auto-pub-card.is-on .auto-pub-title) {
-  color: var(--link-ink);
+  color: var(--shell-ink);
 }
 .option-card {
   display: flex;
@@ -2774,15 +2783,15 @@ html:has(body.settings-page.modal-open) {
   color: var(--meta);
 }
 .about-links a {
-  color: var(--sub);
+  color: var(--link-ink);
   text-decoration: none;
   border-bottom: 1px dashed rgba(55, 53, 47, 0.22);
   padding-bottom: 1px;
   transition: color 0.15s var(--ease), border-color 0.15s var(--ease);
 }
-.about-links a:hover {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+.about-links a:is(:hover, :focus-visible) {
+  color: var(--shell-ink);
+  border-bottom-color: currentColor;
 }
 .about-links-note {
   flex-basis: 100%;
@@ -3826,11 +3835,6 @@ select.te-input {
   padding: 4px 10px 4px 6px;
   gap: 6px;
 }
-.brand-switch-menu .menu-item.is-active, .appearance-menu .menu-item[aria-checked="true"] {
-  background: var(--info-bg);
-  color: var(--link-ink);
-  font-weight: 600;
-}
 /* 插画自带留白和投影，按原比例放进 32px 菜单行。 */
 .brand-switch-menu .menu-ico {
   width: 28px;
@@ -3845,7 +3849,6 @@ select.te-input {
 .brand-switch-menu .menu-check-wrap {
   display: grid;
   place-items: center;
-  color: var(--accent);
 }
 .brand-switch-menu .menu-check {
   width: 14px;
@@ -3954,8 +3957,8 @@ select.te-input {
   transition: color 0.14s var(--ease), border-color 0.14s var(--ease);
 }
 .account-name-link:hover {
-  color: var(--accent);
-  border-bottom-color: rgba(35, 131, 226, 0.35);
+  color: var(--shell-ink);
+  border-bottom-color: currentColor;
 }
 .account-tags {
   display: flex;
@@ -4493,7 +4496,7 @@ select.te-input {
 .editor-card .doc-title { color: var(--shell-ink); }
 .editor-card .mode-switch, .editor-card .theme-trigger { background: var(--shell-bg); }
 .editor-card .theme-trigger:hover { background: var(--tint-3); }
-.editor-card .mode-switch button.active { color: var(--link-ink); }
+.editor-card .mode-switch button.active { color: var(--shell-ink); }
 .preview-card .preview-sub, .preview-card .preview-note { color: var(--shell-meta); }
 
 /* ---------------- 窄屏：顶栏按钮收成图标（长文、图文共用） ----------------

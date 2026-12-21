@@ -74,7 +74,7 @@
 }
 
 .wrap-plat.is-own .inline-plat-desc {
-  color: var(--accent);
+  color: var(--shell-ink);
 }
 
 .wrap-mode {

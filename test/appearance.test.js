@@ -9,6 +9,39 @@ const source = (name) => readFileSync(new URL(name, app), "utf8");
 const key = "inkstream:appearance";
 const system = "(prefers-color-scheme: dark)";
 
+// jsdom 保留 var() 引用，分别检查组件引用的变量和当前界面主题给出的值。
+function styledPage(t, file, dark) {
+  const { window } = new JSDOM(source(file));
+  t.after(() => window.close());
+  const { document } = window;
+  for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
+    const name = link.getAttribute("href");
+    if (name === "dark.css" && !dark) continue;
+    const style = document.createElement("style");
+    style.textContent = source(name);
+    link.replaceWith(style);
+  }
+  return (selector) => window.getComputedStyle(document.querySelector(selector));
+}
+
+test("首页入口与工具栏共用次级文字色，主题菜单的选中态和键盘焦点独立", (t) => {
+  for (const dark of [false, true]) {
+    const home = styledPage(t, "index.html", dark);
+    const popup = styledPage(t, "popup.html", dark);
+    for (const root of [home(":root"), popup(":root")]) {
+      assert.equal(root.getPropertyValue("--link-ink"), "var(--shell-meta)");
+      assert.equal(root.getPropertyValue("--shell-meta"), dark ? "#b7bec8" : "#626e7f");
+      assert.equal(root.getPropertyValue("--focus-ring"), "2px solid var(--accent)");
+      assert.equal(root.getPropertyValue("--accent"), dark ? "#4a9be8" : "#2383e2");
+    }
+    assert.equal(home("#content-plan").color, "var(--link-ink)");
+    const selected = home('#appearance-picker [aria-checked="true"]');
+    assert.equal(selected.color, "var(--shell-ink)");
+    assert.equal(selected.background, "var(--selected-bg)");
+    assert.equal(home(":root").getPropertyValue("--info-ink"), dark ? "#7ab3ee" : "#2265a8");
+  }
+});
+
 async function open(t, file, stored) {
   const { window } = new JSDOM(source(file), { url: `http://localhost/app/${file}`, runScripts: "outside-only" });
   t.after(() => window.close());

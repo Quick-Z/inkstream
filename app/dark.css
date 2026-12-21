@@ -63,7 +63,7 @@
   --warn-ink: #e2b360;
   --danger-ink: #f28b8b;
   --ok-ink: #5cc6b1;
-  --link-ink: #7ab3ee;
+  --info-ink: #7ab3ee;
   /* 统一规范新增变量的深色值（浅色默认值在 app.css / popup.css 的 :root） */
   --meta: #9a9893;
   --warn-bg: rgba(226, 179, 96, 0.12);
@@ -102,9 +102,13 @@
     .ink-code-bar,
     .ink-code-menu,
     .ink-table-handle,
+    .ink-table-focus,
     .ink-table-menu,
     .ink-img-bar,
+    .ink-img-select-mask,
+    .ink-blocksel-marquee,
     .ink-img-caption-pop,
+    .ai-status-card,
     .callout-pick,
     .bg-ghost,
     /* 卡片、拆卡、封面画布 */
@@ -154,7 +158,11 @@
   --warn-ink: #8a5d0f;
   --danger-ink: #b03b3b;
   --ok-ink: #0f7b6c;
-  --link-ink: #2265a8;
+  /* 外壳上的复合变量在 :root 已求值，白纸上的控件需要按浅色再算。 */
+  --link-ink: var(--shell-meta);
+  --selected-bg: color-mix(in srgb, var(--shell-ink) 8%, var(--surface));
+  --selected-line: color-mix(in srgb, var(--shell-meta) 90%, var(--surface));
+  --info-ink: #2265a8;
   --meta: #6b6a66;
   --warn-bg: rgba(203, 145, 47, 0.1);
   --danger-bg: rgba(235, 87, 87, 0.08);
@@ -212,9 +220,6 @@
 .card {
   background: var(--surface);
 }
-.article-item:hover {
-  background: var(--tint-1);
-}
 .article-item-thumb {
   background: var(--tint-2);
 }
@@ -227,12 +232,6 @@ html:has(> body.settings-page.modal-open) {
 }
 .modal {
   background: var(--surface);
-}
-.platform-item:hover {
-  background: var(--tint-1);
-}
-.platform-item.checked {
-  background: var(--tint-2);
 }
 .platform-avatar {
   border-color: rgba(255, 255, 255, 0.12);
@@ -379,7 +378,7 @@ html .undo-toast,
 .trash-entry:focus-visible,
 .save-state-link:hover,
 .save-state-link:focus-visible,
-.ver-item:hover,
+.ver-item:not(.active):hover,
 .ver-name:hover:not(:disabled),
 .ver-star:hover:not(:disabled) {
   background: var(--tint-2);
@@ -484,11 +483,7 @@ html .undo-toast,
 .filter-menu {
   background: var(--surface-2);
 }
-/* 当前平台只靠右侧 accent 勾标出，和浅色一致（UI-67） */
-.filter-option:hover {
-  background: var(--tint-2);
-}
-.filter-option:focus-visible {
+.filter-option:not(.is-active):focus-visible {
   background: var(--tint-3);
 }
 .shelf-item:hover {

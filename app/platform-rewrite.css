@@ -39,7 +39,7 @@
   font-size: var(--fs-sm);
 }
 
-.platform-rewrite-status[data-tone="busy"] { color: var(--link-ink); }
+.platform-rewrite-status[data-tone="busy"] { color: var(--info-ink); }
 .platform-rewrite-status[data-tone="ok"] { color: var(--ok-ink); }
 .platform-rewrite-status[data-tone="warn"] { color: var(--warn-ink); }
 .platform-rewrite-status[data-tone="error"] { color: var(--danger-ink); }
@@ -58,7 +58,7 @@
 }
 
 .platform-rewrite-column:last-child .platform-rewrite-label {
-  color: var(--link-ink);
+  color: var(--info-ink);
 }
 
 .platform-rewrite-content {

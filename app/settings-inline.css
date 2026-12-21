@@ -108,15 +108,16 @@
 }
 
 .inline-switch input:checked + .inline-switch-track {
-  background: var(--accent);
+  background: var(--shell-ink);
 }
 
 .inline-switch input:checked + .inline-switch-track::after {
+  background: var(--on-ink);
   transform: translateX(16px);
 }
 
 .inline-switch input:focus-visible + .inline-switch-track {
-  outline: 2px solid var(--accent);
+  outline: var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -214,14 +215,15 @@
   color: var(--ink);
 }
 .auto-publish-all.is-partial .inline-switch-track {
-  background: color-mix(in srgb, var(--accent) 45%, var(--hairline-strong));
+  background: var(--shell-meta);
 }
 .auto-publish-all.is-partial .inline-switch-track::after {
+  background: var(--on-ink);
   transform: translateX(8px);
 }
 .auto-pub-card.is-on .option-badge {
-  background: var(--info-bg);
-  color: var(--link-ink);
+  background: var(--tint-3);
+  color: var(--shell-ink);
 }
 .auto-pub-note {
   font-size: 11px;

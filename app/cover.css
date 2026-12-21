@@ -369,8 +369,8 @@
 
 .cover-choice:hover,
 .cover-choice:focus-visible {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: var(--selected-line);
+  box-shadow: 0 0 0 3px var(--tint-2);
 }
 
 .cover-choice-title {
@@ -608,8 +608,8 @@
 
 .cp-drop:hover,
 .cp-drop:focus-visible {
-  border-color: var(--accent);
-  color: var(--ink);
+  border-color: var(--selected-line);
+  color: var(--shell-ink);
   background: var(--surface);
 }
 
@@ -733,8 +733,8 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--shell-ink);
+  color: var(--on-ink);
   font-size: 10px;
   line-height: 18px;
   text-align: center;
@@ -855,7 +855,7 @@
 }
 
 .cp-tray-item.is-selected .cp-tray-thumb {
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--selected-line);
 }
 
 .cp-tray-item.is-unused .cp-tray-thumb img {
@@ -932,8 +932,8 @@
 
 .cp-tray-add:hover,
 .cp-tray-add:focus-visible {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--selected-line);
+  color: var(--shell-ink);
 }
 
 .cp-doc-strip {
@@ -961,7 +961,7 @@
 }
 
 .cp-doc-thumb.is-on {
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--selected-line);
 }
 
 .cp-doc-thumb.is-on::after {
@@ -974,8 +974,8 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--accent);
-  color: #fff;
+  background: var(--shell-ink);
+  color: var(--on-ink);
   font-size: 10px;
 }
 
@@ -1012,9 +1012,9 @@
 }
 
 .cp-tile.active {
-  border-color: var(--accent);
-  color: var(--ink);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: var(--selected-line);
+  color: var(--shell-ink);
+  background: var(--selected-bg);
 }
 
 .cp-tile:disabled {
@@ -1091,7 +1091,7 @@
 }
 
 .cp-swatch.active {
-  box-shadow: 0 0 0 2px var(--accent);
+  box-shadow: 0 0 0 2px var(--selected-line);
 }
 
 .cp-swatch.is-auto {
@@ -1103,10 +1103,6 @@
   color: var(--ink);
   font-family: var(--sans);
   font-size: var(--fs-xs);
-}
-
-.cp-swatch.is-auto.active {
-  box-shadow: 0 0 0 2px var(--accent);
 }
 
 .cp-swatch.is-custom {
@@ -1139,7 +1135,6 @@
 .cp-slider input[type="range"],
 .cp-cell-bar input[type="range"] {
   width: 100%;
-  accent-color: var(--accent);
 }
 
 .cp-value {
@@ -1220,10 +1215,11 @@
 }
 
 .cp-switch input:checked + span {
-  background: var(--accent);
+  background: var(--shell-ink);
 }
 
 .cp-switch input:checked + span::after {
+  background: var(--on-ink);
   transform: translateX(14px);
 }
 
@@ -1293,7 +1289,7 @@
 }
 
 .cp-pad button.active i {
-  background: var(--accent);
+  background: var(--shell-ink);
   transform: scale(1.5);
 }
 

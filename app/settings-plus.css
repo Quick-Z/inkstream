@@ -75,13 +75,9 @@
   margin-top: 8px;
 }
 .theme-author-note a {
-  color: var(--sub);
+  color: var(--link-ink);
   text-decoration: none;
   border-bottom: 1px dashed rgba(55, 53, 47, 0.22);
-}
-.theme-author-note a:hover {
-  color: var(--link-ink);
-  border-bottom-color: var(--accent);
 }
 
 .ti-dialog {
@@ -288,13 +284,9 @@
 }
 .about-version-line a {
   margin-left: auto;
-  color: var(--sub);
+  color: var(--link-ink);
   text-decoration: none;
   border-bottom: 1px dashed rgba(55, 53, 47, 0.22);
-}
-.about-version-line a:hover {
-  color: var(--link-ink);
-  border-bottom-color: var(--accent);
 }
 
 /* 版本行里的更新结果：「有新版本 v0.9.1 · 下载 zip」/「已是最新」/「没能查到」 */
@@ -329,15 +321,11 @@
   border: 0;
   border-bottom: 1px dashed rgba(55, 53, 47, 0.22);
   background: transparent;
-  color: var(--sub);
+  color: var(--link-ink);
   font: inherit;
   font-size: 11.5px;
   cursor: pointer;
   transition: color 0.15s var(--ease), border-color 0.15s var(--ease);
-}
-.about-check:hover {
-  color: var(--link-ink);
-  border-bottom-color: var(--accent);
 }
 /* UI-83：原来 45% 透明的蓝对白底只有 1.77:1 */
 .about-check:focus-visible {
@@ -442,13 +430,9 @@
   color: var(--meta);
 }
 .about-account-more a {
-  color: var(--sub);
+  color: var(--link-ink);
   text-decoration: none;
   border-bottom: 1px dashed rgba(55, 53, 47, 0.22);
-}
-.about-account-more a:hover {
-  color: var(--link-ink);
-  border-bottom-color: var(--accent);
 }
 @media (max-width: 640px) {
   .about-author-main {
@@ -502,16 +486,16 @@
   border: 0;
 }
 
-/* UI-9：正文里的链接（「GitHub Releases」等）和这页其他正文链接一个样子：灰字 + 虚线下划线，悬停变链接蓝 */
+/* UI-9：行内链接保留虚线下划线，悬停或键盘聚焦时加深。 */
 .text-link {
-  color: var(--sub);
+  color: var(--link-ink);
   text-decoration: none;
   border-bottom: 1px dashed color-mix(in srgb, currentColor 40%, transparent);
   transition: color 0.15s var(--ease), border-color 0.15s var(--ease);
 }
-.text-link:hover {
-  color: var(--link-ink);
-  border-bottom-color: var(--accent);
+:is(.theme-author-note a, .about-version-line > a, .about-check:enabled, .about-account-more a, .text-link):is(:hover, :focus-visible) {
+  color: var(--shell-ink);
+  border-bottom-color: currentColor;
 }
 
 /* UI-8：备份 / 清理行首的线性图标（icons.js），取代原来的衬线汉字方块 */

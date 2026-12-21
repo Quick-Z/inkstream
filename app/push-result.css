@@ -67,7 +67,7 @@
 }
 .push-result-age a {
   color: var(--link-ink);
-  text-decoration: none;
+  text-underline-offset: 3px;
 }
 
 /* 一生一次的作者小字：比正文再小一号、再淡一点 */
@@ -83,8 +83,9 @@
   color: var(--meta);
   text-decoration: none;
 }
-.push-thanks a:hover {
-  color: var(--link-ink);
+.push-thanks a:is(:hover, :focus-visible), .push-result-age a:is(:hover, :focus-visible) {
+  color: var(--shell-ink);
+  text-decoration: underline;
 }
 .push-thanks-close {
   position: relative;
@@ -144,7 +145,7 @@
   font-size: 12px;
   line-height: 1.5;
   color: var(--sub);
-  background: var(--info-bg);
+  background: var(--tint-1);
   border-bottom: 1px solid var(--hairline);
 }
 .source-bar[hidden] {
@@ -162,7 +163,7 @@
 }
 .source-bar-link {
   color: var(--link-ink);
-  text-decoration: none;
+  text-underline-offset: 3px;
 }
 select.source-bar-link {
   font: inherit;
@@ -171,7 +172,8 @@ select.source-bar-link {
   max-width: min(100%, 20em);
   cursor: pointer;
 }
-.source-bar-link:hover {
+.source-bar-link:is(:hover, :focus-visible) {
+  color: var(--shell-ink);
   text-decoration: underline;
 }
 
@@ -383,7 +385,8 @@ details.push-result-block:not([open]) > summary.push-result-title {
   text-decoration: none;
   font-weight: 600;
 }
-.po-login a:hover {
+.po-login a:is(:hover, :focus-visible) {
+  color: var(--shell-ink);
   text-decoration: underline;
 }
 

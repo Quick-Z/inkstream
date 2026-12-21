@@ -240,10 +240,10 @@
   font-size: var(--fs-xs);
   opacity: 0.8;
 }
-.image-add:hover {
-  border-color: var(--accent);
-  color: var(--link-ink);
-  background: rgba(35, 131, 226, 0.04);
+.image-add:is(:hover, :focus-visible) {
+  border-color: var(--selected-line);
+  color: var(--shell-ink);
+  background: var(--tint-1);
 }
 
 /* 空稿给一个完整的拖放区域。第一张图片加入后恢复原来的 3:4 排序网格。 */

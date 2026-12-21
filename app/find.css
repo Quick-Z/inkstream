@@ -140,12 +140,12 @@
   font-size: var(--fs-xs);
   letter-spacing: -0.2px;
 }
-/* 开关的开启态全站一个样子：蓝色浅底 + 蓝字 + 浅蓝描边（墨色实心只给主按钮） */
+/* 查找和专注模式共用选中态。 */
 .ink-find-opt.is-on,
 .ink-find-btn.is-on {
-  background: var(--info-bg);
-  color: var(--link-ink);
-  border-color: rgba(35, 131, 226, 0.22);
+  background: var(--selected-bg);
+  color: var(--shell-ink);
+  border-color: var(--selected-line);
 }
 .ink-find-action {
   flex: 0 0 auto;
@@ -172,7 +172,8 @@
   color: var(--link-ink);
   cursor: pointer;
 }
-.ink-find-note-btn:hover {
+.ink-find-note-btn:is(:hover, :focus-visible) {
+  color: var(--shell-ink);
   text-decoration: underline;
 }
 

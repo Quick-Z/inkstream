@@ -6,7 +6,7 @@ body.batch-body {
 }
 .batch-body [hidden] { display: none !important; }
 .batch-controls .pane-head { justify-content: space-between; border-bottom: 0; }
-#batch-state.is-live { background: var(--info-bg); color: var(--link-ink); }
+#batch-state.is-live { background: var(--info-bg); color: var(--info-ink); }
 #batch-start .batch-stop, #batch-start .batch-done,
 #batch-start:is(.danger, .is-complete) .batch-play { display: none; }
 #batch-start.danger .batch-stop, #batch-start.is-complete .batch-done { display: inline; }
@@ -56,7 +56,7 @@ body.batch-body {
   padding: 12px 14px;
   border-radius: var(--r-md);
   background: var(--info-bg);
-  color: var(--link-ink);
+  color: var(--info-ink);
 }
 #batch-result-count { display: none; }
 .batch-platforms .inline-plat-list {
@@ -78,7 +78,6 @@ body.batch-body {
   text-decoration: none;
 }
 .batch-platform-link:is(:hover, :focus-visible) .inline-plat-title {
-  color: var(--link-ink);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -130,7 +129,7 @@ body.batch-body {
 }
 .is-collecting .inline-plat-title,
 .is-collecting .batch-amount {
-  color: var(--link-ink);
+  color: var(--info-ink);
 }
 .is-collecting .inline-plat-title::after {
   content: "";
@@ -273,7 +272,6 @@ body.batch-body {
   line-height: 1.6;
 }
 a.batch-log-title:is(:hover, :focus-visible) {
-  color: var(--link-ink);
   text-decoration: underline;
 }
 .batch-log time {
@@ -398,7 +396,7 @@ a.batch-log-title:is(:hover, :focus-visible) {
 }
 .batch-target input:checked {
   border-color: transparent;
-  background: var(--accent);
+  background: var(--shell-ink);
 }
 .batch-target input:checked::before {
   content: "";
@@ -406,15 +404,15 @@ a.batch-log-title:is(:hover, :focus-visible) {
   width: 7px;
   height: 4px;
   margin: 2px auto 0;
-  border-left: 1.6px solid white;
-  border-bottom: 1.6px solid white;
+  border-left: 1.6px solid var(--on-ink);
+  border-bottom: 1.6px solid var(--on-ink);
   transform: rotate(-45deg);
 }
 .batch-target:has(label:hover) { border-color: var(--hairline-strong); }
 .batch-target:has(input:focus-visible) { outline: var(--focus-ring); outline-offset: 2px; }
 .batch-target:has(input:checked) {
-  background: var(--info-bg);
-  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  background: var(--selected-bg);
+  border-color: var(--selected-line);
 }
 .batch-target:has(input:checked) .batch-target-name { transform: translateY(-10px); }
 .batch-sync-mode {
@@ -431,7 +429,7 @@ a.batch-log-title:is(:hover, :focus-visible) {
   background: transparent;
   font: inherit;
   font-size: var(--fs-sm);
-  color: var(--link-ink);
+  color: var(--shell-ink);
   cursor: pointer;
 }
 .batch-sync-mode:enabled::after {
@@ -478,6 +476,7 @@ a.batch-log-title:is(:hover, :focus-visible) {
   .batch-target-name { font-size: 11px; }
 }
 #f-publish-settings { color: var(--link-ink); font: inherit; margin-inline: 4px; }
+#f-publish-settings:is(:hover, :focus-visible), #batch-issues a:is(:hover, :focus-visible) { color: var(--shell-ink); }
 #f-publish-warning {
   background: var(--warn-bg);
   color: var(--warn-ink);

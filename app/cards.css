@@ -295,8 +295,10 @@ textarea.card-input.card-md {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.link-pill-url:hover span {
-  color: var(--link-ink);
+.link-pill-url:is(:hover, :focus-visible) span {
+  color: var(--shell-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .link-pill-actions {
   display: inline-flex;
