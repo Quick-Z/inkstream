@@ -109,9 +109,11 @@ export const STORE_DROP_FILES = [
   "app/home-art/operations.svg",
   "app/operations.html",
   "app/operations.js",
+  "app/operations-form.js",
   "app/operations.css",
   "app/operations-run.js",
   "app/operations-rules.js",
+  "shared/operations-schedule.js",
   "shared/operations-xhs.js",
   "shared/operations-instagram.js"
 ];
@@ -175,7 +177,11 @@ export const STORE_FORBIDDEN = [
   // 运营
   "operations.html",
   "inkstream:operations",
+  "openOperationPresets",
+  "initOperationsSchedule",
+  "inkstream-operations-next",
   "xhsLikeStep",
+  "xhsBrowseDetail",
   "instagramLikeStep",
   "runOperations",
   "按关键词点赞",

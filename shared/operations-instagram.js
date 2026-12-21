@@ -125,7 +125,7 @@ export async function instagramLikeStep(keyword, action, post) {
       const article = articleForPost();
       if (!article) continue;
       const detail = readPost(article);
-      if ((detail.title && heart(article)) || i >= 8) return { status: "opened", ...detail };
+      if ((detail.title && (post.readOnly || heart(article))) || i >= 8) return { status: "opened", ...detail };
     }
     return stop("未能确认帖子详情，请检查页面或登录状态");
   }
@@ -147,11 +147,13 @@ export async function instagramLikeStep(keyword, action, post) {
   const detail = readPost(article);
   if (!detail.title || detail.title !== post.title) return skip("配文已变化");
   if (detail.ad) return skip("平台标记为广告");
+  if (action === "browse") return { status: "browsed" };
   const before = heart(article);
   if (!before) return skip("无法确认帖子或点赞状态");
   if (before.liked) return skip("已经点过赞");
   if (action !== "like") return { status: "preview" };
 
+  if (post.until && Date.now() >= post.until) return stop("工作时段已结束");
   before.button.click();
   // 只点击一次。等待界面稳定，遇到登录提示、操作受限或结果不明时不继续。
   let lastLiked = false;

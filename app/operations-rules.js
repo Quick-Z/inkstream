@@ -8,15 +8,24 @@ export const OPERATIONS = {
   instagram: { ...instagramOperations, enabledByDefault: false }
 };
 export const MAX_LIKES = 20;
+export const MAX_BROWSES = 20;
+export const MAX_BROWSE_SECONDS = 60;
+export const MAX_KEYWORDS = 10;
 export const fold = (s) => s.normalize("NFKC").toLowerCase();
 
-export function words(value) {
+// 记录原始位置。点击「咖啡豆、咖啡」里的第二个标签时不能选中第一个词的前半段。
+export function wordEntries(value) {
   const unique = new Map();
-  for (const part of String(value || "").split(/[\n,，、]/)) {
-    const word = part.trim();
-    if (word && !unique.has(fold(word))) unique.set(fold(word), word);
+  for (const part of String(value || "").matchAll(/[^\n,，、]+/g)) {
+    const word = part[0].trim();
+    const key = fold(word);
+    if (word && !unique.has(key)) unique.set(key, { word, offset: part.index + part[0].indexOf(word) });
   }
   return [...unique.values()];
+}
+
+export function words(value) {
+  return wordEntries(value).map(entry => entry.word);
 }
 
 // 保留输入中的空行和暂时不合法的值。保存草稿不会自动改动用户输入的数量。
@@ -24,7 +33,18 @@ function draft(raw) {
   return {
     keywords: typeof raw?.keywords === "string" ? raw.keywords : "",
     exclude: typeof raw?.exclude === "string" ? raw.exclude : "",
-    limit: String(raw?.limit ?? 5)
+    matchAll: raw?.matchAll === true,
+    // 过去的「开始点赞」需要另行确认。旧规则只沿用数量，不能自动获得点赞授权。
+    browse: typeof raw?.browse === "boolean" ? raw.browse : raw?.like !== true,
+    like: raw?.like === true,
+    browseLimit: String(raw?.browseLimit ?? raw?.limit ?? 5),
+    browseMin: String(raw?.browseMin ?? raw?.browseSeconds ?? 2),
+    browseMax: String(raw?.browseMax ?? raw?.browseSeconds ?? 6),
+    workHours: raw?.workHours === true,
+    workStart: typeof raw?.workStart === "string" ? raw.workStart : "09:00",
+    workEnd: typeof raw?.workEnd === "string" ? raw.workEnd : "12:00",
+    repeat: raw?.repeat === true,
+    likeLimit: String(raw?.likeLimit ?? raw?.limit ?? 5)
   };
 }
 
@@ -49,12 +69,63 @@ export function effectiveRule(config, id) {
   return entry.useDefault ? config.defaults : entry.custom;
 }
 
-export function operationRule({ keywords, exclude, limit }) {
+export function operationRule(raw) {
+  const { keywords, exclude, matchAll, browse, like, browseLimit, likeLimit, browseMin, browseMax,
+    workHours, workStart, workEnd, repeat } = draft(raw);
   const terms = words(keywords);
-  if (!terms.length) throw new Error("请填写至少一个关键词");
-  if (terms.length > 10 || terms.some((s) => s.length > 50)) throw new Error("最多 10 个关键词，每个最多 50 个字");
-  if (!Number.isInteger(Number(limit)) || limit < 1 || limit > MAX_LIKES) throw new Error(`点赞上限应为 1 到 ${MAX_LIKES} 之间的整数`);
-  return { keywords: terms, exclude: words(exclude), limit: Number(limit) };
+  const omitted = words(exclude);
+  const all = matchAll === true && terms.length > 1;
+  function invalid(field, message) {
+    throw Object.assign(new Error(message), { field });
+  }
+  if (!browse && !like) invalid("browse", "请至少开启浏览或点赞");
+  if (!terms.length) invalid("keywords", "请填写至少一个关键词");
+  if (terms.length > MAX_KEYWORDS || terms.some((s) => s.length > 50)) invalid("keywords", `最多 ${MAX_KEYWORDS} 个关键词，每个最多 50 个字`);
+  const blocked = terms.filter((term) => omitted.some((word) => fold(term).includes(fold(word))));
+  if (blocked.length && (all || blocked.length === terms.length)) {
+    invalid("exclude", "排除词会过滤掉所有匹配的帖子，请调整排除词");
+  }
+  function amount(field, value, max, label) {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > max) invalid(field, `${label}应为 1 到 ${max} 之间的整数`);
+    return n;
+  }
+  const min = browse ? amount("browseMin", browseMin, MAX_BROWSE_SECONDS, "最短停留秒数") : 0;
+  const max = browse ? amount("browseMax", browseMax, MAX_BROWSE_SECONDS, "最长停留秒数") : 0;
+  if (min > max) invalid("browseMax", "最长停留时间不能小于最短时间");
+  if (workHours) {
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!time.test(workStart)) invalid("workStart", "请填写开始时间");
+    if (!time.test(workEnd) || workStart === workEnd) invalid("workEnd", "请填写与开始时间不同的结束时间");
+  }
+  return {
+    keywords: terms, exclude: omitted, ...(all && { matchAll: true }),
+    browseLimit: browse ? amount("browseLimit", browseLimit, MAX_BROWSES, "浏览条数") : 0,
+    browseMin: min, browseMax: max, repeat,
+    ...(workHours && { workStart, workEnd }),
+    likeLimit: like ? amount("likeLimit", likeLimit, MAX_LIKES, "点赞条数") : 0
+  };
+}
+
+export function dwellSeconds(rule, random = Math.random) {
+  return rule.browseMin + Math.floor(random() * (rule.browseMax - rule.browseMin + 1));
+}
+
+export function timeSummary(rule) {
+  return (rule.workStart ? `${rule.workStart}–${rule.workEnd}` : "24 小时内") + (rule.repeat ? " · 每天重复" : "");
+}
+
+export function actionSummary({ browseLimit, likeLimit }) {
+  return [browseLimit && `浏览 ${browseLimit} 条`, likeLimit && `点赞 ${likeLimit} 条`].filter(Boolean).join(" · ");
+}
+
+/** 搜索只提供候选。试匹配和执行对同一段文字使用相同判定。 */
+export function matchText(rule, title) {
+  const content = fold(title);
+  const hits = rule.keywords.filter((word) => content.includes(fold(word)));
+  if (!hits.length || (rule.matchAll && hits.length !== rule.keywords.length)) return null;
+  const excluded = rule.exclude.find((word) => content.includes(fold(word)));
+  return { keyword: rule.matchAll ? hits.join("、") : hits[0], excluded };
 }
 
 /** 所有启用平台先一起校验，再开始第一项。独立规则整套生效，空排除词也不会回退到默认值。 */
@@ -66,8 +137,8 @@ export function operationPlan(config, adapters = OPERATIONS) {
     try {
       rules.push({ platform: id, ...operationRule(effectiveRule(config, id)) });
     } catch (error) {
-      const source = entry.useDefault ? "默认规则" : `${adapter.label}的独立规则`;
-      throw new Error(`${source}：${error.message}`);
+      const source = entry.useDefault ? "总配置" : `${adapter.label}的独立配置`;
+      throw Object.assign(new Error(`${source}：${error.message}`), { field: error.field, platform: entry.useDefault ? null : id });
     }
   }
   if (!rules.length) throw new Error("请至少开启一个运营平台");

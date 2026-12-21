@@ -194,6 +194,12 @@ export async function clearFamily(id) {
  * 主题和各项偏好设置保留。
  */
 export async function clearAllData() {
+  /* @dev-only */
+  if (globalThis.chrome?.runtime?.sendMessage) {
+    const result = await chrome.runtime.sendMessage({ type: "inkstream:operations-clear" });
+    if (!result?.ok) throw new Error("未能停止后台运营任务，请稍后重试");
+  }
+  /* @end-dev-only */
   const tasks = await clearTaskResidue({ push: true, collect: true, cancelRunning: true }).catch(() => null);
   await clearDocsStore();
   clearLocalResidue("all");

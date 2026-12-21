@@ -1,0 +1,217 @@
+/** 开发者版运营调度。闹钟只负责唤醒，窗口、额度和停止状态每次从本机重新读取。 */
+import { operationConfig, operationPlan } from "../app/operations-rules.js";
+import { runOperations } from "../app/operations-run.js";
+
+export const OPERATIONS_JOB = "inkstream:operations:job";
+export const OPERATIONS_ALARM = "inkstream-operations-next";
+const DAY = 86400000;
+
+function at(time, now, days) {
+  const date = new Date(now);
+  const [h, m] = time.split(":").map(Number);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days, h, m).getTime();
+}
+
+// 采用本机日历而非固定的 UTC 偏移。夜班在凌晨开始任务时仍属于前一天的窗口。
+export function operationWindow(rule, now) {
+  if (!rule.workStart) return { from: now, until: now + DAY };
+  const night = rule.workEnd < rule.workStart;
+  const beforeEnd = now < at(rule.workEnd, now, 0);
+  const offset = night ? (beforeEnd ? -1 : 0) : (beforeEnd ? 0 : 1);
+  return {
+    from: at(rule.workStart, now, offset),
+    until: at(rule.workEnd, now, offset + Number(night))
+  };
+}
+
+function period(rule, now) {
+  const { from, until } = operationWindow(rule, now);
+  return { rule, from, until, next: Math.max(from, now), browsed: 0, liked: 0, seen: [], empty: 0 };
+}
+
+function left(task) {
+  return Math.max(task.rule.browseLimit - task.browsed, task.rule.likeLimit - task.liked);
+}
+
+// 剩余操作分布在剩余时间中，最后留出一份余量。休眠错过的时段不集中追赶。
+export function nextOperation(task, now, random = Math.random) {
+  const gap = (task.until - now) / (left(task) + 1);
+  return Math.min(task.until, now + Math.max(30000, Math.round(gap * (0.75 + 0.5 * random()))));
+}
+
+export function operationsActive(job) {
+  return job?.status === "waiting" || job?.status === "running";
+}
+
+export function initOperationsSchedule(run = runOperations) {
+  let queue = Promise.resolve();
+  let current = null;
+  let stopping = false;
+  const load = async () => (await chrome.storage.local.get(OPERATIONS_JOB))[OPERATIONS_JOB];
+  const save = job => chrome.storage.local.set({ [OPERATIONS_JOB]: job });
+  const alarm = when => chrome.alarms.create(OPERATIONS_ALARM, { when });
+  function serial(fn) {
+    const result = queue.then(fn);
+    queue = result.catch(() => {});
+    return result;
+  }
+
+  async function finish(job, status, message = "") {
+    // 结束后只留统计，不保留关键词、帖子编号、链接或正文。
+    const tasks = job.tasks.map(({ rule, browsed, liked, from }) => ({
+      rule: { platform: rule.platform, browseLimit: rule.browseLimit, likeLimit: rule.likeLimit }, browsed, liked, from
+    }));
+    await save({ id: job.id, status, tasks, message: message.replace(/https?:\/\/\S+/gi, "平台页面") });
+    await chrome.alarms.clear(OPERATIONS_ALARM);
+  }
+
+  async function execute(job, task) {
+    const { rule, until } = task;
+    const controller = new AbortController();
+    current = controller;
+    const { signal } = controller;
+    const remaining = left(task);
+    // 很短的窗口可能容不下每帖一次闹钟，按可用时间合并为小批。
+    const slots = Math.max(1, Math.floor((until - Date.now()) / 30000));
+    const size = Math.ceil(remaining / slots);
+    // 两种操作按各自进度分配，避免少量点赞在一整天的前几次浏览中用完。
+    const total = Math.max(rule.browseLimit, rule.likeLimit);
+    const fraction = (total - remaining + size) / total;
+    const quota = (target, done) => Math.min(size, Math.max(0, Math.ceil(fraction * target) - done));
+    const slice = {
+      ...rule,
+      browseLimit: quota(rule.browseLimit, task.browsed),
+      likeLimit: quota(rule.likeLimit, task.liked)
+    };
+    const endTimer = setTimeout(() => controller.abort(), Math.max(0, until - Date.now()));
+    // 停留期间也检查外部清理和任务状态。后台异常终止时由兜底闹钟恢复。
+    const monitor = setInterval(async () => {
+      const saved = await load().catch(() => null);
+      if (saved?.id !== job.id || Date.now() >= until) controller.abort();
+    }, 15000);
+    try {
+      job.status = "running";
+      job.platform = rule.platform;
+      await save(job);
+      await alarm(Math.min(until, Date.now() + 90000));
+      if (stopping || Date.now() >= until) return;
+      if (slice.browseLimit && Date.now() + rule.browseMin * 1000 >= until) {
+        task.next = until;
+        return;
+      }
+      const hits = await run({
+        rules: [slice], signal, seenKeys: task.seen, maxPosts: size, until, loginWaitMs: 0,
+        onStatus() {},
+        async beforeLike(key) {
+          // 点击前写检查点。若后台在收到回执前消失，下次唤醒不自动重试。
+          job.unconfirmed = key;
+          await save(job);
+        },
+        onResult(item) {
+          if (item.browsed) task.browsed++;
+          if (item.status === "liked") task.liked++;
+          if (item.browsed || item.status === "liked") task.seen.push(item.key);
+          if (job.unconfirmed === item.key && item.status !== "failed") delete job.unconfirmed;
+          // 运行明细只给当前已打开的运营页，存储中不包含帖子链接和标题。
+          chrome.runtime.sendMessage({ type: "inkstream:operations-result", id: job.id, item }).catch(() => {});
+        }
+      });
+      task.empty = hits ? 0 : task.empty + 1;
+      task.next = nextOperation(task, Date.now());
+    } finally {
+      clearInterval(monitor);
+      clearTimeout(endTimer);
+      current = null;
+    }
+  }
+
+  async function tick() {
+    const job = await load();
+    if (!operationsActive(job) || stopping) return;
+    if (job.unconfirmed) return finish(job, "error", "上次点赞结果未确认，请先核对原帖");
+    for (let i = 0; i < job.tasks.length; i++) {
+      if (stopping) return;
+      let task = job.tasks[i];
+      const now = Date.now();
+      if (now >= task.until && task.rule.repeat) {
+        task = job.tasks[i] = period(task.rule, now);
+      }
+      if (now < task.from || now < task.next || now >= task.until || !left(task) || task.empty >= 3) continue;
+      try {
+        await execute(job, task);
+      } catch (error) {
+        if (stopping) break;
+        if (error.message?.endsWith("本轮工作时间不足") && !job.unconfirmed) task.next = task.until;
+        else if (Date.now() < task.until || job.unconfirmed) return finish(job, "error", error.message);
+      }
+      if (stopping) break;
+      job.status = "waiting";
+      delete job.platform;
+      await save(job);
+    }
+    if (stopping) return finish(job, "stopped");
+    const now = Date.now();
+    const next = [];
+    for (const task of job.tasks) {
+      const due = Math.max(task.from, task.next);
+      if (left(task) && task.empty < 3 && Math.max(now, due) < task.until) next.push(due);
+      else if (task.rule.repeat) next.push(operationWindow(task.rule, task.until).from);
+    }
+    if (!next.length) return finish(job, "done", job.tasks.some(left) ? "本轮结束，部分目标未完成" : "");
+    job.status = "waiting";
+    job.next = Math.min(...next);
+    await save(job);
+    await alarm(job.next);
+  }
+
+  function wake() {
+    return serial(async () => {
+      try { await tick(); }
+      catch (error) {
+        const job = await load();
+        if (operationsActive(job)) await finish(job, "error", "后台调度失败，请检查浏览器后重新开始");
+        console.warn("运营调度失败", error);
+      }
+    }).catch(error => console.warn("无法保存运营任务进度", error));
+  }
+
+  function start(config) {
+    return serial(async () => {
+      if (operationsActive(await load())) throw new Error("已有运营任务在执行");
+      const now = Date.now();
+      const tasks = operationPlan(operationConfig(config)).map(rule => period(rule, now));
+      const job = { id: crypto.randomUUID(), tasks, status: "waiting", next: Math.min(...tasks.map(task => task.next)) };
+      await save(job);
+      wake();
+      return job.id;
+    });
+  }
+
+  function stop(clear = false) {
+    stopping = true;
+    current?.abort();
+    return serial(async () => {
+      try {
+        const job = await load();
+        if (operationsActive(job)) await finish(job, "stopped");
+        await chrome.alarms.clear(OPERATIONS_ALARM);
+        if (clear) await chrome.storage.local.remove(OPERATIONS_JOB);
+      } finally { stopping = false; }
+    });
+  }
+
+  function dismiss(id) {
+    return serial(async () => {
+      const job = await load();
+      if (job && job.id === id && !operationsActive(job)) await chrome.storage.local.remove(OPERATIONS_JOB);
+    });
+  }
+
+  chrome.alarms.onAlarm.addListener(event => {
+    if (event.name === OPERATIONS_ALARM) return wake();
+  });
+  chrome.runtime.onStartup.addListener(wake);
+  chrome.runtime.onInstalled.addListener(wake);
+  wake();
+  return { start, stop, dismiss, wake };
+}

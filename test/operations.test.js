@@ -2,12 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-import { operationConfig, operationPlan, operationRule, OPERATIONS } from "../app/operations-rules.js";
+import { matchText, operationConfig, operationPlan, operationRule, OPERATIONS } from "../app/operations-rules.js";
+import { initOperationsSchedule } from "../shared/operations-schedule.js";
 import { runOperations } from "../app/operations-run.js";
 import { clearLocalResidue } from "../app/local-residue.js";
 import { ENTRIES } from "../app/entries.js";
 
-const defaults = { keywords: "咖啡", limit: 2 };
+const defaults = { keywords: "咖啡", like: true, browse: false, limit: 2 };
 const card = (id, title, icon = "#like_b", extra = "") => `<section class="note-item" data-key="${id}">
   <a class="cover" href="/search_result/${id}?xsec_token=demo"></a>${extra}
   <div class="footer"><a class="title" href="/explore/${id}">${title}</a><span class="name">小王</span>
@@ -22,7 +23,7 @@ function fixture(t, html, options = {}) {
   };
   const saved = globalThis.chrome;
   const tabs = new Map();
-  const queries = [], clicks = [], results = [], created = [];
+  const queries = [], clicks = [], results = [], created = [], browsed = [], delays = [];
   const controller = new AbortController();
   let sequence = 0;
   t.after(() => {
@@ -30,6 +31,8 @@ function fixture(t, html, options = {}) {
     globalThis.chrome = saved;
   });
   t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => {
+    if (ms > 60000) return 0;
+    delays.push(ms);
     queueMicrotask(() => fn(...args));
     return 0;
   });
@@ -38,8 +41,16 @@ function fixture(t, html, options = {}) {
       async create({ url, active }) {
         assert.equal(active, false);
         const key = keyword(url);
-        queries.push(key);
-        const body = typeof html === "function" ? html(key) : html;
+        let body;
+        if (key === null) {
+          const id = new URL(url).pathname.split("/").pop();
+          browsed.push(id);
+          const title = [...tabs.values()].map(win => win.document.querySelector(`[data-key="${id}"] .title`)?.textContent).find(Boolean);
+          body = options.detailHtml?.(id) ?? `<h1 id="detail-title">${title}</h1>`;
+        } else {
+          queries.push(key);
+          body = typeof html === "function" ? html(key) : html;
+        }
         const { window } = new JSDOM(body, { url, runScripts: "outside-only" });
         window.__active = active;
         window.__render = (nextUrl) => {
@@ -104,19 +115,43 @@ function fixture(t, html, options = {}) {
     onStatus() {}, onResult(item) { results.push(item); options.onResult?.(item, controller); }
   }, adapters);
   const run = (rule = {}, preview, approved) => runPlan([{ platform: "xhs", ...operationRule({ ...defaults, ...rule }) }], preview, approved);
-  return { run, runPlan, clicks, results, queries, created, tabs };
+  return { run, runPlan, clicks, results, queries, created, tabs, browsed, delays };
 }
 
 test("运营入口和适配器一致，关键词去重并保留短语，空词和越界上限不启动", () => {
   assert.deepEqual(ENTRIES.find((e) => e.key === "operations").plats, Object.keys(OPERATIONS));
   assert.deepEqual(operationRule({ ...defaults, keywords: " abc，ＡＢＣ、x y\n咖啡,咖啡 ", exclude: "团购、抽奖" }),
-    { ...defaults, keywords: ["abc", "x y", "咖啡"], exclude: ["团购", "抽奖"] });
+    { keywords: ["abc", "x y", "咖啡"], exclude: ["团购", "抽奖"], browseLimit: 0, browseMin: 0, browseMax: 0, repeat: false, likeLimit: 2 });
   for (const limit of [0, 1.5, -2, "", 21, "abc"]) assert.throws(() => operationRule({ ...defaults, limit }));
   for (const keywords of [" 、， ", "x".repeat(51), Array.from({ length: 11 }, (_, i) => i).join(",")]) {
     assert.throws(() => operationRule({ ...defaults, keywords }));
   }
-  const restored = operationConfig({ platform: "xhs", ...defaults });
-  assert.deepEqual(operationPlan(restored)[0], { platform: "xhs", keywords: ["咖啡"], exclude: [], limit: 2 });
+  const restored = operationConfig({ platform: "xhs", keywords: "咖啡", limit: 2 });
+  assert.deepEqual(operationPlan(restored)[0], { platform: "xhs", keywords: ["咖啡"], exclude: [], browseLimit: 2, browseMin: 2, browseMax: 6, repeat: false, likeLimit: 0 });
+  assert.equal(restored.defaults.likeLimit, "2");
+});
+
+test("全部词需在同一篇中出现，试匹配、预览与执行共用归一化和排除规则", async t => {
+  const rule = { keywords: "咖啡、latte、ＬＡＴＴＥ", matchAll: true, exclude: "团购", limit: 2 };
+  const normalized = operationPlan(operationConfig({ defaults: rule }))[0];
+  assert.equal(normalized.matchAll, true);
+  assert.equal(matchText(normalized, "咖啡"), null);
+  assert.equal(matchText(normalized, "咖啡 LATTE 团购").excluded, "团购");
+  assert.equal(matchText(normalized, "咖啡 Ｌａｔｔｅ").keyword, "咖啡、latte");
+  const demo = fixture(t, card("a", "咖啡") + card("b", "Latte") + card("c", "咖啡 LATTE 团购") + card("d", "咖啡 Ｌａｔｔｅ"));
+  assert.equal(await demo.run(rule, true), 1);
+  assert.deepEqual(demo.results.map(row => [row.key, row.status]), [["c", "skipped"], ["d", "preview"]]);
+  assert.deepEqual(demo.clicks, []);
+  assert.equal(await demo.run(rule), 1);
+  assert.deepEqual(demo.clicks, ["d"]);
+});
+
+test("只在排除词必然排除所有匹配时拦截，任一词仍可部分匹配", () => {
+  const rule = { ...defaults, keywords: "手冲咖啡、cold brew", exclude: "咖啡" };
+  assert.equal(operationRule(rule).keywords.length, 2);
+  assert.throws(() => operationRule({ ...rule, matchAll: true }), { field: "exclude" });
+  assert.throws(() => operationRule({ ...rule, exclude: "咖啡、ＣＯＬＤ" }), /排除词/);
+  assert.doesNotThrow(() => operationRule({ ...defaults, exclude: "咖啡豆" }));
 });
 
 test("多个平台共用默认规则、部分覆盖、恢复跟随和持久化往返", () => {
@@ -128,7 +163,7 @@ test("多个平台共用默认规则、部分覆盖、恢复跟随和持久化�
   config.platforms.second = { enabled: true, useDefault: false, custom: { keywords: "茶", exclude: "", limit: "7" } };
   config.defaults.keywords = "手冲";
   let rules = operationPlan(operationConfig(JSON.parse(JSON.stringify(config)), adapters), adapters);
-  assert.deepEqual(rules.map((r) => [r.platform, r.keywords, r.exclude, r.limit]), [
+  assert.deepEqual(rules.map((r) => [r.platform, r.keywords, r.exclude, r.likeLimit || r.browseLimit]), [
     ["xhs", ["手冲"], ["抽奖"], 2], ["second", ["茶"], [], 7]
   ]);
   config.platforms.second.useDefault = true;
@@ -136,7 +171,7 @@ test("多个平台共用默认规则、部分覆盖、恢复跟随和持久化�
   assert.deepEqual(rules.map((r) => r.keywords), [["手冲"], ["手冲"]]);
   assert.equal(config.platforms.second.custom.keywords, "茶");
   config.defaults.keywords = "";
-  assert.throws(() => operationPlan(config, adapters), /默认规则/);
+  assert.throws(() => operationPlan(config, adapters), /总配置/);
   config.platforms.xhs.enabled = false;
   config.platforms.second.useDefault = false;
   assert.equal(operationPlan(config, adapters).length, 1, "所有开启的平台使用独立规则时默认规则可留空");
@@ -384,7 +419,7 @@ test("Instagram 点赞后提示限制或状态回滚会停止，不重试或继�
   }
 });
 
-test("运营页预览、取消、确认、改词和清理，结果不写入本地设置", async (t) => {
+async function operationsPage(t, posts) {
   const html = readFileSync(new URL("../app/operations.html", import.meta.url), "utf8");
   const { window } = new JSDOM(html, { url: "http://localhost/app/operations.html" });
   window.matchMedia = () => ({ matches: true });
@@ -396,10 +431,40 @@ test("运营页预览、取消、确认、改词和清理，结果不写入本�
     t.after(() => prev ? Object.defineProperty(globalThis, key, prev) : delete globalThis[key]);
   }
   t.after(() => window.close());
-  const demo = fixture(t, card("a", "咖啡店") + card("b", "咖啡豆", "#liked"));
+  const demo = fixture(t, posts);
+  const { chrome } = globalThis;
+  const state = {};
+  const event = () => ({ addListener(fn) { this.fire = fn; } });
+  chrome.storage = {
+    onChanged: event(), local: {
+      get: async key => ({ [key]: structuredClone(state[key]) }),
+      async set(patch) {
+        Object.assign(state, structuredClone(patch));
+        for (const key of Object.keys(patch)) chrome.storage.onChanged.fire?.({ [key]: { newValue: state[key] } }, "local");
+      }
+    }
+  };
+  chrome.alarms = { onAlarm: event(), create: async () => {}, clear: async () => {} };
+  chrome.runtime = {
+    id: "local", onMessage: event(), onStartup: event(), onInstalled: event(),
+    async sendMessage(msg) {
+      if (msg.type === "inkstream:operations-result") return this.onMessage.fire?.(msg, { id: "local" });
+      if (msg.type === "inkstream:operations-start") await schedule.start(structuredClone(msg.config));
+      if (msg.type === "inkstream:operations-stop") await schedule.stop();
+      return { ok: true };
+    }
+  };
+  const schedule = initOperationsSchedule();
   const $ = (selector) => document.querySelector(selector);
   const tick = () => new Promise((resolve) => setImmediate(resolve));
-  await import("../app/operations.js");
+  const change = (el, value) => { el.value = value; el.dispatchEvent(new window.Event("input", { bubbles: true })); };
+  await import(`../app/operations.js?case=${encodeURIComponent(t.name)}`);
+  await tick();
+  return { $, demo, window, change, tick };
+}
+
+test("运营页统一开始、停止、改词和清理，结果不写入本地设置", async (t) => {
+  const { $, demo, window, change, tick } = await operationsPage(t, card("a", "咖啡店") + card("b", "咖啡豆", "#liked"));
   assert.ok($(".topbar > .doc-meta #save-state"));
   assert.ok($(".topbar > .top-actions #btn-settings"));
   assert.ok($(".op-controls.card #defaults") && $(".op-controls.card #platforms"));
@@ -407,7 +472,9 @@ test("运营页预览、取消、确认、改词和清理，结果不写入本�
   const config = $('[aria-controls="task-controls"]');
   const results = $('[aria-controls="task-results"]');
   assert.equal(config.getAttribute("aria-pressed"), "true");
-  assert.ok($(".topbar #preview") && $(".topbar #start") && $(".topbar #stop[hidden]"));
+  assert.equal($("#preview"), null);
+  assert.equal($("#start").textContent.trim(), "开始");
+  assert.ok($(".topbar #stop[hidden]"));
   config.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight" }));
   assert.equal(document.activeElement, results);
   assert.equal(results.getAttribute("aria-pressed"), "true");
@@ -415,73 +482,75 @@ test("运营页预览、取消、确认、改词和清理，结果不写入本�
   config.click();
   assert.equal($("#op-welcome").hidden, false);
   const keywords = $('#defaults [name="keywords"]');
-  const change = (el, value) => { el.value = value; el.dispatchEvent(new window.Event("input", { bubbles: true })); };
-  assert.equal($('#defaults [name="limit"]').value, "5");
+  assert.match($("#browser-note").textContent, /保持浏览器开启/);
+  assert.equal($("#shared-browseLimit").value, "5");
+  assert.equal($("#shared-like").checked, false);
+  assert.equal($("#shared-browse").checked, true);
   $("#start").click();
-  assert.match($("#live").textContent, /关键词/);
-  assert.equal($("#op-welcome").hidden, true);
-  assert.equal(results.getAttribute("aria-pressed"), "true");
-  config.click();
+  assert.match($("#shared-keywords-error").textContent, /关键词/);
+  assert.equal(document.activeElement, keywords);
+  assert.equal($("#op-welcome").hidden, false);
+  assert.equal(config.getAttribute("aria-pressed"), "true");
   change(keywords, "咖啡");
   assert.equal($("#op-welcome").hidden, false);
   const second = $('#platforms [data-id="instagram"]');
   assert.equal(second.querySelector("input").checked, false);
   $("#toggle-all").click();
-  assert.match($("#total").textContent, /2 个平台.*10 条/);
+  assert.match($("#total").textContent, /浏览 10 条/);
   $(".op-edit").click();
   assert.equal($('.modal [name="keywords"]').value, "咖啡");
   change($('.modal [name="keywords"]'), "独立词");
   $('.modal [data-id="save"]').click();
   await tick();
   change(keywords, "咖啡、奶茶");
-  assert.equal($(".op-source").textContent, "独立规则");
+  assert.equal($(".op-custom-info").hidden, false);
   assert.equal($(".op-summary").textContent, "独立词");
   assert.equal(second.querySelector(".op-summary").textContent, "咖啡、奶茶");
-  assert.equal($("#use-defaults").hidden, false);
-  $("#use-defaults").click();
+  assert.equal(second.querySelector(".op-custom-info").hidden, true);
+  assert.equal($("#use-defaults").hidden, true);
+  $(".op-inherit").click();
   assert.equal($(".op-summary").textContent, "咖啡、奶茶");
   second.querySelector("input").click();
-  assert.match($("#total").textContent, /1 个平台.*5 条/);
+  assert.match($("#total").textContent, /浏览 5 条/);
   $(".op-edit").click();
   assert.equal($('.modal [name="keywords"]').value, "独立词");
   $('.modal [data-id="cancel"]').click();
   await tick();
   change(keywords, "咖啡");
-  $("#preview").click();
+  change($("#shared-browseLimit"), "1");
+  $("#start").click();
   assert.equal(results.getAttribute("aria-pressed"), "true");
   assert.ok($(".topbar #stop:not([hidden]):enabled"));
-  assert.ok($("#preview[hidden]") && $("#start[hidden]"));
+  assert.ok($("#start[hidden]"));
   await tick();
-  assert.match($("#start").textContent, /预览中的 1 条/);
-  assert.ok($("#start svg"));
-  assert.equal($("#start").title, $("#start-label").textContent);
-  assert.equal($("#op-welcome").hidden, true);
-  assert.equal($("#results").children.length, 2);
-  config.click();
-  assert.equal(keywords.value, "咖啡");
-  results.click();
-  assert.equal($("#results").children.length, 2);
-  $('#filters [data-filter="matched"]').click();
-  assert.equal(document.querySelectorAll("#results li:not([hidden])").length, 1);
-  $('#filters [data-filter="all"]').click();
-  assert.equal(document.querySelectorAll("#results li:not([hidden])").length, 2);
   assert.deepEqual(demo.clicks, []);
+  assert.deepEqual(demo.browsed, ["a"]);
+  assert.match($("#live").textContent, /已浏览 1 条/);
+  assert.equal($("#results").children.length, 1);
+  config.click();
+  $("#shared-browse").click();
   $("#start").click();
-  $('.modal [data-id="cancel"]').click();
-  await tick();
-  assert.deepEqual(demo.queries, ["咖啡"]);
+  assert.match($("#shared-browse-error").textContent, /浏览或点赞/);
+  assert.equal(document.activeElement, $("#shared-browse"));
+  assert.equal(demo.queries.length, 1);
+  $("#shared-like").click();
+  change($("#shared-likeLimit"), "1");
   $("#start").click();
-  $('.modal [data-id="like"]').click();
+  assert.equal($(".modal"), null);
   await tick();
   assert.deepEqual(demo.clicks, ["a"]);
+  assert.deepEqual(demo.browsed, ["a"]);
   assert.match($("#live").textContent, /已点赞 1 条/);
+  $('#filters [data-filter="liked"]').click();
+  assert.equal(document.querySelectorAll("#results li:not([hidden])").length, 1);
+  $('#filters [data-filter="all"]').click();
+  assert.equal(document.querySelectorAll("#results li:not([hidden])").length, 1);
   assert.doesNotMatch(localStorage.getItem("inkstream:operations"), /咖啡店|xsec_token/);
-  $("#preview").click();
+  $("#clear").click();
   await tick();
-  change(keywords, "茶");
   assert.equal($("#results").children.length, 0);
   assert.equal($("#op-welcome").hidden, false);
-  assert.equal($("#start").textContent, "开始点赞");
+  change(keywords, "茶");
   await tick();
   // 另一个页面刚保存了平台规则，本页随后的关键词输入不能覆盖它。
   const fromAnotherTab = JSON.parse(localStorage.getItem("inkstream:operations"));
@@ -490,7 +559,7 @@ test("运营页预览、取消、确认、改词和清理，结果不写入本�
   change(keywords, "咖啡豆");
   await tick();
   assert.equal(second.querySelector(".op-summary").textContent, "别处修改");
-  $("#preview").click();
+  $("#start").click();
   config.click();
   assert.ok($("#task-results.view-inactive"));
   assert.ok($(".topbar #stop:not([hidden]):enabled"));
@@ -498,8 +567,183 @@ test("运营页预览、取消、确认、改词和清理，结果不写入本�
   await tick();
   assert.match($("#live").textContent, /已停止/);
   assert.equal($("#stop").hidden, true);
-  assert.equal($("#preview").disabled, false);
+  assert.equal($("#start").disabled, false);
   assert.deepEqual(demo.clicks, ["a"]);
   clearLocalResidue("all");
   assert.equal(localStorage.getItem("inkstream:operations"), null);
+});
+
+test("浏览和点赞分别校验，只校验已启用的操作", () => {
+  assert.throws(() => operationRule({ ...defaults, like: false }), /浏览或点赞/);
+  const both = { ...defaults, browse: true, like: true, browseLimit: 3, likeLimit: 7, browseSeconds: 6 };
+  for (const name of ["likeLimit", "browseLimit", "browseMin", "browseMax"]) {
+    for (const value of [0, -1, 1.5, "", "abc", 61]) {
+      assert.throws(() => operationRule({ ...both, [name]: value }), { field: name });
+    }
+  }
+  assert.equal(operationRule({ ...both, like: false, likeLimit: "" }).likeLimit, 0);
+  assert.equal(operationRule({ ...both, browse: false, browseSeconds: 0, browseLimit: "" }).browseLimit, 0);
+});
+
+test("只浏览会实际打开匹配的详情并停留，不依赖点赞状态，不接触点赞按钮", async t => {
+  const posts = card("a", "咖啡店", "#liked") + card("b", "咖啡馆", "#unknown") +
+    card("c", "咖啡团购") + card("d", "咖啡", "#like", "<span>广告</span>") + card("e", "茶");
+  const demo = fixture(t, posts, { beforeInject(_win, action) { assert.notEqual(action, "like"); } });
+  assert.equal(await demo.run({ browse: true, like: false, browseLimit: 5, browseSeconds: 4, exclude: "团购" }), 2);
+  assert.deepEqual(demo.browsed, ["a", "b"]);
+  assert.equal(demo.delays.filter(ms => ms === 4000).length, 2);
+  assert.deepEqual(demo.clicks, []);
+  assert.deepEqual(demo.results.map(r => r.status), ["browsed", "browsed", "skipped", "skipped"]);
+  assert.equal(demo.tabs.size, 0);
+});
+
+test("两种操作独立计数，先达到其中一个上限不影响另一个", async t => {
+  const posts = card("a", "咖啡 A", "#liked") + card("b", "咖啡 B") + card("c", "咖啡 C") + card("d", "咖啡 D");
+  const moreLikes = fixture(t, posts);
+  assert.equal(await moreLikes.run({ browse: true, browseLimit: 2, likeLimit: 3 }), 4);
+  assert.deepEqual(moreLikes.browsed, ["a", "b"]);
+  assert.deepEqual(moreLikes.clicks, ["b", "c", "d"]);
+  assert.deepEqual(moreLikes.results.map(r => [r.status, !!r.browsed]), [["skipped", true], ["liked", true], ["liked", false], ["liked", false]]);
+  const moreViews = fixture(t, posts);
+  assert.equal(await moreViews.run({ browse: true, browseLimit: 3, likeLimit: 1 }), 3);
+  assert.deepEqual(moreViews.browsed, ["a", "b", "c"]);
+  assert.deepEqual(moreViews.clicks, ["b"]);
+  assert.equal(moreViews.tabs.size, 0);
+});
+
+test("详情标题变化不计浏览或点赞，遇到验证或停留期间停止不会再点击", async t => {
+  const posts = card("a", "咖啡");
+  const moved = fixture(t, posts, {
+    afterScan(win) { win.history.replaceState(null, "", "?keyword=别的词"); }
+  });
+  await assert.rejects(moved.run({ browse: true, like: false }), /搜索页已切换/);
+  assert.deepEqual(moved.browsed, []);
+  const changed = fixture(t, posts, { detailHtml: () => '<h1 id="detail-title">别的内容</h1>' });
+  assert.equal(await changed.run({ browse: true }), 0);
+  assert.deepEqual(changed.clicks, []);
+  const blocked = fixture(t, posts, { detailHtml: () => '<div class="verify-modal"></div>' });
+  await assert.rejects(blocked.run({ browse: true }), /验证/);
+  assert.deepEqual(blocked.clicks, []);
+  const stopped = fixture(t, posts, {
+    beforeInject(win, _action, controller) {
+      if (win.document.querySelector("#detail-title")) controller.abort();
+    }
+  });
+  await assert.rejects(stopped.run({ browse: true }), { name: "AbortError" });
+  assert.deepEqual(stopped.clicks, []);
+  assert.equal(stopped.tabs.size, 0);
+});
+
+test("Instagram 浏览复用已打开的详情，只点赞不额外停留", async t => {
+  const demo = instagramFixture(t, ["a", "b", "c"], { detail: key => ({ label: key === "a" ? "Unlike" : "Like" }) });
+  assert.equal(await demo.runInstagram({ browse: true, like: false, browseLimit: 2, browseSeconds: 7 }), 2);
+  assert.deepEqual(demo.opened, ["a", "b"]);
+  assert.deepEqual(demo.clicks, []);
+  assert.equal(await demo.runInstagram({ browse: true, like: true, browseLimit: 1, likeLimit: 1, browseSeconds: 7 }), 2);
+  assert.deepEqual(demo.clicks, ["b"]);
+  assert.equal(await demo.runInstagram({ like: true, browse: false, likeLimit: 1, browseSeconds: 7 }), 1);
+  assert.equal(demo.delays.filter(ms => ms === 7000).length, 3);
+});
+
+test("总配置和独立配置分平台运行，同一篇同时计入两种操作，按平台筛选不混淆", async t => {
+  const instagram = OPERATIONS.instagram;
+  OPERATIONS.instagram = { ...OPERATIONS.xhs, label: instagram.label, enabledByDefault: false };
+  t.after(() => { OPERATIONS.instagram = instagram; });
+  const { $, demo, change, tick, window } = await operationsPage(t, card("same", "咖啡店"));
+  change($("#shared-keywords"), "咖啡");
+  $("#toggle-all").click();
+  $('[data-id="instagram"] .op-edit').click();
+  $("#custom-like").click();
+  change($("#custom-likeLimit"), "2");
+  change($("#custom-browseLimit"), "1");
+  $('.modal [data-id="save"]').click();
+  await tick();
+  change($("#shared-browseLimit"), "3");
+  assert.equal($("#total").textContent, "浏览 4 条 · 点赞 2 条");
+  $("#start").click();
+  await tick();
+  assert.deepEqual(demo.browsed, ["same", "same"]);
+  assert.deepEqual(demo.clicks, ["same"]);
+  assert.equal($("#results").children.length, 2);
+  assert.match($("#live").textContent, /浏览 2 \/ 4 · 点赞 1 \/ 2 · 下次执行/);
+  const site = $("#site-filter");
+  site.value = "xhs";
+  site.dispatchEvent(new window.Event("change"));
+  assert.equal($('[data-filter="liked"]').hidden, true);
+  site.value = "instagram";
+  site.dispatchEvent(new window.Event("change"));
+  assert.equal($('[data-filter="browsed"]').textContent, "已浏览 1");
+  assert.equal($('[data-filter="liked"]').textContent, "已点赞 1");
+  assert.equal($('[data-filter="all"]').textContent, "全部 1");
+  $("#stop").click();
+  await tick();
+  $('[data-id="instagram"] .op-inherit').click();
+  assert.equal($("#total").textContent, "浏览 6 条");
+});
+
+test("试匹配与方案载入都不打开平台，方案恢复独立设置，清理时一并删除", async t => {
+  const { $, demo, change, tick } = await operationsPage(t, "");
+  change($("#shared-keywords"), "咖啡豆、 咖啡");
+  $('#defaults [data-term="咖啡"] span').click();
+  assert.equal($("#shared-keywords").selectionStart, 5);
+  assert.equal($("#shared-keywords").selectionEnd, 7);
+  change($("#shared-keywords"), "咖啡、Latte、LATTE");
+  assert.equal(document.querySelectorAll("#shared-keywords + .op-tags button").length, 2);
+  change($("#sample"), "咖啡店");
+  assert.match($("#verdict").textContent, /匹配「咖啡」/);
+  $('#defaults [data-match="all"]').click();
+  assert.match($("#verdict").textContent, /不匹配/);
+  change($("#shared-exclude"), "咖啡");
+  assert.match($("#shared-exclude-error").textContent, /排除词/);
+  $("#start").click();
+  assert.equal(document.activeElement, $("#shared-exclude"));
+  $("#shared-exclude + .op-tags button").click();
+  assert.equal($("#shared-exclude").value, "");
+  $("#toggle-all").click();
+  $('#defaults [data-step="-1"]').click();
+  $('#platforms [data-id="instagram"] .op-edit').click();
+  change($("#custom-keywords"), "coast");
+  change($("#custom-browseLimit"), "21");
+  $('.modal [data-id="save"]').click();
+  await tick();
+  assert.equal(document.activeElement, $("#custom-browseLimit"));
+  change($("#custom-browseLimit"), "3");
+  $("#custom-browse").click();
+  $("#custom-like").click();
+  change($("#custom-likeLimit"), "2");
+  $('.modal [data-id="save"]').click();
+  await tick();
+  $("#presets").click();
+  change($(".op-new input"), "日常");
+  $(".op-new button").click();
+  await tick();
+  assert.match($(".op-load").textContent, /日常.*Instagram.*coast/);
+  change($(".op-new input"), "日常");
+  $(".op-new button").click();
+  await tick();
+  assert.match($(".op-presets .op-error").textContent, /同名/);
+  $('.modal [data-id="close"]').click();
+  await tick();
+  change($("#shared-keywords"), "茶");
+  $('#platforms [data-id="instagram"] input').click();
+  $("#presets").click();
+  $(".op-load").click();
+  await tick();
+  assert.equal($("#shared-keywords").value, "咖啡、Latte、LATTE");
+  assert.equal($("#shared-browseLimit").value, "4");
+  assert.equal($('#defaults [data-match="all"]').getAttribute("aria-pressed"), "true");
+  assert.equal($('#platforms [data-id="instagram"] input').checked, true);
+  assert.equal($("#total").textContent, "浏览 4 条 · 点赞 2 条");
+  const restored = operationPlan(operationConfig(JSON.parse(localStorage.getItem("inkstream:operations"))));
+  assert.deepEqual(restored.map(rule => [rule.browseLimit, rule.likeLimit]), [[4, 0], [0, 2]]);
+  assert.doesNotMatch(localStorage.getItem("inkstream:operations:presets"), /咖啡店/);
+  assert.deepEqual(demo.queries, []);
+  $("#presets").click();
+  $(".op-presets .icon-btn").click();
+  $('.modal [data-id="delete"]').click();
+  await tick();
+  assert.equal($(".op-load"), null);
+  assert.equal($("#shared-browseLimit").value, "4");
+  clearLocalResidue("all");
+  assert.equal(localStorage.getItem("inkstream:operations:presets"), null);
 });

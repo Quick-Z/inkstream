@@ -6,6 +6,7 @@ import { PLATFORMS } from "../shared/platforms.js";
 /* @dev-only */
 import { CONFIG_KEY, DAY_KEY, loadConfig, loadDay } from "../shared/batch-config.js";
 import { effectiveRule, operationConfig, words, fold } from "./operations-rules.js";
+import { OPERATIONS_JOB, operationsActive } from "../shared/operations-schedule.js";
 import { platformIcon } from "../shared/brand-icons.js";
 /* @end-dev-only */
 
@@ -47,8 +48,18 @@ function mountTasks(host, tasks) {
       } else batch.textContent = "选择采集平台";
     } catch { batch.textContent = "查看采集进度"; }
   }
-  function refreshOperations() {
+  async function refreshOperations() {
     try {
+      const data = await globalThis.chrome?.storage?.local?.get(OPERATIONS_JOB);
+      const job = data?.[OPERATIONS_JOB];
+      if (operationsActive(job)) {
+        operations.textContent = job.status === "running" ? "后台执行中 · 请保持浏览器开启" : "等待执行 · 请保持浏览器开启";
+        return;
+      }
+      if (job?.status === "error") {
+        operations.textContent = "任务已停止 · 查看原因";
+        return;
+      }
       const cfg = operationConfig(JSON.parse(localStorage.getItem(settingsKey) || "null"));
       const ids = Object.keys(cfg.platforms).filter(id => cfg.platforms[id].enabled);
       const keywords = new Set(ids.flatMap(id => words(effectiveRule(cfg, id).keywords).map(fold)));
@@ -63,6 +74,7 @@ function mountTasks(host, tasks) {
   }
   globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
     if (area === "local" && (changes[CONFIG_KEY] || changes[DAY_KEY])) refreshBatch();
+    if (area === "local" && changes[OPERATIONS_JOB]) refreshOperations();
   });
   window.addEventListener("storage", e => {
     if (e.key === settingsKey || e.key === null) refreshOperations();

@@ -19,8 +19,26 @@ export const xhsOperations = {
     return u.origin === "https://www.xiaohongshu.com" && !u.username && !u.password &&
       (path === `/explore/${key}` || path === `/discovery/item/${key}`);
   },
-  step: xhsLikeStep
+  step: xhsLikeStep,
+  checkDetail: xhsBrowseDetail
 };
+
+/** 临时详情页只核对原帖与标题，既不读取点赞按钮，也不执行点击。 */
+export function xhsBrowseDetail({ key, title }) {
+  const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden" &&
+    !el.closest('[hidden], [aria-hidden="true"], [inert]');
+  const shown = selector => [...document.querySelectorAll(selector)].some(visible);
+  const id = location.pathname.match(/^\/(?:explore|discovery\/item)\/([a-z0-9]+)\/?$/i)?.[1];
+  if (location.origin !== "https://www.xiaohongshu.com" || id !== key) return { status: "stop", reason: "帖子已切换" };
+  if (shown('.captcha, #captcha, .verify-modal, [class*="captcha" i], iframe[src*="captcha" i], .reds-modal-open.login-modal, .login-modal .login-container')) {
+    return { status: "stop", reason: "请在详情页登录或完成验证" };
+  }
+  if (shown(".error-page, .access-denied")) return { status: "stop", reason: "详情页不可用，请检查页面提示" };
+  const heading = [...document.querySelectorAll("#detail-title")].find(visible);
+  if (!heading) return { status: "loading" };
+  if (heading.textContent.replace(/\s+/g, " ").trim() !== title) return { status: "skipped", reason: "详情标题已变化" };
+  return { status: "opened" };
+}
 
 /** 由 Chrome 单独序列化到搜索页的隔离环境。每次最多点一张卡，点击后只观察，不重试。 */
 export async function xhsLikeStep(keyword, action, post) {
@@ -99,6 +117,7 @@ export async function xhsLikeStep(keyword, action, post) {
   if (before !== "unliked") return { status: "skipped", reason: "无法确认帖子或点赞状态" };
   if (action !== "like") return { status: "preview" };
 
+  if (post.until && Date.now() >= post.until) return { status: "stop", reason: "工作时段已结束" };
   btn.click();
   // 等待页面更新，避免将点击事件本身当成成功。登录弹窗及失败提示优先于心形图标。
   let lastLiked = false;

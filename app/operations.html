@@ -19,16 +19,15 @@
         <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">运营</button>
       </div>
       <div class="doc-meta">
-        <span id="save-state" data-state="idle">自动保存在本机</span>
-        <span class="meta-dot">·</span>
-        <span id="total"></span>
+        <span id="save-state" data-state="idle" role="status"></span>
       </div>
+      <span id="browser-note">后台任务需保持浏览器开启，关闭后将暂停。</span>
       <div class="top-actions">
-        <button class="btn view-action" type="button" id="preview" title="仅预览匹配的帖子，不会点赞">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
-          <span>仅预览</span>
+        <span id="total" title="本次所有平台的操作上限"></span>
+        <button class="btn primary view-action" type="button" id="start" aria-describedby="browser-note total">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5a1 1 0 0 1 1.5-.86l12 7.5a1 1 0 0 1 0 1.72l-12 7.5A1 1 0 0 1 7 19.5Z"/></svg>
+          <span>开始</span>
         </button>
-        <button class="btn primary view-action" type="button" id="start" title="开始点赞"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5 4.3 13a5.4 5.4 0 0 1 7.7-7.6 5.4 5.4 0 0 1 7.7 7.6Z"/></svg><span id="start-label">开始点赞</span></button>
         <button class="btn danger" type="button" id="stop" hidden>停止</button>
         <button id="btn-settings" class="icon-btn" type="button" title="设置" aria-label="设置"><span>设置</span></button>
       </div>
@@ -40,25 +39,30 @@
         <button type="button" aria-controls="task-results" aria-pressed="false">结果</button>
       </div>
       <aside id="task-controls" class="card task-controls op-controls" aria-label="运营设置">
-        <section aria-labelledby="default-title">
-          <div class="pane-head">
-            <h1 id="default-title" class="pane-title">默认规则</h1>
-            <span class="op-note" id="default-usage"></span>
-          </div>
-          <fieldset id="defaults" class="op-fields" aria-label="默认规则"></fieldset>
-        </section>
-        <section aria-labelledby="platform-title">
-          <div class="pane-head">
+        <div class="pane-head">
+          <h1 id="rules-title" class="pane-title">总配置</h1>
+          <button type="button" id="presets" class="op-link" aria-haspopup="dialog">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M6 5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4-6 4Z"/></svg>
+            我的方案
+          </button>
+        </div>
+        <fieldset id="defaults" class="op-fields" aria-label="总配置"></fieldset>
+        <section class="op-sites" aria-labelledby="platform-title">
+          <div class="op-line">
             <h2 id="platform-title" class="pane-title">运营平台</h2>
-            <span class="op-note" id="enabled-count"></span>
-            <div class="op-platform-actions">
-              <button id="use-defaults" class="btn tiny" type="button" hidden>全部使用默认规则</button>
-              <button id="toggle-all" class="btn tiny" type="button" hidden>全部开启</button>
-            </div>
+            <button id="use-defaults" class="op-link" type="button" hidden>全部跟随总配置</button>
+            <button id="toggle-all" class="op-link" type="button" hidden>全选</button>
           </div>
           <ul id="platforms"></ul>
-          <p class="op-note op-login">点击平台名称可前往登录。Instagram 会逐条打开搜索结果，读取配文和话题标签。</p>
+          <p id="config-error" class="op-error" role="alert"></p>
         </section>
+        <div class="op-foot">
+          <span id="scope"></span>
+          <button type="button" id="help" class="op-link" aria-haspopup="dialog">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9a2.6 2.6 0 1 1 4 2.2q-1.4.8-1.4 2.3M12 16.6v.1"/></svg>
+            筛选说明
+          </button>
+        </div>
       </aside>
 
       <section id="task-results" class="card task-results op-results view-inactive" aria-labelledby="results-title">
@@ -66,58 +70,143 @@
           <h2 id="results-title" class="pane-title">运行结果</h2>
           <div id="filters" class="seg" role="group" aria-label="筛选运行结果" hidden>
             <button type="button" data-filter="all" aria-pressed="true">全部</button>
-            <button type="button" data-filter="matched" aria-pressed="false">可点赞</button>
+            <button type="button" data-filter="browsed" aria-pressed="false">已浏览</button>
+            <button type="button" data-filter="liked" aria-pressed="false">已点赞</button>
             <button type="button" data-filter="skipped" aria-pressed="false">跳过</button>
+            <button type="button" data-filter="failed" aria-pressed="false" hidden>未确认</button>
           </div>
           <button id="clear" class="icon-btn" type="button" data-icon="cleanup" title="清空本页结果，保留平台上的点赞" aria-label="清空本页结果" hidden></button>
         </div>
-        <p id="live" class="op-note" role="status" aria-live="polite"></p>
+        <div class="op-runline">
+          <p id="live" role="status" aria-live="polite"></p>
+          <select class="input" id="site-filter" aria-label="按平台筛选" hidden></select>
+        </div>
         <div id="op-welcome" class="pane-empty">
           <img src="home-art/operations.svg" width="104" height="90" alt="" />
-          <p>还没有运行结果</p>
-          <span>填写关键词，点击「仅预览」查看匹配的帖子。预览不会点赞。</span>
-          <span>执行点赞前会再次确认平台和数量。</span>
+          <p>准备开始</p>
+          <span id="welcome-note">选择操作并填写关键词后，点击「开始」。</span>
+          <div id="trial" hidden>
+            <input type="text" class="input" id="sample" maxlength="2000" autocomplete="off" spellcheck="false" aria-label="在本机试匹配标题或配文" placeholder="粘贴标题或配文，在本机试匹配" />
+            <div id="verdict" role="status"></div>
+          </div>
         </div>
         <ul id="results" hidden></ul>
-        <p id="empty" class="pane-empty" hidden>这个筛选下还没有结果。</p>
-        <p class="op-note op-retention">运行结果仅保留在当前页面。</p>
+        <p id="empty" class="pane-empty" hidden>没有符合筛选条件的帖子</p>
       </section>
     </main>
 
     <template id="rule-fields">
-      <label>关键词 <span class="op-note">最多 10 个，用逗号或换行分隔</span>
-        <textarea class="input" name="keywords" rows="3" maxlength="600" placeholder="例如 手冲咖啡、咖啡豆"></textarea>
-        <span class="op-note">小红书标题或 Instagram 配文、话题含任一关键词即匹配。</span>
-      </label>
-      <label>排除词 <span class="op-note">选填</span>
-        <textarea class="input" name="exclude" rows="2" maxlength="600" placeholder="例如 抽奖、团购"></textarea>
-        <span class="op-note">跳过含排除词的帖子、广告、已赞或状态不明的帖子。</span>
-      </label>
-      <label class="op-limit">每个平台的点赞上限
-        <span><input class="input" name="limit" type="number" min="1" step="1" required /> 条 / 次</span>
-        <span class="op-note">各关键词共用上限。</span>
-      </label>
+      <div class="op-actions">
+        <div class="op-field" data-action="browse">
+          <div class="op-line">
+            <label class="op-operation">
+              <span class="inline-switch"><input type="checkbox" role="switch" name="browse" /><span class="inline-switch-track" aria-hidden="true"></span></span>
+              浏览
+            </label>
+            <div class="op-quota">
+              <span class="op-seconds">
+                <input type="number" class="input" name="browseMin" aria-label="每条最短浏览秒数" min="1" step="1" required />
+                至
+                <input type="number" class="input" name="browseMax" aria-label="每条最长浏览秒数" min="1" step="1" required /> 秒
+              </span>
+              <div class="op-stepper">
+                <button type="button" aria-label="减少浏览条数" data-step="-1">−</button>
+                <input name="browseLimit" aria-label="浏览条数上限" type="number" min="1" step="1" required />
+                <button type="button" aria-label="增加浏览条数" data-step="1">+</button>
+              </div>条
+            </div>
+          </div>
+          <p class="op-error" role="alert"></p>
+        </div>
+        <div class="op-field" data-action="like">
+          <div class="op-line">
+            <label class="op-operation">
+              <span class="inline-switch"><input type="checkbox" role="switch" name="like" /><span class="inline-switch-track" aria-hidden="true"></span></span>
+              点赞
+            </label>
+            <div class="op-quota">
+              <div class="op-stepper">
+                <button type="button" aria-label="减少点赞条数" data-step="-1">−</button>
+                <input name="likeLimit" aria-label="点赞条数上限" type="number" min="1" step="1" required />
+                <button type="button" aria-label="增加点赞条数" data-step="1">+</button>
+              </div>条
+            </div>
+          </div>
+          <p class="op-error" role="alert"></p>
+        </div>
+      </div>
+      <div class="op-field op-timing" data-group="time">
+        <div class="op-line">
+          <label><input type="checkbox" name="workHours" />指定工作时间</label>
+          <label><input type="checkbox" name="repeat" />每天重复</label>
+        </div>
+        <div class="op-window" hidden>
+          <input class="input" name="workStart" type="time" aria-label="工作开始时间" required />
+          <span>至</span>
+          <input class="input" name="workEnd" type="time" aria-label="工作结束时间" required />
+          <span class="op-next-day" hidden>次日</span>
+        </div>
+        <span class="op-note op-period">从开始起 24 小时内分批执行</span>
+        <p class="op-error" role="alert"></p>
+      </div>
+      <div class="op-field">
+        <div class="op-line">
+          <label>关键词</label>
+          <span class="op-count"></span>
+          <div class="seg op-match" role="group" aria-label="关键词匹配方式" hidden>
+            <button type="button" data-match="any" aria-pressed="true">任一词</button>
+            <button type="button" data-match="all" aria-pressed="false">全部词</button>
+          </div>
+        </div>
+        <textarea class="input" name="keywords" rows="2" maxlength="600" placeholder="例如 手冲咖啡、咖啡豆&#10;多个词用逗号或换行分隔"></textarea>
+        <p class="op-error" role="alert"></p>
+      </div>
+      <div class="op-field">
+        <div class="op-line"><label>排除词</label></div>
+        <textarea class="input" name="exclude" rows="1" maxlength="600" placeholder="选填，例如 抽奖、团购"></textarea>
+        <p class="op-error" role="alert"></p>
+      </div>
     </template>
     <template id="platform-row">
       <li class="op-platform">
-        <a class="op-name" target="_blank" rel="noreferrer"><span class="inline-plat-icon"></span><b></b><span data-icon="external"></span></a>
-        <span class="tag op-source"></span>
-        <span class="op-summary op-note"></span>
-        <span class="op-amount"></span>
-        <div class="op-platform-actions">
-          <button class="btn tiny op-inherit" type="button">改用默认</button>
-          <button class="btn tiny op-edit" type="button" aria-haspopup="dialog">单独设置</button>
-        </div>
+        <a class="op-name" target="_blank" rel="noreferrer"><span class="inline-plat-icon"></span><b></b><span data-icon="external" data-icon-size="13"></span></a>
+        <button class="op-link op-edit" type="button" aria-haspopup="dialog">单独设置</button>
         <label class="inline-switch"><input type="checkbox" role="switch" /><span class="inline-switch-track" aria-hidden="true"></span></label>
+        <div class="op-custom-info" hidden>
+          <span class="op-summary"></span>
+          <span class="op-amount"></span>
+          <button class="op-link op-inherit" type="button">跟随总配置</button>
+        </div>
       </li>
     </template>
     <template id="result-row">
       <li class="op-result">
-        <span class="op-badge"></span>
-        <div><a class="op-post" target="_blank" rel="noreferrer"></a><div class="op-note"></div></div>
+        <span class="op-badge" role="img"></span>
+        <div class="op-copy"><a class="op-post" target="_blank" rel="noreferrer"></a><div class="op-note"></div></div>
         <span class="tag"></span>
-        <time class="op-note"></time>
       </li>
+    </template>
+    <template id="help-content">
+      <div class="op-help">
+        <p><b>浏览</b>打开匹配的帖子，按设置的秒数停留。浏览条数统计的是完成停留的帖子，不代表平台记录的阅读量。</p>
+        <p><b>点赞</b>使用当前登录账号点赞，已赞或状态不明的帖子只跳过点赞。两项都开时先浏览再点赞，各自达到上限后停止。</p>
+        <p><b>匹配范围</b>小红书只看标题。Instagram 需要逐条打开详情读取作者配文和话题标签。关闭浏览后不会额外停留。</p>
+        <p><b>关键词</b>按输入顺序搜索，重复的词和帖子只处理一次。选「全部词」时，同一篇帖子必须包含所有关键词。</p>
+        <p><b>跳过条件</b>命中任一排除词或平台标为广告的帖子会跳过。</p>
+        <p><b>数量</b>每个平台每次各 1 到 20 条，所有关键词共用。单独设置的平台使用自己的整套规则。</p>
+        <p><b>执行时间</b>默认从开始起 24 小时内分批执行。指定工作时间后按本机时间运行，结束时间早于开始时间表示跨夜。勾选「每天重复」后每轮重新计数。</p>
+        <p><b>后台运行</b>可关闭运营页，请保持浏览器开启。浏览器重新启动时只继续有效时段内的任务。明细仅在打开的运营页中显示。</p>
+      </div>
+    </template>
+    <template id="preset-content">
+      <div class="op-presets">
+        <div class="op-new">
+          <input type="text" class="input" maxlength="40" aria-label="方案名称" placeholder="给当前设置起个名字" />
+          <button class="btn" type="button">保存方案</button>
+        </div>
+        <p role="alert" class="op-error"></p>
+        <ul></ul>
+      </div>
     </template>
     <script type="module" src="operations.js"></script>
     <script type="module" src="page-switch.js"></script>

@@ -101,7 +101,7 @@ export const ENTRIES = [
     key: "operations",
     group: "task",
     label: "运营",
-    note: "按关键词预览、筛选与点赞",
+    note: "按关键词浏览和点赞",
     plats: ["xhs", "instagram"],
     href: "operations.html",
     fresh: false

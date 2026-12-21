@@ -21,6 +21,7 @@ import { initAgentLink } from "./shared/agent-link.js";
 import { agentStopJob } from "./shared/agent-tasks.js";
 import { handleBatchMessage, openBatchDraft } from "./shared/batch-worker.js";
 import { initBatchSchedule } from "./shared/batch-schedule.js";
+import { initOperationsSchedule } from "./shared/operations-schedule.js";
 import { resolveBatchTarget } from "./shared/batch-sync.js";
 import { acquireMediaReferer, releaseMediaReferer, clearMediaReferer } from "./shared/media-referer.js";
 import { makeZip } from "./shared/zip.js";
@@ -1644,6 +1645,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   /* @dev-only：批量任务 */
+  if (["inkstream:operations-start", "inkstream:operations-stop", "inkstream:operations-dismiss"].includes(msg.type)) {
+    if (sender.url.split(/[?#]/)[0] !== chrome.runtime.getURL("app/operations.html") || sender.tab?.incognito) return false;
+    const task = msg.type === "inkstream:operations-start" ? operationsSchedule.start(msg.config) :
+      msg.type === "inkstream:operations-dismiss" ? operationsSchedule.dismiss(msg.id) : operationsSchedule.stop();
+    task.then(id => sendResponse({ ok: true, id }), error => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+  if (msg.type === "inkstream:operations-clear") {
+    if (sender.url.split(/[?#]/)[0] !== chrome.runtime.getURL("app/settings.html")) return false;
+    operationsSchedule.stop(true).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.type === "inkstream:batch-cancel-sync" && typeof msg.token === "string" && msg.token) {
     cancelJob("已停止批量同步", msg.token).then(sendResponse, () => sendResponse({ ok: false }));
     return true;
@@ -1767,6 +1780,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 // SW 被回收后重新起来时也把检查更新的闹钟补上（Chrome 只有重装才会清掉，但补一次不亏）
 ensureUpdateAlarm();
 initBatchSchedule();
+const operationsSchedule = initOperationsSchedule();
 /* @end-dev-only */
 
 // service worker 被回收后重新启动时，把没跑完的任务接着跑

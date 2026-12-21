@@ -1,6 +1,7 @@
-/** 运营（开发者版）。仅保存规则，预览范围和帖子链接只留在本次页面中。 */
-import { OPERATIONS, MAX_LIKES, effectiveRule, operationConfig, operationPlan, operationRule, words } from "./operations-rules.js";
-import { runOperations } from "./operations-run.js";
+/** 运营（开发者版）。后台保存任务进度，帖子明细只留在本页。 */
+import { OPERATIONS, actionSummary, effectiveRule, matchText, operationConfig, operationPlan, words } from "./operations-rules.js";
+import { editPlatform, openOperationPresets, ruleEditor } from "./operations-form.js";
+import { OPERATIONS_JOB, operationsActive } from "../shared/operations-schedule.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { formatWhen } from "../shared/text.js";
 import { mountIcons } from "./icons.js";
@@ -11,15 +12,22 @@ import { openModal } from "./push-dialog.js";
 const $ = (id) => document.getElementById(id);
 const showView = bindViews($("task-views"));
 const settingsKey = "inkstream:operations";
-const labels = { preview: "可点赞", liked: "已点赞", skipped: "跳过", failed: "未确认" };
+const labels = { browsed: "已浏览", liked: "已点赞", skipped: "跳过", failed: "未确认" };
 const ids = Object.keys(OPERATIONS);
-let config;
-let controller = null;
+let config = readConfig();
+let jobId;
+let periodKey;
+let stopping = false;
 let pending = false;
 let saving = 0;
 let resync = false;
-let candidates = null;
 let filter = "all";
+let counts;
+const resultRows = new Map();
+
+const editor = ruleEditor($("defaults"), config.defaults, (name, value) => {
+  saveConfig(next => { next.defaults[name] = value; });
+});
 
 function status(text = "", tone = "") {
   $("live").textContent = text;
@@ -28,65 +36,80 @@ function status(text = "", tone = "") {
 }
 
 function controls() {
-  const busy = !!controller;
   $("defaults").disabled = pending;
-  for (const field of document.querySelectorAll("#platforms input, #platforms button, #toggle-all, #use-defaults")) {
+  for (const field of document.querySelectorAll("#platforms input, #platforms button, #toggle-all, #use-defaults, #presets")) {
     field.disabled = pending;
   }
-  $("preview").hidden = $("start").hidden = busy;
-  $("stop").hidden = !busy;
-  $("stop").disabled = !!controller?.signal.aborted;
-  $("clear").hidden = busy || (!candidates && !$("results").childElementCount);
-  const count = previewCount(candidates);
-  if (count) {
-    const scope = document.createElement("span");
-    scope.className = "long-label";
-    scope.textContent = "预览中的";
-    $("start-label").replaceChildren("点赞", scope, ` ${count} 条`);
-  } else $("start-label").textContent = "开始点赞";
-  $("start").title = $("start-label").textContent;
-  $("start").setAttribute("aria-label", $("start").title);
-  $("start").disabled = pending || (!!candidates && !count);
-  $("preview").disabled = pending;
-}
-
-function fillFields(box, rule) {
-  box.append($("rule-fields").content.cloneNode(true));
-  box.querySelector('[name="limit"]').max = String(MAX_LIKES);
-  for (const el of box.querySelectorAll("[name]")) el.value = rule[el.name];
+  $("start").hidden = pending;
+  $("start").disabled = pending;
+  $("stop").hidden = !pending;
+  $("stop").disabled = stopping;
+  $("clear").hidden = pending || !($("results").childElementCount || $("live").textContent);
 }
 
 function renderPlan() {
-  const enabled = ids.filter((id) => config.platforms[id].enabled);
-  const shared = ids.filter((id) => config.platforms[id].useDefault);
-  $("enabled-count").textContent = `已开启 ${enabled.length} / ${ids.length}`;
-  $("default-usage").textContent = shared.length ? `${shared.length} 个平台使用默认规则` : "当前平台均使用独立规则";
-  $("use-defaults").hidden = ids.length < 2 || shared.length === ids.length;
-  $("toggle-all").hidden = ids.length < 2;
-  $("toggle-all").textContent = enabled.length === ids.length ? "全部关闭" : "全部开启";
+  const enabled = ids.filter(id => config.platforms[id].enabled);
+  const shared = enabled.filter(id => config.platforms[id].useDefault);
+  $("rules-title").textContent = enabled.length && !shared.length ? "总配置 · 未使用" : "总配置";
+  $("scope").textContent = !enabled.length ? "请至少选择一个平台" : !shared.length ? "当前平台均已单独设置" :
+    shared.length === enabled.length ? `${enabled.length} 个平台使用总配置` :
+    `${shared.map(id => OPERATIONS[id].label).join("、")}使用总配置`;
+  $("use-defaults").hidden = enabled.length - shared.length < 2;
+  $("toggle-all").hidden = ids.length < 2 || enabled.length === ids.length;
+  $("config-error").textContent = "";
   for (const row of $("platforms").children) {
     const id = row.dataset.id;
-    const { useDefault, enabled } = config.platforms[id];
+    const entry = config.platforms[id];
     const rule = effectiveRule(config, id);
-    const keywords = words(rule.keywords).join("、");
-    const exclude = words(rule.exclude).join("、");
-    row.querySelector("input").checked = enabled;
-    const source = row.querySelector(".op-source");
-    source.textContent = useDefault ? "默认规则" : "独立规则";
-    source.classList.toggle("is-custom", !useDefault);
+    row.querySelector("input").checked = entry.enabled;
+    const edit = row.querySelector(".op-edit");
+    edit.hidden = !entry.enabled;
+    edit.textContent = entry.useDefault ? "单独设置" : "编辑规则";
+    edit.setAttribute("aria-label", `${OPERATIONS[id].label} · ${edit.textContent}`);
+    row.querySelector(".op-custom-info").hidden = !entry.enabled || entry.useDefault;
     const summary = row.querySelector(".op-summary");
-    summary.textContent = [keywords || "待填写关键词", exclude ? `排除「${exclude}」` : ""].filter(Boolean).join(" · ");
-    summary.title = summary.textContent;
-    row.querySelector(".op-amount").textContent = rule.limit ? `最多 ${rule.limit} 条` : "待填写上限";
-    row.querySelector(".op-inherit").hidden = useDefault;
-    row.querySelector(".op-edit").textContent = useDefault ? "单独设置" : "编辑规则";
+    const exclude = words(rule.exclude).join("、");
+    const terms = words(rule.keywords);
+    const mode = rule.matchAll && terms.length > 1 ? "全部包含 " : "";
+    summary.textContent = mode + (terms.join("、") || "待填写关键词") + (exclude ? ` · 排除「${exclude}」` : "");
+    const timing = rule.workHours ? `${rule.workStart}–${rule.workEnd}` : "24 小时内";
+    summary.title = `${summary.textContent} · ${timing}${rule.repeat ? " · 每天重复" : ""}`;
+    if (!entry.useDefault && (rule.workHours || rule.repeat)) {
+      summary.textContent = [terms.join("、"), timing, rule.repeat ? "每天重复" : ""].filter(Boolean).join(" · ");
+    }
+    row.querySelector(".op-amount").textContent = actionSummary({
+      browseLimit: rule.browse && rule.browseLimit, likeLimit: rule.like && rule.likeLimit
+    });
   }
-  try {
-    const rules = operationPlan(config);
-    const total = rules.reduce((sum, rule) => sum + rule.limit, 0);
-    $("total").textContent = `${enabled.length} 个平台 · 本次最多 ${total} 条`;
-  } catch {
-    $("total").textContent = enabled.length ? "请完善运行规则" : "尚未开启平台";
+  let rules;
+  try { rules = operationPlan(config); }
+  catch (error) {
+    if (error.platform) $("config-error").textContent = error.message;
+  }
+  $("trial").hidden = !rules;
+  $("total").textContent = "";
+  $("welcome-note").textContent = "选择操作并填写关键词后，点击「开始」。";
+  if (rules) {
+    const browseLimit = rules.reduce((sum, rule) => sum + rule.browseLimit, 0);
+    const likeLimit = rules.reduce((sum, rule) => sum + rule.likeLimit, 0);
+    $("total").textContent = actionSummary({ browseLimit, likeLimit });
+    $("welcome-note").textContent = likeLimit ? "点击「开始」后，将使用当前登录账号点赞。" : "本次只浏览，不会点赞。";
+    trial(rules);
+  }
+  controls();
+}
+
+function trial(rules) {
+  const title = $("sample").value.trim();
+  $("verdict").replaceChildren();
+  if (!title) return;
+  for (const rule of rules) {
+    const match = matchText(rule, title);
+    const line = document.createElement("span");
+    const message = !match ? "不匹配" : match.excluded ? `排除「${match.excluded}」` : `匹配「${match.keyword}」`;
+    line.textContent = `${OPERATIONS[rule.platform].label} · ${message}`;
+    if (match && !match.excluded) line.className = "op-hit";
+    $("verdict").append(line);
   }
 }
 
@@ -96,22 +119,17 @@ function readConfig() {
 }
 
 function syncConfig() {
-  resync = pending || saving > 0;
+  resync = saving > 0;
   if (resync) return;
   const next = readConfig();
   if (JSON.stringify(next) === JSON.stringify(config)) return;
   config = next;
-  for (const el of $("defaults").querySelectorAll("[name]")) {
-    if (el.value !== config.defaults[el.name]) el.value = config.defaults[el.name];
-  }
-  if (candidates) resetResults();
+  editor.set(config.defaults);
   renderPlan();
 }
 
 async function saveConfig(change) {
   change(config);
-  if (candidates) resetResults();
-  status();
   renderPlan();
   saving++;
   try {
@@ -122,11 +140,13 @@ async function saveConfig(change) {
       localStorage.setItem(settingsKey, JSON.stringify(latest));
     });
     resync = true;
-    $("save-state").textContent = "已保存在本机";
+    $("save-state").textContent = "已保存";
+    $("save-state").title = "设置已保存在本机";
     $("save-state").dataset.state = "ok";
   } catch {
     $("save-state").textContent = "仅本页生效，保存失败";
     $("save-state").dataset.state = "error";
+    $("save-state").title = $("save-state").textContent;
   } finally {
     saving--;
     if (resync) syncConfig();
@@ -134,44 +154,12 @@ async function saveConfig(change) {
 }
 
 function updatePlatforms(list, patch) {
-  return saveConfig((next) => {
+  return saveConfig(next => {
     for (const id of list) Object.assign(next.platforms[id], patch);
   });
 }
 
-async function editPlatform(id) {
-  const entry = config.platforms[id];
-  const box = document.createElement("div");
-  box.className = "op-fields";
-  fillFields(box, entry.custom || config.defaults);
-  const error = document.createElement("p");
-  error.className = "op-note";
-  error.setAttribute("role", "alert");
-  box.append(error);
-  const save = () => {
-    const draft = Object.fromEntries([...box.querySelectorAll("[name]")].map((el) => [el.name, el.value]));
-    try {
-      operationRule(draft);
-    } catch (e) {
-      error.textContent = e.message;
-      return false;
-    }
-    return updatePlatforms([id], { custom: draft, useDefault: false });
-  };
-  await openModal({
-    title: `${OPERATIONS[id].label}独立规则`, size: "m", className: "op-custom", body: box,
-    text: (entry.useDefault && entry.custom ? "已载入上次的独立规则。" : "") + "保存后仅对这个平台生效，后续修改默认规则不会影响它。",
-    initialFocus: '[name="keywords"]',
-    buttons: [{ id: "cancel", label: "取消" }, { id: "save", label: "保存并使用", kind: "primary", onClick: save }]
-  });
-}
-
 function initRules() {
-  config = readConfig();
-  fillFields($("defaults"), config.defaults);
-  $("defaults").addEventListener("input", ({ target: { name, value } }) => {
-    saveConfig((next) => { next.defaults[name] = value; });
-  });
   window.addEventListener("storage", (event) => {
     if (event.key === settingsKey || event.key === null) syncConfig();
   });
@@ -179,141 +167,202 @@ function initRules() {
     const adapter = OPERATIONS[id];
     const row = $("platform-row").content.firstElementChild.cloneNode(true);
     row.dataset.id = id;
-    row.querySelector(".inline-plat-icon").innerHTML = platformIcon(id, 32);
+    row.querySelector(".inline-plat-icon").innerHTML = platformIcon(id, 28);
     row.querySelector("b").textContent = adapter.label;
     row.querySelector("a").href = adapter.homeUrl();
-    row.querySelector("a").title = `打开${adapter.label}`;
+    row.querySelector("a").title = `前往${adapter.label}登录`;
     const toggle = row.querySelector("input");
     toggle.setAttribute("aria-label", `开启${adapter.label}`);
     toggle.onchange = () => updatePlatforms([id], { enabled: toggle.checked });
-    row.querySelector(".op-edit").onclick = () => editPlatform(id);
+    row.querySelector(".op-edit").onclick = () => editPlatform(id, config, patch => updatePlatforms([id], patch));
     row.querySelector(".op-inherit").onclick = () => updatePlatforms([id], { useDefault: true });
     $("platforms").append(row);
   }
   $("use-defaults").onclick = () => updatePlatforms(ids, { useDefault: true });
-  $("toggle-all").onclick = () => updatePlatforms(ids, { enabled: ids.some((id) => !config.platforms[id].enabled) });
+  $("toggle-all").onclick = () => updatePlatforms(ids, { enabled: true });
+  $("sample").oninput = () => trial(operationPlan(config));
+  $("help").onclick = () => openModal({
+    title: "筛选说明", size: "s", body: $("help-content").content.cloneNode(true),
+    buttons: [{ id: "close", label: "知道了" }]
+  });
+  $("presets").onclick = () => openOperationPresets(config, preset => {
+    editor.set(preset.defaults);
+    saveConfig(next => Object.assign(next, operationConfig(preset)));
+  });
   renderPlan();
 }
 
-function previewCount(map) {
-  return map ? [...map.values()].reduce((sum, items) => sum + items.size, 0) : 0;
-}
-
 function resetResults() {
-  candidates = null;
   filter = "all";
+  counts = {};
+  resultRows.clear();
   $("results").replaceChildren();
-  $("empty").hidden = $("results").hidden = $("filters").hidden = true;
-  $("results-title").textContent = "运行结果";
+  $("site-filter").replaceChildren();
+  $("site-filter").hidden = $("empty").hidden = $("results").hidden = $("filters").hidden = true;
   status();
   controls();
 }
 
-function showResults() {
-  const rows = [...$("results").children];
-  $("op-welcome").hidden = true;
+// 同一篇可同时计入浏览和点赞，「全部」按帖子去重。切换平台时重算本平台的数量。
+function showResults(added) {
+  const rows = $("results").children;
+  const site = $("site-filter").value;
+  if (!added) counts = {};
+  for (const row of added ? [added] : rows) {
+    const included = !site || site === row.dataset.platform;
+    const groups = row.dataset.groups.split(" ");
+    if (included) {
+      for (const group of groups) counts[group] = (counts[group] || 0) + 1;
+    }
+    row.hidden = !included || !groups.includes(filter);
+  }
   $("filters").hidden = !rows.length;
   for (const btn of $("filters").children) {
     const key = btn.dataset.filter;
-    const count = key === "all" ? rows.length : rows.filter((row) => row.dataset.group === key).length;
-    const label = key === "all" ? "全部" : key === "skipped" ? "跳过" : candidates ? "可点赞" : "已点赞";
-    btn.textContent = `${label} ${count}`;
+    const label = key === "all" ? "全部" : labels[key];
+    btn.hidden = key !== "all" && !counts[key] && key !== filter;
+    btn.textContent = `${label} ${counts[key] || 0}`;
     btn.setAttribute("aria-pressed", String(key === filter));
   }
-  for (const row of rows) row.hidden = filter !== "all" && row.dataset.group !== filter;
-  $("results").hidden = !rows.some((row) => !row.hidden);
-  $("empty").hidden = !rows.length || !$("results").hidden;
+  $("results").hidden = !counts[filter];
+  $("empty").hidden = !rows.length || !!counts[filter];
 }
 
 function addResult(item) {
-  if (item.status === "preview") {
-    if (!candidates.has(item.platform)) candidates.set(item.platform, new Map());
-    candidates.get(item.platform).set(item.key, item.title);
-  }
   const row = $("result-row").content.firstElementChild.cloneNode(true);
-  row.dataset.group = item.status === "liked" || item.status === "preview" ? "matched" : item.status;
+  const groups = new Set(["all", item.status]);
+  if (item.browsed) groups.add("browsed");
+  row.dataset.groups = [...groups].join(" ");
+  row.dataset.platform = item.platform;
   row.dataset.state = item.status;
-  row.querySelector(".op-badge").innerHTML = platformIcon(item.platform, 26);
+  const badge = row.querySelector(".op-badge");
+  badge.innerHTML = platformIcon(item.platform, 28);
+  badge.setAttribute("aria-label", OPERATIONS[item.platform].label);
+  badge.title = `${OPERATIONS[item.platform].label} · ${formatWhen(Date.now())}`;
   const title = row.querySelector(".op-post");
   title.href = item.url;
   title.textContent = item.title;
   title.title = item.title;
-  row.querySelector(".op-note").textContent = [OPERATIONS[item.platform].label, item.author, `命中「${item.keyword}」`, item.reason].filter(Boolean).join(" · ");
-  row.querySelector(".tag").textContent = labels[item.status];
-  row.querySelector("time").textContent = formatWhen(Date.now());
-  $("results").append(row);
-  showResults();
+  row.querySelector(".op-note").textContent = [item.author, item.reason || `命中「${item.keyword}」`].filter(Boolean).join(" · ");
+  const outcome = item.status === "skipped" ? "跳过点赞" : item.status === "failed" ? "点赞未确认" : labels[item.status];
+  row.querySelector(".tag").textContent = item.browsed && item.status !== "browsed" ? `已浏览 · ${outcome}` : labels[item.status];
+  const key = `${item.platform}:${item.key}`;
+  const previous = resultRows.get(key);
+  if (previous) previous.replaceWith(row);
+  else $("results").append(row);
+  resultRows.set(key, row);
+  showResults(previous ? null : row);
 }
 
-async function confirmLikes(rules, approved) {
-  const body = document.createElement("div");
-  for (const rule of rules) {
-    const limit = approved ? approved.get(rule.platform)?.size : rule.limit;
-    if (!limit) continue;
-    const line = document.createElement("p");
-    line.textContent = `${OPERATIONS[rule.platform].label} · ${rule.keywords.join("、")} · 最多 ${limit} 条`;
-    body.append(line);
+// 浏览器后台持有任务。关掉运营页不取消，回来时可以看到累计进度和下次执行时间。
+function paintJob(job) {
+  if (!job) {
+    jobId = null;
+    pending = stopping = false;
+    resetResults();
+    return;
   }
-  const total = approved ? previewCount(approved) : rules.reduce((sum, rule) => sum + rule.limit, 0);
-  return await openModal({
-    title: "确认用当前登录账号点赞？", body, size: "s", initialFocus: "cancel",
-    text: `${approved ? "仅处理预览中的帖子。" : ""}本次最多点赞 ${total} 条。停止任务会保留已点的赞。`,
-    buttons: [{ id: "cancel", label: "取消" }, { id: "like", label: "确认点赞", kind: "primary" }]
-  }) === "like";
+  const periods = job.tasks.map(task => task.from).join(",");
+  if (job.id !== jobId || periodKey !== periods) {
+    jobId = job.id;
+    periodKey = periods;
+    resetResults();
+    if (job.tasks.length > 1) {
+      $("site-filter").append(new Option("全部平台", ""));
+      for (const { rule } of job.tasks) $("site-filter").append(new Option(OPERATIONS[rule.platform].label, rule.platform));
+    }
+  }
+  pending = operationsActive(job);
+  if (!pending) stopping = false;
+  const summary = [];
+  for (const [counter, key, label] of [["browsed", "browseLimit", "浏览"], ["liked", "likeLimit", "点赞"]]) {
+    const total = job.tasks.reduce((sum, task) => sum + task.rule[key], 0);
+    const count = job.tasks.reduce((sum, task) => sum + task[counter], 0);
+    if (total) summary.push(pending ? `${label} ${count} / ${total}` : `已${label} ${count} 条`);
+  }
+  const note = stopping ? "正在停止…" : job.status === "running" ? `${OPERATIONS[job.platform].label}执行中` :
+    job.status === "waiting" ? `下次执行 ${formatWhen(job.next, { time: "always" })}` :
+    job.status === "stopped" ? "已停止" : job.message;
+  status([...summary, note].filter(Boolean).join(" · "), pending ? "busy" : job.status === "done" ? "done" : job.status === "error" ? "error" : "");
+  controls();
 }
 
-async function start(preview) {
-  if (pending) return;
-  const approved = preview ? null : candidates;
+async function readJob() {
+  const stored = await chrome.storage.local.get(OPERATIONS_JOB);
+  paintJob(stored[OPERATIONS_JOB]);
+}
+
+function initSchedule() {
+  if (!globalThis.chrome?.storage?.local || !chrome.runtime?.onMessage) return;
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[OPERATIONS_JOB]) paintJob(changes[OPERATIONS_JOB].newValue);
+  });
+  chrome.runtime.onMessage.addListener((msg, sender) => {
+    if (sender.id !== chrome.runtime.id || sender.tab || msg?.type !== "inkstream:operations-result" || msg.id !== jobId) return;
+    addResult(msg.item);
+    $("site-filter").hidden = !$("site-filter").options.length;
+  });
+  readJob().catch(() => status("未能读取后台任务，请刷新本页", "error"));
+}
+
+async function sendTask(action) {
+  const starting = action === "start";
+  if (starting === pending || stopping) return;
+  if (starting) {
+    try { operationPlan(config); }
+    catch (error) {
+      showView("task-controls");
+      if (error.platform) {
+        $("config-error").textContent = error.message;
+        $("platforms").querySelector(`[data-id="${error.platform}"] .op-edit`).focus();
+      } else if (error.field) editor.validate(true);
+      else $("platforms").querySelector("input").focus();
+      return;
+    }
+  }
   try {
-    const rules = operationPlan(config);
+    if (!globalThis.chrome?.runtime?.sendMessage) throw new Error("请在墨川开发者版扩展中使用运营功能");
     pending = true;
+    stopping = !starting;
     controls();
-    if (!preview && !(await confirmLikes(rules, approved))) return;
-    if (!globalThis.chrome?.scripting?.executeScript) throw new Error("请在墨川开发者版扩展中使用运营功能");
-    await navigator.locks.request(settingsKey, { ifAvailable: true }, async (lock) => {
-      if (!lock) throw new Error("另一个运营页正在运行，请先在那个页面停止任务");
-      controller = new AbortController();
-      resetResults();
-      if (preview) candidates = new Map();
-      $("results-title").textContent = preview ? "预览结果" : "点赞结果";
-      $("task-results").scrollTop = 0;
-      $("stop").focus();
+    if (starting) {
       showView("task-results");
-      const count = await runOperations({
-        rules, preview, approved, signal: controller.signal, onStatus: (text) => status(text, "busy"), onResult: addResult
-      });
-      const summary = preview ? `预览完成，${count} 条可点赞。` : `本次已点赞 ${count} 条。`;
-      status(summary + (approved && count < previewCount(approved) ? "部分预览帖子已变化或不再可用。" : ""), "done");
-    });
+      $("stop").focus();
+    }
+    status(starting ? "正在安排后台任务…" : "正在停止…", "busy");
+    const result = await chrome.runtime.sendMessage({ type: `inkstream:operations-${action}`, config: starting ? config : undefined });
+    if (!result?.ok) throw new Error(result?.error || "后台未响应");
+    await readJob();
   } catch (error) {
-    status(controller?.signal.aborted ? "已停止，已点的赞会保留。" : error.message, controller?.signal.aborted ? "" : "error");
-    showView("task-results");
-  } finally {
-    const returnFocus = document.activeElement === $("stop");
-    controller = null;
-    pending = false;
-    if (resync) syncConfig();
+    stopping = false;
+    pending = !starting;
+    if (globalThis.chrome?.storage?.local) await readJob().catch(() => {});
+    status(error.message, "error");
     controls();
-    if (returnFocus) $(preview || $("start").disabled ? "preview" : "start").focus({ preventScroll: true });
   }
 }
 
 initRules();
 mountIcons();
+initSchedule();
 $("btn-settings").onclick = () => openAppPage("settings.html");
-$("preview").onclick = () => start(true);
-$("start").onclick = () => start(false);
-$("stop").onclick = () => {
-  controller?.abort();
-  controls();
-  status("正在停止，等待当前操作结束…");
+$("start").onclick = () => sendTask("start");
+$("stop").onclick = () => sendTask("stop");
+$("clear").onclick = async () => {
+  if (pending) return;
+  const id = jobId;
+  if (id) {
+    try {
+      const result = await chrome.runtime.sendMessage({ type: "inkstream:operations-dismiss", id });
+      if (!result?.ok) throw new Error();
+    } catch { return status("未能清空任务记录，请刷新后重试", "error"); }
+  }
+  if (!pending && jobId === id) resetResults();
 };
-$("clear").onclick = resetResults;
-$("filters").onclick = (event) => {
+$("site-filter").onchange = () => showResults();
+$("filters").onclick = event => {
   const button = event.target.closest("button");
   if (!button) return;
   filter = button.dataset.filter;
   showResults();
 };
-window.addEventListener("pagehide", () => controller?.abort());

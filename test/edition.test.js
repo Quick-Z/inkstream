@@ -94,7 +94,7 @@ test("定时采集只在开发者版注册，商店版去掉闹钟和专用模�
 });
 
 test("商店版去掉运营页、关键词点赞及其入口，保留小红书和 Instagram 发布", () => {
-  for (const file of ["app/home-art/operations.svg", "app/operations.html", "app/operations.js", "app/operations.css", "app/operations-run.js", "app/operations-rules.js", "shared/operations-xhs.js", "shared/operations-instagram.js"]) {
+  for (const file of ["app/home-art/operations.svg", "app/operations.html", "app/operations.js", "app/operations.css", "app/operations-form.js", "app/operations-run.js", "app/operations-rules.js", "shared/operations-schedule.js", "shared/operations-xhs.js", "shared/operations-instagram.js"]) {
     assert.ok(STORE_DROP_FILES.includes(file), file);
     assert.ok(fs.existsSync(path.join(ROOT, file)), file);
   }
@@ -105,7 +105,16 @@ test("商店版去掉运营页、关键词点赞及其入口，保留小红书�
     assert.doesNotMatch(stripDevOnly(src), /operations|运营/);
   }
   assert.ok(STORE_FORBIDDEN.includes("xhsLikeStep"));
+  assert.ok(STORE_FORBIDDEN.includes("xhsBrowseDetail"));
+  assert.ok(STORE_FORBIDDEN.includes("initOperationsSchedule"));
+  assert.ok(STORE_FORBIDDEN.includes("inkstream-operations-next"));
+  for (const file of ["background.js", "app/data.js", "app/settings.html"]) {
+    const src = fs.readFileSync(path.join(ROOT, file), "utf8");
+    assert.doesNotMatch(stripDevOnly(src), /operations-schedule|initOperationsSchedule|inkstream:operations/);
+  }
   assert.ok(STORE_FORBIDDEN.includes("instagramLikeStep"));
+  assert.ok(STORE_FORBIDDEN.includes("openOperationPresets"));
+  assert.doesNotMatch(stripDevOnly(fs.readFileSync(path.join(ROOT, "app/local-residue.js"), "utf8")), /inkstream:operations/);
   assert.ok(STORE_FORBIDDEN.includes("按关键词点赞"));
   const src = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.ok(storeManifest(src).host_permissions.includes("https://*.xiaohongshu.com/*"));
