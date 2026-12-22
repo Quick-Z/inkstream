@@ -374,31 +374,46 @@ body {
   margin-top: 12px;
   gap: 10px;
 }
-.pop-group {
-  display: flex;
-  gap: 7px;
-  min-width: 0;
-}
 .pop-links { display:flex; align-items:center; justify-content:space-between; border-top:1px solid var(--line); padding-top:8px; }
 .pop-links a { padding:3px 5px; color:var(--link-ink); font-size:12px; border-radius:var(--r-sm); text-decoration:none; }
 .pop-links a:is(:hover, :focus-visible) { color:var(--shell-ink); background:var(--tint-2); }
-.pop-tasks .pop-entry { min-height:44px; flex-direction:row; gap:6px; padding:4px 8px; font-size:13px; }
-.pop-tasks .pop-entry::before { width:36px; height:32px; }
-.pop-content .pop-entry { min-height:63px; border-color:transparent; background:transparent; }
+
+/* 任务与内容保留各自的读屏分组，共用同一网格。没有任务时四个入口正好一行。 */
+.pop-shortcuts {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 8px 4px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.035);
+}
+.pop-shortcuts:has(.pop-tasks) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.pop-shortcuts:has(.pop-tasks)::after {
+  content: "";
+  position: absolute;
+  inset: 50% 14px auto;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+.pop-group { display: contents; }
 .pop-entry {
-  flex: 1;
-  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 70px;
-  padding: 4px 0 8px;
-  border: 1px solid color-mix(in srgb, var(--tone) 20%, var(--surface));
+  gap: 2px;
+  min-height: 66px;
+  padding: 3px 0 6px;
   border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--tone) 9%, var(--surface));
   color: var(--ink);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-base);
   font-weight: 500;
   line-height: 1.4;
   text-decoration: none;
@@ -406,18 +421,14 @@ body {
 }
 .pop-entry::before {
   content: "";
-  width: 46px;
-  height: 40px;
+  width: 42px;
+  height: 36px;
   background: var(--art) center / contain no-repeat;
 }
-.pop-entry:is(:hover, :focus-visible) {
-  border-color: color-mix(in srgb, var(--tone) 58%, var(--surface));
-  background: color-mix(in srgb, var(--tone) 16%, var(--surface));
-}
-.pop-entry:active { background: color-mix(in srgb, var(--tone) 23%, var(--surface)); }
+.pop-entry:is(:hover, :focus-visible) { background: var(--tint-2); }
+.pop-entry:active { background: var(--tint-3); }
 @media (prefers-reduced-motion: no-preference) {
-  .pop-entry::before { transition: transform .16s var(--ease); }
-  .pop-entry:hover::before { transform: translateY(-2px); }
+  .pop-entry { transition: background .15s var(--ease); }
 }
 
 .hidden { display: none !important; }

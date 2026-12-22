@@ -548,8 +548,12 @@ function renderEntries() {
     <div class="pop-group ${cls}" role="group" aria-label="${label}">
       ${items.map(card).join("")}
     </div>`;
-  box.innerHTML = (tasks.length ? group(tasks, "任务工具", "pop-tasks") : "") + group(content, "内容工作区", "pop-content") +
-    `<nav class="pop-links" aria-label="计划与记录">${HOME_VIEWS.map(view =>
+  box.innerHTML = `
+    <div class="pop-shortcuts">
+      ${tasks.length ? group(tasks, "任务工具", "pop-tasks") : ""}
+      ${group(content, "内容工作区", "pop-content")}
+    </div>
+    <nav class="pop-links" aria-label="计划与记录">${HOME_VIEWS.map(view =>
       `<a href="${view.href}" data-view="${view.key}" target="_blank">${view.label}</a>`).join("")}</nav>`;
   box.addEventListener("click", (ev) => {
     const a = ev.target.closest("a");

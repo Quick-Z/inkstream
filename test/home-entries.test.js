@@ -76,6 +76,8 @@ test("首页和弹窗的入口使用同一组插画，运营与批量采集只�
   }
   const groups = [...popup.querySelectorAll('#entry-actions [role="group"]')];
   assert.deepEqual(groups.map((group) => keys(group, "a")), [["batch", "operations"], ["collect", "long", "photo", "video"]]);
+  assert.deepEqual(keys(popup, ".pop-shortcuts a"), ["batch", "operations", "collect", "long", "photo", "video"]);
+  assert.ok(popup.querySelector(".pop-shortcuts + .pop-links"));
   assert.deepEqual([...popup.querySelectorAll(".pop-links a")].map(a => a.getAttribute("href")), HOME_VIEWS.map(item => item.href));
   assert.deepEqual(ENTRIES.find((entry) => entry.key === "batch").plats, Object.keys(FEEDS));
   for (const doc of [home, popup]) {
