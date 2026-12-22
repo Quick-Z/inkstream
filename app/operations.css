@@ -200,6 +200,8 @@
 .op-custom-info { grid-column: 1 / -1; padding-left: 36px; gap: 0 8px; flex-wrap: wrap; }
 .op-amount { white-space: nowrap; }
 .op-summary { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.op-custom-info.has-all-actions .op-summary { flex-basis: 100%; }
+.op-inherit { margin-left: auto; }
 .op-inherit, .op-platform:has(.op-custom-info:not([hidden])) .op-edit { color: var(--shell-ink); }
 .op-foot {
   justify-content: space-between;
@@ -282,7 +284,7 @@
 .op-load:hover { background: var(--tint-2); }
 .op-load span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .op-help b { display: block; margin-bottom: 4px; }
-@media (max-width: 1080px), (max-height: 700px) {
+@media (max-width: 1080px), (max-height: 900px) {
   .operations-body { --op-pad: 16px; }
   .op-controls .op-fields { gap: 12px; }
   .op-platform { padding-block: 8px; }

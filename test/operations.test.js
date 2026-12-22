@@ -19,6 +19,7 @@ const card = (id, title, icon = "#like_b", extra = "") => `<section class="note-
 // 只替换 Chrome 的标签页、脚本注入和时钟。实际扫描器和点赞函数在独立文档中按源码序列化运行。
 function fixture(t, html, options = {}) {
   const keyword = (url) => {
+    if (url === "https://juejin.cn/pins/new") return "最新沸点";
     const params = new URL(url).searchParams;
     return params.get("keyword") ?? params.get("q");
   };
@@ -74,8 +75,8 @@ function fixture(t, html, options = {}) {
             options.openDetail(window, link);
             return;
           }
-          const btn = event.target.closest(".like-wrapper");
-          clicks.push(btn?.closest(".note-item").dataset.key);
+          const btn = event.target.closest(".like-wrapper, .like-action");
+          clicks.push(btn?.closest(".note-item")?.dataset.key ?? btn?.closest("[data-pin-id]")?.dataset.pinId);
           if (options.onClick) options.onClick(window, btn);
           else btn.querySelector("use").setAttribute("href", "#liked");
         });
@@ -503,6 +504,8 @@ test("运营页统一开始、停止、改词和清理，结果不写入本地�
   const second = $('#platforms [data-id="instagram"]');
   assert.equal(second.querySelector("input").checked, false);
   $("#toggle-all").click();
+  assert.match($("#total").textContent, /浏览 15 条/);
+  $('#platforms [data-id="juejin_pin"] input').click();
   assert.match($("#total").textContent, /浏览 10 条/);
   $(".op-edit").click();
   assert.equal($('.modal [name="keywords"]').value, "咖啡");
@@ -658,7 +661,7 @@ test("总配置和独立配置分平台运行，同一篇同时计入两种操�
   t.after(() => { OPERATIONS.instagram = instagram; });
   const { $, demo, change, tick, window } = await operationsPage(t, card("same", "咖啡店"));
   change($("#shared-keywords"), "咖啡");
-  $("#toggle-all").click();
+  $('[data-id="instagram"] input').click();
   $('[data-id="instagram"] .op-edit').click();
   $("#custom-like").click();
   change($("#custom-likeLimit"), "2");
@@ -706,7 +709,7 @@ test("试匹配与方案载入都不打开平台，方案恢复独立设置，�
   assert.equal(document.activeElement, $("#shared-exclude"));
   $("#shared-exclude + .op-tags button").click();
   assert.equal($("#shared-exclude").value, "");
-  $("#toggle-all").click();
+  $('[data-id="instagram"] input').click();
   $('#defaults [data-step="-1"]').click();
   $('#platforms [data-id="instagram"] .op-edit').click();
   change($("#custom-keywords"), "coast");
@@ -962,4 +965,186 @@ test("AI 配置只通过扩展后台的响应通道读取，网页、其他扩�
     assert.equal(ask(sender), undefined);
   }
   assert.equal(ask(source).apiKey, "fixture-key");
+});
+
+// 广场和详情都可能同时出现发帖框、其他人的评论、回复输入框与侧栏推荐。
+const firstPin = "7720000000000000001";
+const secondPin = "7720000000000000002";
+const pinBody = "调试 #前端# 性能瓶颈";
+function pinCard(id, body = pinBody, liked = false) {
+  return `<div class="pin pin-card" data-pin-id="${id}" data-jj-helper="pinItem">
+    <div class="pin-header"><a class="username">掘友</a><div class="meta-box"><a href="/pin/${id}"><time>昨天</time></a></div></div>
+    <div class="pin-content-row"><div class="content-box"><span class="content">${body}</span><div class="limit-btn">展开</div></div></div>
+    <div class="pin-action-row"><div class="action-box">
+      <div class="comment-action">评论</div>
+      <div class="like-action action${liked ? " active" : ""}"><div class="action-title-box"><span class="icon ${liked ? "LikeActive" : "Like"}"></span><span class="action-title">12</span></div></div>
+    </div></div>
+    <div class="comment-item"><div class="like-action">点赞</div>评论里有前端</div>
+  </div>`;
+}
+const pinFeed = (...cards) => `<main><div class="pin-editor"><button>发布</button></div>
+  <div class="pin-list-wrap"><ul class="pin-list">${cards.map(c => `<li>${c}</li>`).join("")}</ul></div>
+  <aside>${pinCard("999")}</aside></main>`;
+const pinDetail = (id, body = pinBody) => `<main><div class="pin-view"><div class="main-area">
+  ${pinCard(id, body)}
+  <div class="comment-wrap"><div class="jj-comment-list-container detail-comment">
+    <div class="comment-form"><div class="comment-input">
+      <div class="rich-input" contenteditable="true"></div>
+      <div class="submit"><button class="submit-btn" data-send-comment>发送</button></div>
+    </div></div>
+    <div class="comment-list-root"><div class="reply-item"><div class="comment-form">
+      <div class="comment-input"><div class="rich-input" contenteditable="true">我的回复草稿</div></div><button>发送</button>
+    </div></div></div>
+  </div></div>
+  <div class="pin-editor"><button>发布</button></div>
+</div><aside>${pinCard("999")}</aside></div></main>`;
+
+function pinFixture(t, feed, options = {}) {
+  const demo = fixture(t, feed, {
+    detailHtml: id => pinDetail(id),
+    onClick(_win, button) {
+      button.classList.add("active");
+      button.querySelector(".Like").classList.replace("Like", "LikeActive");
+    },
+    ...options
+  });
+  const runPin = (actions = {}) => demo.runPlan([{
+    platform: "juejin_pin",
+    ...operationRule({ keywords: "前端、性能", browseLimit: 1, likeLimit: 1, commentLimit: 1, browseMin: 2, browseMax: 2, ...actions })
+  }]);
+  return { ...demo, runPin };
+}
+
+test("掘金沸点默认关闭，旧配置不变，入口、图标、单独配置和回退可用", async t => {
+  const { $, tick, change } = await operationsPage(t, "");
+  const pin = $('#platforms [data-id="juejin_pin"]');
+  assert.equal(pin.querySelector("input").checked, false);
+  assert.equal(pin.querySelector("b").textContent, "掘金沸点");
+  assert.ok(pin.querySelector(".inline-plat-icon .plat-ico"));
+  assert.equal(pin.querySelector("a").href, "https://juejin.cn/pins/new");
+  change($("#shared-keywords"), "咖啡");
+  pin.querySelector("input").click();
+  pin.querySelector(".op-edit").click();
+  change($("#custom-keywords"), "前端");
+  $("#custom-browse").click();
+  $("#custom-like").click();
+  $('.modal [data-id="save"]').click();
+  await tick();
+  const rules = () => operationPlan(operationConfig(JSON.parse(localStorage.getItem("inkstream:operations"))));
+  assert.deepEqual(rules().map(r => [r.platform, r.keywords, r.likeLimit]), [["xhs", ["咖啡"], 0], ["juejin_pin", ["前端"], 5]]);
+  pin.querySelector(".op-inherit").click();
+  await tick();
+  assert.equal(rules()[1].browseLimit, 5);
+  assert.equal(rules()[1].likeLimit, 0);
+});
+
+test("掘金只在最新列表本地匹配正文，不读回复、外链、广告、重复卡片和侧栏推荐", async t => {
+  const adapter = OPERATIONS.juejin_pin;
+  assert.equal(adapter.searchUrl("测试"), "https://juejin.cn/pins/new");
+  assert.equal(adapter.isSearch("https://juejin.cn/pins/following"), false);
+  for (const url of ["https://juejin.cn/post/1", "https://evil.juejin.cn/pin/1", "https://juejin.cn/pin/2", "https://me@juejin.cn/pin/1"]) {
+    assert.equal(adapter.validCard({ key: "1", url }), false);
+  }
+  const demo = pinFixture(t, pinFeed(pinCard("1", "性能"), pinCard("2", "无关"),
+    pinCard("3", "前端性能广告").replace("pin-content-row", "pin-content-row ad-tag"),
+    pinCard("4", "前端性能团购"), pinCard("5").replace('/pin/5', 'https://example.org/pin/5'),
+    pinCard("6").replace('/pin/6', '/pin/7'), pinCard(firstPin), pinCard(firstPin), pinCard(secondPin)));
+  assert.equal(await demo.runPin({ matchAll: true, exclude: "团购", browseLimit: 3 }), 2);
+  assert.deepEqual(demo.queries, ["最新沸点"]);
+  assert.deepEqual(demo.browsed, [firstPin, secondPin]);
+  assert.deepEqual(demo.results.map(r => r.status), ["skipped", "skipped", "browsed", "browsed"]);
+  assert.match(demo.results[1].reason, /沸点正文含/);
+  assert.equal(demo.results[2].url, "https://juejin.cn/pin/" + firstPin);
+  assert.equal(demo.clicks.length, 0);
+  assert.equal(demo.tabs.size, 0);
+});
+
+test("掘金只点赞不打开详情，不取消已赞或点击状态冲突的沸点，失败后不重试", async t => {
+  const demo = pinFixture(t, pinFeed(pinCard("123", pinBody, true), pinCard("124").replace("like-action action", "like-action action active"), pinCard(firstPin)));
+  assert.equal(await demo.runPin({ like: true }), 1);
+  assert.deepEqual(demo.clicks, [firstPin]);
+  assert.deepEqual(demo.browsed, []);
+  const uncertain = pinFixture(t, pinFeed(pinCard(firstPin), pinCard(secondPin)), { onClick() {} });
+  await assert.rejects(uncertain.runPin({ like: true }), /未确认/);
+  assert.deepEqual(uncertain.clicks, [firstPin]);
+});
+
+test("掘金浏览、点赞、评论共用主帖识别，AI 只读正文，主评论出现才算已发", async t => {
+  const comments = fakeComments(() => "先看主线程耗时能缩小排查范围。");
+  const demo = pinFixture(t, pinFeed(pinCard(firstPin)), {
+    comments,
+    submitComment({ document }) {
+      const input = document.querySelector(".detail-comment > .comment-form .rich-input");
+      assert.equal(input.textContent, "先看主线程耗时能缩小排查范围。");
+      assert.equal(document.querySelector(".reply-item .rich-input").textContent, "我的回复草稿");
+      document.querySelector(".comment-list-root").insertAdjacentHTML("beforeend",
+        `<div class="comment-item" data-jj-helper-item-id="${firstPin}"><div class="comment-wrapper"><div class="comment-content"><span class="content">${input.textContent}</span></div></div></div>`);
+      input.textContent = "";
+    }
+  });
+  assert.equal(await demo.runPin({ browse: true, like: true, comment: true }), 1);
+  assert.deepEqual(demo.browsed, [firstPin]);
+  assert.deepEqual(demo.clicks, [firstPin]);
+  assert.deepEqual(comments.events, [["generate", pinBody], ["reserve", firstPin], ["settle", firstPin, "commented"]]);
+  assert.equal(demo.results[0].status, "liked");
+  assert.ok(demo.results[0].browsed && demo.results[0].commented);
+  assert.equal(demo.tabs.size, 0);
+});
+
+test("掘金评论保护草稿、拒绝错帖或改文，登录和验证弹窗阻止互动", async t => {
+  for (const mode of ["draft", "changed", "other", "login", "verify"]) {
+    const comments = fakeComments();
+    let sends = 0;
+    const demo = pinFixture(t, pinFeed(pinCard(firstPin)), {
+      comments, submitComment() { sends++; },
+      detailHtml(id) {
+        const page = pinDetail(mode === "other" ? secondPin : id, mode === "changed" ? "已修改" : pinBody);
+        if (mode === "draft") return page.replace('contenteditable="true"></div>', 'contenteditable="true">已有草稿</div>');
+        if (mode === "login") return page + '<div class="auth-modal"></div>';
+        if (mode === "verify") return page + '<div class="verify-modal"></div>';
+        return page;
+      }
+    });
+    const run = demo.runPin({ comment: true });
+    if (["changed", "draft"].includes(mode)) assert.equal(await run, 0);
+    else await assert.rejects(run, /登录|验证|确认当前沸点/);
+    assert.equal(comments.events.length, 0);
+    assert.equal(sends, 0);
+    assert.deepEqual(demo.clicks, []);
+  }
+});
+
+test("掘金只评论时不等待浏览，其他沸点的同文评论不算成功回执", async t => {
+  let sends = 0;
+  const demo = pinFixture(t, pinFeed(pinCard(firstPin), pinCard(secondPin)), {
+    comments: fakeComments(),
+    submitComment({ document }) {
+      sends++;
+      const input = document.querySelector(".detail-comment > .comment-form .rich-input");
+      document.querySelector(".comment-list-root").insertAdjacentHTML("beforeend",
+        `<div class="comment-item" data-jj-helper-item-id="${secondPin}"><div class="comment-wrapper"><div class="comment-content"><span class="content">${input.textContent}</span></div></div></div>`);
+      input.textContent = "";
+    }
+  });
+  await assert.rejects(demo.runPin({ comment: true, commentLimit: 2 }), /评论结果未确认/);
+  assert.equal(sends, 1);
+  assert.deepEqual(demo.browsed, [firstPin]);
+  assert.equal(demo.delays.includes(2000), false);
+  assert.deepEqual(demo.clicks, []);
+  assert.equal(demo.results[0].status, "failed");
+});
+
+test("掘金滚动加载后仍核对原帖，改文或登录提示出现时不点击", async t => {
+  const demo = pinFixture(t, pinFeed(pinCard(firstPin, "无关")), {
+    onScroll(win) { win.document.body.innerHTML = pinFeed(pinCard(secondPin)); },
+    beforeInject(win, action) {
+      if (action === "like") win.document.querySelector(".pin-content-row .content").textContent = "内容已换";
+    }
+  });
+  assert.equal(await demo.runPin({ like: true }), 0);
+  assert.equal(demo.results[0].key, secondPin);
+  assert.deepEqual(demo.clicks, []);
+  const guest = pinFixture(t, '<header class="main-header unauthorized"><button class="login-button">登录</button></header>' + pinFeed(pinCard(firstPin)));
+  await assert.rejects(guest.runPin({ like: true }), /先登录掘金/);
+  assert.deepEqual(guest.clicks, []);
 });

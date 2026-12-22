@@ -148,7 +148,7 @@ export async function runOperations({ rules, preview, approved, signal, onStatus
   return count;
 }
 
-// 小红书能在搜索页读标题和点赞。浏览和评论共用一个临时详情页，逐步核对同一文档。
+// 小红书与掘金沸点在列表中筛选和点赞。浏览和评论共用一个临时详情页。
 async function browseDetail(adapter, post, seconds, signal, onDetail) {
   const { id: tabId } = await chrome.tabs.create({ url: post.url, active: false });
   let documentId;
@@ -233,7 +233,8 @@ async function processPost({ card, adapter, rule, approved, preview, browse, lik
   const { keyword, excluded } = match;
   const post = { key, title, url, author, keyword };
   if (card.ad || excluded) {
-    const reason = card.ad ? "平台标记为广告" : `${adapter.requiresDetail ? "配文" : "标题"}含「${excluded}」`;
+    const field = adapter.textLabel || (adapter.requiresDetail ? "配文" : "标题");
+    const reason = card.ad ? "平台标记为广告" : `${field}含「${excluded}」`;
     onResult({ ...post, status: "skipped", reason });
     return;
   }
@@ -315,9 +316,10 @@ async function runPlatform({ rule, adapter, preview, approved, signal, loginWait
     onResult(item);
   }
   try {
-    for (const keyword of rule.keywords) {
+    // 本地筛选的平台只打开一次列表，仍由 matchText 一次检查整套词。
+    for (const keyword of adapter.localFilter ? [""] : rule.keywords) {
       if (done() || Date.now() >= until) break;
-      onStatus(`正在搜索「${keyword}」`);
+      onStatus(adapter.localFilter ? "正在筛选最新沸点" : `正在搜索「${keyword}」`);
       await withSearch(adapter, keyword, signal, async (step, scan, inject) => {
         let cards = [];
         for (let attempt = 0; attempt < 20; attempt++) {

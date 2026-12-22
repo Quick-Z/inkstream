@@ -51,11 +51,11 @@
 </details>
 
 <details>
-<summary><strong>小红书和 Instagram 运营</strong>　分别设置浏览、点赞和 AI 评论</summary>
+<summary><strong>小红书、Instagram 和掘金沸点运营</strong>　分别设置浏览、点赞和 AI 评论</summary>
 
-例如在「总配置」里设置搜索「海边、灯塔」，浏览 3 条、点赞 2 条、每天评论 1 条。小红书跟随总配置，Instagram 单独设置搜索「coast」、只浏览 2 条。点一次「开始」，两个平台会分别按各自配置执行。
+例如在「总配置」里设置搜索「海边、灯塔」，浏览 3 条、点赞 2 条、每天评论 1 条。小红书跟随总配置，Instagram 单独设置搜索「coast」、只浏览 2 条。掘金沸点可单独设置「前端」，在最新列表里匹配正文。点一次「开始」，各平台按自己的配置执行。
 
-![小红书开启浏览、点赞和 AI 评论，Instagram 只浏览，右侧显示各项结果](docs/readme/operations.png)
+![小红书和掘金沸点开启浏览、点赞和 AI 评论，Instagram 只浏览，右侧显示各项结果](docs/readme/operations.png)
 
 </details>
 
@@ -94,7 +94,7 @@
   </tr>
   <tr>
     <td align="center" width="110"><img src="app/home-art/operations.svg" width="34" alt="" /><br /><strong>运营</strong></td>
-    <td><strong>开发者版</strong> · 按小红书标题或 Instagram 配文、话题筛选帖子。浏览、点赞和 AI 评论可分别开启，随时可以停止。</td>
+    <td><strong>开发者版</strong> · 按小红书标题、Instagram 配文或掘金沸点正文筛选帖子。浏览、点赞和 AI 评论可分别开启，随时可以停止。</td>
   </tr>
   <tr>
     <td align="center" width="110"><img src="app/home-art/long.svg" width="34" alt="" /><br /><strong>长文</strong></td>
@@ -117,7 +117,7 @@
 - **商店版**　[Chrome 应用商店](https://chromewebstore.google.com/detail/cfiagbmajecaaojiainmeillihnnpddc) · [Edge 加载项](https://microsoftedge.microsoft.com/addons/detail/gddhcfcknflndmkjbmnkmaodmoeaacnl)<br />
   采集单篇帖子、整理素材、编辑和推送。浏览器自动更新。
 - **开发者版**　[下载 ZIP](https://github.com/Quick-Z/inkstream/releases/latest) · [安装步骤](#开发者版安装)<br />
-  另含批量采集、小红书和 Instagram 运营、Agent 连接、飞书和 YouTube 采集、整帖下载。
+  另含批量采集、小红书、Instagram 和掘金沸点运营、Agent 连接、飞书和 YouTube 采集、整帖下载。
 
 商店版的单篇采集与素材库从 Chrome 版 1.9.0、Edge 版 2.0.0 起提供。安装前可在商店核对当前版本。
 
@@ -247,9 +247,11 @@ Instagram 首页可能在后台反复显示同一批推荐。墨川会先在原�
 
 小红书匹配标题，只点赞时直接在搜索页操作。Instagram 需要逐条打开详情匹配作者配文和话题标签，关闭浏览后不额外停留。多个关键词用逗号或换行分隔，按输入顺序共用额度。可选匹配「任一词」或「全部词」，广告和含排除词的帖子会跳过。填写关键词后，可在结果区粘贴文字，在本机试匹配。
 
+**掘金沸点**默认关闭，在「运营平台」开启后可跟随总配置或单独设置。墨川从[沸点广场的最新列表](https://juejin.cn/pins/new)读取正文和文中的话题，在本地匹配关键词和排除词，不搜索历史沸点。只点赞时在列表操作。浏览或评论时打开原帖详情，评论仅发到主帖下，不回复其他评论。
+
 **自动评论**默认关闭。先在「设置 → AI 配置」保存服务商、API Key 和模型，再到「运营」开启「评论」。选择跟随原帖或指定语言，填写评论要求和反向提示词，例如「不要提问、推销或泛泛夸赞」。可单独开评论，也可以与浏览、点赞组合使用。
 
-点击「开始」后，后台将符合条件的小红书标题和正文或 Instagram 配文的前 4,000 个字符、语言和评论要求发送给所选 AI 服务，生成后再检查一遍。每条候选最多调用两次模型，可能产生费用。通过检查后用当前账号公开发表，无需逐条确认。AI 判断可能出错。已有草稿、原文变化或未通过检查时不提交。
+点击「开始」后，后台将符合条件的小红书标题和正文、Instagram 配文或掘金沸点正文的前 4,000 个字符、语言和评论要求发送给所选 AI 服务，生成后再检查一遍。每条候选最多调用两次模型，可能产生费用。通过检查后用当前账号公开发表，无需逐条确认。AI 判断可能出错。已有草稿、原文变化或未通过检查时不提交。
 
 每天每个平台默认最多 3 条，可调为 1 到 20 条。按本机自然日累计，同一天重启任务不会清零。发送结果未确认时保留该条额度并停止任务，请到原帖核对。
 

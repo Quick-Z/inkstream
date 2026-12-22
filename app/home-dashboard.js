@@ -3,6 +3,7 @@ import { entryGroups, arrowIcon } from "./entries.js";
 import { escapeAttr } from "../shared/text.js";
 import { accountById } from "../shared/accounts.js";
 import { PLATFORMS } from "../shared/platforms.js";
+import { platformName } from "../shared/job.js";
 /* @dev-only */
 import { CONFIG_KEY, DAY_KEY, loadConfig, loadDay } from "../shared/batch-config.js";
 import { effectiveRule, operationConfig, words, fold } from "./operations-rules.js";
@@ -11,7 +12,7 @@ import { platformIcon } from "../shared/brand-icons.js";
 /* @end-dev-only */
 
 function platforms(entry) {
-  return escapeAttr(entry.plats.map(id => accountById(id)?.short || PLATFORMS[id]?.label || id).join("、"));
+  return escapeAttr(entry.plats.map(id => accountById(id)?.short || PLATFORMS[id]?.label || platformName(id)).join("、"));
 }
 
 /* @dev-only */

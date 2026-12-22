@@ -117,7 +117,8 @@ export const STORE_DROP_FILES = [
   "shared/operations-comment.js",
   "shared/operations-comment-dom.js",
   "shared/operations-xhs.js",
-  "shared/operations-instagram.js"
+  "shared/operations-instagram.js",
+  "shared/operations-juejin.js"
 ];
 
 /** 商店版包里不能出现的东西：出现就说明没删干净，打包失败 */
@@ -187,6 +188,8 @@ export const STORE_FORBIDDEN = [
   "xhsLikeStep",
   "xhsBrowseDetail",
   "instagramLikeStep",
+  "juejinPinStep",
+  "juejinPinDetail",
   "runOperations",
   "按关键词点赞",
   "自动点赞",

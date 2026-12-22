@@ -93,7 +93,7 @@ test("定时采集只在开发者版注册，商店版去掉闹钟和专用模�
   assert.doesNotMatch(stripDevOnly(src), /batch-schedule|initBatchSchedule/);
 });
 
-test("商店版去掉运营页、关键词点赞及其入口，保留小红书和 Instagram 发布", () => {
+test("商店版去掉运营及其入口，保留小红书、Instagram 和掘金沸点发布", () => {
   for (const file of ["app/home-art/operations.svg", "app/operations.html", "app/operations.js", "app/operations.css", "app/operations-form.js", "app/operations-run.js", "app/operations-rules.js", "shared/operations-schedule.js", "shared/operations-xhs.js", "shared/operations-instagram.js"]) {
     assert.ok(STORE_DROP_FILES.includes(file), file);
     assert.ok(fs.existsSync(path.join(ROOT, file)), file);
@@ -117,12 +117,17 @@ test("商店版去掉运营页、关键词点赞及其入口，保留小红书�
     assert.doesNotMatch(stripDevOnly(src), /operations-schedule|initOperationsSchedule|inkstream:operations/);
   }
   assert.ok(STORE_FORBIDDEN.includes("instagramLikeStep"));
+  assert.ok(STORE_DROP_FILES.includes("shared/operations-juejin.js"));
+  assert.ok(STORE_FORBIDDEN.includes("juejinPinStep"));
+  assert.ok(STORE_FORBIDDEN.includes("juejinPinDetail"));
+  assert.match(stripDevOnly(fs.readFileSync(path.join(ROOT, "content/adapter.js"), "utf8")), /juejin_pin: fillJuejinPin/);
   assert.ok(STORE_FORBIDDEN.includes("openOperationPresets"));
   assert.doesNotMatch(stripDevOnly(fs.readFileSync(path.join(ROOT, "app/local-residue.js"), "utf8")), /inkstream:operations/);
   assert.ok(STORE_FORBIDDEN.includes("按关键词点赞"));
   const src = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.ok(storeManifest(src).host_permissions.includes("https://*.xiaohongshu.com/*"));
   assert.ok(storeManifest(src).host_permissions.includes("https://*.instagram.com/*"));
+  assert.ok(storeManifest(src).host_permissions.includes("https://*.juejin.cn/*"));
 });
 
 test("商店版：除允许的名单数据外，不再出现「飞书」", () => {

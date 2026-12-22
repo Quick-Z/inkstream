@@ -66,7 +66,9 @@ function renderPlan() {
     edit.hidden = !entry.enabled;
     edit.textContent = entry.useDefault ? "单独设置" : "编辑规则";
     edit.setAttribute("aria-label", `${OPERATIONS[id].label} · ${edit.textContent}`);
-    row.querySelector(".op-custom-info").hidden = !entry.enabled || entry.useDefault;
+    const info = row.querySelector(".op-custom-info");
+    info.hidden = !entry.enabled || entry.useDefault;
+    info.classList.toggle("has-all-actions", rule.browse && rule.like && rule.comment);
     const summary = row.querySelector(".op-summary");
     const exclude = words(rule.exclude).join("、");
     const terms = words(rule.keywords);
