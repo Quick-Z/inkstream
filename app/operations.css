@@ -1,13 +1,15 @@
-/* 共享工作台的页头、卡片和窄屏切换。设置按内容收高，长结果独立滚动。 */
+/* 沿用工作台的双栏布局，配置和结果分别滚动。 */
 .operations-body {
-  --op-pad: 22px;
+  --op-pad: 20px;
   font-size: var(--fs-base);
   color: var(--shell-ink);
 }
 .operations-body [hidden], #save-state:empty { display: none !important; }
-.operations-body .task-workspace { width: min(100%, 1320px); margin-inline: auto; }
 .operations-body .pane-head { padding-inline: var(--op-pad); }
-.op-controls { max-height: 100%; align-self: start; }
+.op-controls > .op-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+@media (max-height: 440px) {
+  .op-controls > .op-scroll { flex: none; overflow: visible; }
+}
 .op-line, .op-foot, .op-link, .op-name, .op-custom-info, .op-new, .op-presets li,
 .op-operation, .op-quota, .op-seconds {
   display: flex;

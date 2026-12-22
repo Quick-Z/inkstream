@@ -46,16 +46,18 @@
             我的方案
           </button>
         </div>
-        <fieldset id="defaults" class="op-fields" aria-label="总配置"></fieldset>
-        <section class="op-sites" aria-labelledby="platform-title">
-          <div class="op-line">
-            <h2 id="platform-title" class="pane-title">运营平台</h2>
-            <button id="use-defaults" class="op-link" type="button" hidden>全部跟随总配置</button>
-            <button id="toggle-all" class="op-link" type="button" hidden>全选</button>
-          </div>
-          <ul id="platforms"></ul>
-          <p id="config-error" class="op-error" role="alert"></p>
-        </section>
+        <div class="op-scroll">
+          <fieldset id="defaults" class="op-fields" aria-label="总配置"></fieldset>
+          <section class="op-sites" aria-labelledby="platform-title">
+            <div class="op-line">
+              <h2 id="platform-title" class="pane-title">运营平台</h2>
+              <button id="use-defaults" class="op-link" type="button" hidden>全部跟随总配置</button>
+              <button id="toggle-all" class="op-link" type="button" hidden>全选</button>
+            </div>
+            <ul id="platforms"></ul>
+            <p id="config-error" class="op-error" role="alert"></p>
+          </section>
+        </div>
         <div class="op-foot">
           <span id="scope"></span>
           <button type="button" id="help" class="op-link" aria-haspopup="dialog">
