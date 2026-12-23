@@ -4,7 +4,6 @@ body.batch-body {
   color: var(--shell-ink);
   --batch-pad: 20px;
 }
-.batch-body [hidden] { display: none !important; }
 .batch-controls .pane-head { justify-content: space-between; border-bottom: 0; }
 #batch-state.is-live { background: var(--info-bg); color: var(--info-ink); }
 #batch-start .batch-stop, #batch-start.danger .batch-play { display: none; }
@@ -383,29 +382,6 @@ a.batch-log-title:is(:hover, :focus-visible) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.batch-target input {
-  appearance: none;
-  margin: 0;
-  width: 14px;
-  height: 14px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: 4px;
-  cursor: pointer;
-}
-.batch-target input:checked {
-  border-color: transparent;
-  background: var(--shell-ink);
-}
-.batch-target input:checked::before {
-  content: "";
-  display: block;
-  width: 7px;
-  height: 4px;
-  margin: 2px auto 0;
-  border-left: 1.6px solid var(--on-ink);
-  border-bottom: 1.6px solid var(--on-ink);
-  transform: rotate(-45deg);
 }
 .batch-target:has(label:hover) { border-color: var(--hairline-strong); }
 .batch-target:has(input:focus-visible) { outline: var(--focus-ring); outline-offset: 2px; }

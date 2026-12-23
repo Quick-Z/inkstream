@@ -78,28 +78,7 @@
   width: 20px;
   height: 20px;
 }
-/* UI-6：输入框统一描边 / 圆角 / 内边距 / 聚焦光晕（行内小号，高 32） */
-.po-short-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-  color: var(--ink);
-  font-family: var(--sans);
-  font-size: var(--fs-base);
-  outline: none;
-  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
-}
-.po-short-input::placeholder {
-  color: var(--faint);
-}
-.po-short-input:focus {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
-}
+.po-short-input { flex: 1 1 auto; height: 32px; }
 .po-short-count {
   flex: 0 0 auto;
   min-width: 38px;

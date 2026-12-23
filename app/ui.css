@@ -1,0 +1,221 @@
+/* 墨川的界面基础样式。所有页面和工具栏弹窗共用，深色模式只在 dark.css 改写色值。 */
+:root {
+  --shell-gutter: clamp(14px, 1.6vw, 32px);
+  --shell-gap: clamp(12px, 1.2vw, 20px);
+  --shell-centered: max(16px, min(3vw, 24px), (100% - 1120px) / 2);
+  --serif: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --mono: "SFMono-Regular", "JetBrains Mono", Consolas, Menlo, monospace;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-menu: var(--r-md);
+  --r-lg: 14px;
+  --r-xl: 16px;
+  --r-pill: 999px;
+  --control-h: 34px;
+  --control-radius: 8px;
+  --focus-offset: 2px;
+}
+
+/* 纸面、真实排版预览和画布一直使用浅色，避免切换外壳时改变导出效果。 */
+:root,
+:where(.editor-card, .preview-card, .wysiwyg, .paper, .te-paper, .syntax-inline, .syntax-slash-demo,
+  .ver-scroll, .po-preview-article, .theme-menu, .slash-menu, .slash-preview, .link-pill, .link-pop,
+  .ink-code-bar, .ink-code-menu, .ink-table-handle, .ink-table-focus, .ink-table-menu, .ink-img-bar,
+  .ink-img-select-mask, .ink-blocksel-marquee, .ink-img-caption-pop, .ai-status-card, .callout-pick,
+  .bg-ghost, .card-stage, .split-page-imgwrap, .cover-cover-wrap, .cover-head-wrap) {
+  color-scheme: light;
+  color: var(--ink);
+  --shell-bg: #f6f8fa;
+  --shell-ink: #202938;
+  --shell-meta: #626e7f;
+  --shell-edge: #e4e8ee;
+  --shell-shadow: 0 2px 4px rgb(26 40 60 / 2%);
+  --ink: var(--shell-ink);
+  --ink-soft: var(--shell-ink);
+  --sub: var(--shell-meta);
+  --meta: var(--shell-meta);
+  --link-ink: var(--shell-meta);
+  --faint: #8b95a3;
+  --paper: #fff;
+  --canvas: var(--shell-bg);
+  --surface: #fff;
+  --surface-2: #fff;
+  --surface-3: #fff;
+  --segment-active: var(--surface-3);
+  --glass: var(--surface);
+  --glass-strong: var(--surface);
+  --glass-line: var(--shell-edge);
+  --hairline: var(--shell-edge);
+  --hairline-strong: #cbd2db;
+  --line: var(--hairline);
+  --line-strong: var(--hairline-strong);
+  --tint-1: rgb(32 41 56 / 3.5%);
+  --tint-2: rgb(32 41 56 / 5.5%);
+  --tint-3: rgb(32 41 56 / 8%);
+  --selected-bg: color-mix(in srgb, var(--shell-ink) 6%, var(--surface));
+  --selected-line: color-mix(in srgb, var(--shell-meta) 40%, var(--surface));
+  --primary-bg: var(--shell-ink);
+  --primary-bg-hover: #364256;
+  --primary-line: transparent;
+  --primary-fg: #fff;
+  --on-ink: #fff;
+  --accent: #2383e2;
+  --focus-ring: 2px solid var(--accent);
+  --focus-line: color-mix(in srgb, var(--accent) 55%, transparent);
+  --focus-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+  --ok: #0f7b6c;
+  --warn: #cb912f;
+  --danger: #eb5757;
+  --warn-ink: #8a5d0f;
+  --danger-ink: #b03b3b;
+  --ok-ink: #0f7b6c;
+  --info-ink: #2265a8;
+  --warn-bg: rgb(203 145 47 / 10%);
+  --danger-bg: rgb(235 87 87 / 8%);
+  --ok-bg: rgb(15 123 108 / 8%);
+  --info-bg: rgb(35 131 226 / 8%);
+  --warn-line: rgb(203 145 47 / 32%);
+  --danger-line: rgb(235 87 87 / 30%);
+  --shadow-card: 0 1px 2px rgb(26 40 60 / 4%), 0 10px 24px -18px rgb(26 40 60 / 20%);
+  --shadow-pop: 0 24px 60px -24px rgb(26 40 60 / 28%), 0 2px 6px rgb(26 40 60 / 4%);
+  --shadow-btn: 0 1px 3px rgb(26 40 60 / 10%);
+  --shadow-menu: 0 12px 32px -12px rgb(26 40 60 / 24%), 0 2px 6px rgb(26 40 60 / 6%);
+  --scroll-thumb: rgb(32 41 56 / 24%);
+  --scroll-thumb-hover: rgb(32 41 56 / 40%);
+}
+:where(.editor-card, .preview-card, .wysiwyg, .paper, .te-paper, .ver-scroll, .po-preview-article) {
+  --ink: #37352f;
+  --ink-soft: #37352f;
+  --sub: #787774;
+  --canvas: #f7f7f5;
+  color: var(--ink);
+}
+
+[hidden]:not([hidden="until-found"]) { display: none !important; }
+:where(button, input, textarea) { font: inherit; color: inherit; }
+
+/* 气泡会跨越深色外壳和浅色纸面，始终使用带描边的深色背景。 */
+.ink-tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  max-width: 280px;
+  padding: 6px 9px;
+  border-radius: var(--control-radius);
+  background: rgb(32 41 56 / 96%);
+  color: #fff;
+  border: 1px solid rgb(255 255 255 / 12%);
+  font: var(--fs-sm)/1.5 var(--sans);
+  letter-spacing: .2px;
+  text-align: left;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity .12s ease, transform .12s ease;
+  box-shadow: var(--shadow-menu);
+}
+.ink-tip.is-on { opacity: 1; transform: translateY(0); }
+:where(button, a[href], input, textarea, [tabindex]:not([tabindex="-1"]), summary, select):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+:where(input, textarea)::placeholder { color: var(--faint); opacity: 1; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button,
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration { appearance: none; margin: 0; }
+
+/* 保留真实表单语义、键盘和高对比度模式，普通开关的轨道由各自的 label 绘制。 */
+@media (forced-colors: none) {
+  :where(input:is([type="radio"], [type="checkbox"]):not([hidden], [role="switch"], .inline-switch input)) {
+    appearance: none;
+    flex: none;
+    display: inline-grid;
+    place-content: center;
+    vertical-align: middle;
+    margin: 0;
+    width: 15px;
+    height: 15px;
+    border: 1px solid var(--selected-line);
+    border-radius: var(--r-xs);
+    background: var(--surface-2);
+    cursor: pointer;
+    transition: background .14s var(--ease), border-color .14s var(--ease);
+  }
+  :where(input[type="radio"]) { border-radius: 50%; }
+  :where(input:is([type="radio"], [type="checkbox"]):enabled:hover) { border-color: var(--shell-meta); }
+  :where(input[type="radio"]:checked, input[type="checkbox"]:is(:checked, :indeterminate)) {
+    border-color: transparent;
+    background: var(--shell-ink);
+  }
+  :where(input[type="checkbox"]:checked)::before {
+    content: "";
+    width: 7px;
+    height: 4px;
+    border: solid var(--on-ink);
+    border-width: 0 0 1.7px 1.7px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+  :where(input[type="checkbox"]:indeterminate)::before {
+    content: "";
+    width: 8px;
+    height: 2px;
+    border: none;
+    background: var(--on-ink);
+    transform: none;
+  }
+  :where(input[type="radio"]:checked)::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    background: var(--on-ink);
+    border-radius: 50%;
+  }
+  :where(input:is([type="checkbox"], [type="radio"], [type="range"]):disabled) { opacity: .55; cursor: not-allowed; }
+  :where(input[type="range"]) { appearance: none; background: transparent; cursor: pointer; min-width: 0; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: var(--r-pill); background: var(--hairline-strong); }
+  input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    height: 14px;
+    width: 14px;
+    margin-top: -5px;
+    border: 2px solid var(--surface);
+    border-radius: 50%;
+    background: var(--shell-ink);
+    box-shadow: 0 0 0 1px var(--hairline-strong), var(--shadow-btn);
+  }
+}
+/* 使用原生 details 的展开语义，统一配置、素材和推送记录里的指示箭头。 */
+:where(.op-comment-options, .detail-converted, .po-drain-hits, .push-result-block, .push-history-item) > summary {
+  list-style: none;
+  cursor: pointer;
+}
+:where(.op-comment-options, .detail-converted, .po-drain-hits, .push-result-block, .push-history-item) > summary::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform .15s var(--ease);
+}
+:where(.op-comment-options, .detail-converted, .po-drain-hits) > summary::before { margin-right: 9px; vertical-align: 2px; }
+:where(.op-comment-options, .detail-converted, .po-drain-hits, .push-result-block, .push-history-item)[open] > summary::before { transform: rotate(45deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

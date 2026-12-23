@@ -4,6 +4,8 @@ import { AI_CONFIG_KEY, isAIConfigured, loadAIConfig, validateAIConfig } from ".
 import { openAppPage } from "./nav.js";
 import { openModal } from "./push-dialog.js";
 import { ICON, icon } from "./icons.js";
+import { mountFields } from "./form-fields.js";
+import { fieldTrigger } from "./field-popover.js";
 
 export function commentAIReady() {
   const config = loadAIConfig();
@@ -124,7 +126,7 @@ export function ruleEditor(box, rule, onChange) {
     }
     if (focus && problem) {
       if (options.contains(inputs[problem.field])) options.open = true;
-      inputs[problem.field].focus();
+      fieldTrigger(inputs[problem.field]).focus();
     }
     return !problem;
   }
@@ -175,6 +177,7 @@ export function ruleEditor(box, rule, onChange) {
     refresh();
   }
   set(rule);
+  mountFields(box);
   return { set, read, validate, dispose: () => window.removeEventListener("storage", configChanged) };
 }
 

@@ -55,6 +55,26 @@ test("首页和弹窗的入口使用同一组插画，运营与批量采集只�
   assert.equal(steps[1].nextElementSibling.hidden, true);
   assert.equal(steps[2].nextElementSibling.hidden, false);
   assert.equal(home.querySelectorAll('.onboard-toggle[aria-expanded="true"]').length, 1);
+  // 经过记录页内的子标签后，返回入口仍指向之前看的日期。
+  const window = home.defaultView;
+  const back = home.querySelector("#view-back");
+  const visit = async (change) => {
+    const loaded = new Promise(resolve => window.addEventListener("hashchange", resolve, { once: true }));
+    change();
+    await loaded;
+  };
+  assert.ok(back.hidden);
+  const day = "#plan?day=1798128000000";
+  await visit(() => { window.location.hash = day; });
+  assert.equal(home.querySelector('#plan-page a[href="#history"]'), null);
+  await visit(() => home.querySelector('.brand-switch-menu [data-view="history"]').click());
+  await visit(() => { window.location.hash = "#history?tab=handled"; });
+  assert.equal(back.hash, day);
+  await visit(() => back.click());
+  assert.equal(window.location.hash, day);
+  assert.equal(back.hash, "#home");
+  await visit(() => back.click());
+  assert.ok(back.hidden);
   const { document: popup, messages } = await loadPage(t, "popup");
   const art = source("entry-art.css");
   const keys = (root, selector) => [...root.querySelectorAll(selector)].map((el) => el.dataset.entry);

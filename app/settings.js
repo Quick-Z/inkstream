@@ -31,8 +31,6 @@ import { revealStoreOnly } from "../shared/edition.js";
 /* @dev-only */ import { mountAgent } from "./settings-agent.js"; /* @end-dev-only */
 // 右侧面板才是这一页的滚动容器（页面不滚），切分栏后滚回顶部
 import { scrollSettingsTop } from "./settings-scroll.js";
-// 下拉选择器不用系统原生弹层：这页的 4 个 <select> 统一换成自绘下拉
-import { upgradeSelect } from "./select-menu.js";
 // U16：删除确认统一用自定义弹窗（不再「按钮点两次」）；UI-19：提示统一走 delete-undo.js 的 toast；UI-16：恢复默认给撤销
 import { confirmDialog, toast, showUndoToast } from "./delete-undo.js";
 // UI-13：编辑类弹窗有改动时点遮罩不关、Esc / × / 取消先问
@@ -727,15 +725,6 @@ mountAbout(); // 版本号、检查更新
 renderRows();
 showPane(startPane(), { updateHash: false });
 syncNavFade();
-
-// 下拉选择器：公众号主题、掘金主题、主题弹窗里的版式骨架 / 字体，一律不用系统原生弹层。
-// 放在 renderRows / mountJuejinTheme 之后也行——组件会跟着 option 的增删和 value 的读写自动同步。
-[
-  wechatThemeSelect,
-  document.getElementById("juejin-theme-select"),
-  field.structure,
-  field.font
-].forEach((sel) => upgradeSelect(sel));
 
 // 「关于」页里那排平台图标
 document.querySelectorAll("[data-plat-icon]").forEach((el) => {

@@ -23,11 +23,8 @@
 
 .plat-theme-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
-}
-.plat-theme-head .plat-slot {
-  margin-top: 3px;
 }
 .plat-theme-text {
   min-width: 0px;

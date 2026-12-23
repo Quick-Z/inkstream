@@ -82,10 +82,7 @@ body.collect-body {
 /* UI-4：和其它主按钮同高同圆角；原来撑满 42px 再带一团大投影，会压出输入框 */
 #btn-collect {
   align-self: center;
-  height: 34px;
   padding: 0 20px;
-  font-size: 13px;
-  border-radius: var(--r-sm);
   box-shadow: var(--shadow-btn);
 }
 #btn-collect:disabled {
@@ -215,15 +212,15 @@ body.collect-body {
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 9px 0 11px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--sub);
+  gap: 5px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--tint-1);
+  color: var(--shell-meta);
   font-family: var(--sans);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   line-height: 1;
   cursor: pointer;
   transition: background 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease),
@@ -264,19 +261,11 @@ body.collect-body {
   transform: rotate(180deg);
   opacity: 0.75;
 }
-/* 正在按平台筛就做成实心：一眼看得出列表不是全部（规范里记录在案的例外：墨色实心不只给主按钮） */
+/* 平台、合集、类型和使用情况采用同一种选中态。 */
 .filter-trigger.is-filtered {
-  background: var(--primary-bg);
-  border-color: var(--primary-bg);
-  color: var(--on-ink);
-}
-.filter-trigger.is-filtered:hover {
-  background: var(--primary-bg-hover);
-  border-color: var(--primary-bg-hover);
-  color: var(--on-ink);
-}
-.filter-trigger.is-filtered .filter-trigger-count {
-  color: rgba(255, 255, 255, 0.62);
+  background: var(--selected-bg);
+  border-color: var(--selected-line);
+  color: var(--shell-ink);
 }
 .filter-trigger.is-filtered .caret {
   opacity: 0.7;
@@ -455,7 +444,7 @@ body.collect-body {
   height: 100%;
   border-radius: 9px;
   overflow: hidden;
-  background: rgba(55, 53, 47, 0.05);
+  background: var(--tint-2);
   align-items: center;
   justify-content: center;
   font-family: var(--serif);
@@ -742,14 +731,14 @@ body.collect-body {
   border-radius: 7px;
 }
 .detail-actions .btn:hover {
-  background: rgba(55, 53, 47, 0.05);
+  background: var(--tint-2);
   border-color: transparent;
   color: var(--ink);
   box-shadow: none;
   transform: none;
 }
 .detail-actions .btn:active {
-  background: rgba(55, 53, 47, 0.08);
+  background: var(--tint-3);
   transform: none;
 }
 /* 转稿按钮各自成组，窄屏按可用宽度折行。 */
@@ -772,14 +761,14 @@ body.collect-body {
   transform: none;
 }
 .detail-actions .detail-editor-group .btn:hover {
-  background: rgba(55, 53, 47, 0.045);
+  background: var(--tint-1);
   border-color: var(--hairline);
   color: var(--ink);
   box-shadow: none;
   transform: none;
 }
 .detail-actions .detail-editor-group .btn:active {
-  background: rgba(55, 53, 47, 0.08);
+  background: var(--tint-3);
   transform: none;
 }
 /* 分隔线已撤：按钮组自己有描边，再插一条竖线只会显得碎 */
@@ -967,7 +956,7 @@ body.collect-body {
   margin: 4px 0;
 }
 .detail-body pre {
-  background: rgba(55, 53, 47, 0.05);
+  background: var(--tint-2);
   border-radius: 8px;
   padding: 12px 14px;
   overflow: auto;
@@ -1034,7 +1023,7 @@ body.collect-body {
   border: 0;
   border-radius: 8px;
   overflow: hidden;
-  background: rgba(55, 53, 47, 0.05);
+  background: var(--tint-2);
   box-shadow: inset 0 0 0 1px rgba(55, 53, 47, 0.05);
   cursor: zoom-in;
   scroll-snap-align: start;
@@ -1126,7 +1115,7 @@ body.collect-body {
   margin: 0;
   border-radius: 12px;
   object-fit: contain;
-  background: rgba(55, 53, 47, 0.045);
+  background: var(--tint-1);
   box-shadow: inset 0 0 0 1px rgba(55, 53, 47, 0.07);
 }
 /* 视频只有地址时：封面就是入口，点一下回原站看 */
@@ -1176,7 +1165,7 @@ body.collect-body {
   width: 100%;
   height: 100%;
   border-radius: 12px;
-  background: rgba(55, 53, 47, 0.045);
+  background: var(--tint-1);
   color: var(--faint);
 }
 .video-blank svg {
@@ -1272,7 +1261,7 @@ body.collect-body {
   .src-bar { padding-left: 3px; }
   .src-link + .src-act::before { display: none; }
   .shelf .shelf-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-  .shelf-tools select { text-align: center; }
+  .shelf-tools .sel-trigger { text-align: center; }
 }
 
 /* 素材：点一下放大看，下载放到查看器里 */

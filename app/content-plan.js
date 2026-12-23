@@ -134,8 +134,7 @@ function pageView(state, plan, sources, now, due, data) {
   const review = state.group === "reviews";
   return `<div class="plan-toolbar">
     ${segments("group", { schedules: "周日历", reviews: "复盘" }, state.group, "内容计划视图")}
-    <div class="plan-actions"><a class="plan-link plan-arrow" href="#history">推送记录</a>
-      <button class="btn primary" data-act="add" data-id="add" aria-haspopup="dialog">${addIcon}${review ? "记录复盘" : "添加日程"}</button></div></div>
+    <button class="btn primary" data-act="add" data-id="add" aria-haspopup="dialog">${addIcon}${review ? "记录复盘" : "添加日程"}</button></div>
     ${review ? reviewView(state, plan, sources, data, now) : calendar(state, plan, sources, now, due)}
     <p class="plan-note">${review ? "数据由你手工填写，仅保存在本机。" : "按本地时间提醒。浏览器关闭期间错过的日程会保留，提醒不会触发发布。"}</p>`;
 }

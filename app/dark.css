@@ -5,15 +5,8 @@
  * 长文编辑卡、所有预览（公众号 / 小红书 / 版本 / 推送预览）、卡片和封面画布、贴在编辑区上的浮层
  * 一律保持浅色纸面——它们是公众号所见即所得，深色下看到的必须和推出去的一样。
  *
- * 做法：
- *   1. :root 换成深色变量；另加几组外壳专用变量（--surface* / --tint-* / --primary-* / --*-ink）。
- *   2. 「浅色纸面」列表（PAPER）把全部变量重置回浅色值，并设 color-scheme: light；
- *      下面所有覆盖都只用变量，所以落在纸面里的同名组件（按钮、菜单等）自动回到浅色。
- *      引用别的变量的复合变量（如 --focus-ring）在 :root 就算好了值，PAPER 里也要再写一遍。
- *   3. 原 CSS 里写死的白底 / 深色字逐条在这里改成变量；不改原文件，删掉本文件即回到纯浅色。
- *
- * 新加页面要支持深色：在 <head> 末尾按顺序引入 dark.css 和 appearance.js（见 index.html）。
- * 跟随系统由 link 的 media 控制，手动选择时由 appearance.js 切换 media。新「纸面」类组件加进 PAPER 列表。
+ * 新页面先引入 ui.css，在 <head> 末尾按顺序引入 dark.css 和 appearance.js（见 index.html）。
+ * 跟随系统由 link 的 media 控制，手动选择时由 appearance.js 切换 media。
  */
 
 :root {
@@ -23,9 +16,9 @@
   --shell-meta: #b7bec8;
   --shell-edge: rgba(255, 255, 255, .09);
   --shell-shadow: 0 2px 4px rgb(0 0 0 / 12%);
-  --ink: #e3e2de;
-  --ink-soft: #d5d4d0;
-  --sub: #a19f9a;
+  --ink: var(--shell-ink);
+  --ink-soft: var(--shell-ink);
+  --sub: var(--shell-meta);
   --faint: #7b7a76;
   --paper: #2a2a29;
   --canvas: #191918;
@@ -41,14 +34,11 @@
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32), 0 10px 24px -18px rgba(0, 0, 0, 0.7);
   --shadow-pop: 0 24px 60px -24px rgba(0, 0, 0, 0.8), 0 2px 6px rgba(0, 0, 0, 0.35);
   --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.4);
-  /* popup.css 自己的两条线 */
-  --line: rgba(255, 255, 255, 0.085);
-  --line-strong: rgba(255, 255, 255, 0.16);
-
   /* 外壳专用：原来写死的白底 → 三层表面 */
   --surface: #212120;
   --surface-2: #2a2a29;
   --surface-3: #333331;
+  --segment-active: color-mix(in srgb, var(--shell-ink) 14%, var(--surface-2));
   /* 原来的 rgba(55,53,47,.03~.1) 底色：深色下换成白色薄层 */
   --tint-1: rgba(255, 255, 255, 0.04);
   --tint-2: rgba(255, 255, 255, 0.065);
@@ -64,8 +54,8 @@
   --danger-ink: #f28b8b;
   --ok-ink: #5cc6b1;
   --info-ink: #7ab3ee;
-  /* 统一规范新增变量的深色值（浅色默认值在 app.css / popup.css 的 :root） */
-  --meta: #9a9893;
+  --meta: var(--shell-meta);
+  --selected-bg: color-mix(in srgb, var(--shell-ink) 10%, var(--surface-2));
   --warn-bg: rgba(226, 179, 96, 0.12);
   --danger-bg: rgba(242, 139, 139, 0.12);
   --ok-bg: rgba(92, 198, 177, 0.12);
@@ -77,104 +67,7 @@
   --scroll-thumb-hover: rgba(255, 255, 255, 0.3);
 }
 
-/* ------------------------------------------------------------------ */
-/* 1. 浅色纸面（PAPER）                                                 */
-/* ------------------------------------------------------------------ */
-:where(
-    /* 长文编辑卡（含标题、工具条、查找条、大纲、块手柄）与右侧预览 */
-    .editor-card,
-    .preview-card,
-    .wysiwyg,
-    .paper,
-    /* 设置页：主题预览纸、语法示意 */
-    .te-paper,
-    .syntax-inline,
-    .syntax-slash-demo,
-    /* 历史版本、推送前预览 */
-    .ver-scroll,
-    .po-preview-article,
-    /* 贴在编辑区上的浮层 */
-    .theme-menu,
-    .slash-menu,
-    .slash-preview,
-    .link-pill,
-    .link-pop,
-    .ink-code-bar,
-    .ink-code-menu,
-    .ink-table-handle,
-    .ink-table-focus,
-    .ink-table-menu,
-    .ink-img-bar,
-    .ink-img-select-mask,
-    .ink-blocksel-marquee,
-    .ink-img-caption-pop,
-    .ai-status-card,
-    .callout-pick,
-    .bg-ghost,
-    /* 卡片、拆卡、封面画布 */
-    .card-stage,
-    .split-page-imgwrap,
-    .cover-cover-wrap,
-    .cover-head-wrap
-  ) {
-  color-scheme: light;
-  --shell-ink: #202938;
-  --shell-meta: #626e7f;
-  --shell-edge: #e6e9ee;
-  --shell-bg: #f6f8fa;
-  --ink: #37352f;
-  --ink-soft: #37352f;
-  --sub: #787774;
-  --faint: #9b9a97;
-  --paper: #ffffff;
-  --canvas: #f7f7f5;
-  --accent: #2383e2;
-  /* 复合变量在 :root 已按深色 --accent 算好再继承下来，纸面里要重写一次才会用回浅色蓝 */
-  --focus-ring: 2px solid var(--accent);
-  --ok: #0f7b6c;
-  --warn: #cb912f;
-  --danger: #eb5757;
-  --glass: #ffffff;
-  --glass-strong: #ffffff;
-  --glass-line: rgba(55, 53, 47, 0.09);
-  --hairline: rgba(55, 53, 47, 0.09);
-  --hairline-strong: rgba(55, 53, 47, 0.16);
-  --shadow-card: 0 1px 2px rgba(15, 15, 15, 0.04), 0 10px 24px -18px rgba(15, 15, 15, 0.2);
-  --shadow-pop: 0 24px 60px -24px rgba(15, 15, 15, 0.28), 0 2px 6px rgba(15, 15, 15, 0.04);
-  --shadow-btn: 0 1px 2px rgba(15, 15, 15, 0.06);
-  --line: rgba(55, 53, 47, 0.09);
-  --line-strong: rgba(55, 53, 47, 0.16);
-  --surface: #ffffff;
-  --surface-2: #ffffff;
-  --surface-3: #ffffff;
-  --tint-1: rgba(55, 53, 47, 0.035);
-  --tint-2: rgba(55, 53, 47, 0.055);
-  --tint-3: rgba(55, 53, 47, 0.08);
-  --primary-bg: rgb(55, 53, 47);
-  --primary-bg-hover: rgb(47, 45, 41);
-  --primary-line: rgba(0, 0, 0, 0.5);
-  --primary-fg: #ffffff;
-  --on-ink: #ffffff;
-  --warn-ink: #8a5d0f;
-  --danger-ink: #b03b3b;
-  --ok-ink: #0f7b6c;
-  /* 外壳上的复合变量在 :root 已求值，白纸上的控件需要按浅色再算。 */
-  --link-ink: var(--shell-meta);
-  --selected-bg: color-mix(in srgb, var(--shell-ink) 8%, var(--surface));
-  --selected-line: color-mix(in srgb, var(--shell-meta) 90%, var(--surface));
-  --info-ink: #2265a8;
-  --meta: #6b6a66;
-  --warn-bg: rgba(203, 145, 47, 0.1);
-  --danger-bg: rgba(235, 87, 87, 0.08);
-  --ok-bg: rgba(15, 123, 108, 0.08);
-  --info-bg: rgba(35, 131, 226, 0.08);
-  --warn-line: rgba(203, 145, 47, 0.32);
-  --danger-line: rgba(235, 87, 87, 0.3);
-  --shadow-menu: 0 12px 32px -12px rgba(15, 15, 15, 0.24), 0 2px 6px rgba(15, 15, 15, 0.06);
-  --scroll-thumb: rgba(55, 53, 47, 0.32);
-  --scroll-thumb-hover: rgba(55, 53, 47, 0.5);
-  color: var(--ink);
-}
+/* 浅色纸面和画布在 ui.css 中声明本地变量，隔离外壳主题。 */
 /* 原来是透明底、靠外层白卡托着的纸面，深色下自己补一层底 */
 .ver-scroll {
   background: var(--paper);
@@ -183,14 +76,6 @@
 .cover-cover-wrap,
 .cover-head-wrap {
   background-color: var(--canvas);
-}
-
-/* 滚动条 */
-::-webkit-scrollbar-thumb {
-  background-color: var(--scroll-thumb);
-}
-::-webkit-scrollbar-thumb:hover {
-  background-color: var(--scroll-thumb-hover);
 }
 
 /* ------------------------------------------------------------------ */
@@ -202,21 +87,6 @@
 .meta-dot {
   color: rgba(255, 255, 255, 0.22);
 }
-.btn {
-  background: var(--surface-2);
-}
-.btn:hover {
-  background: var(--surface-3);
-}
-.btn.primary {
-  background: var(--primary-bg);
-  border-color: var(--primary-line);
-  color: var(--primary-fg);
-}
-.btn.primary:hover {
-  background: var(--primary-bg-hover);
-}
-/* .btn.danger / .solid、导入菜单、.icon-btn 悬停在 app.css 里已经全走变量，这里不用再覆盖 */
 .card {
   background: var(--surface);
 }
@@ -256,8 +126,6 @@ html .undo-toast,
 .settings-nav-item:not(.active):hover {
   background: var(--tint-1);
 }
-/* .option-badge / .option-badge-default 在 app.css 里走变量；这里原来单类覆盖了底色，把「默认」的墨底盖成了 1.27:1（UI-84） */
-.option-desc code,
 .settings-note code,
 .about-steps code,
 .about-sec-text code {
@@ -300,13 +168,6 @@ html .undo-toast,
 }
 .te-color {
   background: var(--surface-2);
-}
-/* 复选框、滑块的颜色统一由 app.css 的全局 accent-color 管（UI-5），这里不再改成墨色 */
-.te-segment {
-  background: var(--tint-2);
-}
-.te-segment button.active {
-  background: var(--surface-3);
 }
 .te-preview {
   background: var(--tint-1);
@@ -411,21 +272,6 @@ html .undo-toast,
 .cover-warn {
   color: var(--warn-ink);
 }
-.card-input,
-.cover-input,
-.cover-select,
-.cover-color-input {
-  background: var(--surface-2);
-}
-/* 分段控件（.seg / .card-seg / .cover-seg / .mode-switch / .te-segment）的深色选中块：
-   surface-3 落在 tint-2 轨道上几乎看不出来，统一加一圈描边（UI-3） */
-.seg > :is(.active, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]),
-.mode-switch button.active,
-.te-segment button.active,
-.card-seg button.active {
-  background: var(--tint-3);
-  box-shadow: 0 0 0 1px var(--hairline-strong), var(--shadow-btn);
-}
 .card-drain-ctx mark {
   color: #1c1c1b;
 }
@@ -465,20 +311,6 @@ html .undo-toast,
 .shelf-list,
 .detail {
   background: var(--surface);
-}
-.filter-trigger {
-  background: var(--surface-2);
-}
-.filter-trigger.is-filtered {
-  color: var(--on-ink);
-}
-.filter-trigger.is-filtered:hover {
-  background: var(--primary-bg-hover);
-  border-color: var(--primary-bg-hover);
-  color: var(--on-ink);
-}
-.filter-trigger.is-filtered .filter-trigger-count {
-  color: rgba(0, 0, 0, 0.55);
 }
 .filter-menu {
   background: var(--surface-2);

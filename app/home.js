@@ -50,9 +50,19 @@ async function init() {
   const planButton = document.getElementById("content-plan");
   new window.MutationObserver(updateTitle).observe(planButton.querySelector('[role="status"]'), { childList: true });
   els.updatePlanSources = mountContentPlan(planButton, () => collect({ posts: false }));
+  const back = document.getElementById("view-back");
+  let lastRoute = "";
   const showView = () => {
     const hash = window.location.hash;
     const view = homeView(hash);
+    // 记录页内切换筛选时保留来路。直接打开深链时始终有回首页的入口。
+    if (homeView(lastRoute) !== view) {
+      const fromPlan = view === "history" && homeView(lastRoute) === "plan";
+      back.href = fromPlan ? lastRoute : "#home";
+      back.textContent = fromPlan ? "返回内容计划" : "返回首页";
+    }
+    back.hidden = view === "home";
+    lastRoute = hash;
     document.getElementById("home-dashboard").hidden = view !== "home";
     updateTitle();
     els.updatePlanSources.show(hash);

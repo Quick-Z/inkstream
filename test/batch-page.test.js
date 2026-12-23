@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { FEEDS } from "../shared/feed-scan.js";
+import { mountFields } from "../app/form-fields.js";
 import { CONFIG_KEY, DAY_KEY, LOG_KEY, TRIGGER_KEY, normalizeConfig, runTargets, today } from "../app/batch-run.js";
 import { AUTO_PUBLISH_KEY } from "../shared/auto-publish.js";
 
@@ -73,6 +74,9 @@ test("定时采集默认关闭，按分钟设置后自动保存，关闭再开�
   const find = await loadPage(t, data);
   const toggle = find(".batch-overview #batch-schedule");
   const time = find(".batch-overview #batch-time");
+  mountFields(document);
+  const clock = find(".batch-time .sel-trigger");
+  assert.equal(clock.disabled, true);
   assert.equal(toggle.checked, false);
   assert.equal(time.disabled, true);
   assert.equal(time.value, "10:00");
@@ -81,9 +85,13 @@ test("定时采集默认关闭，按分钟设置后自动保存，关闭再开�
   assert.equal(time.disabled, false);
   assert.equal(find("#batch-schedule-note").hidden, false);
   assert.deepEqual(data[CONFIG_KEY].schedule, { enabled: true, time: "10:00" });
-  time.value = "00:05";
-  time.dispatchEvent(new document.defaultView.Event("change"));
+  assert.equal(clock.disabled, false);
+  clock.click();
+  find('.picker-time [aria-label="小时"]').value = "00";
+  find('.picker-time [aria-label="分钟"]').value = "05";
+  find("[data-apply]").click();
   await tick();
+  assert.equal(clock.textContent, "00:05");
   assert.equal(data[CONFIG_KEY].schedule.time, "00:05");
   assert.match(find("#batch-log-empty span").textContent, /每天 00:05 自动采集/);
   time.value = "";

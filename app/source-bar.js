@@ -8,6 +8,7 @@
 
 import { platformById } from "../shared/platforms.js";
 import { openAppPage } from "./nav.js";
+import { upgradeSelect } from "./select-menu.js";
 
 /** 只放行 http(s)：采集库「打开原帖」等链接也用这一份（S12） */
 export function safeHttpUrl(url) {
@@ -106,6 +107,7 @@ export function renderSourceBar(el, source) {
       el.appendChild(dot);
     }
     el.appendChild(node);
+    if (node.tagName === "SELECT") upgradeSelect(node);
   });
   el.hidden = false;
 }

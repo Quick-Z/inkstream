@@ -55,7 +55,7 @@
   flex-wrap: wrap;
   gap: 6px 8px;
 }
-.history-toolbar { gap: 10px 14px; margin-bottom: 8px; }
+.history-toolbar { gap: 10px 14px; padding-bottom: 16px; margin-bottom: 8px; border-bottom: 1px solid var(--shell-edge); }
 .history-tabs { max-width: 100%; flex-wrap: wrap; }
 .history-tabs > button { height: 30px; padding-inline: 16px; font-size: var(--fs-base); color: var(--shell-meta); }
 .history-tabs > button[aria-selected="true"] { color: var(--shell-ink); font-weight: 600; }
@@ -99,15 +99,6 @@
   cursor: pointer;
   list-style: none;
 }
-#history-page .push-history-sum::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(-45deg);
-}
-#history-page details[open] .push-history-sum::before { transform: rotate(45deg); }
 #history-page .push-history-doc { flex: 1 1 220px; font-size: var(--fs-base); font-weight: 600; color: var(--shell-ink); }
 #history-page .push-history-plats { list-style: none; margin: 0; padding: 0 16px; }
 #history-page .push-history-plat {

@@ -320,8 +320,8 @@
   letter-spacing: 0;
 }
 .field-input:focus {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: var(--focus-line);
+  box-shadow: var(--focus-shadow);
 }
 .field-textarea {
   width: 100%;
@@ -342,8 +342,8 @@
   color: var(--faint);
 }
 .field-textarea:focus {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: var(--focus-line);
+  box-shadow: var(--focus-shadow);
 }
 .field-note {
   margin: 7px 0 0;

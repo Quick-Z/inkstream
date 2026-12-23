@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>设置 · 墨川</title>
+    <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="app.css" />
     <link rel="stylesheet" href="settings-plus.css" />
     <link rel="stylesheet" href="settings-ai.css" />
@@ -100,25 +101,18 @@
             <h1 class="settings-h1">图片引用格式</h1>
             <p class="settings-desc">决定编辑器里图片写成什么形式。两种格式都能正常预览和推送，区别在于可移植性和抗改动能力。</p>
 
-            <label class="option-card">
-              <input type="radio" name="image-mode" value="internal" />
-              <div class="option-body">
-                <div class="option-title">
-                  inkstream-img:<span class="option-badge option-badge-default">默认</span>
-                </div>
-                <div class="option-desc">用内部 id 记录图片。图片改名、换文件夹、整个目录搬走都不影响；但这段 Markdown 复制到别的编辑器里，图片会失效。</div>
+            <div class="format-options" role="radiogroup" aria-label="图片引用格式">
+              <label class="option-card">
+                <span class="option-title"><input type="radio" name="image-mode" value="internal" />内部 ID<span class="option-badge">默认</span></span>
+                <span class="option-desc">在墨川里，图片改名或移动后仍能显示。复制到其他编辑器时，图片引用会失效。</span>
                 <code class="option-sample">![01](inkstream-img:img_mx0ijk5n_0_w42f)</code>
-              </div>
-            </label>
-
-            <label class="option-card">
-              <input type="radio" name="image-mode" value="path" />
-              <div class="option-body">
-                <div class="option-title">相对路径 ![]()</div>
-                <div class="option-desc">保留 <code>01.png</code> 这样的原始路径，Markdown 可以拿到别处用；代价是图片改名或移动后需要重新导入。</div>
+              </label>
+              <label class="option-card">
+                <span class="option-title"><input type="radio" name="image-mode" value="path" />相对路径</span>
+                <span class="option-desc">保留原始图片路径，方便在其他编辑器中使用。图片改名或移动后需要重新导入。</span>
                 <code class="option-sample">![01](01.png)</code>
-              </div>
-            </label>
+              </label>
+            </div>
 
             <p class="settings-note">切换后会立刻把当前文稿转成新格式，之后打开或导入的文稿也会按新格式处理。图片文件本身不会被改动。</p>
           </div>
@@ -181,7 +175,7 @@
             <h1 class="settings-h1">排版主题</h1>
             <p class="settings-desc">按平台设置主题。公众号这套用于长文预览、公众号和卡片；掘金这套只在推送长文时带上，下面有简略预览。</p>
 
-            <div class="te-segment theme-tabs" role="tablist" aria-label="平台主题">
+            <div class="seg theme-tabs" role="tablist" aria-label="平台主题">
               <button type="button" id="theme-tab-wechat" class="active" role="tab" aria-selected="true" aria-controls="theme-panel-wechat" data-theme-tab="wechat">
                 <span class="plat-slot theme-tab-icon" data-plat-icon="wechat" aria-hidden="true"></span>
                 <span>公众号</span>
@@ -296,7 +290,7 @@
               <span id="accounts-summary-time" class="accounts-time"></span>
             </div>
 
-            <ul id="account-list" class="account-list"></ul>
+            <ul id="account-list" class="account-list platform-grid"></ul>
 
             <p class="settings-note">点击检测后，墨川只检查上面列出的推送平台。检测时会按名称读取指定的登录 Cookie，判断有没有登录。观猹只检查站点本地存储中是否存在登录令牌，只返回检查结果。部分平台的账号昵称可直接从 Cookie 读取，其他平台可能需要用已有的登录态访问平台自己的接口或页面。个别平台会临时打开后台标签页，检测后关闭。昵称和登录状态只保存在本机，墨川不保存 Cookie 或令牌值，也不读取密码。</p>
           </div>
@@ -318,7 +312,7 @@
             </div>
             <p class="settings-desc">默认全部关闭。开启后，鼠标移到帖子上，右上角会显示「转存」<!-- @dev-only -->和「下载」<!-- @end-dev-only -->，移开后自动收起。<!-- @dev-only -->飞书文档的按钮始终显示在页面右上角。<!-- @end-dev-only --></p>
 
-            <ul id="inline-platform-list" class="auto-publish-grid"></ul>
+            <ul id="inline-platform-list" class="auto-publish-grid platform-grid"></ul>
 
             <p class="settings-note" data-store-only hidden>点击「转存」只把这一条帖子的可见正文和来源保存到素材库。要同时保存已获授权的图片或直连视频，请在工具栏弹窗或素材库勾选。墨川会按需申请网站访问权限，部分媒体可能无法保存。</p>
             <!-- @dev-only -->
@@ -348,7 +342,7 @@
               发布是不可撤销的公开操作。平台如果要求补充分类、标签、封面或声明，墨川会停在发布弹窗里，不会强行点击；结果页会提示你手动完成。自动发布也不会绕过平台审核。
             </div>
 
-            <ul id="auto-publish-list" class="auto-publish-grid"></ul>
+            <ul id="auto-publish-list" class="auto-publish-grid platform-grid"></ul>
             <!-- @dev-only -->
             <p class="settings-note">批量采集还需要在来源平台的采集设置中，为目标平台单独选择并确认「直接发布」。关闭这里的开关后，批量同步只存草稿或停在发布前。</p>
             <!-- @end-dev-only -->
@@ -874,7 +868,7 @@
 
             <div class="te-field te-wide">
               <span class="te-label">引用样式</span>
-              <div id="te-quote" class="te-segment">
+              <div id="te-quote" class="seg">
                 <button type="button" data-value="bar">竖线 + 浅底</button>
                 <button type="button" data-value="line">细竖线</button>
                 <button type="button" data-value="block">底色块</button>
@@ -883,7 +877,7 @@
 
             <div class="te-field te-wide">
               <span class="te-label">标题对齐</span>
-              <div id="te-align" class="te-segment">
+              <div id="te-align" class="seg">
                 <button type="button" data-value="left">左对齐</button>
                 <button type="button" data-value="center">居中</button>
               </div>

@@ -8,6 +8,8 @@ import { ENTRIES } from "./entries.js";
 import { defaultReminder, localInput, readLocalInput } from "./content-plan-calendar.js";
 import { confirmDialog } from "./delete-undo.js";
 import { openModal } from "./push-dialog.js";
+import { suggestValues } from "./select-menu.js";
+import { fieldTrigger } from "./field-popover.js";
 
 const SOURCE_NAMES = { article: "长文", photo: "图文", video: "视频", collect: "素材" };
 export const sourceKey = (source) => source ? `${source.kind}:${source.id}` : "";
@@ -103,7 +105,7 @@ function readFields(form, choices, review, initial, originalTime) {
   function invalid(input, text) {
     input.setAttribute("aria-invalid", "true");
     input.setAttribute("aria-describedby", "plan-validation");
-    input.focus();
+    fieldTrigger(input).focus();
     throw new Error(text);
   }
   if (!title.value.trim()) invalid(title, "请选择已有内容或填写标题");
@@ -153,9 +155,8 @@ export async function editContentItem({ group, previous, schedule, day = Date.no
     <label>标题<input class="input" name="title" required maxlength="${PLAN_LIMITS.title}" value="${esc(initial.title?.slice(0, PLAN_LIMITS.title))}"></label>
     <label>内容类型<select class="input" name="kind">${Object.entries(KIND_LABEL).map(([key, label]) =>
       `<option value="${key}">${label}</option>`).join("")}</select></label>
-    <label>${review ? "发布平台" : "目标平台"}<input class="input" name="platform" list="plan-platforms" required
-      placeholder="选择或输入平台" maxlength="${PLAN_LIMITS.platform}" value="${esc(initial.platform)}">
-      <datalist id="plan-platforms">${platformNames.map((label) => `<option value="${esc(label)}"></option>`).join("")}</datalist></label>
+    <label>${review ? "发布平台" : "目标平台"}<input class="input" name="platform" required
+      placeholder="选择或输入平台" maxlength="${PLAN_LIMITS.platform}" value="${esc(initial.platform)}"></label>
     <label>${review ? "发布时间" : "提醒时间"}（本地）<input class="input" name="when" type="datetime-local" required
       min="1970-01-01T00:01" max="9999-12-31T23:59" value="${time ? localInput(time) : ""}"></label>
     ${review ? reviewFields(initial) : previous ? `<label class="plan-wide plan-check"><input type="checkbox" name="done"
@@ -163,6 +164,7 @@ export async function editContentItem({ group, previous, schedule, day = Date.no
     <button type="submit" hidden>保存</button>`;
   form.elements.kind.value = initial.kind || "article";
   bindSource(form, choices, initial);
+  suggestValues(form.elements.platform, platformNames.filter(Boolean));
   const error = document.createElement("div");
   error.id = "plan-validation";
   error.className = "plan-error";

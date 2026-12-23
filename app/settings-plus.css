@@ -23,17 +23,13 @@
   gap: 14px;
   max-width: 960px;
 }
-.appearance-options .option-card {
-  flex-direction: column;
-  padding: 12px;
-  margin: 0;
+.format-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 14px;
+  max-width: 960px;
 }
-.appearance-options .option-card:has(:focus-visible) {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-.appearance-options .option-title { font-family: var(--sans); }
-.appearance-options input { margin: 0; }
+.appearance-options .option-card { padding: 12px; }
 .appearance-options svg {
   width: 100%;
   border-radius: var(--r-sm);

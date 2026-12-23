@@ -14,7 +14,6 @@
 
 import { titleLimit } from "../shared/title-limits.js";
 import { openModal } from "./push-dialog.js";
-import { upgradeSelect } from "./select-menu.js";
 import { showUndoToast } from "./delete-undo.js";
 import {
   TRANSLATE_LANGS,
@@ -117,7 +116,7 @@ function buildBody({ guessed, prefs }) {
 
   const scopeField = el("div", "tr-field");
   scopeField.appendChild(el("span", "tr-label", "翻译范围"));
-  const seg = el("div", "tr-seg");
+  const seg = el("div", "seg tr-seg");
   seg.setAttribute("role", "radiogroup");
   seg.setAttribute("aria-label", "翻译范围");
   let scope = SCOPES.some((s) => s.id === prefs.scope) ? prefs.scope : "all";
@@ -401,9 +400,6 @@ async function openDialog({ mode, getDoc, applyDoc, toast }) {
     initialFocus: "primary",
     footNote: "译文来自翻译接口：Google 免费接口，或者你自己配的 AI 服务商。随时可以取消，关掉弹窗就停。",
     onOpen: ({ box }) => {
-      upgradeSelect(ui.provSel);
-      upgradeSelect(ui.srcSel);
-      upgradeSelect(ui.dstSel);
       ui.provSel.addEventListener("change", refreshState);
       ui.srcSel.addEventListener("change", refreshState);
       ui.dstSel.addEventListener("change", refreshState);

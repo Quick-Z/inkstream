@@ -30,6 +30,9 @@
  * 按钮的 onClick 是异步的：跑完之前再点、Esc、×、点遮罩都不理；弹窗 aria-busy、按钮 aria-disabled、被点的按钮 .is-busy。
  */
 
+import { mountFields } from "./form-fields.js";
+import { fieldTrigger } from "./field-popover.js";
+
 let seq = 0;
 
 const FOCUSABLE =
@@ -451,7 +454,7 @@ export function openModal({
       if (masks[masks.length - 1] !== mask) return;
       const active = document.activeElement;
       // 焦点在弹窗里的下拉菜单上（menu-keys.js）：Esc / Tab 先交给菜单，关菜单、不关弹窗
-      if ((e.key === "Escape" || e.key === "Tab") && active && active.closest && active.closest("[data-menu-keys]")) return;
+      if ((e.key === "Escape" || e.key === "Tab") && active?.closest?.("[data-menu-keys]")) return;
       if (e.key === "Escape") {
         if (e.isComposing) return;
         e.preventDefault();
@@ -514,7 +517,8 @@ export function openModal({
     closeBtn.addEventListener("click", () => requestClose("close"));
     window.addEventListener("keydown", onKey, true);
     document.body.appendChild(mask);
-    const first = pickFocus() || closeBtn;
+    if (wrap) mountFields(wrap);
+    const first = fieldTrigger(pickFocus() || closeBtn);
     try {
       first.focus();
     } catch (e) {

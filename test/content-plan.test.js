@@ -203,6 +203,45 @@ async function home(t, data, open = true) {
   return { $, click, fill, values, updateSources, window };
 }
 
+test("日程的自绘下拉保留来源分组，取消选时不改值，确认后按本地分钟保存", async (t) => {
+  const { $, click, values, window } = await home(t);
+  await click('[data-act="add"]');
+  const form = $(".plan-form");
+  const { source, kind, when, platform } = form.elements;
+  assert.equal(document.activeElement, $("#plan-source + .sel button"));
+  await click("#plan-source + .sel button");
+  assert.ok($('.sel-menu [role="group"][aria-label="最近推送 · 仅带入内容与平台"]'));
+  await click('.sel-menu [role="group"][aria-label="图文"] button');
+  assert.equal(source.value, "photo:p1");
+  assert.equal(kind.value, "gallery");
+  assert.equal($('[name="kind"] + .sel .sel-value').textContent, "图文");
+  await click('input[name="platform"]');
+  platform.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  platform.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  assert.equal(platform.value, "公众号");
+  const before = when.value;
+  await click(".date-field button");
+  await click('.picker-month [aria-label="下月"]');
+  await click('.picker-days [aria-label="2027-01-08"]');
+  document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(when.value, before);
+  assert.equal(document.activeElement, $(".date-field button"));
+  await click(".date-field button");
+  await click('.picker-days [aria-label="2026-12-18"]');
+  $('.picker-time [aria-label="小时"]').value = "23";
+  $('.picker-time [aria-label="分钟"]').value = "60";
+  await click("[data-apply]");
+  assert.ok($(".picker-error").textContent);
+  assert.equal(when.value, before);
+  $('.picker-time [aria-label="分钟"]').value = "05";
+  await click("[data-apply]");
+  await click('[data-id="save"]');
+  const [saved] = values[CONTENT_PLAN_KEY].schedules;
+  assert.equal(localInput(saved.remindAt), "2026-12-18T23:05");
+  assert.equal(saved.platform, "公众号");
+  assert.equal(saved.kind, "gallery");
+});
+
 test("首页周日历能从推送、长文、图文、素材选择，跨周切日、编辑、处理、恢复、删除日程", async (t) => {
   const { $, click, fill, values, updateSources } = await home(t);
   assert.equal(document.querySelectorAll(".plan-week button").length, 7);

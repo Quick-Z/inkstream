@@ -38,7 +38,12 @@ body.home-body {
   margin-inline: var(--shell-gutter);
   padding-top: 24px;
 }
-.home-body .topbar { min-height: 62px; }
+#view-back[hidden] { display: none; }
+@media (max-width: 520px) {
+  .home-body .topbar { gap: 4px; padding-inline: 10px; flex-wrap: wrap; }
+  .home-body .top-actions { gap: 2px; }
+  #view-back { padding-inline: 8px; font-size: var(--fs-sm); }
+}
 .home-dashboard {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(284px, 30.36%, 340px);
@@ -318,7 +323,7 @@ body.home-body {
 
 /* 上手指南。只展开一个步骤，其他步骤仍可用键盘选中。 */
 .onboard { align-self: start; padding: 22px 24px 16px; }
-.onboard-close { margin: -6px -10px -6px auto; }
+.onboard-close { margin: -6px 0 -6px auto; }
 .onboard-note { font-variant-numeric: tabular-nums; }
 .onboard-steps { padding: 0; margin: 14px 0 0; list-style: none; }
 .onboard-step + .onboard-step { border-top: 1px solid var(--shell-edge); }
@@ -385,7 +390,6 @@ body.home-body {
   .task-detail:has(.task-track) { width: 60%; }
 }
 @media (max-width: 820px) {
-  .home-body .topbar { min-height: 56px; }
   .home-main { padding-top: 14px; }
   .home-dashboard { grid-template-columns: minmax(0,1fr); grid-template-rows: auto; grid-template-areas: "tasks" "content" "side" "work"; gap: 12px; }
   .home-dashboard:not(:has(.home-tasks)) {grid-template-areas: "content" "side" "work"; grid-template-rows: auto; }

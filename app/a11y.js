@@ -17,6 +17,8 @@
  * 推送弹窗（push-panel / push-dialog）由 O1b 自己做了聚焦与焦点陷阱，这里只在它没处理时兜底。
  */
 
+import { mountFields } from "./form-fields.js";
+
 const LISTS = [
   { list: "#article-list", item: ".article-item", label: "长文列表" },
   { list: "#photo-list", item: ".article-item", label: "图文列表" },
@@ -290,6 +292,7 @@ function initDialogs() {
 /* ------------------------------------------------------------------ */
 
 function init() {
+  mountFields(document);
   LISTS.forEach(bindList);
   initDialogs();
 }

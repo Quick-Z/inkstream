@@ -95,7 +95,8 @@ function field(label, pair, key, placeholder, onChange) {
 }
 
 function platformAvatar(id, name) {
-  const box = el("span", "inline-plat-icon wrap-plat-icon");
+  const box = el("span", "auto-pub-icon wrap-plat-icon");
+  box.setAttribute("aria-hidden", "true");
   const icon = platformIcon(id, 32);
   if (icon) {
     box.innerHTML = icon;
@@ -111,12 +112,12 @@ function platformAvatar(id, name) {
   return box;
 }
 
-/** 平台这一行右上角的状态字 */
+/** 卡片正文说明当前生效的开头和结尾。 */
 function statusText(modKey, id) {
   const own = wrapIsOwn(cfg, modKey, id);
   const w = wrapFor(cfg, modKey, id);
-  if (own) return hasWrap(w) ? "单独设置" : "单独设置：不加";
-  return hasWrap(w) ? "用默认" : "用默认（默认为空，不加）";
+  if (!hasWrap(w)) return own ? "不加开头结尾" : "默认内容为空";
+  return w.head && w.foot ? "已设开头和结尾" : w.head ? "只加开头" : "只加结尾";
 }
 
 /* ---------------- 渲染 ---------------- */
@@ -129,6 +130,17 @@ function renderTabs() {
     btn.setAttribute("role", "tab");
     btn.setAttribute("aria-selected", mod.key === current ? "true" : "false");
     btn.dataset.wrapTab = mod.key;
+    btn.tabIndex = mod.key === current ? 0 : -1;
+    btn.setAttribute("aria-controls", panelEl.id);
+    btn.addEventListener("keydown", (e) => {
+      const tabs = [...tabsEl.children];
+      const i = tabs.indexOf(btn);
+      const next = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      tabs[next].focus();
+      tabs[next].click();
+    });
     btn.addEventListener("click", () => {
       if (current === mod.key) return;
       current = mod.key;
@@ -137,7 +149,10 @@ function renderTabs() {
       } catch (e) {
         /* ignore */
       }
-      renderTabs();
+      for (const tab of tabsEl.children) {
+        tab.setAttribute("aria-selected", String(tab === btn));
+        tab.tabIndex = tab === btn ? 0 : -1;
+      }
       renderPanel();
     });
     tabsEl.appendChild(btn);
@@ -155,10 +170,12 @@ function renderPanel() {
   defBox.appendChild(el("p", "wrap-tip", formatTip(mod)));
   const rows = [];
   const refreshRows = () => rows.forEach((fn) => fn());
-  defBox.append(
+  const fields = el("div", "wrap-fields");
+  fields.append(
     field("开头", m.all, "head", "留空就不加开头", refreshRows),
     field("结尾", m.all, "foot", "留空就不加结尾", refreshRows)
   );
+  defBox.appendChild(fields);
   panelEl.appendChild(defBox);
 
   // 按平台
@@ -167,13 +184,13 @@ function renderPanel() {
   platBox.appendChild(
     el("p", "wrap-tip", "默认每个平台都用上面那套。选「单独设置」后这个平台只用自己的开头结尾；两栏都留空，就表示这个平台什么都不加。")
   );
-  const list = el("ul", "inline-plat-list wrap-plat-list");
+  const list = el("ul", "platform-grid wrap-plat-list");
   mod.platforms.forEach((p) => {
-    const li = el("li", "inline-plat wrap-plat");
-    const top = el("div", "wrap-plat-top");
-    const main = el("div", "inline-plat-main");
-    const title = el("div", "inline-plat-title", p.name);
-    const status = el("div", "inline-plat-desc", statusText(mod.key, p.id));
+    const li = el("li", "auto-pub-card wrap-plat");
+    const top = el("div", "auto-pub-top wrap-plat-top");
+    const main = el("div", "auto-pub-main");
+    const title = el("div", "auto-pub-title", p.name);
+    const status = el("div", "auto-pub-desc", statusText(mod.key, p.id));
     main.append(title, status);
 
     const seg = el("div", "seg wrap-mode");
@@ -190,12 +207,21 @@ function renderPanel() {
     const btnOwn = mkBtn("单独设置", true);
     seg.append(btnDef, btnOwn);
 
+    seg.addEventListener("keydown", (e) => {
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+      e.preventDefault();
+      const next = e.target === btnDef ? btnOwn : btnDef;
+      next.click();
+      next.focus();
+    });
     const body = el("div", "wrap-plat-body");
 
     const paint = () => {
       const own = wrapIsOwn(cfg, mod.key, p.id);
       btnDef.setAttribute("aria-checked", own ? "false" : "true");
       btnOwn.setAttribute("aria-checked", own ? "true" : "false");
+      btnDef.tabIndex = own ? -1 : 0;
+      btnOwn.tabIndex = own ? 0 : -1;
       li.classList.toggle("is-own", own);
       status.textContent = statusText(mod.key, p.id);
       body.hidden = !own;

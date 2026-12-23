@@ -157,31 +157,7 @@
   color: var(--meta);
 }
 
-/* UI-6：和出卡片的 .card-input 同一套：34 高、hairline-strong 描边、r6、0 10px、同一个聚焦光晕 */
-.cover-input,
-.cover-select {
-  width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-  font-family: var(--sans);
-  font-size: var(--fs-base);
-  color: var(--ink);
-  transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
-}
-
-.cover-input::placeholder {
-  color: var(--faint);
-}
-
-.cover-input:focus,
-.cover-select:focus {
-  outline: none;
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
-}
+.cover-input, .cover-select + .sel { width: 100%; }
 
 .cover-field-issue {
   display: grid;
@@ -255,15 +231,7 @@
   display: none;
 }
 
-.cover-color-input {
-  width: 36px;
-  height: 28px;
-  padding: 2px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-  cursor: pointer;
-}
+.cover-color .color-trigger { width: 34px; height: 28px; }
 
 .cover-hint {
   margin: 0;
@@ -1109,18 +1077,19 @@
   cursor: pointer;
 }
 
-.cp-swatch.is-custom > span {
+.cp-swatch.is-custom > span[aria-hidden] {
   background: var(--picked, conic-gradient(#e5484d, #f4c430, #30a46c, #0091ff, #8e4ec6, #e5484d));
 }
 
-.cp-swatch.is-custom input {
+.cp-swatch.is-custom > .color-field {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  opacity: 0;
-  cursor: pointer;
+  background: transparent;
+  box-shadow: none;
 }
+.cp-swatch.is-custom .color-trigger { width: 100%; height: 100%; background: transparent; border: none; }
 
 /* 滑块：标签 + 轨道 + 数值小药丸 */
 .cp-slider {

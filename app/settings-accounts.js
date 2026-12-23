@@ -9,6 +9,7 @@ import { formatWhen } from "../shared/text.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { hasIdentity, resolveAccountNameOnce } from "../shared/account-identities.js";
 import { probeAccount } from "../shared/account-probe.js";
+import { icon } from "./icons.js";
 
 const listEl = document.getElementById("account-list");
 const summaryEl = document.getElementById("accounts-summary-text");
@@ -264,9 +265,17 @@ async function checkOne(platform, { force = true } = {}) {
 /* 渲染                                                                */
 /* ------------------------------------------------------------------ */
 
-function statusText(status) {
+function platformLink(platform) {
+  const link = document.createElement("a");
+  link.href = platform.openUrl;
+  link.target = "_blank";
+  link.rel = "noreferrer";
+  return link;
+}
+
+function pillText(status) {
   if (status === "in") return "已登录";
-  if (status === "out") return "没检测到登录";
+  if (status === "out") return "去登录";
   if (status === "checking") return "检测中";
   if (status === "unknown") return "无法确认";
   return "未检测";
@@ -277,7 +286,7 @@ function noteFor(platform, status) {
     // UI-49：用途标签不再写「发布」（墨川只推到草稿 / 停在发布前）
     return platform.uses.some((u) => PUSH_USES.includes(u)) ? "登录态正常，可以推送" : "登录态正常";
   }
-  if (status === "out") return "没检测到登录，点开去登录";
+  if (status === "out") return "没检测到登录";
   if (status === "checking") return "正在读取登录态…";
   if (status === "unknown") return "无法确认，点开看看";
   return "还没检测，点右侧检测";
@@ -309,16 +318,13 @@ function render() {
     const head = document.createElement("div");
     head.className = "account-head";
 
-    const avatar = document.createElement("a");
+    const avatar = platformLink(p);
     avatar.className = "account-avatar";
-    avatar.href = p.openUrl;
-    avatar.target = "_blank";
-    avatar.rel = "noreferrer";
     avatar.title = `${p.label} · 点击打开`;
-    const icon = platformIcon(p.id, 34);
-    if (icon) {
+    const logo = platformIcon(p.id, 32);
+    if (logo) {
       // 一律用平台自己的官方图标
-      avatar.innerHTML = icon;
+      avatar.innerHTML = logo;
       avatar.classList.add("has-ico");
     } else {
       avatar.textContent = p.tone.text;
@@ -332,11 +338,8 @@ function render() {
 
     const title = document.createElement("div");
     title.className = "account-name";
-    const nameLink = document.createElement("a");
+    const nameLink = platformLink(p);
     nameLink.className = "account-name-link";
-    nameLink.href = p.openUrl;
-    nameLink.target = "_blank";
-    nameLink.rel = "noreferrer";
     nameLink.textContent = p.label;
     nameLink.title = `打开 ${p.label}`;
     title.appendChild(nameLink);
@@ -358,15 +361,21 @@ function render() {
 
     main.append(title, tags);
 
-    const pill = document.createElement("span");
+    const pill = status === "out" ? platformLink(p) : document.createElement("span");
     pill.className = `account-state is-${status}`;
     if (status === "checking") {
       const dot = document.createElement("span");
       dot.className = "spinner";
       pill.appendChild(dot);
     }
-    pill.appendChild(document.createTextNode(statusText(status)));
-    if (result.matched) pill.title = `检测到登录 Cookie：${result.matched}`;
+    pill.appendChild(document.createTextNode(pillText(status)));
+    if (status === "out") {
+      pill.title = `去登录（${p.label}）`;
+      pill.setAttribute("aria-label", pill.title);
+      pill.insertAdjacentHTML("beforeend", icon("external", 13));
+    } else if (result.matched) {
+      pill.title = `检测到登录 Cookie：${result.matched}`;
+    }
 
     head.append(avatar, main, pill);
 
@@ -393,12 +402,9 @@ function render() {
       note.textContent = noteFor(p, status);
     }
 
-    const open = document.createElement("a");
+    const open = platformLink(p);
     open.className = "account-open";
-    open.href = p.openUrl;
-    open.target = "_blank";
-    open.rel = "noreferrer";
-    open.title = status === "out" ? `去 ${p.label} 登录` : `打开 ${p.label}`;
+    open.title = `打开 ${p.label}`;
     open.setAttribute("aria-label", open.title);
     open.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M9 7h8v8"/></svg>`;
 

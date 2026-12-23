@@ -1,61 +1,5 @@
 /* 墨川 — 工具栏弹窗 */
 
-:root {
-  --shell-ink: #202938;
-  --shell-meta: #626e7f;
-  --ink: var(--shell-ink);
-  --sub: #787774;
-  --faint: #9b9a97;
-  --line: rgba(55, 53, 47, 0.09);
-  --line-strong: rgba(55, 53, 47, 0.16);
-  --canvas: #f6f8fa;
-  --accent: #2383e2;
-  --danger: #eb5757;
-  --serif: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --mono: "SFMono-Regular", "JetBrains Mono", Consolas, Menlo, monospace;
-  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
-
-  /* 和 app.css 同一套规范（docs/UI-SPEC.md）：弹窗不引 app.css，这里抄一份，改值时两边一起改 */
-  --paper: #ffffff;
-  --ok: #0f7b6c;
-  --warn: #cb912f;
-  --hairline: var(--line);
-  --hairline-strong: var(--line-strong);
-  --meta: #6b6a66;
-  --warn-ink: #8a5d0f;
-  --danger-ink: #b03b3b;
-  --ok-ink: #0f7b6c;
-  --link-ink: var(--shell-meta);
-  --warn-bg: rgba(203, 145, 47, 0.1);
-  --danger-bg: rgba(235, 87, 87, 0.08);
-  --ok-bg: rgba(15, 123, 108, 0.08);
-  --info-bg: rgba(35, 131, 226, 0.08);
-  --warn-line: rgba(203, 145, 47, 0.32);
-  --danger-line: rgba(235, 87, 87, 0.3);
-  --surface: #ffffff;
-  --tint-1: rgba(55, 53, 47, 0.035);
-  --tint-2: rgba(55, 53, 47, 0.055);
-  --tint-3: rgba(55, 53, 47, 0.08);
-  --primary-bg: rgb(55, 53, 47);
-  --primary-bg-hover: rgb(47, 45, 41);
-  --primary-line: rgba(0, 0, 0, 0.5);
-  --primary-fg: #ffffff;
-  --focus-ring: 2px solid var(--accent);
-  --focus-offset: 2px;
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 10px;
-  --r-menu: 10px;
-  --r-pill: 999px;
-  --shadow-btn: 0 1px 2px rgba(15, 15, 15, 0.06);
-  --shadow-menu: 0 12px 32px -12px rgba(15, 15, 15, 0.24), 0 2px 6px rgba(15, 15, 15, 0.06);
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-base: 13px;
-  --fs-md: 14px;
-}
-
 * { box-sizing: border-box; }
 
 html, body {
@@ -69,16 +13,6 @@ html, body {
 
 body {
   padding: 14px 14px 16px;
-}
-
-/* UI-83：和 app.css 同一种焦点框；文本输入框不在这里（用 .paste-box 的光晕） */
-:where(button, a[href], [tabindex]:not([tabindex="-1"]), summary, select):focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-/* UI-5：复选框、单选统一墨色 */
-:where(input[type="checkbox"], input[type="radio"], input[type="range"]) {
-  accent-color: var(--shell-ink);
 }
 
 .pop-head {
@@ -128,7 +62,7 @@ body {
 /* 高度跟下面输入行/工具条同一个量级，别做成一张突兀的大白卡 */
 .cur {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -158,17 +92,17 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* 主按钮：和 app.css 的 .btn.primary 同一套（UI-4：墨底 / 600 / r6 / --shadow-btn；深色下变量自动反转） */
+/* 和工作台的主按钮共用尺寸与配色。 */
 .pop-primary {
   width: 100%;
-  height: 34px;
+  height: var(--control-h);
   margin-top: 8px;
   border: 1px solid var(--primary-line);
-  border-radius: var(--r-sm);
+  border-radius: var(--control-radius);
   background: var(--primary-bg);
   color: var(--primary-fg);
   font-family: var(--sans);
-  font-size: 12.5px;
+  font-size: var(--fs-base);
   font-weight: 600;
   box-shadow: var(--shadow-btn), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   cursor: pointer;
@@ -299,8 +233,8 @@ body {
 .paste-box:hover { border-color: var(--line-strong); }
 /* 聚焦光晕和 app.css 的 .input 同一档（UI-6） */
 .paste-box:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: var(--focus-line);
+  box-shadow: var(--focus-shadow);
 }
 .paste-ico {
   flex: 0 0 auto;

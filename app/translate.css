@@ -31,51 +31,8 @@
 }
 
 /* 范围：三选一的分段按钮，和工具条的编辑/源码切换一个手感 */
-.tr-seg {
-  display: flex;
-  height: 31px;
-  padding: 2px;
-  border: 1px solid var(--hairline);
-  border-radius: 8px;
-  background: var(--surface-2);
-  gap: 2px;
-}
-
-.tr-seg-btn {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--meta);
-  font-family: var(--sans);
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.16s var(--ease), color 0.16s var(--ease);
-}
-
-.tr-seg-btn:hover:not(:disabled):not(.is-on) {
-  background: var(--tint-1);
-  color: var(--ink);
-}
-
-.tr-seg-btn.is-on {
-  background: var(--tint-3);
-  color: var(--ink);
-  font-weight: 550;
-}
-
-.tr-seg-btn:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-
-.tr-seg-btn:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
+.tr-seg { width: 100%; }
+.tr-seg > button { flex: 1; min-width: 0; padding: 0 6px; }
 
 .tr-state {
   margin: 14px 0 0;

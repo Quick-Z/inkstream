@@ -346,7 +346,7 @@
 }
 
 .ai-status.is-ok {
-  color: var(--ok);
+  color: var(--ok-ink);
 }
 
 .ai-status.is-err {

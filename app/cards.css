@@ -112,29 +112,7 @@
   font-weight: 400;
   color: var(--meta);
 }
-/* UI-6：和 app.css 的 .input 同一套：hairline-strong 描边、r6、0 10px、
-   聚焦 = accent 55% 描边 + 3px accent 14% 光圈；做封面、推送短标题、图文标题都照这一套 */
-.card-input {
-  width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--hairline-strong);
-  background: var(--surface-2);
-  color: var(--ink);
-  font-family: var(--sans);
-  font-size: 13px;
-  outline: none;
-  transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
-}
-.card-input:focus {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
-}
-.card-input:disabled {
-  background: var(--canvas);
-  color: var(--sub);
-}
+.card-input { width: 100%; }
 textarea.card-input.card-md {
   height: auto;
   min-height: 120px;
