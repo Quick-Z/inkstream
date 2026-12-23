@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { advanceInstagramFeed } from "../shared/batch-instagram.js";
+import { FEEDS, scrollFeed } from "../shared/feed-scan.js";
 
 let workerId = 0;
 const card = { key: "post", url: "https://www.xiaohongshu.com/explore/post" };
 
-async function openBatch(t, { quiet = false, failCollapse = false, stayFrozen = false } = {}) {
+async function openBatch(t, { quiet = false, failCollapse = false, platform = "xhs" } = {}) {
   const original = globalThis.chrome;
   t.after(() => { globalThis.chrome = original; });
   t.mock.method(globalThis, "setTimeout", (fn, ms) => { if (ms < 10000) queueMicrotask(fn); });
@@ -37,7 +39,6 @@ async function openBatch(t, { quiet = false, failCollapse = false, stayFrozen = 
         if (failCollapse) throw new Error("不能折叠");
         events.push(["collapse", id, props.collapsed]);
         Object.assign(group, props);
-        if (!props.collapsed && !stayFrozen) for (const tab of tabs.values()) tab.frozen = false;
       }
     },
     tabs: {
@@ -88,9 +89,11 @@ async function openBatch(t, { quiet = false, failCollapse = false, stayFrozen = 
   async function restart() {
     worker = await import(`../shared/batch-worker.js?worker=${++workerId}`);
   }
-  function send(action, runId = "current") {
-    const msg = { type: `inkstream:batch-${action}`, runId, platform: "xhs", quiet, url: card.url };
-    return new Promise((resolve) => worker.handleBatchMessage(msg, resolve, { windowId: 42 }));
+  function send(action, runId = "current", extra = {}) {
+    const msg = { type: `inkstream:batch-${action}`, runId, platform, quiet, url: card.url, ...extra };
+    return new Promise((resolve) => {
+      if (!worker.handleBatchMessage(msg, resolve, { windowId: 42 })) resolve(undefined);
+    });
   }
   await restart();
   const opened = await send("open");
@@ -146,29 +149,59 @@ test("无法折叠时清理空白标签，不加载任何平台页面", async (t
   assert.ok(events.every(([op]) => ["create", "mute", "remove"].includes(op)));
 });
 
-test("浏览器冻结折叠组时只恢复本轮的两个标签，后台重启后继续读取，不切换到前台", async (t) => {
+test("短暂冻结自行解除后继续读取，重启也不展开标签组", async (t) => {
   const { send, tabs, group, events, restart } = await openBatch(t, { quiet: true });
   tabs.get(20).frozen = true;
+  const get = globalThis.chrome.tabs.get;
+  globalThis.chrome.tabs.get = async id => {
+    const tab = await get(id);
+    if (id === 20) tabs.get(id).frozen = false;
+    return tab;
+  };
   assert.deepEqual((await send("scan")).cards, [card]);
-  assert.equal(group.collapsed, false);
+  assert.equal(group.collapsed, true);
   await restart();
   assert.equal((await send("collect")).needLogin, true);
-  assert.equal((await send("open")).group.expanded, true);
-  assert.equal(events.filter(([op]) => op === "collapse").length, 2);
+  assert.equal((await send("open")).ok, true);
+  assert.deepEqual(events.filter(([op]) => op === "collapse"), [["collapse", 7, true]]);
   assert.ok(events.every(([op]) => !["activate", "show", "open"].includes(op)));
-  group.collapsed = true;
-  assert.equal((await send("scan")).closed, true);
 });
 
-test("冻结组含其他标签页时不展开，未能恢复也不会向冻结页注入脚本", async (t) => {
-  const { send, tabs, group, events } = await openBatch(t, { quiet: true, stayFrozen: true });
+test("冻结持续时停止操作，标签组始终折叠，不另开窗口或同步页", async (t) => {
+  const { send, tabs, group, events, draft } = await openBatch(t, { quiet: true });
   tabs.get(21).frozen = true;
+  const before = events.length;
   tabs.set(57, { id: 57, groupId: group.id });
-  assert.match((await send("scan")).error, /其他页面/);
-  assert.equal(group.collapsed, true);
+  assert.equal((await send("scan")).frozen, true);
   tabs.delete(57);
-  assert.match((await send("scan")).error, /冻结/);
-  assert.ok(!events.some(([op]) => op === "scan"));
+  for (const action of ["scan", "collect", "sync-group"]) assert.equal((await send(action)).frozen, true);
+  await assert.rejects(draft("current"), /冻结/);
+  assert.equal(group.collapsed, true);
+  assert.equal(events.length, before);
+  await send("close");
+  assert.equal(tabs.size, 0);
+});
+
+test("Instagram 推荐不足只在原组翻页刷新，旧版补采消息无法再创建窗口", async (t) => {
+  const { send, tabs, group, events, restart } = await openBatch(t, { quiet: true, platform: "instagram" });
+  const calls = [];
+  globalThis.chrome.scripting.executeScript = async ({ target, func }) => {
+    calls.push([target.tabId, func]);
+    return [{ result: { cards: [] } }];
+  };
+  await restart();
+  assert.equal(await send("ig-more", "current", { exclude: [], needed: 1, budget: 2 }), undefined);
+  for (const keyword of ["", "旅行"]) {
+    assert.ok((await send("open", "current", { keyword })).ok);
+    assert.ok((await send("scan", "current", { scroll: true })).ok);
+  }
+  assert.deepEqual(calls, [[20, advanceInstagramFeed], [20, FEEDS.instagram.scan], [20, scrollFeed], [20, FEEDS.instagram.scan]]);
+  assert.equal(group.collapsed, true);
+  assert.equal(tabs.size, 2);
+  assert.ok(events.every(([op]) => !["open", "show", "activate"].includes(op)));
+  assert.ok([...tabs.values()].every(tab => !tab.active && tab.mutedInfo.muted));
+  await send("close");
+  assert.equal(tabs.size, 0);
 });
 
 test("打开页面的回包迟到，旧批次清理不影响新批次的标签组和会话", async (t) => {

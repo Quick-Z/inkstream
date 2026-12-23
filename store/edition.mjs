@@ -163,7 +163,7 @@ export const STORE_FORBIDDEN = [
   "inkstream-batch-daily",
   "定时采集",
   "batch-instagram",
-  "readInstagramWindow",
+  "advanceInstagramFeed",
   "quiet-tabs",
   "chrome.tabGroups",
   "batch-autopush",

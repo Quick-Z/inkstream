@@ -10,7 +10,7 @@ const cards = (...keys) => ({
 
 // 只模拟扩展消息和本地存储，重试、去重、计数都走真实运行器。
 async function run(t, { daily = 1, alsoX = false, instagramDaily = 0, quiet, stopOnWait = false, open, scan, collect, close,
-  keywords = ["旅行"], instagramAssist, instagramKeywords = [], assist } = {}) {
+  keywords = ["旅行"], instagramAssist, instagramKeywords = [] } = {}) {
   const platforms = {
     xhs: { daily, keywords, skipCollected: false },
     x: { daily: 1, enabled: alsoX, skipCollected: false },
@@ -43,7 +43,6 @@ async function run(t, { daily = 1, alsoX = false, instagramDaily = 0, quiet, sto
       const n = calls[op].push({ ...msg, at: now });
       if (op === "open") return open?.(n, msg) ?? ok;
       if (op === "scan") return scan?.(n, msg) ?? cards("a");
-      if (op === "ig-more") return assist(msg);
       if (op === "collect") return collect?.(n, msg) ?? ok;
       if (op === "close") return close?.(n, msg) ?? ok;
       return ok;
@@ -96,38 +95,41 @@ const igRun = {
   scan: () => igCards("1", "2", "3")
 };
 
-test("Instagram 后台一直重复首屏，先原页刷新，再用一次小窗补齐十条，跨来源去重", async (t) => {
+test("Instagram 旧设置也只刷新原页，迟到的新推荐去重并按剩余额度入库", async (t) => {
   const { calls, counts, log } = await run(t, {
-    ...igRun,
-    assist: () => igCards("2", "3", "4", "5", "6", "7", "8", "9", "10", "11")
+    ...igRun, instagramAssist: true,
+    scan: n => n < 5 ? igRun.scan() : igCards("2", "3", "4", "5", "6", "7", "8", "9", "10", "11")
   });
-  assert.equal(calls.open.length, 2);
-  assert.equal(calls["ig-more"].length, 1);
-  assert.deepEqual(calls["ig-more"][0].exclude, ["1", "2", "3"]);
+  assert.equal(calls.open.length, 3);
+  assert.ok(calls.open.every(msg => msg.quiet && msg.runId === calls.open[0].runId));
+  assert.equal(calls["ig-more"].length, 0);
+  assert.equal(calls.show.length, 0);
   assert.deepEqual(counts, { instagram: 10 });
   assert.equal(calls.collect.length, 10);
   assert.equal(new Set(calls.collect.map((m) => m.url)).size, 10);
   assert.ok(log.every((entry) => entry.status === "saved"));
 });
 
-test("小窗仍然推荐重复帖子时，只记未采满和实际条数，不反复弹窗", async (t) => {
-  const { calls, counts, log } = await run(t, { ...igRun, assist: () => igCards("1", "2", "3", "4") });
-  assert.equal(calls["ig-more"].length, 1);
-  assert.equal(counts.instagram, 4);
+test("Instagram 后台推荐不足时只记未采满，保留实际条数，不申请新窗口", async (t) => {
+  const { calls, counts, log } = await run(t, igRun);
+  assert.equal(calls["ig-more"].length, 0);
+  assert.equal(calls.scan.length, 6);
+  assert.equal(calls.show.length, 0);
+  assert.equal(counts.instagram, 3);
   assert.equal(log[0].status, "partial");
-  assert.match(log[0].reason, /已存 4 条.*还差 6 条/);
+  assert.match(log[0].reason, /已存 3 条.*还差 7 条/);
   assert.ok(!log.some((e) => e.status === "failed"));
 });
 
 for (const [reason, patch] of [
-  ["关闭补采", { instagramAssist: false }],
+  ["旧配置关闭补采开关", { instagramAssist: false }],
   ["独立窗口模式", { quiet: false }],
   ["关键词搜索", { instagramKeywords: ["旅行"] }],
   ["首次已达标", { instagramDaily: 3 }],
   ["平台要求登录", { scan: () => ({ loginWall: true, cards: [], ok: true }) }],
   ["刷新后已达标", { instagramDaily: 4, scan: (n) => n < 3 ? igCards("1","2","3") : igCards("4") }]
 ]) {
-  test(`Instagram ${reason}时不打开补采小窗`, async (t) => {
+  test(`Instagram ${reason}时不创建额外窗口`, async (t) => {
     const { calls } = await run(t, { ...igRun, ...patch });
     assert.equal(calls["ig-more"].length, 0);
   });

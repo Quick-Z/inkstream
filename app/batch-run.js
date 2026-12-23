@@ -15,34 +15,14 @@ import { readCollectIndex, loadCollection } from "../shared/collect-db.js";
 import { createArticleFromRecord, createPhotoFromRecord } from "./collect-convert.js";
 import { AUTOPUSH_KEY, AUTOPUSH_RESULT_KEY } from "./batch-autopush.js";
 import { BATCH_SYNC_KEY, syncReceipt, syncTargets } from "../shared/batch-sync.js";
-import { BATCH_PLATFORMS, DAY_KEY, loadConfig, loadDay, normalizeConfig } from "../shared/batch-config.js";
+import { BATCH_PLATFORMS, DAY_KEY, LOG_KEY, addLog, loadLog, loadConfig, loadDay, normalizeConfig } from "../shared/batch-config.js";
 export * from "../shared/batch-config.js";
-
-export const LOG_KEY = "inkstream:batch-log";
-const LOG_MAX = 300;
 
 async function bumpDay(mut) {
   const d = await loadDay();
   mut(d);
   await chrome.storage.local.set({ [DAY_KEY]: d });
   return d;
-}
-
-/* ---------------- 结果记录 ---------------- */
-
-export async function loadLog() {
-  const got = await chrome.storage.local.get(LOG_KEY).catch(() => ({}));
-  return Array.isArray(got[LOG_KEY]) ? got[LOG_KEY] : [];
-}
-
-async function addLog(entry) {
-  const log = await loadLog();
-  log.unshift({ at: Date.now(), ...entry });
-  await chrome.storage.local.set({ [LOG_KEY]: log.slice(0, LOG_MAX) });
-}
-
-export async function clearLog() {
-  await chrome.storage.local.remove(LOG_KEY);
 }
 
 /* ---------------- 规则 ---------------- */
@@ -65,7 +45,6 @@ const REQUEST_LIMITS = {
   "inkstream:batch-sync-group": [15000, "准备同步标签组"],
   "inkstream:batch-open": [25000, "打开平台页面"],
   "inkstream:batch-scan": [15000, "读取帖子列表"],
-  "inkstream:batch-ig-more": [50000, "Instagram 小窗补采"],
   "inkstream:batch-collect": [120000, "读取帖子或下载媒体"],
   "inkstream:get-job": [15000, "查询推送进度"]
 };
@@ -138,7 +117,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
         else if (res.error) stopReason = res.error;
         return res;
       }
-      if (msg.type === "inkstream:batch-ig-more" || (msg.type === "inkstream:batch-collect" && !res?.retryable)) return res;
+      if (msg.type === "inkstream:batch-collect" && !res?.retryable) return res;
       if (attempt >= delays.length || res?.retryable === false) return res;
       const delay = delays[attempt];
       onStatus(`${label}暂时失败，${delay / 1000} 秒后重试（${attempt + 1}/${delays.length}）`);
@@ -169,7 +148,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     send({ type });
   }
 
-  async function pushRecord({ saved, rule }, group) {
+  async function pushRecord({ saved, rule }, group, quiet) {
     const got = await loadCollection(saved.recordId).catch(() => null);
     if (!got || got.record.platform !== saved.platform) throw new Error("素材已删除或来源不一致");
     const { record, images, videos } = got;
@@ -187,7 +166,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       : await createArticleFromRecord(record, images, { credit: true });
     cancel.signal.throwIfAborted();
     const token = crypto.randomUUID();
-    const ticket = { token, docId, createdAt: Date.now(), group };
+    const ticket = { token, docId, createdAt: Date.now(), group, quiet };
     activeToken = token;
     let tab, finished = false, awaitingReceipt = false;
     try {
@@ -198,7 +177,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       cancel.signal.throwIfAborted();
       const file = photo ? "photo.html" : "editor.html";
       const url = chrome.runtime.getURL(`app/${file}?doc=${encodeURIComponent(docId)}&autopush=${token}`);
-      tab = group ? await openQuietTab(group, url) : await chrome.tabs.create({ url, active: false });
+      tab = quiet ? await openQuietTab(group, url) : await chrome.tabs.create({ url, active: false });
       awaitingReceipt = true;
 
       let result;
@@ -252,7 +231,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     let result;
     try {
       if (quiet && group?.runId !== runId) throw new Error("后台标签组已失效，未同步");
-      result = await pushRecord(item, group);
+      result = await pushRecord(item, group, quiet);
     } catch (error) {
       const reason = stopped ? "已停止同步，请核对平台结果" : String(error.message || error);
       result = { status: "push-failed", reason, pushFailed: true };
@@ -292,7 +271,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     }
   }
 
-  async function runPlatform(platform, rule, quiet, instagramAssist) {
+  async function runPlatform(platform, rule, quiet) {
     const label = FEEDS[platform].label;
     const problem = async (title, reason, url, notice = reason) => {
       onIssue(platform, notice);
@@ -324,33 +303,17 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       const backgroundHome = quiet && platform === "instagram" && !kw;
       const initialLeft = left();
       const initialFailed = day.failed || 0;
-      let supplement = false;
-      let supplementNote = "";
       let looked = 0;
       const lookLimit = left() * 8 + 30;
       while (!stopped && left() > 0 && idle < 5 && looked < lookLimit) {
-        let res;
-        if (supplement) {
-          onStatus("Instagram：后台没有新推荐，正在用静音小窗补读列表，读完自动关闭");
-          const screen = globalThis.screen;
-          res = await request({
-            type: "inkstream:batch-ig-more", platform,
-            bounds: screen && { right: screen.availLeft + screen.availWidth, bottom: screen.availTop + screen.availHeight },
-            exclude: [...seen, ...(rule.skipCollected ? have : [])],
-            needed: left() + 1, budget: lookLimit - looked,
-            rule: { ...filters, skipAds: rule.skipAds }
-          }, "Instagram 小窗补采");
-          supplementNote = res?.note || "";
-        } else {
-          if (openSource) {
-            onStatus(opened ? `${label}：加载下一批首页推荐` : `${label}：打开${where}`);
-            opened = await request({ type: "inkstream:batch-open", platform, keyword: kw, quiet }, `${label}：打开页面`);
-            if (stopped) return;
-            if (!opened?.ok) return problem(where, opened?.error || "页面没打开", sourceUrl);
-          }
-          onStatus(openSource ? `${label}：读取${where}的帖子列表` : `${label}：翻页查找新帖子，已看 ${seen.size} 条`);
-          res = await request({ type: "inkstream:batch-scan", platform, scroll: !openSource }, `${label}：读取列表`);
+        if (openSource) {
+          onStatus(opened ? `${label}：在原标签页刷新首页推荐` : `${label}：打开${where}`);
+          opened = await request({ type: "inkstream:batch-open", platform, keyword: kw, quiet }, `${label}：打开页面`);
+          if (stopped) return;
+          if (!opened?.ok) return problem(where, opened?.error || "页面没打开", sourceUrl);
         }
+        onStatus(openSource ? `${label}：读取${where}的帖子列表` : `${label}：翻页查找新帖子，已看 ${seen.size} 条`);
+        const res = await request({ type: "inkstream:batch-scan", platform, scroll: !openSource }, `${label}：读取列表`);
         if (stopped) return;
         if (!res || !res.ok) {
           return problem(where, res?.error || "读取列表时后台没有响应", sourceUrl);
@@ -365,8 +328,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
         }
         const fresh = res.cards.filter((c) => !seen.has(c.key));
         idle = fresh.length ? 0 : idle + 1;
-        // 无论 DOM 还是预载数据都可能只给首屏。先滚动、再原页刷新，
-        // 仍无新增才补读一次。单帖始终由原来的后台详情页处理。
+        // Instagram 后台可能只给首屏。交替翻页和原页刷新，连续五次没有新帖就结束。
         openSource = !openSource && backgroundHome && seen.size > 0 && !fresh.length;
         for (const card of fresh) {
           if (stopped || left() <= 0 || looked >= lookLimit) break;
@@ -442,8 +404,6 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
             await wait(4000, 12000);
           }
         }
-        if (supplement) break;
-        supplement = backgroundHome && instagramAssist && seen.size > 0 && idle >= 3 && opened.group?.runId === runId;
       }
       if (stopped || left() <= 0) continue;
       if (backgroundHome && seen.size) {
@@ -451,7 +411,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
         const failed = (day.failed || 0) - initialFailed;
         const skipped = seen.size - saved - failed;
         const reason = [
-          supplementNote || (looked >= lookLimit ? "已达到本轮浏览上限" : "暂时没有更多符合条件的新帖"),
+          looked >= lookLimit ? "已达到本轮浏览上限" : "后台翻页和刷新后没有更多符合条件的新帖",
           `本轮已存 ${saved} 条`, skipped && `跳过 ${skipped} 条`, failed && `采集失败 ${failed} 条`, `今天还差 ${left()} 条`
         ].filter(Boolean).join(" · ");
         await addLog({ platform, status: "partial", title: where, reason });
@@ -462,7 +422,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       const reason = !seen.size
         ? "连续翻页仍未读到帖子，请检查登录状态或平台页面"
         : `看了 ${seen.size} 条，能采的都采了（其余被规则跳过或采集失败）`;
-      if (!seen.size && !kw) return problem(where, supplementNote || reason, sourceUrl);
+      if (!seen.size && !kw) return problem(where, reason, sourceUrl);
       await addLog({ platform, status: "failed", title: where, reason });
       onChange();
     }
@@ -482,7 +442,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       for (const id of active) {
         if (stopped) break;
         try {
-          await runPlatform(id, cfg.platforms[id], cfg.quiet, cfg.instagramAssist);
+          await runPlatform(id, cfg.platforms[id], cfg.quiet);
         } catch (error) {
           if (stopped) break;
           const reason = String(error?.message || error);

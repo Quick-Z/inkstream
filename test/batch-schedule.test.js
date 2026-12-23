@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate as tick } from "node:timers/promises";
-import { CONFIG_KEY, DAY_KEY, TRIGGER_KEY, normalizeConfig, today } from "../shared/batch-config.js";
+import { CONFIG_KEY, DAY_KEY, LOG_KEY, TRIGGER_KEY, normalizeConfig, today } from "../shared/batch-config.js";
 import { initBatchSchedule } from "../shared/batch-schedule.js";
 
 const url = "chrome-extension://test/app/batch.html";
@@ -23,7 +23,10 @@ async function setup(t, schedule = daily) {
   globalThis.chrome = {
     storage: {
       onChanged: event(),
-      local: { get: async (key) => ({ [key]: structuredClone(local[key]) }) },
+      local: {
+        get: async (key) => ({ [key]: structuredClone(local[key]) }),
+        set: async (data) => Object.assign(local, structuredClone(data))
+      },
       session: {
         get: async (key) => ({ [key]: session[key] }),
         async set(values) {
@@ -115,6 +118,39 @@ test("后台重启恢复丢失的闹钟，浏览器重开不补跑错过的一�
   assert.equal(s.requests.length, 0);
   await s.fire(at(8, 10));
   assert.equal(s.requests.length, 1);
+});
+
+test("后台定时采集没有普通窗口时跳过并留记录，次日有普通窗口时照常运行", async (t) => {
+  const s = await setup(t);
+  const windows = [];
+  const create = t.mock.fn();
+  globalThis.chrome.windows = { getAll: async () => windows, create };
+  s.local[LOG_KEY] = [{ status: "saved", title: "已入库" }];
+  await s.fire(at(7, 10));
+  assert.equal(s.alarm.scheduledTime, at(8, 10));
+  assert.equal(s.local[LOG_KEY][0].status, "skipped");
+  assert.match(s.local[LOG_KEY][0].reason, /普通浏览器窗口/);
+  assert.equal(s.local[LOG_KEY][1].title, "已入库");
+  windows.push({ id: 2, incognito: true, focused: true });
+  await s.fire(at(8, 10));
+  assert.equal(create.mock.callCount(), 0);
+  assert.deepEqual(s.created, []);
+  assert.deepEqual(s.requests, []);
+  assert.equal(s.session[TRIGGER_KEY], undefined);
+  windows.push({ id: 3 });
+  await s.fire(at(9, 10));
+  assert.deepEqual(s.created, [{ url, active: false, windowId: 3 }]);
+  assert.equal(s.requests.length, 1);
+});
+
+test("用户明确关闭后台采集时仍可按时打开控制窗口", async (t) => {
+  const s = await setup(t);
+  s.config.quiet = false;
+  const create = t.mock.fn(async () => ({ tabs: [{ id: 99 }] }));
+  globalThis.chrome.windows = { getAll: async () => [], create };
+  await s.fire(at(7, 10));
+  assert.equal(create.mock.callCount(), 1);
+  assert.equal(s.requests[0].tabId, 99);
 });
 
 test("当天采满或没有启用平台时不开页，跨天恢复，忽略已冻结和隐身标签页", async (t) => {

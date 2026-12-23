@@ -14,7 +14,7 @@
  */
 import { collectableInfo, collectUrl, indexEntry } from "./collect-core.js";
 import { FEEDS, contentSkipReason, scrollFeed } from "./feed-scan.js";
-import { readInstagramWindow } from "./batch-instagram.js";
+import { advanceInstagramFeed } from "./batch-instagram.js";
 import { createQuietGroup, closeQuietGroup, quietFeedTab, openQuietTab } from "./quiet-tabs.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -25,7 +25,6 @@ const windowKey = (runId) => `inkstream:batch-window:${runId}`;
 const CLOSED = { ok: false, closed: true, error: "采集页已关闭、移出或标签组状态已改变" };
 const collecting = new Map();
 const opening = new Map();
-const assisting = new Map();
 class FrozenPageError extends Error {}
 
 async function windowFor(runId) {
@@ -38,24 +37,13 @@ async function feedTab(win) {
   if (!win) return null;
   if (win.groupId != null) {
     let tab = await quietFeedTab(win);
-    if (!tab?.frozen) return tab;
-    // Chromium 可能暂停折叠组里的脚本。只展开本轮的两个静音工作页，不激活、不切窗口。
-    if (!win.expanded) {
-      const members = await chrome.tabs.query({ groupId: win.groupId });
-      if (members.length !== 2 || !members.every((item) => item.id === win.tabId || item.id === win.detailId)) {
-        throw new FrozenPageError("标签组内有其他页面，无法恢复已冻结的采集页");
-      }
-      if (!(await windowFor(win.runId)) || !(await quietFeedTab(win))) return null;
-      await chrome.tabGroups.update(win.groupId, { collapsed: false });
-      win.expanded = true;
-      await chrome.storage.session.set({ [windowKey(win.runId)]: win });
-    }
-    for (let i = 0; i < 6; i++) {
+    // 给临时冻结的标签一点恢复时间。始终保持折叠，超时交给批量页记录并跳过。
+    for (let i = 0; tab?.frozen && i < 6; i++) {
       await sleep(250);
       tab = await quietFeedTab(win);
-      if (!tab?.frozen) return tab;
     }
-    throw new FrozenPageError("浏览器冻结了采集页，请关闭「后台采集」后重试");
+    if (tab?.frozen) throw new FrozenPageError("浏览器冻结了后台采集页，已保持标签组折叠，可稍后重试");
+    return tab;
   }
   try {
     const tab = await chrome.tabs.get(win.tabId);
@@ -143,10 +131,14 @@ async function scanPage(runId, platform, scroll) {
   const feed = FEEDS[platform];
   if (!feed) return { ok: false, error: `暂不支持「${platform}」` };
   const win = await windowFor(runId);
-  if (!(await feedTab(win))) return CLOSED;
+  const tab = await feedTab(win);
+  if (!tab) return CLOSED;
   if (scroll) {
+    const instagramHome = win.groupId != null && platform === "instagram" && tab.url?.split(/[?#]/)[0] === feed.homeUrl();
     await chrome.scripting.executeScript({
-      target: { tabId: win.tabId }, func: scrollFeed, args: [0.6, 1.2, feed.cardSelector || ""]
+      target: { tabId: win.tabId },
+      func: instagramHome ? advanceInstagramFeed : scrollFeed,
+      args: instagramHome ? [] : [0.6, 1.2, feed.cardSelector || ""]
     });
     await pause(1800, 4000);
     if (!(await feedTab(win))) return CLOSED;
@@ -173,25 +165,6 @@ async function scanPage(runId, platform, scroll) {
     deviceLimit: platform === "xhs" && !!out.deviceLimit,
     fromTimeline: platform === "instagram" && !!out.fromTimeline
   };
-}
-
-// 仅允许当前的后台 Instagram 首页批次申请补采。小窗和普通采集页分开管理，
-// 不把小窗当成详情页或草稿页，关闭批次时也能独立取消。
-async function assistInstagram(runId, msg) {
-  if (assisting.has(runId)) return { ok: false, error: "本轮正在补采" };
-  const controller = new AbortController();
-  assisting.set(runId, controller);
-  const checkGroup = async () => {
-    const win = await windowFor(runId);
-    if (win?.groupId == null) return false;
-    const tab = await quietFeedTab(win);
-    return tab && !tab.pendingUrl && tab.url?.split(/[?#]/)[0] === FEEDS.instagram.homeUrl();
-  };
-  try {
-    return await readInstagramWindow(msg, controller.signal, checkGroup);
-  } finally {
-    assisting.delete(runId);
-  }
 }
 
 // collectUrl 成功后正文、媒体和索引都已经写完。只广播这一行索引，不传正文和媒体文件。
@@ -268,7 +241,6 @@ async function collectOne(runId, platform, url, filters) {
 async function closeWindow(runId) {
   opening.get(runId)?.abort();
   collecting.get(runId)?.abort();
-  assisting.get(runId)?.abort();
   const win = await windowFor(runId);
   if (!win) return { ok: true };
   if (win.groupId != null) await closeQuietGroup(win);
@@ -306,16 +278,12 @@ export function handleBatchMessage(msg, sendResponse, senderTab) {
     case "inkstream:batch-scan":
       reply(scanPage(runId, String(msg.platform || ""), !!msg.scroll));
       return true;
-    case "inkstream:batch-ig-more":
-      reply(assistInstagram(runId, msg));
-      return true;
     case "inkstream:batch-collect":
       reply(collectOne(runId, msg.platform, String(msg.url || ""), msg.filters));
       return true;
     case "inkstream:batch-stop":
       opening.get(runId)?.abort();
       collecting.get(runId)?.abort();
-      assisting.get(runId)?.abort();
       sendResponse({ ok: true });
       return false;
     case "inkstream:batch-close":

@@ -2,7 +2,7 @@
  * 墨川 — 批量采集的同步任务在编辑器这一侧（开发者版）
  *
  * 批量采集页把素材转成文稿后，在 chrome.storage.session 里写一张一次性的「委托单」
- *   { token, docId, platforms, createdAt, group }
+ *   { token, docId, platforms, createdAt, group, quiet }
  * 再打开 editor.html / photo.html?doc=<id>&autopush=<token>。编辑器打开这一篇后：
  *   1. 核对 token 和文稿 id，对不上或超过 10 分钟就不理（普通打开编辑器不会触发）；
  *   2. 把不弹窗就推不了的平台先挑出来跳过：没登录、标题超长、Reddit 没填社区；
@@ -48,6 +48,10 @@ async function takeTicket(docId) {
 export async function maybeAutoPush({ kind, docId, title, platforms, blocked = () => "", run }) {
   const ticket = await takeTicket(docId).catch(() => null);
   if (!ticket) return;
+  if (ticket.quiet !== false && !ticket.group?.runId) {
+    await writeResult({ token: ticket.token, docId, started: false, platforms: [], skipped: [], error: "后台标签组已失效，未同步" });
+    return;
+  }
   const supported = platforms.map((p) => p.id);
   const names = Object.fromEntries(platforms.map((p) => [p.id, p.name]));
   const nameOf = (id) => names[id] || id;

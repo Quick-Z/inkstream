@@ -1,10 +1,12 @@
-/** 批量采集页和后台定时任务共用的设置与每日进度（开发者版）。 */
+/** 批量采集页和后台定时任务共用的设置、每日进度与结果记录（开发者版）。 */
 import { FEEDS } from "./feed-scan.js";
 import { isAutoPublishPlatform } from "./auto-publish.js";
 
 export const CONFIG_KEY = "inkstream:batch-config";
 export const DAY_KEY = "inkstream:batch-day";
 export const TRIGGER_KEY = "inkstream:batch-trigger";
+export const LOG_KEY = "inkstream:batch-log";
+const LOG_MAX = 300;
 
 /** 顺序就是面板上的顺序 */
 export const BATCH_PLATFORMS = Object.keys(FEEDS);
@@ -77,7 +79,6 @@ export function normalizeSchedule(schedule) {
 export function normalizeConfig(raw) {
   const out = {
     quiet: raw?.quiet !== false,
-    instagramAssist: raw?.instagramAssist !== false,
     schedule: normalizeSchedule(raw?.schedule),
     platforms: {}
   };
@@ -146,4 +147,20 @@ export function hasRemaining(config, day) {
     const rule = config.platforms[id];
     return rule.enabled && (day.counts[id] || 0) < rule.daily;
   });
+}
+
+// 定时任务即使无法打开控制页，也能把跳过原因留在同一份采集结果里。
+export async function loadLog() {
+  const got = await chrome.storage.local.get(LOG_KEY).catch(() => ({}));
+  return Array.isArray(got[LOG_KEY]) ? got[LOG_KEY] : [];
+}
+
+export async function addLog(entry) {
+  const log = await loadLog();
+  log.unshift({ at: Date.now(), ...entry });
+  await chrome.storage.local.set({ [LOG_KEY]: log.slice(0, LOG_MAX) });
+}
+
+export async function clearLog() {
+  await chrome.storage.local.remove(LOG_KEY);
 }

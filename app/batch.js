@@ -193,15 +193,16 @@ async function renderSummary(configChanged = false) {
   els.schedule.checked = cfg.schedule.enabled;
   els.time.disabled = !cfg.schedule.enabled;
   els.scheduleNote.hidden = !cfg.schedule.enabled;
+  els.scheduleNote.textContent = cfg.quiet
+    ? "按本地时间运行。没有打开的普通浏览器窗口时，跳过本次采集。"
+    : "浏览器运行时按本地时间自动开始，无需提前打开本页。";
   if (els.time !== document.activeElement) els.time.value = cfg.schedule.time;
   // 其他标签页改动开关时，本轮仍按点击开始时的平台和额度显示。
   const { platforms, quiet } = run?.config ?? cfg;
   els.quiet.checked = quiet;
   els.quiet.disabled = !!run;
-  const assist = (run?.config ?? cfg).instagramAssist && platforms.instagram.enabled && !platforms.instagram.keywords.length;
   els.modeNote.textContent = quiet
-    ? "静音运行，浏览器冻结折叠页时可能展开标签组。" +
-      (assist ? "Instagram 推荐不足时会短暂打开静音小窗，可在平台设置中关闭。" : "不另开窗口，请勿切换组内页面。")
+    ? "在折叠标签组内静音采集，不另开窗口，不切换当前标签页。"
     : "单独打开采集窗口。需要登录或验证时，窗口会切到前台。";
   let total = 0, done = 0, target = 0;
   for (const row of els.rows.children) {
@@ -423,7 +424,7 @@ async function renderLog() {
 
 const SOURCE_NOTES = {
   xhs: "采集使用小红书网页版的登录状态。若创作服务平台已登录，仍请确认网页版首页可以正常浏览。",
-  instagram: "请先在当前浏览器登录 Instagram。支持图文、轮播和 Reels，搜索结果按平台顺序采集。",
+  instagram: "请先在当前浏览器登录 Instagram。支持图文、轮播和 Reels。后台首页推荐不足时只在原标签页翻页和刷新，未采满会保留进度。",
   facebook: "从首页动态或帖子搜索结果中采集。请先在当前浏览器登录 Facebook。",
   pinterest: "从首页推荐或搜索结果中采集 Pin。请先在当前浏览器登录 Pinterest。",
   threads: "从首页或搜索结果中采集串文。未登录时，只能读取公开可见的内容。",
@@ -493,9 +494,6 @@ function openOptions(id) {
   const push = field("f-push");
   field("source-note").textContent = SOURCE_NOTES[id] || "";
   field("source-note").hidden = !SOURCE_NOTES[id];
-  const assist = field("f-ig-assist");
-  assist.checked = cfg.instagramAssist;
-  assist.onchange = () => updateConfig({ instagramAssist: assist.checked });
   keywords.value = c.keywords.join("\n");
   field("f-block").value = c.blockWords.join("\n");
   field("f-skip-ads").checked = c.skipAds;
@@ -516,10 +514,8 @@ function openOptions(id) {
     });
   }
   keywords.hidden = !c.keywords.length;
-  field("instagram-assist").hidden = id !== "instagram" || !keywords.hidden;
   segment("source", keywords.hidden ? "home" : "search", (value) => {
     keywords.hidden = value === "home";
-    field("instagram-assist").hidden = id !== "instagram" || !keywords.hidden;
     if (keywords.hidden) {
       keywords.value = "";
       update(id, { keywords: [] });

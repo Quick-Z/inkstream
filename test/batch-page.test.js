@@ -320,8 +320,8 @@ test("原有计划升级后五个新增平台默认关闭，图标、开关和�
   assert.equal(find("#batch-warn").hidden, true, "高额度提示按单个平台判断");
 });
 
-test("Instagram 首页可以关闭小窗补采，搜索页隐藏该开关，未采满不列为单帖失败", async (t) => {
-  const data = { [LOG_KEY]: [
+test("旧版 Instagram 补采设置不再显示，未采满不列为单帖失败", async (t) => {
+  const data = { [CONFIG_KEY]: { quiet: true, instagramAssist: true }, [LOG_KEY]: [
     { status: "partial", platform: "instagram", title: "首页推荐", reason: "今天还差 2 条", at: Date.now() },
     { status: "failed", platform: "instagram", title: "单帖失败", at: Date.now() }
   ] };
@@ -331,17 +331,16 @@ test("Instagram 首页可以关闭小窗补采，搜索页隐藏该开关，未�
   await tick();
   assert.equal(find("#batch-log").childElementCount, 1);
   assert.match(find("#batch-log").textContent, /单帖失败/);
-  assert.match(find("#batch-mode-note").textContent, /静音小窗/);
+  assert.match(find("#batch-mode-note").textContent, /不另开窗口.*不切换/);
   find('[data-id="instagram"] .batch-gear').click();
-  assert.equal(find("#instagram-assist").hidden, false);
-  const option = find("#f-ig-assist");
-  assert.equal(option.checked, true);
-  option.click();
-  await tick();
-  assert.equal(data[CONFIG_KEY].instagramAssist, false);
-  assert.match(find("#batch-mode-note").textContent, /不另开窗口/);
+  assert.equal(find("#f-ig-assist"), null);
+  assert.match(find("#source-note").textContent, /原标签页.*保留进度/);
   find('button[value="search"]').click();
-  assert.equal(find("#instagram-assist").hidden, true);
+  assert.equal(find("#f-keywords").hidden, false);
+  find('button[value="home"]').click();
+  await tick();
+  assert.equal(data[CONFIG_KEY].quiet, true);
+  assert.equal(Object.hasOwn(data[CONFIG_KEY], "instagramAssist"), false);
 });
 
 test("原有计划默认后台采集，可切回独立窗口，修改平台时保留选择", async (t) => {
@@ -350,11 +349,15 @@ test("原有计划默认后台采集，可切回独立窗口，修改平台时�
   const toggle = find("#batch-quiet");
   assert.equal(toggle.checked, true);
   assert.match(find("#batch-mode-note").textContent, /折叠/);
+  find("#batch-schedule").click();
+  await tick();
+  assert.match(find("#batch-schedule-note").textContent, /普通浏览器窗口.*跳过/);
   toggle.click();
   await tick();
   assert.equal(data[CONFIG_KEY].quiet, false);
   assert.equal(data[CONFIG_KEY].platforms.xhs.daily, 4);
   assert.match(find("#batch-mode-note").textContent, /前台/);
+  assert.doesNotMatch(find("#batch-schedule-note").textContent, /跳过/);
   find('[aria-label="X自动采集"]').click();
   await tick();
   assert.equal(data[CONFIG_KEY].quiet, false);

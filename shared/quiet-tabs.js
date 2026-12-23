@@ -14,7 +14,7 @@ function belongsTo(tab, group) {
   return tab.windowId === group.windowId && tab.groupId === group.groupId && !tab.active;
 }
 
-// 只允许本轮预期的折叠状态。用户自行切换、分享或移走标签组后不再加载新内容。
+// 只在折叠组内工作。旧会话的 expanded 标记也不能授权在展开的组内加载内容。
 export async function quietFeedTab(group, extraId) {
   const ids = [group.tabId, group.detailId];
   if (extraId != null) ids.push(extraId);
@@ -25,8 +25,7 @@ export async function quietFeedTab(group, extraId) {
     if (/No (?:tab|group) with id|Invalid (?:tab|group) ID/i.test(error.message)) return [];
     throw error;
   });
-  const expectedCollapsed = !group.expanded;
-  if (!state || state.collapsed !== expectedCollapsed || state.shared || state.windowId !== group.windowId) return null;
+  if (!state?.collapsed || state.shared || state.windowId !== group.windowId) return null;
   if (!tabs.every((tab) => belongsTo(tab, group) && tab.mutedInfo?.muted)) return null;
   // 详情页和列表页都可能被浏览器冻结。由运行器决定是否恢复，普通校验不改变可见性。
   return { ...tabs[0], frozen: tabs.some((tab) => tab.frozen) };
@@ -53,11 +52,13 @@ export async function createQuietGroup(windowId) {
 
 // 推草稿另开标签页，部分平台的草稿只保存在页面中，采集结束后要留给用户。
 export async function openQuietTab(group, url) {
-  if (!(await quietFeedTab(group))) throw new Error("后台采集标签组已变更");
+  const feed = await quietFeedTab(group);
+  if (!feed || feed.frozen) throw new Error("后台采集标签组已变更或被冻结");
   const id = await blankTab(group.windowId);
   try {
     await chrome.tabs.group({ groupId: group.groupId, tabIds: [id] });
-    if (!(await quietFeedTab(group, id))) throw new Error("未能将新页面放入后台标签组");
+    const ready = await quietFeedTab(group, id);
+    if (!ready || ready.frozen) throw new Error("未能将新页面放入可用的后台标签组");
     const tab = await chrome.tabs.update(id, { url, autoDiscardable: true });
     if (!tab) throw new Error("未能打开后台标签页");
     return tab;

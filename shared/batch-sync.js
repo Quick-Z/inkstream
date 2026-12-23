@@ -19,6 +19,8 @@ export async function resolveBatchTarget(token, doc, id) {
       !Number.isFinite(ticket.createdAt) || Date.now() - ticket.createdAt > 12 * 60 * 1000) {
     throw new Error("本篇同步已停止或已过期");
   }
+  // 缺少组信息的后台委托不能落入普通推送的前台开页路径。
+  if (ticket.quiet !== false && !ticket.group?.runId) throw new Error("后台标签组已失效，未同步");
   let autoPublish = false;
   if (Array.isArray(ticket.publish) && ticket.publish.includes(id)) {
     const [config, map] = await Promise.all([loadConfig(), loadAutoPublishMap()]);

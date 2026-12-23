@@ -50,6 +50,11 @@ test("后台按本篇委托、当前来源规则和平台开关决定发布，�
   await assert.rejects(resolveBatchTarget("current", { ...doc, id: "b" }, "zhihu"));
   await assert.rejects(resolveBatchTarget("current", { ...doc, kind: "photo" }, "zhihu"));
   await assert.rejects(resolve("xhs"));
+  ticket.quiet = true;
+  delete ticket.group;
+  await assert.rejects(resolve("zhihu"), /后台标签组已失效/);
+  ticket.group = {};
+  await assert.rejects(resolve("zhihu"), /后台标签组已失效/);
   delete session[BATCH_SYNC_KEY];
   await assert.rejects(resolve("zhihu"));
 });
@@ -86,7 +91,7 @@ function memoryDb(docs) {
   } }) };
 }
 
-async function run(t, { syncWhen = "end", stop, fail, missing, video = false } = {}) {
+async function run(t, { syncWhen = "end", stop, fail, missing, video = false, quiet = false } = {}) {
   const original = { chrome: globalThis.chrome, indexedDB: globalThis.indexedDB };
   t.after(() => Object.assign(globalThis, original));
   const ls = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -98,7 +103,7 @@ async function run(t, { syncWhen = "end", stop, fail, missing, video = false } =
   const events = [], session = {}, docs = {};
   const rule = { enabled: true, daily: 1, skipCollected: false, after: "push", syncWhen,
     pushArticle: ["zhihu"], publishArticle: ["zhihu"] };
-  const config = { quiet: false, platforms: { xhs: rule, x: rule, instagram: { daily: 0 } } };
+  const config = { quiet, platforms: { xhs: rule, x: rule, instagram: { daily: 0 } } };
   const local = { [CONFIG_KEY]: config, [AUTO_PUBLISH_KEY]: { zhihu: true } };
   let task;
   globalThis.indexedDB = memoryDb(docs);
@@ -166,6 +171,16 @@ test("逐条同步先推送再采下一条", async (t) => {
   const { events } = await run(t, { syncWhen: "each" });
   assert.deepEqual(events, ["collect xhs", "sync xhs", "collect x", "sync x"]);
 });
+
+for (const syncWhen of ["each", "end"]) {
+  test(`后台同步缺少标签组时保留入库记录，不打开普通编辑页（${syncWhen}）`, async t => {
+    const { events, day, log } = await run(t, { syncWhen, quiet: true });
+    assert.deepEqual(events, ["collect xhs", "collect x"]);
+    assert.deepEqual(day.counts, { xhs: 1, x: 1 });
+    assert.equal(day.pushFailed, 2);
+    assert.ok(log.every(row => row.status === "push-failed" && /后台标签组已失效/.test(row.reason)));
+  });
+}
 
 test("视频只存素材库，不投入同步队列", async (t) => {
   const { events, log } = await run(t, { video: true });
