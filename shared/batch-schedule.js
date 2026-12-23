@@ -1,5 +1,5 @@
 /** 开发者版：后台负责按本地时间唤起批量页，实际采集仍由批量页持锁执行。 */
-import { CONFIG_KEY, TRIGGER_KEY, addLog, hasRemaining, loadDay, normalizeConfig, normalizeSchedule } from "./batch-config.js";
+import { CONFIG_KEY, TRIGGER_KEY, addLog, hasEnabledPlatforms, normalizeConfig, normalizeSchedule } from "./batch-config.js";
 
 const ALARM = "inkstream-batch-daily";
 // session 在后台休眠时保留，退出浏览器后清空。重开浏览器只排下次，不补跑关机期间的任务。
@@ -51,7 +51,7 @@ async function syncSchedule() {
   await chrome.storage.session.set({ [NEXT_KEY]: next });
   if (planned !== todayAt || todayAt > now.getTime()) return;
   const config = normalizeConfig(local[CONFIG_KEY]);
-  if (!hasRemaining(config, await loadDay())) return;
+  if (!hasEnabledPlatforms(config)) return;
 
   const tab = await openController(config.quiet);
   if (!tab) {

@@ -153,18 +153,21 @@ test("用户明确关闭后台采集时仍可按时打开控制窗口", async (t
   assert.equal(s.requests[0].tabId, 99);
 });
 
-test("当天采满或没有启用平台时不开页，跨天恢复，忽略已冻结和隐身标签页", async (t) => {
+test("当天已采够也按时另启一轮，没有启用平台时不开页，忽略冻结和隐身标签页", async (t) => {
   const s = await setup(t);
   s.local[DAY_KEY] = { date: today(), counts: { xhs: 2 } };
   await s.fire(at(7, 10));
+  assert.equal(s.requests.length, 1);
+  assert.equal(s.created.length, 1);
+  s.tabs.length = 0;
   s.config.platforms.xhs.enabled = false;
   await s.fire(at(8, 10));
-  assert.deepEqual(s.created, []);
-  assert.deepEqual(s.requests, []);
+  assert.equal(s.created.length, 1);
+  assert.equal(s.requests.length, 1);
   s.config.platforms.xhs.enabled = true;
   s.tabs.push({ id: 1, url, incognito: true }, { id: 2, url, frozen: true }, { id: 3, url, discarded: true },
     { id: 4, url: url + "?from=popup" });
   await s.fire(at(9, 10));
-  assert.equal(s.requests[0].tabId, 4);
-  assert.equal(s.created.length, 0);
+  assert.equal(s.requests[1].tabId, 4);
+  assert.equal(s.created.length, 1);
 });

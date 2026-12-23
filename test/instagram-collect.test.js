@@ -59,9 +59,9 @@ test("失效的 Instagram 链接不采推荐帖、其他单帖或通用注册描
   assert.equal(missing.ok, false);
 });
 
-// 每个平台都有可采的帖子和剩余额度，只有开关决定这一次跑哪些平台。
+// 每个平台都有可采的帖子，只有开关决定这一次跑哪些平台。
 function runWithSwitches(t, enabled, options) {
-  const platforms = Object.fromEntries(BATCH_PLATFORMS.map((id) => [id, { enabled: enabled.includes(id), daily: 1 }]));
+  const platforms = Object.fromEntries(BATCH_PLATFORMS.map((id) => [id, { enabled: enabled.includes(id), perRun: 1 }]));
   return runBatch(t, `<main>
     <section class="note-item"><a href="/explore/abc123"></a></section>
     <article data-testid="tweet"><a href="/demo/status/123"><time></time></a></article>
@@ -84,16 +84,16 @@ test("统一开始只运行开启的小红书和 X，关闭的 Instagram 不计�
     ["open", FEEDS.x.homeUrl()], ["collect", "https://x.com/demo/status/123"], ["close", 1]
   ]);
   assert.deepEqual(day.counts, { xhs: 1, x: 1 });
-  assert.equal(summary, "今天的都采够了");
+  assert.equal(summary, "本次已采够");
 });
 
-test("只开启 Instagram 时即便小红书和 X 仍有额度也不运行", async (t) => {
+test("只开启 Instagram 时跳过已关闭的小红书和 X", async (t) => {
   const { events, day, summary } = await runWithSwitches(t, ["instagram"]);
   assert.deepEqual(events, [
     ["open", FEEDS.instagram.homeUrl()], ["collect", "https://www.instagram.com/reel/first/"], ["close", 1]
   ]);
   assert.deepEqual(day.counts, { instagram: 1 });
-  assert.equal(summary, "今天的都采够了");
+  assert.equal(summary, "本次已采够");
 });
 
 test("全部关闭时不向后台发送采集消息，不更新计数或结果", async (t) => {

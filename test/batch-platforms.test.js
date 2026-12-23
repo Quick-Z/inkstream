@@ -46,7 +46,7 @@ for (const keyword of ["", "旅行 & 风景"]) {
     assert.equal(worlds.threads, "ISOLATED");
     assert.deepEqual(day.counts, { facebook: 1, pinterest: 1, threads: 1, douyin: 1, kuaishou: 1 });
     assert.equal(log.filter((row) => row.status === "saved").length, 5);
-    assert.equal(summary, "今天的都采够了");
+    assert.equal(summary, "本次已采够");
   });
 }
 

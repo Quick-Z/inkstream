@@ -5,11 +5,11 @@ import { JSDOM } from "jsdom";
 import { FEEDS, scanXhsFeed, scanXFeed, scrollFeed } from "../shared/feed-scan.js";
 import { collectableInfo } from "../shared/collect-core.js";
 
-test("批量采集设置：缺的字段补默认值，每天条数默认 10、最少 0、不设上限", () => {
+test("批量采集设置：每次默认 10 条，沿用旧条数，0 条仍暂停", () => {
   const empty = normalizeConfig(null);
   assert.deepEqual(BATCH_PLATFORMS, ["xhs", "x", "instagram", "facebook", "pinterest", "threads", "douyin", "kuaishou"]);
   assert.deepEqual(BATCH_PLATFORMS.filter((id) => empty.platforms[id].enabled), ["xhs", "x", "instagram"]);
-  assert.equal(empty.platforms.xhs.daily, 10);
+  assert.equal(empty.platforms.xhs.perRun, 10);
   assert.equal(empty.platforms.x.after, "save");
 
   const c = normalizeConfig({
@@ -18,22 +18,24 @@ test("批量采集设置：缺的字段补默认值，每天条数默认 10、�
       x: { daily: 500, minLikes: -3, media: "gif" }
     }
   });
-  assert.equal(c.platforms.xhs.daily, 0);
+  assert.equal(c.platforms.xhs.perRun, 0);
   assert.equal(c.platforms.xhs.enabled, false);
   assert.deepEqual(c.platforms.xhs.keywords, ["装修", "收纳", "厨房"]);
   assert.equal(c.platforms.xhs.after, "push");
   // 只留各自编辑器能推的平台
   assert.deepEqual(c.platforms.xhs.pushPhoto, ["xhs"]);
   assert.deepEqual(c.platforms.xhs.pushArticle, ["zhihu"]);
-  assert.equal(c.platforms.x.daily, 500);
+  assert.equal(c.platforms.x.perRun, 500);
   assert.equal(c.platforms.x.enabled, true);
   assert.equal(c.platforms.x.minLikes, 0);
   assert.equal(c.platforms.x.media, "any");
   assert.ok(BATCH_PLATFORMS.includes("instagram"));
   assert.deepEqual(c.platforms.instagram, defaultPlatformConfig());
 
-  assert.equal(normalizeConfig({ platforms: { xhs: { daily: -1 } } }).platforms.xhs.daily, 10);
-  assert.equal(normalizeConfig({ platforms: { xhs: { daily: 2.5 } } }).platforms.xhs.daily, 10);
+  assert.equal(normalizeConfig({ platforms: { xhs: { daily: -1 } } }).platforms.xhs.perRun, 10);
+  assert.equal(normalizeConfig({ platforms: { xhs: { perRun: 2.5 } } }).platforms.xhs.perRun, 10);
+  assert.equal(normalizeConfig({ platforms: { xhs: { daily: 5, perRun: 2 } } }).platforms.xhs.perRun, 2);
+  assert.equal(normalizeConfig({ platforms: { xhs: { daily: 5, perRun: 0 } } }).platforms.xhs.enabled, false);
 });
 
 test("批量采集规则：广告、已采过、屏蔽词、点赞数、内容类型", () => {

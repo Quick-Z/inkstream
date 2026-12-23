@@ -50,20 +50,26 @@ export async function createQuietGroup(windowId) {
   }
 }
 
+// 只有还没导航的空白页可以安全重建。导航一旦发出，即使没收到响应也不能重开编辑器。
+export class QuietTabSetupError extends Error {}
+
 // 推草稿另开标签页，部分平台的草稿只保存在页面中，采集结束后要留给用户。
 export async function openQuietTab(group, url) {
-  const feed = await quietFeedTab(group);
-  if (!feed || feed.frozen) throw new Error("后台采集标签组已变更或被冻结");
-  const id = await blankTab(group.windowId);
+  let id, navigating = false;
   try {
+    const feed = await quietFeedTab(group);
+    if (!feed || feed.frozen) throw new Error("后台采集标签组已变更或被冻结");
+    id = await blankTab(group.windowId);
     await chrome.tabs.group({ groupId: group.groupId, tabIds: [id] });
     const ready = await quietFeedTab(group, id);
     if (!ready || ready.frozen) throw new Error("未能将新页面放入可用的后台标签组");
+    navigating = true;
     const tab = await chrome.tabs.update(id, { url, autoDiscardable: true });
     if (!tab) throw new Error("未能打开后台标签页");
     return tab;
   } catch (error) {
-    await chrome.tabs.remove(id).catch(() => {});
+    if (id != null) await chrome.tabs.remove(id).catch(() => {});
+    if (!navigating) throw new QuietTabSetupError(error.message, { cause: error });
     throw error;
   }
 }

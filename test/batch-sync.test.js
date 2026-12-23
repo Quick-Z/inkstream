@@ -91,8 +91,11 @@ function memoryDb(docs) {
   } }) };
 }
 
-async function run(t, { syncWhen = "end", stop, fail, missing, video = false, quiet = false } = {}) {
-  const original = { chrome: globalThis.chrome, indexedDB: globalThis.indexedDB };
+async function run(t, { syncWhen = "end", stop, fail, missing, video = false, quiet = false,
+  draft = false, interrupt, prepareGroup, photo = false, failWrite, loseGroup, loseNavigation, sameSource = false } = {}) {
+  const original = { chrome: globalThis.chrome, indexedDB: globalThis.indexedDB, BroadcastChannel: globalThis.BroadcastChannel };
+  // 单页用例没有其他编辑器，避免创建跨标签页常驻的图文通知通道。
+  globalThis.BroadcastChannel = undefined;
   t.after(() => Object.assign(globalThis, original));
   const ls = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null, setItem() {} } });
@@ -100,55 +103,280 @@ async function run(t, { syncWhen = "end", stop, fail, missing, video = false, qu
     if (ls) Object.defineProperty(globalThis, "localStorage", ls);
     else delete globalThis.localStorage;
   });
-  const events = [], session = {}, docs = {};
+  const events = [], session = {}, docs = {}, messages = [], statuses = [], issues = [];
   const rule = { enabled: true, daily: 1, skipCollected: false, after: "push", syncWhen,
-    pushArticle: ["zhihu"], publishArticle: ["zhihu"] };
+    pushArticle: ["zhihu"], publishArticle: draft ? [] : ["zhihu"], pushPhoto: ["xhs"] };
   const config = { quiet, platforms: { xhs: rule, x: rule, instagram: { daily: 0 } } };
+  if (sameSource) {
+    config.platforms.xhs = { ...rule, daily: 2 };
+    config.platforms.x = { enabled: false };
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    t.mock.method(globalThis, "setTimeout", (fn, ms) => {
+      if (ms === 300) queueMicrotask(() => { now += ms; fn(); });
+    });
+  }
   const local = { [CONFIG_KEY]: config, [AUTO_PUBLISH_KEY]: { zhihu: true } };
   let task;
+  const editor = () => {
+    const { token, docId, source } = session[BATCH_SYNC_KEY];
+    assert.equal(session[AUTOPUSH_KEY].token, token);
+    events.push("sync " + source);
+    session[AUTOPUSH_RESULT_KEY] = { token, docId, jobId: docId, started: true, skipped: [] };
+    if (stop === "sync") task.stop();
+  };
+  const tabs = new Map();
+  const newGroup = runId => {
+    const group = { runId, groupId: 10, windowId: 1, tabId: 2, detailId: 3 };
+    for (const id of [2, 3]) tabs.set(id, { id, windowId: 1, groupId: 10, active: false, mutedInfo: { muted: true } });
+    return { ok: true, group };
+  };
   globalThis.indexedDB = memoryDb(docs);
   globalThis.chrome = {
     storage: { local: storage(local), session: storage(session) },
+    tabGroups: { get: async () => ({ collapsed: true, windowId: 1 }) },
     tabs: {
-      async create() {
-        const { token, docId, source } = session[BATCH_SYNC_KEY];
-        assert.equal(session[AUTOPUSH_KEY].token, token);
-        events.push("sync " + source);
-        session[AUTOPUSH_RESULT_KEY] = { token, docId, jobId: docId, started: true, skipped: [] };
-        if (stop === "sync") task.stop();
-        return { id: 7 };
+      async create(props) {
+        if (props.active !== false || (quiet && props.url !== "about:blank")) events.push("foreground");
+        if (!quiet) editor();
+        const tab = { id: 7, ...props };
+        tabs.set(tab.id, tab);
+        return tab;
       },
-      async remove() {}
+      async get(id) { return tabs.get(id); },
+      async group({ groupId, tabIds }) {
+        if (loseGroup) {
+          loseGroup = false;
+          throw new Error("No group with id: 10");
+        }
+        for (const id of tabIds) tabs.get(id).groupId = groupId;
+      },
+      async update(id, props) {
+        const tab = tabs.get(id);
+        if (props.muted) tab.mutedInfo = { muted: true };
+        if (props.url) {
+          if (tab.active || !tab.mutedInfo?.muted || tab.groupId !== 10) events.push("foreground");
+          editor();
+          if (loseNavigation) {
+            loseNavigation = false;
+            throw new Error("导航后未收到回应");
+          }
+        }
+        return Object.assign(tab, props);
+      },
+      async remove(id) { tabs.delete(id); }
     },
     runtime: {
       getURL: (path) => "chrome-extension://test/" + path,
-      async sendMessage({ type, platform, token }) {
+      async sendMessage(msg) {
+        const { type, platform, token, runId } = msg;
+        messages.push(msg);
+        if (type === "inkstream:batch-sync-group" && prepareGroup) return prepareGroup({ runId, newGroup, task });
+        if ((platform === "x" || (sameSource && events.length)) && interrupt?.at === type.slice("inkstream:batch-".length)) {
+          return interrupt.response;
+        }
         if (type === "inkstream:batch-scan") return { ok: true, cards: [{ title: platform, key: platform, url: "https://example.org/" + platform }] };
         if (type === "inkstream:batch-collect") {
           events.push("collect " + platform);
           const record = { id: platform, platform, title: platform, markdown: "正文", videoCount: video ? 1 : 0 };
+          if (photo && platform === "xhs") {
+            record.imageCount = 1;
+            record.text = "配文";
+            docs["collect-images:" + platform] = [{ id: "pic", dataUrl: "data:image/png;base64,AA==" }];
+          }
           docs["collect:" + platform] = record;
           return { ok: true, record, recordId: platform };
         }
         if (type === "inkstream:batch-cancel-sync") events.push("cancel " + token);
         if (type === "inkstream:get-job") {
-          const { token, docId, source } = session[BATCH_SYNC_KEY];
+          const { token, docId, source, kind, targets } = session[BATCH_SYNC_KEY];
           if (source === missing) return null;
-          const doc = { id: docId, kind: "article" };
-          const { autoPublish } = await resolveBatchTarget(token, doc, "zhihu");
-          const p = { id: "zhihu", status: fail === source ? "error" : "done", published: autoPublish };
+          const doc = { id: docId, kind };
+          const { autoPublish } = await resolveBatchTarget(token, doc, targets[0]);
+          const p = { id: targets[0], status: fail === source ? "error" : "done", published: autoPublish };
           return { ok: true, job: { id: docId, batchToken: token, doc, status: "done", platforms: [p] } };
         }
         return { ok: true };
       }
     }
   };
+  if (failWrite) {
+    const { set } = globalThis.chrome.storage.local;
+    globalThis.chrome.storage.local.set = async patch => {
+      if (failWrite(patch, events)) throw new Error("写入采集记录失败");
+      return set(patch);
+    };
+  }
   const message = await new Promise((onEnd) => {
-    task = startRun({ config, onEnd, onChange: () => { if (stop === "collect") task.stop(); } });
+    task = startRun({ config, onEnd, onStatus: text => statuses.push(text), onIssue: (id, reason) => issues.push([id, reason]),
+      onChange: () => { if (stop === "collect") task.stop(); else if (stop === "close") task.close(); } });
   });
   assert.deepEqual(session, {});
-  return { events, message, day: local[DAY_KEY], log: local[LOG_KEY] };
+  return { events, message, day: local[DAY_KEY], log: local[LOG_KEY], statuses, issues, messages, docs };
 }
+
+for (const [at, flag] of [["open", "stopped"], ["scan", "closed"], ["collect", "closed"]]) {
+  test(`后一个来源异常中断（${at}）仍将已入库内容按原目标存草稿`, async t => {
+    const { events, day, log, message, issues, messages } = await run(t, {
+      draft: true, interrupt: { at, response: { ok: false, [flag]: true, error: "采集标签已失效" } }
+    });
+    assert.deepEqual(events, ["collect xhs", "sync xhs"]);
+    assert.equal(day.pushed, 1);
+    assert.equal(day.published, 0);
+    assert.equal(log.find(row => row.recordId === "xhs").status, "pushed");
+    assert.ok(!log.some(row => row.pending));
+    assert.ok(issues.some(([id, why]) => id === "x" && why.includes("采集标签已失效")));
+    assert.match(message, /采集中断/);
+    assert.match(message, /已存草稿 1 条/);
+    assert.equal(messages.filter(m => m.type === "inkstream:batch-open").length, 2);
+  });
+}
+
+test("后台标签组丢失后只为同步建立新的静音组，图文仍按图文目标处理", async t => {
+  const { events, day, log, messages, docs } = await run(t, {
+    draft: true, quiet: true, photo: true, interrupt: { at: "scan", response: { ok: false, closed: true } },
+    prepareGroup: ({ runId, newGroup }) => newGroup(runId)
+  });
+  const open = messages.find(m => m.type === "inkstream:batch-open");
+  const group = messages.find(m => m.type === "inkstream:batch-sync-group");
+  assert.ok(group && group.runId !== open.runId);
+  assert.deepEqual(events, ["collect xhs", "sync xhs"]);
+  assert.equal(day.pushed, 1);
+  assert.match(log.find(row => row.recordId === "xhs").reason, /已存草稿到小红书/);
+  assert.equal(docs["photo-index"].length, 1);
+  assert.equal(docs["article-index"], undefined);
+  assert.equal(messages.at(-1).runId, group.runId);
+});
+
+test("同一来源采到一半翻页中断，已入库稿件照常同步，不补采或虚增条数", async t => {
+  const { events, day, log, statuses, messages } = await run(t, {
+    sameSource: true, draft: true, quiet: true, interrupt: { at: "scan", response: { ok: false, closed: true } },
+    prepareGroup: ({ runId, newGroup }) => newGroup(runId)
+  });
+  assert.deepEqual(events, ["collect xhs", "sync xhs"]);
+  assert.deepEqual(day.counts, { xhs: 1 });
+  assert.equal(day.pushed, 1);
+  assert.equal(day.published, 0);
+  assert.equal(messages.filter(m => m.type === "inkstream:batch-open").length, 1);
+  assert.ok(statuses.some(s => /采集中断.*正在同步 1 \/ 1/.test(s)));
+  assert.deepEqual(log.map(row => row.status), ["failed", "pushed"]);
+});
+
+test("收尾时发现组已冻结，换组后按入库顺序同步，每篇只建一份稿", async t => {
+  const attempts = [];
+  const { events, day, docs } = await run(t, { quiet: true, draft: true, prepareGroup({ runId, newGroup }) {
+    attempts.push(runId);
+    return attempts.length === 1 ? { ok: false, frozen: true, error: "冻结" } : newGroup(runId);
+  } });
+  assert.deepEqual(events, ["collect xhs", "collect x", "sync xhs", "sync x"]);
+  assert.notEqual(attempts[0], attempts[1]);
+  assert.equal(day.pushed, 2);
+  assert.equal(docs["article-index"].length, 2);
+});
+
+test("恢复同步前手动停止，保留素材且不再申请标签组", async t => {
+  const { events, message, messages } = await run(t, { quiet: true, draft: true, prepareGroup({ task }) {
+    task.stop();
+    return { ok: false, closed: true };
+  } });
+  assert.deepEqual(events, ["collect xhs", "collect x"]);
+  assert.match(message, /已停止/);
+  assert.equal(messages.filter(m => m.type === "inkstream:batch-sync-group").length, 1);
+});
+
+test("采集中断时仍尊重关闭控制页的取消操作", async t => {
+  const { events, message, messages } = await run(t, { stop: "close", quiet: true });
+  assert.deepEqual(events, ["collect xhs"]);
+  assert.match(message, /已停止/);
+  assert.ok(!messages.some(m => m.type === "inkstream:batch-sync-group"));
+});
+
+for (const [label, response] of [
+  ["超时", { ok: false, timedOut: true, error: "读取列表超时" }],
+  ["冻结", { ok: false, frozen: true, error: "采集页冻结" }],
+  ["登录验证", { ok: true, loginWall: true, verification: true, cards: [] }]
+]) {
+  test(`最后一个来源遇到${label}，同步已入库素材且不激活平台页`, async t => {
+    const { events, day, log, messages } = await run(t, {
+      draft: true, quiet: true, interrupt: { at: "scan", response }, prepareGroup: ({ runId, newGroup }) => newGroup(runId)
+    });
+    assert.deepEqual(events, ["collect xhs", "sync xhs"]);
+    assert.equal(day.pushed, 1);
+    assert.equal(day.published, 0);
+    assert.equal(log.find(row => row.platform === "x").status, "failed");
+    assert.ok(!messages.some(m => m.type === "inkstream:batch-show"));
+  });
+}
+
+test("已入库后采集日志异常不丢队列，也不重复转稿", async t => {
+  const { events, message, docs } = await run(t, { draft: true, failWrite: patch => !!patch[LOG_KEY] });
+  assert.deepEqual(events, ["collect xhs", "sync xhs"]);
+  assert.equal(docs["article-index"].length, 1);
+  assert.match(message, /写入采集记录失败.*已存草稿 1 条/);
+});
+
+test("同步结果写入异常不重发已提交的稿件，不阻塞后面的稿件", async t => {
+  const { events, message, docs, day } = await run(t, {
+    draft: true, failWrite: (patch, actions) => patch[LOG_KEY] && actions.at(-1) === "sync xhs"
+  });
+  assert.deepEqual(events, ["collect xhs", "collect x", "sync xhs", "sync x"]);
+  assert.equal(docs["article-index"].length, 2);
+  assert.match(message, /查看推送记录/);
+  assert.equal(day.pushed, 2);
+});
+
+test("逐条同步的工作组在入库后丢失，收尾时再按入库顺序处理未委托的稿件", async t => {
+  const { events, day, docs } = await run(t, {
+    syncWhen: "each", draft: true, quiet: true, prepareGroup: ({ runId, newGroup }) => newGroup(runId)
+  });
+  assert.deepEqual(events, ["collect xhs", "collect x", "sync xhs", "sync x"]);
+  assert.equal(day.pushed, 2);
+  assert.equal(docs["article-index"].length, 2);
+});
+
+test("收尾同步途中原组失效，重建仅用于下一篇，上一条待核实的回执不重发", async t => {
+  let attempts = 0;
+  const { events, log, day, docs } = await run(t, { quiet: true, draft: true, missing: "xhs", prepareGroup({ runId, newGroup }) {
+    return ++attempts === 2 ? { ok: false, closed: true } : newGroup(runId);
+  } });
+  assert.equal(attempts, 3);
+  assert.deepEqual(events.filter(e => e.startsWith("sync")), ["sync xhs", "sync x"]);
+  assert.deepEqual(log.map(row => row.status), ["pushed", "uncertain"]);
+  assert.equal(day.waiting, 1);
+  assert.equal(day.pushed, 1);
+  assert.equal(docs["article-index"].length, 2);
+});
+
+test("转稿后、编辑器导航前标签组失效，重新准备空白页时复用稿件", async t => {
+  const { events, docs, day, messages } = await run(t, {
+    draft: true, quiet: true, loseGroup: true, prepareGroup: ({ runId, newGroup }) => newGroup(runId)
+  });
+  assert.deepEqual(events.filter(e => e.startsWith("sync")), ["sync xhs", "sync x"]);
+  assert.equal(messages.filter(m => m.type === "inkstream:batch-sync-group").length, 3);
+  assert.equal(day.pushed, 2);
+  assert.equal(docs["article-index"].length, 2);
+});
+
+test("导航一旦发出就不再尝试重建该稿，下一篇继续", async t => {
+  const { events, docs, messages, log } = await run(t, {
+    draft: true, quiet: true, loseNavigation: true, prepareGroup: ({ runId, newGroup }) => newGroup(runId)
+  });
+  assert.deepEqual(events.filter(e => e.startsWith("sync")), ["sync xhs", "sync x"]);
+  assert.equal(messages.filter(m => m.type === "inkstream:batch-sync-group").length, 2);
+  assert.deepEqual(log.map(row => row.status), ["pushed", "uncertain"]);
+  assert.equal(docs["article-index"].length, 2);
+});
+
+test("一个稿件无法建立同步组，保留失败原因并继续下一篇", async t => {
+  let attempts = 0;
+  const { events, log, day } = await run(t, { draft: true, quiet: true, prepareGroup({ runId, newGroup }) {
+    return ++attempts < 3 ? { ok: false, error: "暂时无法创建标签组" } : newGroup(runId);
+  } });
+  assert.deepEqual(events, ["collect xhs", "collect x", "sync x"]);
+  assert.equal(day.pushFailed, 1);
+  assert.equal(day.pushed, 1);
+  assert.match(log.find(row => row.recordId === "xhs").reason, /暂时无法创建标签组/);
+});
 
 test("整轮采完才开始同步，一篇失败不阻塞后续，日志原位更新", async (t) => {
   const { events, day, log } = await run(t, { fail: "xhs" });

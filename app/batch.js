@@ -25,7 +25,8 @@ import {
   saveConfig,
   today,
   loadDay,
-  hasRemaining,
+  hasEnabledPlatforms,
+  lastRunProgress,
   loadLog,
   clearLog,
   startRun
@@ -130,19 +131,19 @@ function initRows() {
     link.setAttribute("aria-label", link.title);
     row.querySelector(".inline-plat-icon").innerHTML = platformIcon(id, 32);
     row.querySelector(".inline-plat-title").prepend(label);
-    row.querySelector('[role="progressbar"]').setAttribute("aria-label", `${label}今日采集进度`);
-    const input = row.querySelector(".batch-daily input");
-    input.setAttribute("aria-label", `${label}每天采几条`);
+    row.querySelector('[role="progressbar"]').setAttribute("aria-label", `${label}单次采集进度`);
+    const input = row.querySelector(".batch-limit input");
+    input.setAttribute("aria-label", `${label}每次采几条`);
     input.addEventListener("change", () => {
-      const daily = Math.floor(Number(input.value));
-      input.value = String(Number.isFinite(daily) && daily >= 0 ? daily : defaultPlatformConfig().daily);
-      update(id, { daily: Number(input.value) });
+      const perRun = Math.floor(Number(input.value));
+      input.value = String(Number.isFinite(perRun) && perRun >= 0 ? perRun : defaultPlatformConfig().perRun);
+      update(id, { perRun: Number(input.value) });
     });
     const toggle = row.querySelector('[role="switch"]');
     toggle.setAttribute("aria-label", `${label}自动采集`);
     toggle.addEventListener("change", () => {
       const patch = { enabled: toggle.checked };
-      if (toggle.checked && !cfg.platforms[id].daily) patch.daily = defaultPlatformConfig().daily;
+      if (toggle.checked && !cfg.platforms[id].perRun) patch.perRun = defaultPlatformConfig().perRun;
       update(id, patch);
     });
     const gear = row.querySelector(".batch-gear");
@@ -154,7 +155,7 @@ function initRows() {
 }
 
 function setRowControls(row, enabled, running) {
-  row.querySelector(".batch-daily input").disabled = running || !enabled;
+  row.querySelector(".batch-limit input").disabled = running || !enabled;
   const toggle = row.querySelector('[role="switch"]');
   toggle.checked = enabled;
   toggle.disabled = running;
@@ -180,7 +181,7 @@ function setProgress(bar, count, target) {
   const done = Math.min(count, target);
   bar.setAttribute("aria-valuemax", String(target || 1));
   bar.setAttribute("aria-valuenow", String(done));
-  bar.setAttribute("aria-valuetext", `今日已采 ${count} 条，目标 ${target} 条`);
+  bar.setAttribute("aria-valuetext", `已采 ${count} 条，每次目标 ${target} 条`);
   bar.firstElementChild.style.width = `${target ? done / target * 100 : 0}%`;
 }
 
@@ -199,34 +200,33 @@ async function renderSummary(configChanged = false) {
   if (els.time !== document.activeElement) els.time.value = cfg.schedule.time;
   // 其他标签页改动开关时，本轮仍按点击开始时的平台和额度显示。
   const { platforms, quiet } = run?.config ?? cfg;
+  const current = run?.progress ?? lastRunProgress(platforms, day);
   els.quiet.checked = quiet;
   els.quiet.disabled = !!run;
   els.modeNote.textContent = quiet
     ? "在折叠标签组内静音采集，不另开窗口，不切换当前标签页。"
     : "单独打开采集窗口。需要登录或验证时，窗口会切到前台。";
-  let total = 0, done = 0, target = 0;
+  let done = 0, target = 0;
   for (const row of els.rows.children) {
     const id = row.dataset.id;
-    const { enabled, daily, keywords, after, syncWhen, publishPhoto, publishArticle } = platforms[id];
-    const count = day.counts[id] || 0;
-    // 暂停或调低额度后，多采的条数只计入今日总数，不能抵掉其他平台的额度。
-    total += count;
+    const { enabled, perRun, keywords, after, syncWhen, publishPhoto, publishArticle } = platforms[id];
+    const count = current.counts[id] || 0;
     if (enabled) {
-      done += Math.min(daily, count);
-      target += daily;
+      done += Math.min(perRun, count);
+      target += perRun;
     }
     setRowControls(row, enabled, !!run);
-    const input = row.querySelector(".batch-daily input");
-    if (input !== document.activeElement) input.value = String(daily);
+    const input = row.querySelector(".batch-limit input");
+    if (input !== document.activeElement) input.value = String(perRun);
     row.classList.toggle("is-paused", !enabled);
     const progress = row.querySelector(".batch-platform-progress");
     progress.hidden = !enabled || (!run && !count);
-    progress.classList.toggle("is-complete", enabled && count >= daily);
-    progress.querySelector(".batch-amount").textContent = `${count} / ${daily}`;
-    setProgress(progress.querySelector(".ink-bar"), count, daily);
+    progress.classList.toggle("is-complete", enabled && count >= perRun);
+    progress.querySelector(".batch-amount").textContent = `${count} / ${perRun}`;
+    setProgress(progress.querySelector(".ink-bar"), count, perRun);
     const source = keywords.length ? `关键词：${keywords.join("、")}` : "首页推荐";
     const desc = row.querySelector(".inline-plat-desc");
-    desc.textContent = enabled ? source : count ? `已采 ${count} 条 · 已关闭` : "已关闭";
+    desc.textContent = enabled ? source : "已关闭";
     const tag = row.querySelector(".tag");
     const direct = [...new Set([...publishPhoto, ...publishArticle])].filter((target) => autoPublishOn(publishMap, target));
     const timing = syncWhen === "end" ? "整轮采完后" : "每采一条";
@@ -239,32 +239,37 @@ async function renderSummary(configChanged = false) {
   }
 
   const enabled = Object.values(platforms).filter((rule) => rule.enabled);
-  els.warn.hidden = !enabled.some((rule) => rule.daily > 50);
+  els.warn.hidden = !enabled.some((rule) => rule.perRun > 50);
   const complete = target > 0 && done === target;
   els.enabled.textContent = `已开启 ${enabled.length} / ${els.rows.childElementCount}`;
   const parts = [];
-  if (total > done) parts.push(`今天共采 ${total} 条`);
-  if (day.pushed) parts.push(`已推草稿 ${day.pushed} 条`);
-  if (day.published) parts.push(`已发布 ${day.published} 条`);
-  if (day.waiting) parts.push(`待处理 ${day.waiting} 条`);
-  if (day.skipped) parts.push(`跳过 ${day.skipped} 条`);
-  if (day.failed) parts.push(`失败 ${day.failed} 条`);
-  if (day.pushFailed) parts.push(`同步未完成 ${day.pushFailed} 条`);
+  if (current.pushed) parts.push(`已存草稿 ${current.pushed} 条`);
+  if (current.published) parts.push(`已发布 ${current.published} 条`);
+  if (current.waiting) parts.push(`待处理 ${current.waiting} 条`);
+  if (current.skipped) parts.push(`跳过 ${current.skipped} 条`);
+  if (current.failed) parts.push(`失败 ${current.failed} 条`);
+  if (current.pushFailed) parts.push(`同步未完成 ${current.pushFailed} 条`);
+  const total = Object.values(day.counts).reduce((sum, n) => sum + n, 0);
+  if (total) parts.push(`今日累计 ${total} 条`);
   els.stats.textContent = parts.join(" · ");
   els.stats.hidden = !parts.length;
   els.summary.replaceChildren(el("strong", "", String(done)), ` / ${target} 条`);
-  $("batch-meta").textContent = `${enabled.length} 个平台 · 今日 ${done} / ${target} 条`;
-  $("batch-result-count").textContent = `今日 ${done} / ${target} 条`;
+  const scope = !run && current.targets ? "上次" : "本次";
+  $("batch-title").textContent = `${scope}采集`;
+  els.progress.setAttribute("aria-label", `${scope}采集进度`);
+  $("batch-meta").textContent = `${enabled.length} 个平台 · ${scope} ${done} / ${target} 条`;
+  $("batch-result-count").textContent = `${scope} ${done} / ${target} 条`;
   els.progress.hidden = !target;
   setProgress(els.progress, done, target);
   if (!run) {
     els.state.textContent = complete ? "已完成" : !target ? "待配置" : "未运行";
     els.hint.hidden = cfg.schedule.enabled && !!target;
     els.hint.textContent = target ? "采集时请保持本页打开，可以切换到其他标签页。" : "请先开启至少一个采集平台。";
-    els.start.disabled = !target || complete;
-    els.startLabel.textContent = complete ? "今日已完成" : "开始采集";
-    els.start.classList.toggle("is-complete", complete);
-    els.start.dataset.tip = complete ? "今天已采够，可以调高每天的条数" : !target ? "请先开启采集平台" : "开始采集";
+    els.start.disabled = !target;
+    els.startLabel.textContent = complete ? "再采一次" : "开始采集";
+    // 可用时按钮本身说明当前操作，避免阶段切换后仍悬着上一个阶段的提示。
+    if (els.start.disabled) els.start.dataset.tip = "请先开启采集平台";
+    else delete els.start.dataset.tip;
     if (!target) els.live.textContent = els.hint.textContent;
     else if (configChanged) els.live.textContent = idleHint;
     renderEmptyHint();
@@ -590,8 +595,8 @@ function openOptions(id) {
     field("sync-photo-count").textContent = `已选 ${rule.pushPhoto.length} / ${PHOTO_TARGET_LIST.length}`;
     field("sync-article-count").textContent = `已选 ${rule.pushArticle.length} / ${ARTICLE_TARGET_LIST.length}`;
     field("sync-when-note").textContent = rule.syncWhen === "end"
-      ? "所有平台采集结束后，按入库顺序逐篇同步。中途停止会取消尚未开始的同步。"
-      : "每条入库后立即同步，完成后继续采集下一条。";
+      ? "所有平台采集结束或采集异常中断后，按入库顺序同步。手动停止会取消剩余同步。"
+      : "每条入库后立即同步。后台标签组暂不可用时，未开始的同步会留到本轮结束时处理。";
     const direct = [];
     for (const { card, cb, trigger, key, publishKey, type, t } of controls) {
       cb.checked = rule[key].includes(t.id);
@@ -641,11 +646,10 @@ function showIssue(id, reason) {
 }
 
 function setRunning(on) {
-  els.start.classList.remove("is-complete");
   els.state.textContent = on ? "运行中" : "未运行";
   els.state.classList.toggle("is-live", on);
   els.startLabel.textContent = on ? "停止采集" : "开始采集";
-  els.start.dataset.tip = on ? "停止采集" : "开始采集";
+  delete els.start.dataset.tip;
   els.start.classList.toggle("danger", on);
   els.start.classList.toggle("primary", !on);
   els.start.disabled = false;
@@ -690,6 +694,10 @@ function startBatch(config, scheduled = false) {
       const task = startRun({
         config,
         onPlatform: setActivePlatform,
+        onSyncStart: () => {
+          els.state.textContent = "同步中";
+          els.startLabel.textContent = "停止同步";
+        },
         onIssue: showIssue,
         onStatus: (t) => (els.live.textContent = `${prefix}${t}（请保持本页打开）`),
         onEnd: (t) => {
@@ -720,8 +728,8 @@ async function checkScheduledRun() {
   await session.remove(TRIGGER_KEY);
   const age = Date.now() - trigger.sentAt;
   if (run || age < 0 || age > 60000) return;
-  const [config, day] = await Promise.all([loadConfig(), loadDay()]);
-  if (!config.schedule.enabled || config.schedule.time !== trigger.time || !hasRemaining(config, day)) return;
+  const config = await loadConfig();
+  if (!config.schedule.enabled || config.schedule.time !== trigger.time || !hasEnabledPlatforms(config)) return;
   startBatch(config, true);
 }
 
@@ -746,7 +754,7 @@ async function init() {
   [cfg, publishMap] = await Promise.all([loadConfig(), loadAutoPublishMap()]);
   initRows();
   await Promise.all([renderSummary(), renderLog()]);
-  // 定时任务留下的页面可能隔天才会切回来，不能让昨天的「今日已完成」锁住手动按钮。
+  // 留在后台的页面跨天后刷新累计统计，本轮的条数继续由运行器维护。
   window.addEventListener("focus", () => {
     if (displayedDay !== today()) {
       renderSummary(true);
@@ -775,7 +783,7 @@ async function init() {
   els.logClear.addEventListener("click", async () => {
     if (await confirmDialog({
       title: "清空全部采集结果？",
-      text: "只清空结果列表。素材库中的内容和今天的采集进度都会保留。",
+      text: "只清空结果列表。素材库中的内容、单次进度和今日累计都会保留。",
       confirmLabel: "清空"
     })) {
       await clearLog();

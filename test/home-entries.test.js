@@ -48,7 +48,7 @@ test("首页和弹窗的入口使用同一组插画，运营与批量采集只�
   assert.equal(platforms.textContent.trim(), "");
   assert.equal(platforms.querySelectorAll(".plat-ico").length, 2);
   assert.match(platforms.parentElement.textContent, /2 个平台 · 2 个关键词/);
-  assert.match(home.querySelector('[data-entry="batch"] .task-detail').textContent, /今日已采 0 \/ 30 条/);
+  assert.match(home.querySelector('[data-entry="batch"] .task-detail').textContent, /每次采集 30 条/);
   const steps = home.querySelectorAll(".onboard-toggle");
   assert.equal(steps[1].getAttribute("aria-expanded"), "true");
   steps[2].click();
@@ -110,7 +110,7 @@ test("首页和弹窗的入口使用同一组插画，运营与批量采集只�
 });
 
 test("首页任务进度逐平台封顶，关闭的平台不计入目标", () => {
-  const config = { platforms: { x: { enabled: true, daily: 10 }, xhs: { enabled: true, daily: 5 }, other: { enabled: false, daily: 5 } } };
+  const config = { platforms: { x: { enabled: true, perRun: 10 }, xhs: { enabled: true, perRun: 5 }, other: { enabled: false, perRun: 5 } } };
   assert.deepEqual(taskTotals(config, { x: 22, xhs: 2, other: 3 }), { done: 12, target: 15 });
 });
 

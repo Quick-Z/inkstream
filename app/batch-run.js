@@ -1,29 +1,24 @@
 /**
- * 墨川 — 批量采集：设置、每天计数、结果记录和一次运行（开发者版）
+ * 墨川 — 批量采集：设置、单次进度、结果记录和一次运行（开发者版）
  *
  * 跑在批量采集页里，页面要一直开着；一步一步让后台（shared/batch-worker.js）开页面、读列表、采集。
  * 每个平台：
- *   独立开关，关闭时保留每天条数（默认 10，填 0 也会关闭）→ 当天采够就停，第二天零点重新计数
+ *   独立开关，关闭时保留每次条数（默认 10，填 0 也会关闭）。每次开始独立计数。
  *   从哪采：没填关键词就刷首页推荐，填了就轮流按关键词搜
  *   怎么筛：跳过广告、跳过已采过的、最少点赞数、只要图文 / 视频、标题含屏蔽词就跳过
  *   入库后按来源规则逐条或在整轮结束后同步，按目标分别存草稿或发布。
  * 只读页面、只用现有采集引擎：不点赞、不评论、不关注、不私信。
  */
 import { FEEDS, contentSkipReason } from "../shared/feed-scan.js";
-import { openQuietTab } from "../shared/quiet-tabs.js";
+import { openQuietTab, QuietTabSetupError } from "../shared/quiet-tabs.js";
 import { readCollectIndex, loadCollection } from "../shared/collect-db.js";
 import { createArticleFromRecord, createPhotoFromRecord } from "./collect-convert.js";
 import { AUTOPUSH_KEY, AUTOPUSH_RESULT_KEY } from "./batch-autopush.js";
 import { BATCH_SYNC_KEY, syncReceipt, syncTargets } from "../shared/batch-sync.js";
-import { BATCH_PLATFORMS, DAY_KEY, LOG_KEY, addLog, loadLog, loadConfig, loadDay, normalizeConfig } from "../shared/batch-config.js";
+import {
+  BATCH_PLATFORMS, DAY_KEY, LOG_KEY, addLog, emptyCounts, loadLog, loadConfig, loadDay, normalizeConfig, runTargets
+} from "../shared/batch-config.js";
 export * from "../shared/batch-config.js";
-
-async function bumpDay(mut) {
-  const d = await loadDay();
-  mut(d);
-  await chrome.storage.local.set({ [DAY_KEY]: d });
-  return d;
-}
 
 /* ---------------- 规则 ---------------- */
 
@@ -40,6 +35,8 @@ export function skipReason(card, rule, have) {
 /* ---------------- 运行 ---------------- */
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 工作页丢失会结束采集阶段，但不会撤销已入库素材的同步委托。
+class CollectionInterrupted extends Error {}
 // 后台页被冻结时 executeScript / sendMessage 可能始终不回包。超时由独立的控制页计时。
 const REQUEST_LIMITS = {
   "inkstream:batch-sync-group": [15000, "准备同步标签组"],
@@ -64,11 +61,15 @@ async function collectedIds(platform) {
 /**
  * 一次运行。stop() 主动停止，close() 在控制页退出时通知后台清理。
  * onPlatform(id) 标记当前平台，onStatus(text) 报告「正在做什么」，onChange() 计数 / 记录变了。
+ * onSyncStart() 只在采集阶段结束、有待同步素材时调用。
  */
-export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, onChange = () => {}, onIssue = () => {}, onEnd = () => {} } = {}) {
+export function startRun({
+  config, onPlatform = () => {}, onStatus = () => {}, onChange = () => {},
+  onIssue = () => {}, onSyncStart = () => {}, onEnd = () => {}
+} = {}) {
   let runId = crypto.randomUUID();
+  let interrupted = "";
   let stopped = false;
-  let stopReason = "已停止";
   const cancel = new AbortController();
   async function send(msg) {
     const limit = REQUEST_LIMITS[msg.type];
@@ -112,10 +113,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
         return res;
       }
       if (res?.closed || res?.stopped) {
-        stopped = true;
-        if (res.closed) stopReason = `${res.error || "采集页已关闭"}，已停止。再次开始会继续今天剩余的条数。`;
-        else if (res.error) stopReason = res.error;
-        return res;
+        throw new CollectionInterrupted(res.error || (res.closed ? "采集页已关闭" : "采集任务意外停止"));
       }
       if (msg.type === "inkstream:batch-collect" && !res?.retryable) return res;
       if (attempt >= delays.length || res?.retryable === false) return res;
@@ -129,13 +127,21 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     }
   }
 
-  // 队列只留本轮入库的素材编号和规则，不缓存媒体，不在重启后重放公开操作。
+  // 队列只保留本轮素材、文稿编号与规则，不缓存媒体，不在重启后重放公开操作。
   const batchId = runId;
-  const queued = [];
+  const queued = new Map();
   const scheduled = new Set();
   let activeToken;
-  let syncFailed = 0;
-  let syncAttention = 0;
+  // 本次的停止条件只看当前运行器自己的计数。换工作页、换平台或跨零点都不重置。
+  const progress = emptyCounts();
+  let receiptWriteFailed = false;
+
+  async function recordProgress(increment) {
+    increment?.(progress);
+    const day = await loadDay();
+    increment?.(day);
+    await chrome.storage.local.set({ [DAY_KEY]: { ...day, lastRun: progress } });
+  }
 
   function stopBatch(type) {
     stopped = true;
@@ -148,7 +154,9 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     send({ type });
   }
 
-  async function pushRecord({ saved, rule }, group, quiet) {
+  async function pushRecord(item, group, quiet) {
+    const { saved, rule } = item;
+    if (quiet && group?.runId !== runId) throw new QuietTabSetupError("后台标签组已失效，未同步");
     const got = await loadCollection(saved.recordId).catch(() => null);
     if (!got || got.record.platform !== saved.platform) throw new Error("素材已删除或来源不一致");
     const { record, images, videos } = got;
@@ -161,9 +169,15 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     const { targets, publish } = syncTargets(rule, kind);
     if (!targets.length) return { status: "saved", reason: "未选择对应的同步平台" };
     cancel.signal.throwIfAborted();
-    const docId = photo
-      ? (await createPhotoFromRecord(record, images, { credit: true })).id
-      : await createArticleFromRecord(record, images, { credit: true });
+    // 转稿后标签组仍可能失效。此时只重建空白页，同一条素材沿用已建的文稿。
+    if (item.doc && item.doc.kind !== kind) throw new Error("素材类型已变化，未同步");
+    if (!item.doc) {
+      const id = photo
+        ? (await createPhotoFromRecord(record, images, { credit: true })).id
+        : await createArticleFromRecord(record, images, { credit: true });
+      item.doc = { id, kind };
+    }
+    const docId = item.doc.id;
     cancel.signal.throwIfAborted();
     const token = crypto.randomUUID();
     const ticket = { token, docId, createdAt: Date.now(), group, quiet };
@@ -177,8 +191,9 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       cancel.signal.throwIfAborted();
       const file = photo ? "photo.html" : "editor.html";
       const url = chrome.runtime.getURL(`app/${file}?doc=${encodeURIComponent(docId)}&autopush=${token}`);
-      tab = quiet ? await openQuietTab(group, url) : await chrome.tabs.create({ url, active: false });
+      // 发送导航指令后就可能有编辑器接单。响应丢失只能待核实，不能按未开始处理。
       awaitingReceipt = true;
+      tab = quiet ? await openQuietTab(group, url) : await chrome.tabs.create({ url, active: false });
 
       let result;
       const readyBy = Date.now() + 60000;
@@ -213,7 +228,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       }
       throw new Error("同步超时，请核对平台结果");
     } catch (error) {
-      if (!awaitingReceipt) throw error;
+      if (!awaitingReceipt || error instanceof QuietTabSetupError) throw error;
       const why = stopped ? "已停止同步" : String(error.message || error);
       return { status: "uncertain", uncertain: true, waiting: true, reason: `${why}。请到平台核对，避免重复投稿。` };
     } finally {
@@ -224,25 +239,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     }
   }
 
-  async function syncOne(item, group, quiet, progress = "") {
-    const { saved } = item;
-    onPlatform(saved.platform);
-    onStatus(`正在同步${progress} · ${FEEDS[saved.platform].label}「${saved.title || "这条"}」`);
-    let result;
-    try {
-      if (quiet && group?.runId !== runId) throw new Error("后台标签组已失效，未同步");
-      result = await pushRecord(item, group, quiet);
-    } catch (error) {
-      const reason = stopped ? "已停止同步，请核对平台结果" : String(error.message || error);
-      result = { status: "push-failed", reason, pushFailed: true };
-    }
-    if (result.pushFailed) syncFailed++;
-    if (result.waiting) syncAttention++;
-    const day = await bumpDay((d) => {
-      for (const key of ["pushed", "published", "waiting", "pushFailed"]) {
-        if (result[key]) d[key] += 1;
-      }
-    });
+  async function writeReceipt(saved, result) {
     // 同一行从已入库更新为同步结果，用户已清空的日志不再写回来。
     const log = await loadLog();
     const row = log.find((it) => it.pending === batchId && it.recordId === saved.recordId);
@@ -258,16 +255,68 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       row.reason = result.reason;
       await chrome.storage.local.set({ [LOG_KEY]: log });
     }
+  }
+
+  // 旧请求即使迟到，也只能清理它自己持有的工作页。batchId 始终用于关联本轮日志。
+  async function retireWindow() {
+    await send({ type: "inkstream:batch-close" });
+    runId = crypto.randomUUID();
+  }
+
+  async function pushQueued(item, quiet) {
+    if (!quiet) return pushRecord(item, null, false);
+    // 每篇开始前重新核对。只允许重试一次空白页准备，绝不重放编辑器或平台请求。
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const res = await send({ type: "inkstream:batch-sync-group" });
+      cancel.signal.throwIfAborted();
+      try {
+        if (!res?.ok) throw new QuietTabSetupError(res?.error || "后台标签组已失效，未同步");
+        return await pushRecord(item, res.group, true);
+      } catch (error) {
+        if (stopped || attempt === 2 || !(error instanceof QuietTabSetupError)) throw error;
+        onStatus("后台标签组不可用，正在准备新的折叠标签组同步已入库素材");
+        await retireWindow();
+        cancel.signal.throwIfAborted();
+      }
+    }
+  }
+
+  async function syncOne(item, quiet, { group, index, total }) {
+    const { saved } = item;
+    const atEnd = index != null;
+    const position = atEnd ? ` ${index + 1} / ${total}` : "";
+    onPlatform(saved.platform);
+    onStatus(`${interrupted ? "采集中断，" : ""}正在同步${position} · ${FEEDS[saved.platform].label}「${saved.title || "这条"}」`);
+    let result;
+    try {
+      result = atEnd ? await pushQueued(item, quiet) : await pushRecord(item, group, quiet);
+    } catch (error) {
+      if (stopped) return null;
+      if (!atEnd && error instanceof QuietTabSetupError) {
+        onStatus("后台标签组暂不可用，已入库素材将在采集结束后同步");
+        return null;
+      }
+      result = { status: "push-failed", reason: String(error.message || error), pushFailed: true };
+    }
+    queued.delete(saved.recordId);
+    // 平台已经返回结果。计数与日志独立写入，任何一方失败都不能导致重发或丢掉后面的稿件。
+    const keys = ["pushed", "published", "waiting", "pushFailed"].filter(key => result[key]);
+    await recordProgress(d => {
+      for (const key of keys) d[key]++;
+    }).catch(() => { receiptWriteFailed = true; });
+    await writeReceipt(saved, result).catch(() => { receiptWriteFailed = true; });
     onChange();
-    return day;
   }
 
   async function finishQueue(quiet) {
-    if (!queued.length || stopped) return;
-    const group = quiet ? (await send({ type: "inkstream:batch-sync-group" }))?.group : null;
-    for (const [i, item] of queued.entries()) {
+    if (!queued.size || stopped) return;
+    onSyncStart();
+    const total = queued.size;
+    let index = 0;
+    for (const item of queued.values()) {
       if (stopped) break;
-      await syncOne(item, group, quiet, ` ${i + 1} / ${queued.length}`);
+      await syncOne(item, quiet, { index, total });
+      index++;
     }
   }
 
@@ -281,8 +330,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
     const loginHint = quiet
       ? "点击标题打开平台，完成登录或验证后再点「开始采集」"
       : "请在弹出的窗口里完成登录或验证，再点「开始采集」";
-    let day = await loadDay();
-    const left = () => rule.daily - (day.counts[platform] || 0);
+    const left = () => rule.perRun - (progress.counts[platform] || 0);
     if (stopped || left() <= 0) return;
     onPlatform(platform);
     const have = rule.skipCollected ? await collectedIds(platform) : new Set();
@@ -302,7 +350,7 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       let opened;
       const backgroundHome = quiet && platform === "instagram" && !kw;
       const initialLeft = left();
-      const initialFailed = day.failed || 0;
+      const initialFailed = progress.failed;
       let looked = 0;
       const lookLimit = left() * 8 + 30;
       while (!stopped && left() > 0 && idle < 5 && looked < lookLimit) {
@@ -343,23 +391,23 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
           const why = rule.after === "push" && have.has(card.key) ? "已采过" : skipReason(preview, rule, have);
           if (why) {
             // 「已采过」太常见，只计数不记一行
-            day = await bumpDay((d) => (d.skipped += 1));
+            await recordProgress(d => d.skipped++);
             if (why !== "已采过") await addLog({ platform, status: "skipped", title: card.title, url: card.url, reason: why });
             onChange();
             continue;
           }
-          onStatus(`${label}：正在采第 ${(day.counts[platform] || 0) + 1} / ${rule.daily} 条`);
+          onStatus(`${label}：正在采第 ${(progress.counts[platform] || 0) + 1} / ${rule.perRun} 条`);
           const got = await request({ type: "inkstream:batch-collect", platform, url: card.url, filters }, `${label}：连接采集页`);
           if (stopped) return;
           if (got?.skipped) {
-            day = await bumpDay((d) => (d.skipped += 1));
+            await recordProgress(d => d.skipped++);
             await addLog({ platform, status: "skipped", title: got.title || card.title, url: card.url, reason: got.reason });
             onChange();
             await wait(3000, 8000);
             continue;
           }
           if (!got || !got.ok) {
-            day = await bumpDay((d) => (d.failed += 1));
+            await recordProgress(d => d.failed++);
             const reason = got?.needLogin ? `帖子需要登录或验证。${loginHint}` : got?.error || "采集失败";
             await addLog({ platform, status: "failed", title: card.title, url: card.url, reason });
             onChange();
@@ -372,7 +420,6 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
             continue;
           }
           have.add(card.key);
-          day = await bumpDay((d) => (d.counts[platform] = (d.counts[platform] || 0) + 1));
           const title = (got.record && got.record.title) || card.title;
           // 结果只记素材编号，缩略图读本地素材库，不把图片重复写入整份日志。
           const saved = { platform, title, url: card.url, recordId: got.recordId };
@@ -385,13 +432,17 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
             else if (scheduled.has(saved.recordId)) reason = "本轮已安排同步，跳过重复素材";
           }
           const sync = rule.after === "push" && !reason;
+          // 后台已确认入库。先登记本轮委托，计数或日志写入出错也能在收尾时继续。
+          if (sync) {
+            scheduled.add(saved.recordId);
+            queued.set(saved.recordId, { saved, rule });
+          }
+          await recordProgress(d => { d.counts[platform] = (d.counts[platform] || 0) + 1; });
           await addLog({ ...saved, status: "saved", reason, pending: sync ? batchId : undefined });
           onChange();
-          if (sync && !stopped) {
-            scheduled.add(saved.recordId);
-            const item = { saved, rule };
-            if (rule.syncWhen === "end") queued.push(item);
-            else day = await syncOne(item, got.group || opened.group, quiet);
+          if (sync && rule.syncWhen === "each" && !stopped) {
+            // 仅在明确尚未导航到编辑器时保留队列项。丢失回执不会触发重发。
+            await syncOne(queued.get(saved.recordId), quiet, { group: got.group || opened.group });
           }
           sinceRest += 1;
           if (left() <= 0 || stopped) break;
@@ -408,11 +459,11 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       if (stopped || left() <= 0) continue;
       if (backgroundHome && seen.size) {
         const saved = initialLeft - left();
-        const failed = (day.failed || 0) - initialFailed;
+        const failed = progress.failed - initialFailed;
         const skipped = seen.size - saved - failed;
         const reason = [
           looked >= lookLimit ? "已达到本轮浏览上限" : "后台翻页和刷新后没有更多符合条件的新帖",
-          `本轮已存 ${saved} 条`, skipped && `跳过 ${skipped} 条`, failed && `采集失败 ${failed} 条`, `今天还差 ${left()} 条`
+          `本轮已存 ${saved} 条`, skipped && `跳过 ${skipped} 条`, failed && `采集失败 ${failed} 条`, `本轮还差 ${left()} 条`
         ].filter(Boolean).join(" · ");
         await addLog({ platform, status: "partial", title: where, reason });
         onChange();
@@ -436,9 +487,11 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
       onEnd("请先开启至少一个采集平台");
       return;
     }
-    // 下载大视频和每十条的长休息期间尽量让后台保持运行。
+    // 采集工作页和同步使用同一把控制页锁。只有用户停止或退出才取消剩余同步。
     const keepAlive = setInterval(() => send({ type: "inkstream:batch-ping" }), 20000);
     try {
+      progress.targets = runTargets(cfg.platforms);
+      await recordProgress();
       for (const id of active) {
         if (stopped) break;
         try {
@@ -446,36 +499,45 @@ export function startRun({ config, onPlatform = () => {}, onStatus = () => {}, o
         } catch (error) {
           if (stopped) break;
           const reason = String(error?.message || error);
+          if (error instanceof CollectionInterrupted) interrupted = reason;
           onIssue(id, reason);
-          onStatus(`${FEEDS[id].label}：${reason}，正在跳过该平台`);
-          // 超时后先中止下载和旧标签页。下个平台用新编号，迟到的响应不能影响它。
-          const cleanup = send({ type: "inkstream:batch-close" });
-          await addLog({ platform: id, status: "failed", title: "本轮已跳过该平台", reason, url: FEEDS[id].homeUrl() });
+          const title = interrupted ? "采集中断" : "本轮已跳过该平台";
+          onStatus(`${FEEDS[id].label}：${reason}，${title}`);
+          await retireWindow();
+          await addLog({ platform: id, status: "failed", title, reason, url: FEEDS[id].homeUrl() });
           onChange();
-          await cleanup;
-          runId = crypto.randomUUID();
+          if (interrupted) break;
         }
       }
-      await finishQueue(cfg.quiet);
     } catch (e) {
-      await addLog({ platform: "", status: "failed", title: "批量采集", reason: String((e && e.message) || e) });
+      interrupted ||= String(e?.message || e);
+    }
+
+    // 采集异常和同步收尾分开处理。保留原来的停止信号和后台模式，收尾后才释放控制页。
+    try {
+      await finishQueue(cfg.quiet);
     } finally {
       clearInterval(keepAlive);
       await send({ type: "inkstream:batch-close" });
-      let msg = stopReason;
-      if (!stopped) {
-        const day = await loadDay();
-        const short = active.reduce((n, id) => n + Math.max(0, cfg.platforms[id].daily - (day.counts[id] || 0)), 0);
-        msg = short ? `本轮结束，今天还差 ${short} 条，原因见「采集结果」` : "今天的都采够了";
+      let msg = "已停止";
+      if (!stopped && interrupted) {
+        msg = scheduled.size ? `采集中断（${interrupted}）` : interrupted;
+      } else if (!stopped) {
+        const short = active.reduce((n, id) => n + Math.max(0, progress.targets[id] - (progress.counts[id] || 0)), 0);
+        msg = short ? `本轮结束，还差 ${short} 条，原因见「采集结果」` : "本次已采够";
       }
-      if (syncFailed) msg += `，其中 ${syncFailed} 条同步未完成，请查看采集结果`;
-      if (syncAttention) msg += `，${syncAttention} 条待处理`;
+      if (progress.pushed) msg += `，已存草稿 ${progress.pushed} 条`;
+      if (progress.published) msg += `，已发布 ${progress.published} 条`;
+      if (progress.pushFailed) msg += `，${progress.pushFailed} 条同步未完成，请查看采集结果`;
+      if (progress.waiting) msg += `，${progress.waiting} 条待处理`;
+      if (receiptWriteFailed) msg += "。部分同步结果未能写入本页，请查看推送记录";
       onEnd(msg);
     }
   })();
 
   return {
     batchId,
+    progress,
     close() { stopBatch("inkstream:batch-close"); },
     stop() { stopBatch("inkstream:batch-stop"); }
   };

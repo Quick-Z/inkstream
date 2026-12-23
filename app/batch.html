@@ -26,7 +26,6 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
             <path class="batch-play" d="M7 4.5 19 12 7 19.5Z"/>
             <rect class="batch-stop" x="5" y="5" width="14" height="14" rx="2"/>
-            <path class="batch-done" d="m5 12 4.5 4.5L19 7"/>
           </svg>
           <span id="batch-start-label">开始采集</span>
         </button>
@@ -42,11 +41,11 @@
       <aside id="task-controls" class="card task-controls batch-controls" aria-label="采集设置">
         <section class="batch-overview" aria-labelledby="batch-title">
           <div class="pane-head">
-            <h1 id="batch-title" class="pane-title">今日采集</h1>
+            <h1 id="batch-title" class="pane-title">本次采集</h1>
             <span id="batch-state" class="tag">未运行</span>
           </div>
           <div id="batch-summary" class="batch-summary"></div>
-          <div id="batch-progress" class="ink-bar" role="progressbar" aria-label="今日采集进度" aria-valuemin="0" aria-valuenow="0">
+          <div id="batch-progress" class="ink-bar" role="progressbar" aria-label="本次采集进度" aria-valuemin="0" aria-valuenow="0">
             <span></span>
           </div>
           <p id="batch-stats" class="batch-note" hidden></p>
@@ -78,7 +77,7 @@
             <span class="batch-note" id="batch-enabled"></span>
           </div>
           <ul id="batch-rows" class="inline-plat-list"></ul>
-          <p id="batch-warn" class="batch-note" hidden>单个平台每天超过 50 条更容易触发验证。遇到验证时，请按采集结果中的提示操作。</p>
+          <p id="batch-warn" class="batch-note" hidden>单个平台每次超过 50 条更容易触发验证。遇到验证时，请按采集结果中的提示操作。</p>
         </section>
       </aside>
 
@@ -95,7 +94,7 @@
           </div>
           <button id="batch-log-clear" class="icon-btn" type="button" title="清空全部结果" aria-label="清空全部结果" hidden></button>
         </div>
-        <p id="batch-live" class="batch-note" role="status" aria-live="polite">每日目标按成功入库的素材计数，推送结果单独列出。</p>
+        <p id="batch-live" class="batch-note" role="status" aria-live="polite">每次开始都从 0 计数，只计成功入库的素材。同步结果单独列出。</p>
         <div id="batch-issues" class="batch-note" role="status" aria-live="polite"></div>
         <ul id="batch-log" class="batch-log" hidden></ul>
         <div id="batch-log-empty" class="pane-empty">
@@ -119,7 +118,7 @@
             </div>
           </div>
         </a>
-        <label class="batch-daily">每天<input class="input" type="number" min="0" step="1" />条</label>
+        <label class="batch-limit">每次<input class="input" type="number" min="0" step="1" />条</label>
         <button class="icon-btn batch-gear" type="button" aria-haspopup="dialog">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
             <path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>

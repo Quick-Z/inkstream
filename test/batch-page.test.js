@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { FEEDS } from "../shared/feed-scan.js";
-import { CONFIG_KEY, DAY_KEY, LOG_KEY, TRIGGER_KEY, today } from "../app/batch-run.js";
+import { CONFIG_KEY, DAY_KEY, LOG_KEY, TRIGGER_KEY, normalizeConfig, runTargets, today } from "../app/batch-run.js";
 import { AUTO_PUBLISH_KEY } from "../shared/auto-publish.js";
 
 const html = readFileSync(new URL("../app/batch.html", import.meta.url), "utf8");
@@ -96,30 +96,34 @@ test("定时采集默认关闭，按分钟设置后自动保存，关闭再开�
   await tick();
   assert.deepEqual(data[CONFIG_KEY].schedule, { enabled: true, time: "00:05" });
   assert.equal(data[CONFIG_KEY].quiet, false);
-  assert.equal(data[CONFIG_KEY].platforms.xhs.daily, 5);
+  assert.equal(data[CONFIG_KEY].platforms.xhs.perRun, 5);
 });
 
-test("定时采集页跨天再次切到前台，刷新当天进度并恢复手动开始按钮", async (t) => {
+test("旧版当天已经采满也能直接开始，跨天刷新累计统计", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 5, 1, 20).getTime() });
   const find = await loadPage(t, {
     [CONFIG_KEY]: { schedule: { enabled: true, time: "10:00" } },
     [DAY_KEY]: { date: today(), counts: { xhs: 10, x: 10, instagram: 10 } }
   });
-  assert.equal(find("#batch-start-label").textContent, "今日已完成");
+  assert.equal(find("#batch-start-label").textContent, "开始采集");
+  assert.equal(find("#batch-start").disabled, false);
+  assert.equal(find("#batch-summary").textContent, "0 / 30 条");
+  assert.match(find("#batch-stats").textContent, /今日累计 30 条/);
   t.mock.timers.setTime(new Date(2026, 5, 2, 8).getTime());
   document.defaultView.dispatchEvent(new document.defaultView.Event("focus"));
   await tick();
+  assert.equal(find("#batch-stats").hidden, true);
   assert.equal(find("#batch-summary").textContent, "0 / 30 条");
   assert.equal(find("#batch-start").disabled, false);
   assert.equal(find("#batch-start-label").textContent, "开始采集");
 });
 
-test("新开的控制页收到定时任务自动采剩余额度，刷新或重复通知不重跑", async (t) => {
+test("定时任务独立执行一轮，之前手动采满也不抵扣，重复通知不重跑", async (t) => {
   mockLocks(t);
   const schedule = { enabled: true, time: "10:00" };
   const data = {
     [CONFIG_KEY]: { schedule, platforms: {
-      xhs: { daily: 2, keywords: ["出游"], skipCollected: false }, x: { daily: 0 }, instagram: { daily: 0 }
+      xhs: { perRun: 1, keywords: ["出游"], skipCollected: false }, x: { daily: 0 }, instagram: { daily: 0 }
     } },
     [DAY_KEY]: { date: today(), counts: { xhs: 1 } }
   };
@@ -134,11 +138,92 @@ test("新开的控制页收到定时任务自动采剩余额度，刷新或重�
   assert.equal(session[TRIGGER_KEY], undefined);
   assert.deepEqual(opened, [["xhs", "出游", true]]);
   assert.equal(data[DAY_KEY].counts.xhs, 2);
-  assert.equal(find("#batch-start-label").textContent, "今日已完成");
+  assert.equal(find("#batch-start-label").textContent, "再采一次");
+  assert.equal(find("#batch-start").disabled, false);
+  assert.equal(find("#batch-summary").textContent, "1 / 1 条");
   assert.match(find("#batch-live").textContent, /定时采集.*采够/);
   globalThis.chrome.storage.onChanged.emit({ [TRIGGER_KEY]: { newValue: trigger } }, "session");
   await tick();
   assert.equal(opened.length, 1);
+});
+
+test("旧配置每次 2 条，同一天连续两轮各采 2 条，进度重新开始，保留结果和今日累计", async t => {
+  mockLocks(t);
+  const data = { [CONFIG_KEY]: { platforms: {
+    xhs: { daily: 2, skipCollected: false }, x: { daily: 0 }, instagram: { daily: 0 }
+  } } };
+  const starts = [], collected = [];
+  const find = await loadPage(t, data, { async sendMessage(msg) {
+    if (msg.type === "inkstream:batch-open") starts.push(msg.runId);
+    if (msg.type === "inkstream:batch-scan") return { ok: true, cards: [1, 2, 3].map(n => ({
+      key: `${starts.length}-${n}`, url: `https://www.xiaohongshu.com/explore/${starts.length}-${n}`
+    })) };
+    if (msg.type === "inkstream:batch-collect") {
+      collected.push(msg.url.split("/").at(-1));
+      return { ok: true, recordId: collected.at(-1) };
+    }
+    return { ok: true };
+  } });
+  const input = find('[aria-label="小红书每次采几条"]');
+  assert.equal(input?.value, "2");
+  assert.match(input.parentElement.textContent, /^每次/);
+  const { local, onChanged } = globalThis.chrome.storage;
+  const write = local.set;
+  local.set = async patch => {
+    await write(patch);
+    onChanged.emit(patch, "local");
+  };
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
+  for (let round = 1; round <= 2; round++) {
+    find("#batch-start").click();
+    await tick();
+    assert.equal(find("#batch-summary").textContent, "1 / 2 条");
+    assert.equal(find("#batch-progress").getAttribute("aria-valuenow"), "1");
+    assert.equal(find('[data-id="xhs"] .batch-amount').textContent, "1 / 2");
+    t.mock.timers.tick(12500);
+    await tick();
+    assert.equal(find("#batch-summary").textContent, "2 / 2 条");
+    assert.equal(find("#batch-start-label").textContent, "再采一次");
+    assert.equal(find("#batch-start").disabled, false);
+    assert.equal(input.value, "2");
+    assert.equal(data[DAY_KEY].counts.xhs, round * 2);
+    assert.equal(data[LOG_KEY].length, round * 2);
+    assert.match(find("#batch-stats").textContent, new RegExp(`今日累计 ${round * 2} 条`));
+  }
+  assert.equal(new Set(starts).size, 2);
+  assert.deepEqual(collected, ["1-1", "1-2", "2-1", "2-2"]);
+});
+
+test("前一轮只采到 1 条，重新开始仍采 2 条，跨午夜只重置今日累计", async t => {
+  mockLocks(t);
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date(2026, 5, 1, 23, 59, 59).getTime() });
+  const config = normalizeConfig({ platforms: {
+    xhs: { perRun: 2, skipCollected: false }, x: { enabled: false }, instagram: { enabled: false }
+  } });
+  const data = { [CONFIG_KEY]: config, [DAY_KEY]: {
+    date: today(), counts: { xhs: 1 }, lastRun: { targets: runTargets(config.platforms), counts: { xhs: 1 } }
+  } };
+  const urls = [];
+  const find = await loadPage(t, data, { async sendMessage(msg) {
+    if (msg.type === "inkstream:batch-scan") return { ok: true, cards: ["a", "b", "c"].map(key => ({
+      key, url: `https://www.xiaohongshu.com/explore/${key}`
+    })) };
+    if (msg.type === "inkstream:batch-collect") urls.push(msg.url);
+    return { ok: true, recordId: msg.url };
+  } });
+  assert.equal(find("#batch-summary").textContent, "1 / 2 条");
+  find("#batch-start").click();
+  await tick();
+  assert.equal(data[DAY_KEY].counts.xhs, 2);
+  t.mock.timers.tick(12500);
+  await tick();
+  assert.equal(urls.length, 2);
+  assert.equal(data[DAY_KEY].date, "2026-06-02");
+  assert.equal(data[DAY_KEY].counts.xhs, 1);
+  assert.equal(data[DAY_KEY].lastRun.counts.xhs, 2);
+  assert.equal(find("#batch-summary").textContent, "2 / 2 条");
+  assert.equal(find("#batch-start-label").textContent, "再采一次");
 });
 
 test("已打开的页面只接收发给自己的有效任务，手动采集期间不会被定时任务停止", async (t) => {
@@ -210,7 +295,7 @@ test("同步到平台可选整轮或逐条，图文和长文分别确认直接�
   find('button[value="push"]').click();
   await tick();
   assert.equal(rule().syncWhen, "end");
-  assert.match(find("#sync-when-note").textContent, /所有平台/);
+  assert.match(find("#sync-when-note").textContent, /所有平台.*异常中断.*同步.*手动停止/);
   find('button[name="syncWhen"][value="each"]').click();
   await tick();
   assert.equal(rule().syncWhen, "each");
@@ -355,7 +440,7 @@ test("原有计划默认后台采集，可切回独立窗口，修改平台时�
   toggle.click();
   await tick();
   assert.equal(data[CONFIG_KEY].quiet, false);
-  assert.equal(data[CONFIG_KEY].platforms.xhs.daily, 4);
+  assert.equal(data[CONFIG_KEY].platforms.xhs.perRun, 4);
   assert.match(find("#batch-mode-note").textContent, /前台/);
   assert.doesNotMatch(find("#batch-schedule-note").textContent, /跳过/);
   find('[aria-label="X自动采集"]').click();
@@ -364,11 +449,12 @@ test("原有计划默认后台采集，可切回独立窗口，修改平台时�
   assert.equal(toggle.checked, false);
 });
 
-test("批量页按平台显示进度，暂停后不挤占额度，采集设置独立保存", async (t) => {
+test("批量页按平台显示最近一轮进度，暂停后不挤占额度，采集设置独立保存", async (t) => {
   const data = {
     [CONFIG_KEY]: { platforms: { xhs: { daily: 0 }, x: { daily: 0 }, instagram: { daily: 5 } } },
     [DAY_KEY]: { date: today(), counts: { xhs: 9, instagram: 2 } }
   };
+  data[DAY_KEY].lastRun = { counts: { instagram: 2 }, targets: runTargets(normalizeConfig(data[CONFIG_KEY]).platforms) };
   const find = await loadPage(t, data);
   assert.equal(find("#batch-summary").textContent, "2 / 5 条");
   assert.equal(find("#batch-progress").getAttribute("aria-valuenow"), "2");
@@ -378,7 +464,7 @@ test("批量页按平台显示进度，暂停后不挤占额度，采集设置�
   assert.equal(progress.querySelector(".ink-bar > span").style.width, "40%");
   assert.equal(progress.querySelector(".ink-bar").getAttribute("aria-valuemax"), "5");
   assert.equal(find('[data-id="xhs"] .batch-platform-progress').hidden, true);
-  const input = find('[data-id="instagram"] .batch-daily input');
+  const input = find('[data-id="instagram"] .batch-limit input');
   input.value = "0";
   input.dispatchEvent(new document.defaultView.Event("change"));
   await tick();
@@ -398,7 +484,7 @@ test("批量页按平台显示进度，暂停后不挤占额度，采集设置�
   const { instagram, xhs } = data[CONFIG_KEY].platforms;
   assert.deepEqual(instagram.keywords, ["旅行", "咖啡"]);
   assert.deepEqual(instagram.pushPhoto, ["xhs"]);
-  assert.equal(instagram.daily, 0);
+  assert.equal(instagram.perRun, 0);
   assert.equal(instagram.enabled, false);
   assert.equal(xhs.after, "save");
   assert.equal(find(".modal"), null);
@@ -413,9 +499,10 @@ test("关闭平台保留设置，进度和高额度提示只看已开启的平�
     } },
     [DAY_KEY]: { date: today(), counts: { x: 6, instagram: 3 } }
   };
+  data[DAY_KEY].lastRun = { counts: { instagram: 3 }, targets: runTargets(normalizeConfig(data[CONFIG_KEY]).platforms) };
   const find = await loadPage(t, data);
   const ig = find('[data-id="instagram"] [role="switch"]');
-  const daily = find('[data-id="instagram"] .batch-daily input');
+  const limit = find('[data-id="instagram"] .batch-limit input');
   const xhs = find('[data-id="xhs"] [role="switch"]');
   assert.equal(xhs.checked, false);
   assert.equal(ig.checked, true);
@@ -424,8 +511,8 @@ test("关闭平台保留设置，进度和高额度提示只看已开启的平�
   ig.click();
   await tick();
   assert.equal(data[CONFIG_KEY].platforms.instagram.enabled, false);
-  assert.equal(daily.disabled, true);
-  assert.equal(daily.value, "55");
+  assert.equal(limit.disabled, true);
+  assert.equal(limit.value, "55");
   assert.equal(find("#batch-summary").textContent, "0 / 0 条");
   assert.equal(find("#batch-warn").hidden, true);
   assert.equal(find("#batch-start").disabled, true);
@@ -434,17 +521,18 @@ test("关闭平台保留设置，进度和高额度提示只看已开启的平�
   await tick();
   const { instagram } = data[CONFIG_KEY].platforms;
   assert.equal(instagram.enabled, true);
-  assert.equal(instagram.daily, 55);
+  assert.equal(instagram.perRun, 55);
   assert.equal(instagram.media, "image");
   assert.deepEqual(instagram.keywords, ["旅行"]);
-  assert.equal(daily.disabled, false);
+  assert.equal(limit.disabled, false);
   assert.equal(find("#batch-summary").textContent, "3 / 55 条");
   assert.equal(find("#batch-start").disabled, false);
   assert.doesNotMatch(find("#batch-live").textContent, /开启至少一个/);
   xhs.click();
   await tick();
-  assert.equal(data[CONFIG_KEY].platforms.xhs.daily, 10);
-  assert.equal(find("#batch-summary").textContent, "3 / 65 条");
+  assert.equal(data[CONFIG_KEY].platforms.xhs.perRun, 10);
+  assert.equal(find("#batch-summary").textContent, "0 / 65 条");
+  assert.match(find("#batch-stats").textContent, /今日累计 9 条/);
 });
 
 test("批量页待确认、需补信息和待核实都进待处理，混合回执也能按失败查看", async t => {
@@ -459,9 +547,9 @@ test("批量页待确认、需补信息和待核实都进待处理，混合回�
   }
 });
 
-test("批量页筛选结果包含推送失败，清空前确认，不影响今日进度", async (t) => {
+test("批量页筛选结果包含推送失败，清空前确认，不影响单次进度和当日累计", async (t) => {
   const data = {
-    [DAY_KEY]: { date: today(), counts: { x: 1 } },
+    [DAY_KEY]: { date: today(), counts: { x: 3 }, lastRun: { counts: { x: 1 }, targets: runTargets(normalizeConfig().platforms) } },
     [LOG_KEY]: ["saved", "pushed", "skipped", "failed", "push-failed"].map((status) => ({ status, platform: "x", at: Date.now() }))
   };
   const find = await loadPage(t, data);
@@ -478,6 +566,7 @@ test("批量页筛选结果包含推送失败，清空前确认，不影响今�
   assert.equal(data[LOG_KEY], undefined);
   assert.equal(find("#batch-log-empty").hidden, false);
   assert.equal(find("#batch-summary").textContent, "1 / 30 条");
+  assert.match(find("#batch-stats").textContent, /今日累计 3 条/);
 });
 
 test("采集时进度条跟随当前平台，达到目标后切换，停止后不保留运行标记", async (t) => {
@@ -514,7 +603,7 @@ test("采集时进度条跟随当前平台，达到目标后切换，停止后�
   assert.equal(results.getAttribute("aria-pressed"), "true");
   assert.ok(find("#task-controls.view-inactive"));
   assert.ok(find("#task-results #batch-live"));
-  assert.equal(find("#batch-result-count").textContent, "今日 1 / 4 条");
+  assert.equal(find("#batch-result-count").textContent, "本次 1 / 4 条");
   assert.equal(find("#batch-state").textContent, "运行中");
   config.click();
   assert.ok(find("#task-results.view-inactive"));
@@ -536,6 +625,39 @@ test("采集时进度条跟随当前平台，达到目标后切换，停止后�
   assert.ok(find("#batch-start").classList.contains("primary"));
   assert.equal(find('[data-id="instagram"] .batch-platform-progress').hidden, true);
   assert.equal(find('[data-id="xhs"] .batch-amount').textContent, "1 / 1");
+});
+
+test("来源页意外关闭后批量页显示同步中，用户能在创建同步标签组前取消", async t => {
+  mockLocks(t);
+  const data = { [CONFIG_KEY]: { quiet: true, platforms: {
+    xhs: { daily: 1, skipCollected: false, after: "push", syncWhen: "end", pushArticle: ["zhihu"] },
+    x: { daily: 1, skipCollected: false }, instagram: { enabled: false }
+  } } };
+  const ready = Promise.withResolvers();
+  const actions = [];
+  const find = await loadPage(t, data, { async sendMessage(msg) {
+    actions.push(msg.type);
+    if (msg.platform === "x") return { ok: false, closed: true, error: "采集页已关闭" };
+    if (msg.type === "inkstream:batch-scan") return { ok: true, cards: [{ key: "a", url: "https://www.xiaohongshu.com/explore/a" }] };
+    if (msg.type === "inkstream:batch-collect") return { ok: true, recordId: "a", record: { title: "海边散步" } };
+    if (msg.type === "inkstream:batch-sync-group") return ready.promise;
+    return { ok: true };
+  } });
+  find("#batch-start").click();
+  await tick();
+  assert.equal(find("#batch-state").textContent, "同步中");
+  assert.equal(find("#batch-start-label").textContent, "停止同步");
+  assert.equal(find("#batch-start").dataset.tip, undefined);
+  assert.match(find("#batch-live").textContent, /采集中断.*正在同步 1 \/ 1.*海边散步/);
+  assert.match(find("#batch-issues").textContent, /X 已跳过.*采集页已关闭/);
+  find("#batch-start").click();
+  await tick();
+  ready.resolve({ ok: false, closed: true });
+  await tick();
+  assert.match(find("#batch-live").textContent, /已停止/);
+  assert.equal(find("#batch-start-label").textContent, "开始采集");
+  assert.equal(actions.filter(action => action === "inkstream:batch-sync-group").length, 1);
+  assert.equal(data[DAY_KEY].counts.xhs, 1);
 });
 
 test("采集结果按素材编号或旧链接显示首图和视频封面，缺图或损坏时保留平台图标", async (t) => {
@@ -609,7 +731,7 @@ test("切换开关后立即开始，即使设置还没写完也只运行当前�
   assert.deepEqual(opened, ["instagram"]);
   assert.equal(find("#batch-quiet").disabled, false);
   assert.equal(find('[aria-label="Instagram自动采集"]').disabled, false);
-  assert.equal(find('[aria-label="小红书每天采几条"]').disabled, true);
+  assert.equal(find('[aria-label="小红书每次采几条"]').disabled, true);
   assert.match(find("#batch-live").textContent, /还差 5 条/);
 });
 

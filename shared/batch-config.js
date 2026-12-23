@@ -1,4 +1,4 @@
-/** 批量采集页和后台定时任务共用的设置、每日进度与结果记录（开发者版）。 */
+/** 批量采集页和后台定时任务共用的设置、单次进度、当天统计和结果记录（开发者版）。 */
 import { FEEDS } from "./feed-scan.js";
 import { isAutoPublishPlatform } from "./auto-publish.js";
 
@@ -44,7 +44,7 @@ export const TARGET_NAMES = Object.fromEntries([...ARTICLE_TARGET_LIST, ...PHOTO
 export function defaultPlatformConfig(id = "xhs") {
   return {
     enabled: DEFAULT_ENABLED.includes(id),
-    daily: 10,
+    perRun: 10,
     keywords: [],
     skipAds: true,
     skipCollected: true,
@@ -85,7 +85,8 @@ export function normalizeConfig(raw) {
   for (const id of BATCH_PLATFORMS) {
     const d = defaultPlatformConfig(id);
     const c = (raw && raw.platforms && raw.platforms[id]) || {};
-    const daily = Number(c.daily);
+    // 旧版 daily 的数字直接沿用为单次目标。0 仍表示暂停该平台。
+    const perRun = Number(c.perRun ?? c.daily);
     const minLikes = Number(c.minLikes);
     const pushArticle = [...new Set(list(c.pushArticle).filter((target) => ARTICLE_TARGETS.includes(target)))];
     const pushPhoto = [...new Set(list(c.pushPhoto).filter((target) => PHOTO_TARGETS.includes(target)))];
@@ -93,9 +94,8 @@ export function normalizeConfig(raw) {
     const publish = (targets, selected) => c.after === "push" && Array.isArray(selected)
       ? targets.filter((target) => isAutoPublishPlatform(target) && selected.includes(target)) : [];
     out.platforms[id] = {
-      // 旧设置用 0 条表示暂停。新增平台须手动开启，不改变已有计划。
-      enabled: (typeof c.enabled === "boolean" ? c.enabled : d.enabled) && daily !== 0,
-      daily: Number.isInteger(daily) && daily >= 0 ? daily : d.daily,
+      enabled: (typeof c.enabled === "boolean" ? c.enabled : d.enabled) && perRun !== 0,
+      perRun: Number.isInteger(perRun) && perRun >= 0 ? perRun : d.perRun,
       keywords: list(c.keywords),
       skipAds: c.skipAds !== false,
       skipCollected: c.skipCollected !== false,
@@ -125,28 +125,37 @@ export async function saveConfig(cfg) {
   return clean;
 }
 
-/* ---------------- 每天的计数 ---------------- */
+/* ---------------- 单次进度与当天统计 ---------------- */
 
 export function today(now = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
-function emptyDay() {
-  return { date: today(), counts: {}, skipped: 0, failed: 0, pushed: 0, published: 0, waiting: 0, pushFailed: 0 };
+export function emptyCounts() {
+  return { counts: {}, skipped: 0, failed: 0, pushed: 0, published: 0, waiting: 0, pushFailed: 0 };
 }
 
 export async function loadDay() {
   const got = await chrome.storage.local.get(DAY_KEY).catch(() => ({}));
   const d = got[DAY_KEY];
-  return d && d.date === today() ? { ...emptyDay(), ...d, counts: { ...(d.counts || {}) } } : emptyDay();
+  const date = today();
+  return d && d.date === date ? { ...emptyCounts(), ...d, counts: { ...(d.counts || {}) } } : { date, ...emptyCounts() };
 }
 
-export function hasRemaining(config, day) {
-  return BATCH_PLATFORMS.some((id) => {
-    const rule = config.platforms[id];
-    return rule.enabled && (day.counts[id] || 0) < rule.daily;
-  });
+export function hasEnabledPlatforms(config) {
+  return BATCH_PLATFORMS.some(id => config.platforms[id].enabled);
+}
+
+export function runTargets(platforms) {
+  return Object.fromEntries(BATCH_PLATFORMS.map(id => [id, platforms[id].enabled ? platforms[id].perRun : 0]));
+}
+
+// 最近一轮的快照仅用于进度展示。开启平台或目标变了就显示新目标，避免把旧结果算进新配置。
+export function lastRunProgress(platforms, day) {
+  const targets = runTargets(platforms);
+  const last = day.lastRun;
+  return last?.counts && BATCH_PLATFORMS.every(id => last.targets?.[id] === targets[id]) ? last : emptyCounts();
 }
 
 // 定时任务即使无法打开控制页，也能把跳过原因留在同一份采集结果里。

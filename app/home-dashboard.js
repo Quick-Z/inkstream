@@ -1,11 +1,11 @@
-/** 首页内容入口共用文稿索引。任务摘要只读本机配置和当天进度，打开入口不执行任务。 */
+/** 首页内容入口共用文稿索引。任务摘要只读本机配置和最近一次进度，打开入口不执行任务。 */
 import { entryGroups, arrowIcon } from "./entries.js";
 import { escapeAttr } from "../shared/text.js";
 import { accountById } from "../shared/accounts.js";
 import { PLATFORMS } from "../shared/platforms.js";
 import { platformName } from "../shared/job.js";
 /* @dev-only */
-import { CONFIG_KEY, DAY_KEY, loadConfig, loadDay } from "../shared/batch-config.js";
+import { CONFIG_KEY, DAY_KEY, lastRunProgress, loadConfig, loadDay } from "../shared/batch-config.js";
 import { effectiveRule, operationConfig, words, fold } from "./operations-rules.js";
 import { OPERATIONS_JOB, operationsActive } from "../shared/operations-schedule.js";
 import { platformIcon } from "../shared/brand-icons.js";
@@ -20,8 +20,8 @@ export function taskTotals(config, counts) {
   let done = 0, target = 0;
   for (const [id, rule] of Object.entries(config.platforms)) {
     if (!rule.enabled) continue;
-    target += rule.daily;
-    done += Math.min(rule.daily, Math.max(0, Number(counts[id]) || 0));
+    target += rule.perRun;
+    done += Math.min(rule.perRun, Math.max(0, Number(counts[id]) || 0));
   }
   return { done, target };
 }
@@ -42,9 +42,10 @@ function mountTasks(host, tasks) {
     try {
       const [config, day] = await Promise.all([loadConfig(), loadDay()]);
       if (seq !== revision || !batch.isConnected) return;
-      const { done, target } = taskTotals(config, day.counts);
+      const { done, target } = taskTotals(config, lastRunProgress(config.platforms, day).counts);
       if (target) {
-        batch.innerHTML = `<span>今日已采 <b>${done} / ${target}</b> 条</span><span class="task-track"><i></i></span>`;
+        const text = done ? `单次进度 <b>${done} / ${target}</b> 条` : `每次采集 <b>${target}</b> 条`;
+        batch.innerHTML = `<span>${text}</span><span class="task-track"><i></i></span>`;
         batch.querySelector("i").style.width = `${done / target * 100}%`;
       } else batch.textContent = "选择采集平台";
     } catch { batch.textContent = "查看采集进度"; }
