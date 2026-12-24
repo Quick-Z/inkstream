@@ -34,19 +34,22 @@ export async function resolveBatchTarget(token, doc, id) {
 /** 以回执为准。不同目标可能同时有草稿、已发布、停在编辑页和失败。 */
 export function syncReceipt(targets, platforms, skipped = []) {
   const published = [], drafts = [], waiting = [], needsInfo = [], uncertain = [], errors = [], stopped = [], notStarted = [];
-  for (const id of targets) {
+  // 日志只需要平台编号和最终状态，不复制任务载荷、标签页地址或整份回执。
+  const destinations = [];
+  for (const id of new Set(targets)) {
     const name = TARGET_NAMES[id] || platformName(id);
     const p = platforms?.find((item) => item.id === id);
     const why = skipped.find((item) => item.id === id)?.reason;
-    if (!p && why) {
-      errors.push(why);
-      continue;
-    }
-    switch (p ? platformOutcome(p) : "uncertain") {
-      case "done": (p.published === true ? published : drafts).push(name); break;
+    let outcome = p ? platformOutcome(p) : why ? "error" : "uncertain";
+    if (outcome === "done") outcome = p.published === true ? "published" : "draft";
+    if (outcome === "running") outcome = "uncertain";
+    destinations.push({ id, outcome });
+    switch (outcome) {
+      case "published": published.push(name); break;
+      case "draft": drafts.push(name); break;
       case "waiting": waiting.push(`${name}已填好，${platformResultLabel(p).replace(/^已填入，/, "")}`); break;
       case "needsInfo": needsInfo.push(`${name}${platformResultLabel(p)}${p.warning || p.message ? `（${p.warning || p.message}）` : ""}`); break;
-      case "error": errors.push(why || `${name}失败（${p.message || "未完成同步"}）`); break;
+      case "error": errors.push(why || `${name}失败（${p?.message || "未完成同步"}）`); break;
       case "stopped": stopped.push(name); break;
       case "pending": notStarted.push(name); break;
       default: uncertain.push(name); break;
@@ -65,8 +68,41 @@ export function syncReceipt(targets, platforms, skipped = []) {
     : attention ? "waiting" : stopped.length || notStarted.length || !parts.length ? "skipped"
     : published.length && drafts.length ? "synced" : published.length ? "published" : "pushed";
   return {
-    status, reason: [...parts, ...errors].join("；"),
+    status, destinations, reason: [...parts, ...errors].join("；"),
     published: !!published.length, pushed: !!drafts.length, waiting: attention, pushFailed: !!errors.length,
     uncertain: !!uncertain.length, needsInfo: !!needsInfo.length, stopped: !!stopped.length, notStarted: !!notStarted.length
   };
+}
+
+// 老版本只保存一段中文说明。仅识别回执开头的完整成功段，不能从失败提示或当前配置推断去向。
+const targetByName = new Map(Object.entries(TARGET_NAMES).map(([id, name]) => [name, id]));
+export function loggedDestinations(row) {
+  if (Array.isArray(row.destinations)) {
+    return row.destinations.filter(d => d && Object.hasOwn(TARGET_NAMES, d.id));
+  }
+  if (!["pushed", "published", "synced", "sync-partial", "waiting", "uncertain", "needsInfo"].includes(row.status) &&
+      !(row.status === "skipped" && row.recordId)) return [];
+  const destinations = [];
+  for (const part of String(row.reason || "").split("；")) {
+    const match = /^(已存草稿到|已发布到)(.+)$/.exec(part);
+    if (!match) break;
+    if ((row.status === "pushed" && match[1] !== "已存草稿到") || (row.status === "published" && match[1] !== "已发布到")) break;
+    const ids = match[2].split("、").map(name => targetByName.get(name.trim()));
+    if (ids.some(id => !id)) break;
+    for (const id of ids) destinations.push({ id, outcome: match[1] === "已存草稿到" ? "draft" : "published" });
+  }
+  return destinations;
+}
+
+// 只去掉已由图标和标签表达的成功前缀。错误消息和未知格式全部保留。
+export function receiptDetail(reason, destinations) {
+  let text = String(reason || "");
+  for (const [outcome, prefix] of [["published", "已发布到"], ["draft", "已存草稿到"]]) {
+    const names = new Set(destinations.filter(d => d.outcome === outcome).map(d => TARGET_NAMES[d.id]));
+    if (!names.size) continue;
+    const part = prefix + [...names].join("、");
+    if (text === part) return "";
+    if (text.startsWith(part + "；")) text = text.slice(part.length + 1);
+  }
+  return text;
 }

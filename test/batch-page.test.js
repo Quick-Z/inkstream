@@ -555,6 +555,115 @@ test("批量页待确认、需补信息和待核实都进待处理，混合回�
   }
 });
 
+test("采集结果分开显示来源、入库和草稿去向，按平台筛选兼容旧回执及混合结果", async t => {
+  const rows = [
+    { status: "pushed", reason: "已存草稿到知乎" },
+    { status: "sync-partial", attention: true, inLibrary: true, destinations: [
+      { id: "zhihu", outcome: "draft" }, { id: "wechat", outcome: "draft" }, { id: "wechat", outcome: "draft" },
+      { id: "instagram", outcome: "waiting" }, { id: "facebook", outcome: "error" }, { id: "x", outcome: "uncertain" }
+    ], reason: "已存草稿到知乎、微信公众号；Facebook失败（未登录）" },
+    { status: "saved", reason: "视频仅存入素材库" },
+    { status: "published", destinations: [{ id: "juejin", outcome: "published" }] },
+    { status: "push-failed", reason: "同步未启动" },
+    { status: "failed", reason: "登录失败" }, { status: "skipped", reason: "广告" }
+  ].map((row, index) => ({...row, platform: "xhs", title: `第${index}条`, at: Date.now(), recordId: index < 5 ? `item${index}` : undefined}));
+  const find = await loadPage(t, { [LOG_KEY]: rows });
+  const log = find("#batch-log");
+  const button = id => find(`#batch-destinations [data-destination="${id}"]`);
+  const titles = () => [...log.querySelectorAll(".batch-log-title")].map(el => el.textContent);
+  assert.equal(button("library").querySelector("b").textContent, "5");
+  assert.equal(button("zhihu").querySelector("b").textContent, "2");
+  assert.equal(button("wechat").querySelector("b").textContent, "1");
+  assert.equal(find("#batch-destinations").querySelectorAll("button").length, 3);
+  assert.equal(button("zhihu").getAttribute("aria-label"), "知乎草稿，2 条");
+  assert.equal(button("zhihu").textContent.trim(), "2");
+  assert.equal(button("library").textContent.trim(), "5");
+  assert.ok(find("#task-results .pane-head #batch-destinations"));
+  assert.ok(log.children[0].querySelector(".batch-badge .plat-ico"));
+  assert.equal(log.children[0].querySelector(".batch-badge").getAttribute("aria-label"), "来自小红书");
+  assert.ok(log.children[0].querySelector(".batch-in-library .batch-folder"));
+  assert.ok(log.children[0].querySelector('a.batch-in-library.batch-material[href="collect.html?id=item0"]'));
+  assert.equal(log.children[0].querySelector('[data-outcome="draft"] .batch-place-icon').dataset.tip, "知乎 · 已存草稿");
+  assert.equal(log.children[0].querySelector('.batch-log-main [data-outcome="draft"]').textContent.trim(), "已存草稿");
+  assert.doesNotMatch(log.children[0].textContent, /已存草稿到|小红书|知乎|查看素材|素材库/);
+  assert.equal(log.children[1].querySelectorAll('[data-outcome="draft"] .plat-ico').length, 2);
+  const mixed = log.children[1].querySelector(".batch-places");
+  assert.equal(log.children[1].querySelector("details"), null);
+  assert.doesNotMatch(mixed.textContent, /知乎|微信公众号|Facebook|Instagram|X/);
+  assert.equal(mixed.querySelector('[data-outcome="uncertain"]').textContent.trim(), "结果待核实");
+  assert.equal(mixed.querySelector('[data-outcome="waiting"]').textContent.trim(), "待确认");
+  assert.equal(mixed.querySelector('[data-outcome="error"] .batch-detail-text').textContent, "未登录");
+  assert.equal(mixed.querySelectorAll(".batch-place-icon").length, 5);
+  assert.equal(log.children[2].querySelector(".batch-places .tag").textContent, "已入库");
+  assert.equal(log.children[3].querySelector('[data-outcome="published"]').textContent.trim(), "已发布");
+  assert.equal(log.children[3].querySelector('[data-outcome="published"] .batch-place-icon').getAttribute("aria-label"), "稀土掘金 · 已发布");
+  assert.ok(log.children[4].querySelector(".batch-in-library"));
+  assert.equal(log.children[5].querySelector(".batch-in-library"), null);
+  assert.equal(log.children[6].querySelector(".batch-in-library"), null);
+  button("zhihu").focus();
+  button("zhihu").querySelector("svg").dispatchEvent(new document.defaultView.MouseEvent("click", {bubbles:true}));
+  await tick();
+  assert.deepEqual(titles(), ["第0条", "第1条"]);
+  assert.equal(button("zhihu").getAttribute("aria-pressed"), "true");
+  assert.equal(document.activeElement, button("zhihu"));
+  button("wechat").click();
+  await tick();
+  assert.deepEqual(titles(), ["第1条"]);
+  button("wechat").click();
+  await tick();
+  assert.equal(titles().length, 7);
+  button("library").click();
+  await tick();
+  assert.equal(titles().length, 5);
+  find('[data-filter="failed"]').click();
+  await tick();
+  assert.deepEqual(titles(), ["第1条", "第4条", "第5条"]);
+  assert.equal(button("library").getAttribute("aria-pressed"), "false");
+  assert.equal(button("library").querySelector("b").textContent, "2");
+  find('[data-filter="skipped"]').click();
+  await tick();
+  assert.equal(find("#batch-destinations").hidden, true);
+});
+
+test("草稿和不同平台的失败原因直接同行显示，回执里的平台顺序不影响匹配", async t => {
+  const find = await loadPage(t, { [LOG_KEY]: [{
+    at: Date.now(), platform: "xhs", status: "sync-partial", inLibrary: true,
+    destinations: [
+      { id: "wechat", outcome: "draft" }, { id: "zhihu", outcome: "draft" },
+      { id: "juejin", outcome: "error" }, { id: "csdn", outcome: "error" }
+    ],
+    reason: "已存草稿到微信公众号、知乎；CSDN失败（请补充标签）；稀土掘金失败（请先登录）"
+  }] });
+  const line = find(".batch-places");
+  assert.equal(line.querySelectorAll(".plat-ico").length, 4);
+  assert.equal(line.querySelectorAll('[data-outcome="draft"]').length, 1);
+  const failed = [...line.querySelectorAll('[data-outcome="error"]')];
+  assert.deepEqual(failed.map(group => group.querySelector(".batch-detail-text").textContent), ["请先登录", "请补充标签"]);
+  assert.doesNotMatch(line.textContent, /微信公众号|知乎|稀土掘金|CSDN/);
+  assert.equal(find("#batch-log details"), null);
+});
+
+test("旧日志只写了「已推到」时保留说明，不能算作已存草稿", async t => {
+  const find = await loadPage(t, { [LOG_KEY]: [
+    { platform: "xhs", at: Date.now(), status: "pushed", reason: "已推到 知乎、微信公众号" }
+  ] });
+  assert.equal(find(".batch-detail-text").textContent, "已推到 知乎、微信公众号");
+  assert.equal(find(".batch-places .tag").textContent, "已入库");
+  assert.equal(find("#batch-destinations").querySelectorAll("button").length, 1);
+  assert.equal(find("#batch-destinations button").dataset.destination, "library");
+});
+
+test("同一品牌的长文和图文可从图标角标、气泡和读屏名称区分", async t => {
+  const find = await loadPage(t, { [LOG_KEY]: ["wechat", "wechat_photo"].map(id => ({
+    at: Date.now(), platform: "xhs", status: "pushed", destinations: [{ id, outcome: "draft" }]
+  })) });
+  assert.equal(find('[data-destination="wechat"] .batch-place-kind'), null);
+  assert.ok(find('[data-destination="wechat_photo"] .batch-place-kind svg'));
+  assert.equal(find('[data-destination="wechat_photo"]').getAttribute("aria-label"), "公众号贴图草稿，1 条");
+  assert.equal(find('#batch-log li:nth-child(2) .batch-place-icon').dataset.tip, "公众号贴图 · 已存草稿");
+  assert.doesNotMatch(find("#task-results").textContent, /公众号|小红书/);
+});
+
 test("批量页筛选结果包含推送失败，清空前确认，不影响单次进度和当日累计", async (t) => {
   const data = {
     [DAY_KEY]: { date: today(), counts: { x: 3 }, lastRun: { counts: { x: 1 }, targets: runTargets(normalizeConfig().platforms) } },
@@ -573,6 +682,7 @@ test("批量页筛选结果包含推送失败，清空前确认，不影响单�
   await tick();
   assert.equal(data[LOG_KEY], undefined);
   assert.equal(find("#batch-log-empty").hidden, false);
+  assert.equal(find("#batch-destinations").hidden, true);
   assert.equal(find("#batch-summary").textContent, "1 / 30 条");
   assert.match(find("#batch-stats").textContent, /今日累计 3 条/);
 });

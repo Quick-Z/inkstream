@@ -3,6 +3,7 @@ import { FEEDS } from "../shared/feed-scan.js";
 import { AUTO_PUBLISH_KEY, autoPublishOn, isAutoPublishPlatform, loadAutoPublishMap } from "../shared/auto-publish.js";
 import { getDoc, recordKey, videosKey, readCollectIndex } from "../shared/collect-db.js";
 import { platformIcon } from "../shared/brand-icons.js";
+import { loggedDestinations, receiptDetail } from "../shared/batch-sync.js";
 import { formatWhen, titleOr } from "../shared/text.js";
 import { ICON, mountIcons } from "./icons.js";
 import { openAppPage } from "./nav.js";
@@ -69,6 +70,7 @@ const els = {
   rows: $("batch-rows"),
   warn: $("batch-warn"),
   filters: $("batch-filters"),
+  destinations: $("batch-destinations"),
   log: $("batch-log"),
   logEmpty: $("batch-log-empty"),
   logClear: $("batch-log-clear")
@@ -83,6 +85,7 @@ let displayedDay;
 let run = null;
 let releaseLock = null;
 let filter = "all";
+let destinationFilter = "";
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -272,11 +275,156 @@ async function renderSummary(configChanged = false) {
     else delete els.start.dataset.tip;
     if (!target) els.live.textContent = els.hint.textContent;
     else if (configChanged) els.live.textContent = idleHint;
+    els.live.classList.toggle("is-hint", els.live.textContent === idleHint);
     renderEmptyHint();
   }
 }
 
 /* ---------------- 采集结果 ---------------- */
+
+const RECEIPT_STATUS = {
+  draft: STATUS.pushed, published: STATUS.published, waiting: STATUS.waiting,
+  needsInfo: STATUS.needsInfo, uncertain: STATUS.uncertain, error: STATUS.failed,
+  stopped: { text: "已停止", group: "skipped" }, pending: { text: "未开始", group: "skipped" }
+};
+
+function resultRow(item) {
+  const destinations = loggedDestinations(item).filter(d => Object.hasOwn(RECEIPT_STATUS, d.outcome));
+  // 早期「已推到」也包含只填好编辑页的情况。保留原说明，只标明确认过的入库结果。
+  const status = item.status === "pushed" && !destinations.length ? "saved" : item.status;
+  const state = run && item.pending === run.batchId ? STATUS.pending : STATUS[status] || { text: status, group: "skipped" };
+  // 已入库和后续同步是两件事。旧记录里只有到达同步步骤或明确入库才能算作保存成功。
+  const inLibrary = item.inLibrary === true || destinations.length > 0 ||
+    ["saved", "pushed", "published", "synced", "waiting", "needsInfo", "uncertain", "sync-partial", "push-failed"].includes(item.status);
+  const keys = new Set(inLibrary ? ["library"] : []);
+  for (const { id, outcome } of destinations) if (outcome === "draft") keys.add(id);
+  return { item, state, inLibrary, destinations, keys };
+}
+
+function destinationIcon(id, label, tag = "span") {
+  const node = el(tag, "batch-place-icon");
+  if (id === "library") {
+    const folder = el("img", "batch-folder");
+    folder.src = "home-art/collect.svg";
+    folder.alt = "";
+    node.append(folder);
+  } else {
+    node.innerHTML = platformIcon(id, 16);
+    // 同一品牌的图文、长文使用相同的官方图标，用小角标区分入口。
+    if (id === "wechat_photo" || id === "juejin_pin" || id === "xhs_article") {
+      const kind = el("span", "batch-place-kind");
+      kind.innerHTML = id === "xhs_article" ? ICON.article : ICON.photo;
+      node.append(kind);
+    }
+  }
+  if (label) {
+    node.setAttribute("role", "img");
+    node.setAttribute("aria-label", label);
+    node.dataset.tip = label;
+  }
+  return node;
+}
+
+function statusTag(state) {
+  return el("span", `tag is-${state.group}`, state.text);
+}
+
+// 回执的说明顺序与目标顺序可能不同。按已知平台匹配，避免把 A 的失败原因写到 B 旁边。
+function receiptNotes(text, destinations) {
+  const byName = new Map(destinations.map(({ id }) => [TARGET_NAMES[id], id]));
+  const notes = new Map(), other = [];
+  for (const part of text.split("；")) {
+    if (!part) continue;
+    const prefix = /^(.+?)(?=已填好，|需补|失败（|没登录|已停止|未开始|结果待核实|：)/.exec(part)?.[1];
+    const ids = prefix?.split("、").map(name => byName.get(name));
+    if (!ids || ids.some(id => !id)) {
+      other.push(part);
+      continue;
+    }
+    const note = part.slice(prefix.length).replace(/^：/, "").replace(/^(?:失败|需补信息)（(.+)）$/, "$1")
+      .replace(/^(结果待核实，|已填好，)/, "").replace(/^(已停止|未开始|需补信息|结果待核实)$/, "");
+    for (const id of ids) notes.set(id, note);
+  }
+  return { notes, extra: other.join("；") };
+}
+
+function renderDestinations({ item, state, destinations }) {
+  const { notes, extra } = receiptNotes(receiptDetail(item.reason, destinations), destinations);
+  const places = el("div", "batch-places");
+  const groups = new Map();
+  for (const { id, outcome } of destinations) {
+    const note = notes.get(id) || "";
+    const key = `${outcome}:${note}`;
+    if (!groups.has(key)) groups.set(key, { outcome, note, ids: new Set() });
+    groups.get(key).ids.add(id);
+  }
+  for (const { outcome, note, ids } of groups.values()) {
+    const group = el("span", "batch-place-group");
+    group.dataset.outcome = outcome;
+    const icons = el("span", "batch-place-icons");
+    const result = RECEIPT_STATUS[outcome];
+    for (const id of ids) icons.append(destinationIcon(id, `${TARGET_NAMES[id]} · ${result.text}`));
+    const label = statusTag(result);
+    group.append(icons, label);
+    if (note && (outcome === "waiting" || (outcome === "needsInfo" && note.startsWith("需补封面")))) label.textContent = note;
+    else if (note) group.append(el("span", "batch-detail-text", note));
+    places.append(group);
+  }
+  // 旧的混合回执只恢复确定的成功去向，仍要展示其余失败或待办状态。
+  if (!groups.size || (!Array.isArray(item.destinations) && state.group !== "success")) places.append(statusTag(state));
+  if (extra && extra !== "视频仅存入素材库") places.append(el("span", "batch-detail-text", extra));
+  return places;
+}
+
+// 普通回执直接读完。只有实际超出可用宽度的行才提供查看全文的操作。
+const receiptObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(entries => {
+  for (const { target } of entries) {
+    if (target.scrollWidth > target.clientWidth) {
+      target.setAttribute("role", "button");
+      target.tabIndex = 0;
+      target.dataset.tip = "查看完整结果";
+    } else {
+      target.removeAttribute("role");
+      target.removeAttribute("tabindex");
+      delete target.dataset.tip;
+    }
+  }
+});
+
+function showFullReceipt(event) {
+  const line = event.target.closest('.batch-places[role="button"]');
+  if (!line || (event.type === "keydown" && !["Enter", " "].includes(event.key))) return;
+  event.preventDefault();
+  const title = line.closest("li").querySelector(".batch-log-title").textContent;
+  openModal({ title, body: renderDestinations(line.receipt), size: "s", buttons: [{ id: "ok", label: "关闭" }] });
+}
+
+// 列表会保留多轮记录。这里按正在查看的记录计数，不能把顶部的单次条数当成各平台的草稿数。
+function filterDestinations(rows) {
+  const counts = new Map();
+  for (const { keys } of rows) {
+    for (const key of keys) counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  if (!counts.has(destinationFilter)) destinationFilter = "";
+  const bar = els.destinations;
+  bar.hidden = !counts.size;
+  const focus = bar.contains(document.activeElement) && document.activeElement.dataset.destination;
+  const buttons = [];
+  for (const [key, count] of counts) {
+    const button = el("button", "batch-place-filter");
+    button.type = "button";
+    button.dataset.destination = key;
+    button.setAttribute("aria-pressed", String(destinationFilter === key));
+    const label = key === "library" ? "素材库" : `${TARGET_NAMES[key]}草稿`;
+    button.setAttribute("aria-label", `${label}，${count} 条`);
+    button.dataset.tip = destinationFilter === key ? `取消筛选 · ${label}` : `只看${label}`;
+    button.append(destinationIcon(key), el("b", "", String(count)));
+    buttons.push(button);
+  }
+  bar.replaceChildren(...buttons);
+  if (focus) buttons.find(btn => btn.dataset.destination === focus)?.focus({ preventScroll: true });
+  return destinationFilter ? rows.filter(row => row.keys.has(destinationFilter)) : rows;
+}
 
 function renderEmptyHint() {
   if (els.logEmpty.hidden) return;
@@ -295,7 +443,7 @@ let legacyIndex;
 let logRevision = 0;
 
 function postKey(item) {
-  return `${item.platform}:${FEEDS[item.platform]?.idOf(item.url) || item.url}`;
+  return `${item.platform}:${FEEDS[item.platform]?.idOf?.(item.url) || item.url}`;
 }
 
 async function loadPreview(item) {
@@ -326,9 +474,12 @@ async function loadPreview(item) {
 
 function linkMaterial(row, id) {
   if (!id) return;
-  let link = row.querySelector(".batch-material");
-  if (!link) {
-    link = el("a", "btn batch-material", "查看素材");
+  const link = row.querySelector(".batch-in-library");
+  if (!link.hasAttribute("href")) {
+    link.classList.add("batch-material");
+    link.removeAttribute("role");
+    link.setAttribute("aria-label", `在素材库查看${row.querySelector(".batch-log-title").textContent}`);
+    link.dataset.tip = "在素材库查看";
     link.target = "_blank";
     link.rel = "noopener";
     link.addEventListener("click", (event) => {
@@ -336,7 +487,6 @@ function linkMaterial(row, id) {
       event.preventDefault();
       openAppPage("collect.html", { query: { id: link.dataset.id } });
     });
-    row.append(link);
   }
   link.dataset.id = id;
   link.href = `collect.html?id=${encodeURIComponent(id)}`;
@@ -379,27 +529,32 @@ async function renderLog() {
   const log = await loadLog();
   if (revision !== logRevision) return;
   previewObserver?.disconnect();
+  receiptObserver?.disconnect();
   previewKeys = new Set(log.flatMap((it) => it.recordId ? [it.recordId, postKey(it)] : [postKey(it)]));
   for (const key of previews.keys()) if (!previewKeys.has(key)) previews.delete(key);
   if (!log.length) legacyIndex = null;
   if (!log.length) filter = "all";
   els.filters.hidden = els.logClear.hidden = !log.length;
   for (const btn of els.filters.children) btn.setAttribute("aria-pressed", String(btn.dataset.filter === filter));
-  const resultOf = it => run && it.pending === run.batchId ? STATUS.pending : STATUS[it.status] || { text: it.status, group: "skipped" };
-  const items = log.filter(it => filter === "all" || resultOf(it).group === filter || (filter === "attention" && it.attention));
+  const items = filterDestinations(log.map(resultRow).filter(({ item, state }) =>
+    filter === "all" || state.group === filter || (filter === "attention" && item.attention)));
   els.log.hidden = !items.length;
   els.logEmpty.hidden = !!items.length;
   els.logEmpty.querySelector("p").textContent = log.length ? "没有符合条件的结果" : run ? "正在采集" : "还没有采集结果";
   renderEmptyHint();
   const list = document.createDocumentFragment();
-  for (const it of items) {
+  for (const row of items) {
+    const { item: it, inLibrary } = row;
     const li = el("li");
-    const platform = FEEDS[it.platform];
+    const platform = Object.hasOwn(FEEDS, it.platform) ? FEEDS[it.platform] : null;
     const thumb = el("span", "batch-thumb");
     const badge = el("span", "batch-badge");
     badge.innerHTML = platform ? platformIcon(it.platform, 24) : ICON.collect;
+    badge.setAttribute("role", "img");
+    badge.dataset.tip = platform ? `来自${platform.label}` : "批量采集";
+    badge.setAttribute("aria-label", badge.dataset.tip);
     thumb.appendChild(badge);
-    if ((it.recordId || it.url) && (["success", "attention"].includes(STATUS[it.status]?.group) || it.status === "push-failed" || it.status === "sync-partial")) {
+    if ((it.recordId || it.url) && inLibrary) {
       thumb.item = it;
       if (previewObserver && !previews.has(it.recordId || postKey(it))) previewObserver.observe(thumb);
       else showPreview(thumb);
@@ -412,14 +567,17 @@ async function renderLog() {
       title.target = "_blank";
       title.rel = "noopener";
     }
-    main.appendChild(title);
-    const meta = el("span", "batch-note", `${platform?.label || "批量采集"} · `);
-    meta.append(el("time", "", formatWhen(it.at, { time: "always" })));
-    if (it.reason) meta.append(` · ${it.reason}`);
-    main.appendChild(meta);
-    const st = resultOf(it);
-    li.append(thumb, main, el("span", `tag is-${st.group}`, st.text));
-    if (thumb.item) linkMaterial(li, it.recordId);
+    const places = renderDestinations(row);
+    places.receipt = row;
+    receiptObserver?.observe(places);
+    main.append(title, places);
+    li.append(thumb, main, el("time", "batch-note", formatWhen(it.at, { time: "always" })));
+    if (inLibrary) {
+      const folder = destinationIcon("library", "已存入素材库", "a");
+      folder.classList.add("batch-in-library");
+      li.append(folder);
+      linkMaterial(li, it.recordId);
+    }
     list.appendChild(li);
   }
   els.log.replaceChildren(list);
@@ -677,15 +835,18 @@ function startBatch(config, scheduled = false) {
   navigator.locks.request("inkstream-batch", { ifAvailable: true }, (lock) => {
     if (!lock) {
       if (!scheduled) showView("task-results");
+      els.live.classList.remove("is-hint");
       els.live.textContent = scheduled ? "其他页面正在采集，已跳过本次定时采集。" : "另一个批量采集页正在跑，先到那边停下";
       return undefined;
     }
     return new Promise((resolve) => {
       releaseLock = resolve;
       els.issues.replaceChildren();
+      els.live.classList.remove("is-hint");
       setRunning(true);
       if (!scheduled) {
         filter = "all";
+        destinationFilter = "";
         $("task-results").scrollTop = els.log.scrollTop = 0;
         showView("task-results");
       }
@@ -773,10 +934,21 @@ async function init() {
   });
   els.quiet.addEventListener("change", () => updateConfig({ quiet: els.quiet.checked }));
   els.start.addEventListener("click", startOrStop);
+  els.log.addEventListener("click", showFullReceipt);
+  els.log.addEventListener("keydown", showFullReceipt);
   els.filters.addEventListener("click", (e) => {
     const next = e.target.closest("[data-filter]");
     if (!next) return;
     filter = next.dataset.filter;
+    destinationFilter = "";
+    els.log.scrollTop = 0;
+    renderLog();
+  });
+  els.destinations.addEventListener("click", e => {
+    const button = e.target.closest("button[data-destination]");
+    if (!button) return;
+    const key = button.dataset.destination;
+    destinationFilter = destinationFilter === key ? "" : key;
     els.log.scrollTop = 0;
     renderLog();
   });

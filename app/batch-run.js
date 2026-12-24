@@ -208,7 +208,10 @@ export function startRun({
       if (!result) throw new Error("未收到编辑器回执，请核对推送记录");
       if (!result.started) {
         awaitingReceipt = !!result.uncertain;
-        throw new Error(result.error || result.skipped.map((s) => s.reason).join("；") || "没有可同步的平台");
+        if (!awaitingReceipt && targets.every(id => result.skipped?.some(s => s.id === id && s.reason))) {
+          return syncReceipt(targets, [], result.skipped);
+        }
+        throw new Error(result.error || result.skipped?.map((s) => s.reason).join("；") || "没有可同步的平台");
       }
 
       // 只认可本篇任务的回执。超时或丢失回执后不重发，避免重复发布。
@@ -230,7 +233,8 @@ export function startRun({
     } catch (error) {
       if (!awaitingReceipt || error instanceof QuietTabSetupError) throw error;
       const why = stopped ? "已停止同步" : String(error.message || error);
-      return { status: "uncertain", uncertain: true, waiting: true, reason: `${why}。请到平台核对，避免重复投稿。` };
+      return { status: "uncertain", uncertain: true, waiting: true, destinations: targets.map(id => ({ id, outcome: "uncertain" })),
+        reason: `${why}。请到平台核对，避免重复投稿。` };
     } finally {
       activeToken = null;
       await chrome.storage.session.remove([AUTOPUSH_KEY, AUTOPUSH_RESULT_KEY, BATCH_SYNC_KEY]).catch(() => {});
@@ -246,6 +250,7 @@ export function startRun({
     if (row) {
       delete row.pending;
       row.status = result.status;
+      if (result.destinations) row.destinations = result.destinations;
       if (result.waiting) {
         row.attention = true;
         if (result.uncertain) row.status = "uncertain";
@@ -422,7 +427,7 @@ export function startRun({
           have.add(card.key);
           const title = (got.record && got.record.title) || card.title;
           // 结果只记素材编号，缩略图读本地素材库，不把图片重复写入整份日志。
-          const saved = { platform, title, url: card.url, recordId: got.recordId };
+          const saved = { platform, title, url: card.url, recordId: got.recordId, inLibrary: true };
           const kind = got.record?.imageCount ? "photo" : "article";
           let reason = "";
           if (rule.after === "push") {

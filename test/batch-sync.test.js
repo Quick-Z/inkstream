@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { AUTO_PUBLISH_KEY } from "../shared/auto-publish.js";
 import { CONFIG_KEY, DAY_KEY, LOG_KEY, normalizeConfig, startRun } from "../app/batch-run.js";
 import { AUTOPUSH_KEY, AUTOPUSH_RESULT_KEY } from "../app/batch-autopush.js";
-import { BATCH_SYNC_KEY, resolveBatchTarget, syncReceipt } from "../shared/batch-sync.js";
+import { BATCH_SYNC_KEY, loggedDestinations, resolveBatchTarget, syncReceipt } from "../shared/batch-sync.js";
 
 function storage(values) {
   return {
@@ -69,7 +69,39 @@ test("多平台回执区分发布、草稿、待确认和部分失败", () => {
   assert.equal(result.status, "sync-partial");
   assert.match(result.reason, /已发布到小红书.*已存草稿到X.*Instagram已填好.*Facebook没登录/);
   assert.ok(result.published && result.pushed && result.waiting && result.pushFailed);
+  assert.deepEqual(result.destinations, [
+    { id: "xhs", outcome: "published" }, { id: "x", outcome: "draft" },
+    { id: "instagram", outcome: "waiting" }, { id: "facebook", outcome: "error" }
+  ]);
   assert.equal(syncReceipt(["x"], [{ id: "x", status: "error", published: true }]).published, false);
+});
+
+test("每个平台只记一次最终去向，缺失、未保存和待核实的回执都不算草稿", () => {
+  const receipt = syncReceipt(["wechat", "zhihu", "wechat", "juejin", "x", "instagram", "facebook"], [
+    { id: "zhihu", status: "done", saved: true, tabId: 12, url: "https://example.org/private" },
+    { id: "wechat", status: "done", saved: false, needsInfo: true },
+    { id: "juejin", status: "done", published: true },
+    { id: "x", status: "error", uncertain: true },
+    { id: "instagram", status: "queued" }
+  ]);
+  assert.deepEqual(receipt.destinations, [
+    { id: "wechat", outcome: "needsInfo" }, { id: "zhihu", outcome: "draft" }, { id: "juejin", outcome: "published" },
+    { id: "x", outcome: "uncertain" }, { id: "instagram", outcome: "pending" }, { id: "facebook", outcome: "uncertain" }
+  ]);
+});
+
+test("旧记录只从明确的成功回执恢复平台，优先使用新记录的逐平台结果", () => {
+  assert.deepEqual(loggedDestinations({status: "pushed", reason: "已存草稿到知乎、微信公众号"}), [
+    { id: "zhihu", outcome: "draft" }, { id: "wechat", outcome: "draft" }
+  ]);
+  assert.deepEqual(loggedDestinations({status: "sync-partial", reason: "已发布到小红书；已存草稿到公众号贴图；Instagram失败（未登录）"}), [
+    { id: "xhs", outcome: "published" }, { id: "wechat_photo", outcome: "draft" }
+  ]);
+  assert.deepEqual(loggedDestinations({status: "pushed", destinations: [], reason: "已存草稿到知乎"}), []);
+  for (const row of [
+    {status: "failed", reason: "已存草稿到知乎"}, {status: "pushed", reason: "已存草稿到未知平台"},
+    {status: "uncertain", reason: "回执丢失；已存草稿到知乎"}, {status: "saved", reason: "仅存入素材库"}
+  ]) assert.deepEqual(loggedDestinations(row), []);
 });
 
 // 用内存代替 IndexedDB，保留采集入库后的读取、转稿、委托和结果处理。
@@ -91,7 +123,7 @@ function memoryDb(docs) {
   } }) };
 }
 
-async function run(t, { syncWhen = "end", stop, fail, missing, video = false, quiet = false,
+async function run(t, { syncWhen = "end", stop, fail, missing, skipTargets, video = false, quiet = false,
   draft = false, interrupt, prepareGroup, photo = false, failWrite, loseGroup, loseNavigation, sameSource = false } = {}) {
   const original = { chrome: globalThis.chrome, indexedDB: globalThis.indexedDB, BroadcastChannel: globalThis.BroadcastChannel };
   // 单页用例没有其他编辑器，避免创建跨标签页常驻的图文通知通道。
@@ -122,7 +154,9 @@ async function run(t, { syncWhen = "end", stop, fail, missing, video = false, qu
     const { token, docId, source } = session[BATCH_SYNC_KEY];
     assert.equal(session[AUTOPUSH_KEY].token, token);
     events.push("sync " + source);
-    session[AUTOPUSH_RESULT_KEY] = { token, docId, jobId: docId, started: true, skipped: [] };
+    session[AUTOPUSH_RESULT_KEY] = source === skipTargets
+      ? { token, docId, started: false, skipped: [{ id: "zhihu", reason: "知乎没登录" }] }
+      : { token, docId, jobId: docId, started: true, skipped: [] };
     if (stop === "sync") task.stop();
   };
   const tabs = new Map();
@@ -243,6 +277,9 @@ test("后台标签组丢失后只为同步建立新的静音组，图文仍按�
   assert.deepEqual(events, ["collect xhs", "sync xhs"]);
   assert.equal(day.pushed, 1);
   assert.match(log.find(row => row.recordId === "xhs").reason, /已存草稿到小红书/);
+  assert.equal(log.find(row => row.recordId === "xhs").inLibrary, true);
+  assert.deepEqual(log.find(row => row.recordId === "xhs").destinations, [{id: "xhs", outcome: "draft"}]);
+  assert.equal(log.find(row => row.platform === "x").inLibrary, undefined);
   assert.equal(docs["photo-index"].length, 1);
   assert.equal(docs["article-index"], undefined);
   assert.equal(messages.at(-1).runId, group.runId);
@@ -387,9 +424,21 @@ test("整轮采完才开始同步，一篇失败不阻塞后续，日志原位�
   assert.equal(day.pushed, 0);
 });
 
+test("编辑器因未登录跳过全部目标时保留已入库和失败平台，不多计草稿", async t => {
+  const { log, day } = await run(t, { skipTargets: "xhs", draft: true });
+  const skipped = log.find(row => row.recordId === "xhs");
+  assert.equal(skipped.inLibrary, true);
+  assert.equal(skipped.status, "push-failed");
+  assert.equal(skipped.reason, "知乎没登录");
+  assert.deepEqual(skipped.destinations, [{ id: "zhihu", outcome: "error" }]);
+  assert.equal(day.pushFailed, 1);
+  assert.equal(day.pushed, 1);
+});
+
 test("委托送达后丢失回执，结果单列待核实，不重复启动或计为失败", async t => {
   const { events, day, log } = await run(t, { missing: "xhs" });
   assert.deepEqual(log.map(row => row.status), ["published", "uncertain"]);
+  assert.deepEqual(log[1].destinations, [{id: "zhihu", outcome: "uncertain"}]);
   assert.equal(day.waiting, 1);
   assert.equal(day.pushFailed, 0);
   assert.equal(events.filter(e => e === "sync xhs").length, 1);
@@ -414,6 +463,7 @@ test("视频只存素材库，不投入同步队列", async (t) => {
   const { events, log } = await run(t, { video: true });
   assert.deepEqual(events, ["collect xhs", "collect x"]);
   assert.deepEqual(log.map((it) => it.status), ["saved", "saved"]);
+  assert.ok(log.every(row => row.inLibrary && !row.destinations));
 });
 
 test("采集中停止保留入库记录，不触发等待中的同步", async (t) => {

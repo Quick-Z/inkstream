@@ -86,6 +86,7 @@
         <div class="pane-head">
           <h2 id="result-title" class="pane-title">采集结果</h2>
           <span id="batch-result-count" class="batch-note"></span>
+          <div id="batch-destinations" role="group" aria-label="按素材库和草稿平台筛选当前列表" hidden></div>
           <div id="batch-filters" class="seg" role="group" aria-label="筛选采集结果" hidden>
             <button type="button" data-filter="all" aria-pressed="true">全部</button>
             <button type="button" data-filter="success" aria-pressed="false">成功</button>
@@ -95,7 +96,7 @@
           </div>
           <button id="batch-log-clear" class="icon-btn" type="button" title="清空全部结果" aria-label="清空全部结果" hidden></button>
         </div>
-        <p id="batch-live" class="batch-note" role="status" aria-live="polite">每次开始都从 0 计数，只计成功入库的素材。同步结果单独列出。</p>
+        <p id="batch-live" class="batch-note is-hint" role="status" aria-live="polite">每次开始都从 0 计数，只计成功入库的素材。同步结果单独列出。</p>
         <div id="batch-issues" class="batch-note" role="status" aria-live="polite"></div>
         <ul id="batch-log" class="batch-log" hidden></ul>
         <div id="batch-log-empty" class="pane-empty">
