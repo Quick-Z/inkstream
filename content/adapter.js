@@ -14,7 +14,7 @@
   // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
   const SRC_BRIDGE = "inkstream-run";
   const SRC_PAGE = "inkstream-result";
-  const ADAPTER_VERSION = 36;
+  const ADAPTER_VERSION = 37;
   const PROBE_EVENT = "inkstream:adapter-probe";
   const ARM_EVENT = "inkstream:adapter-arm";
 
@@ -438,7 +438,7 @@
     },
     zhihu: {
       name: "知乎",
-      editor: /zhuanlan\.zhihu\.com\/write/,
+      editor: /zhuanlan\.zhihu\.com\/(?:write|p\/\d+\/edit)(?:[/?#]|$)/,
       primary: /^发布$/,
       confirm: /^(发布|确定|确认)$/,
       successText: /发布成功|已发布|审核中/
@@ -705,6 +705,43 @@
   }
 
 
+  /* ---------------- 什么值得买 ---------------- */
+
+  // 投稿页同步打开空白窗口，创建草稿后再给这个窗口赋编辑地址。仅在入口点击期间
+  // 接住这个空窗口，让后台在原标签页继续，避免拦截弹窗或反复点入口生成多个空稿。
+  async function openSmzdmDraft() {
+    const button = await waitFor(() => document.querySelector("a.release-new"), { timeout: 10000 });
+    if (!isVisible(button)) return { ok: false, error: "没找到什么值得买的「发布新文章」入口" };
+    const editorUrl = (raw) => {
+      if (!raw) return "";
+      const u = new URL(raw, location.origin);
+      return u.origin === "https://post.smzdm.com" && /^\/(?:edit|api\/edit_new)\/[\w-]+\/?$/.test(u.pathname) ? u.href : "";
+    };
+    const direct = editorUrl(button.getAttribute("href"));
+    if (direct) return { navigate: direct };
+    if (!button.classList.contains("J_create_draft") || button.classList.contains("J_creating")) {
+      return { ok: false, error: "什么值得买的新稿入口暂不可用，请检查投稿页提示" };
+    }
+    const popup = { location: { href: "" }, closed: false, close() { this.closed = true; } };
+    const original = window.open;
+    try {
+      window.open = function (url, target, ...rest) {
+        if (url === "about:blank" && target === "_blank") return popup;
+        return original.call(this, url, target, ...rest);
+      };
+      const hit = safeClick(button, { allow: /^(发布新文章|写篇文章)$/, deny: /发表|群发|提交|发送|分享/, note: "仅打开编辑器" });
+      if (!hit.ok) return { ok: false, error: hit.error };
+    } finally {
+      window.open = original;
+    }
+    await waitFor(() => popup.location.href || popup.closed, { timeout: 20000, interval: 150 });
+    if (popup.closed) return { ok: false, error: "什么值得买未能创建草稿，请检查投稿页提示或登录状态" };
+    const target = editorUrl(popup.location.href);
+    return target ? { navigate: target } : {
+      ok: false, uncertain: true, error: "未收到什么值得买的新稿编辑地址，请先核对「我的草稿」，墨川没有重复创建"
+    };
+  }
+
   /* ---------------- 思否 ---------------- */
 
   async function segmentfaultFill(payload, report) {
@@ -755,7 +792,8 @@
         return m ? m[1] : null;
       },
       timeout: 90000,
-      retries: 2,
+      idleTimeout: 40000,
+      retries: 1,
       tolerate: true,
       errorSignal: () => !!sfAlertBox(),
       beforeRetry: async () => {
@@ -1345,8 +1383,8 @@
   }
 
   /** 等一张新图片出现（平台把图传进自家图床后 src 才会变成 https 地址） */
-  async function waitForUploadedImage(before, { timeout = 60000, scope = document } = {}) {
-    const url = await waitFor(
+  async function waitForUploadedImage(before, { timeout = 60000, scope = document, errorSignal } = {}) {
+    const result = await pollUpload(
       () => {
         const imgs = [...scope.querySelectorAll("img")];
         for (let i = imgs.length - 1; i >= 0; i--) {
@@ -1357,10 +1395,10 @@
         }
         return null;
       },
-      { timeout, interval: 500 }
+      { timeout, interval: 500, stopWhen: errorSignal }
     );
-    if (!url) throw new Error("图片上传超时，平台可能没有响应");
-    return url;
+    if (!result.value) throw new Error(result.stopped ? "图片上传失败" : "图片上传超时，平台可能没有响应");
+    return result.value;
   }
 
   async function pasteImage(el, image, opts = {}) {
@@ -1368,7 +1406,8 @@
     const before = new Set([...scope.querySelectorAll("img")].map((i) => i.getAttribute("src") || ""));
     const file = await dataUrlToFile(image.dataUrl, image.filename);
     await pasteInto(el, { files: [file] });
-    const url = await waitForUploadedImage(before, { timeout: opts.timeout || 60000, scope });
+    const errorSignal = typeof opts.errorSignal === "function" ? () => opts.errorSignal(before) : undefined;
+    const url = await waitForUploadedImage(before, { timeout: opts.timeout || 60000, scope, errorSignal });
     // 有些编辑器上传完还要再渲染一次，等它稳定一下再继续下一段
     await sleep(opts.settle == null ? 700 : opts.settle);
     LOG("图片已上传", image.filename, "->", url.slice(0, 80));
@@ -1397,6 +1436,7 @@
     retries = 0,
     beforeRetry,
     errorSignal,
+    idleTimeout = 0,
     tolerate = false
   }) {
     const urls = {};
@@ -1415,13 +1455,14 @@
           const file = await dataUrlToFile(image.dataUrl, image.filename);
           await pasteInto(pasteTarget(), { files: [file] });
           // 不用 waitFor：平台自己弹了报错就该立刻重试，别傻等满 timeout
+          const started = Date.now();
           const got = await pollUpload(() => extract(getValue() || "") || null, {
             timeout,
             interval: 400,
-            stopWhen: errorSignal
+            stopWhen: () => (errorSignal && errorSignal()) || (idleTimeout > 0 && Date.now() - started >= idleTimeout)
           });
           url = got.value;
-          if (!url) lastError = got.stopped ? "平台报错了" : `等了 ${Math.round(timeout / 1000)} 秒没拿到图床地址`;
+          if (!url) lastError = errorSignal && errorSignal() ? "平台报错了" : got.stopped ? "上传长时间没有进展" : `等了 ${Math.round(timeout / 1000)} 秒没拿到图床地址`;
         } catch (e) {
           lastError = e && e.message ? e.message : String(e);
           if (/取消|aborted/i.test(lastError)) throw e;
@@ -1603,7 +1644,8 @@
           try {
             const opts = {
               timeout: cfg.imageTimeout || 60000,
-              settle: cfg.imageSettle == null ? 700 : cfg.imageSettle
+              settle: cfg.imageSettle == null ? 700 : cfg.imageSettle,
+              errorSignal: cfg.imageError
             };
             await pasteImage(getBody(), img, opts);
             imgCount += 1;
@@ -3121,7 +3163,11 @@
           title: "textarea[placeholder*='请输入标题'], textarea",
           body: ".public-DraftEditor-content",
           spacer: true,
-          saveTexts: []
+          saveTexts: [],
+          imageError: (before) => [...document.querySelectorAll('.Editable-imageUploader-status.is-error')].some((status) => {
+            const image = status.closest('figure, .Editable-imageUploader')?.querySelector('img');
+            return image && !before.has(image.getAttribute('src') || '');
+          })
         },
         payload
       );
@@ -3159,23 +3205,9 @@
           know.click();
           await sleep(800);
         }
-        // 入口本身就是一个指向草稿编辑器的链接，直接读出地址跳过去，避免跳转把回执弄丢
-        const link = document.querySelector("a.release-new[href*='/edit/']");
-        if (link) return { navigate: new URL(link.getAttribute("href"), location.origin).href };
-        // 唯一的例外：投稿页的「发布新文章」只是打开空白编辑器的入口，不会发出任何内容。
-        // 照样走 safeClick（危险词里单独放行「发布」），并记进回执、标注「仅打开编辑器」
-        const btn = findClickable(["发布新文章", "写篇文章"], { allowDanger: [/^发布新文章$/] });
-        if (!btn) return { ok: false, error: "没找到「发布新文章」入口" };
-        const hit = safeClick(btn, {
-          allow: /^(发布新文章|写篇文章)$/,
-          deny: /发表|群发|提交|发送|分享/,
-          note: "仅打开编辑器",
-          delay: 400
-        });
-        if (!hit.ok) return { ok: false, error: hit.error };
-        return { pendingNavigation: true, waitMs: 3000 };
+        return openSmzdmDraft();
       }
-      if (/\/edit\//.test(location.pathname)) {
+      if (/^\/(?:edit|api\/edit_new)\/[\w-]+\/?$/.test(location.pathname)) {
         const res = await fillRich(
           {
             title: ".article-title, textarea[placeholder*='请输入文章标题']",

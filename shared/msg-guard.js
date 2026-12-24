@@ -136,7 +136,7 @@ const NAV_DOMAINS = {
   cto51: ["51cto.com"],
   zhihu: ["zhihu.com"],
   toutiao: ["toutiao.com"],
-  smzdm: ["smzdm.com"],
+  smzdm: ["post.smzdm.com"],
   xhs: ["xiaohongshu.com"],
   xhs_article: ["xiaohongshu.com"],
   watcha: ["watcha.cn"],

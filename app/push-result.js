@@ -13,7 +13,7 @@
  */
 
 import { IS_STORE } from "../shared/edition.js";
-import { receiptText, platformName, platformOutcome, platformResultLabel, PUSH_PLATFORM_NAMES } from "../shared/job.js";
+import { receiptText, platformName, platformOutcome, platformResultLabel, PUSH_PLATFORM_NAMES, STAGE_LABEL } from "../shared/job.js";
 import { safeNavigateUrl } from "../shared/msg-guard.js";
 import { cachedLoginStatus, loginUrlForPush, loginNameForPush } from "../shared/account-probe.js";
 import { trapTab, CLOSE_ICON_SVG } from "./push-dialog.js";
@@ -298,7 +298,8 @@ function buildDiagnostics(job, failed, page) {
   ];
   failed.forEach((p) => {
     lines.push(`[${platformName(p.id)}] ${p.id}`);
-    lines.push(`适配器版本：${p.adapterVersion ? "v" + p.adapterVersion : "未知（页面脚本可能是旧版）"}`);
+    lines.push(`适配器版本：${p.adapterVersion ? "v" + p.adapterVersion : "未知（未收到版本信息）"}`);
+    if (Object.hasOwn(STAGE_LABEL, p.stage)) lines.push(`最后阶段：${STAGE_LABEL[p.stage]}`);
     lines.push(`结果：${platformResultLabel(p)}`);
     if (p.message) lines.push(`说明：${redactText(p.message)}`);
     if (Array.isArray(p.clicked)) {

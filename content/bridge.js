@@ -23,6 +23,24 @@
   // id -> { done, reply, platformId, timer, touch }
   const pending = new Map();
   let seq = 0;
+
+  // 多图长文可能要几分钟。每次只占用消息通道 15 秒，后续只取回执，不再发送正文。
+  // ticket 只在扩展和隔离脚本之间传递。完成后短暂保留结果，供通道意外断开时取回。
+  const receipts = new Map();
+  function readReceipt(ticket, respond) {
+    const slot = receipts.get(ticket);
+    if (!slot || slot.result) {
+      respond(slot?.result || { missing: true });
+      return false;
+    }
+    clearTimeout(slot.timer);
+    slot.timer = setTimeout(() => {
+      slot.reply = null;
+      respond({ pendingTicket: ticket });
+    }, 15000);
+    slot.reply = respond;
+    return true;
+  }
   /**
    * 一轮 run 多久没有进度就判卡死。以前这里是个「总共 300 秒」的硬超时，
    * 长文章 + 多图（知乎 3313 字、7 张图）正常跑完要五分多钟，就被误判成失败。
@@ -148,7 +166,10 @@
       sendResponse({ ok: true, pending: pending.size });
       return false;
     }
+    if (msg?.type === "inkstream:read-receipt") return readReceipt(msg.ticket, sendResponse);
     if (!msg || msg.type !== "inkstream:run") return;
+    const ticket = typeof msg.ticket === "string" ? msg.ticket : "";
+    if (ticket && receipts.has(ticket)) return readReceipt(ticket, sendResponse);
     const keys = msg.keys && typeof msg.keys === "object" ? msg.keys : null;
     if (!keys || typeof keys.req !== "string" || typeof keys.reply !== "string" || !keys.req || !keys.reply) {
       sendResponse({ ok: false, error: "缺少本轮通道密钥：扩展和页面脚本版本不一致，刷新页面后再推" });
@@ -183,7 +204,7 @@
         stopTimer();
         // 只回一个错误不够：适配器还在跑，会接着写完并点保存。先让它停手
         postAbort([id], "页面脚本长时间没有动静");
-        sendResponse({
+        entry.done({
           ok: false,
           timeout: true,
           error:
@@ -192,10 +213,24 @@
         });
       }, IDLE_TIMEOUT_MS);
     };
-    entry.done = (result) => {
-      stopTimer();
-      sendResponse(result);
-    };
+    if (ticket) {
+      const slot = {};
+      receipts.set(ticket, slot);
+      readReceipt(ticket, sendResponse);
+      entry.done = (result) => {
+        stopTimer();
+        clearTimeout(slot.timer);
+        slot.result = result;
+        setTimeout(() => receipts.delete(ticket), 60000);
+        slot.reply?.(result);
+        slot.reply = null;
+      };
+    } else {
+      entry.done = (result) => {
+        stopTimer();
+        sendResponse(result);
+      };
+    }
     entry.touch();
 
     pending.set(id, entry);

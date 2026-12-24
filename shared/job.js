@@ -8,6 +8,7 @@ export const STAGE_LABEL = {
   image: "图片",
   video: "视频",
   topic: "话题",
+  tags: "添加标签",
   writing: "写入正文",
   save: "保存草稿",
   publish: "发布"

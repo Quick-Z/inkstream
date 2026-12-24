@@ -625,6 +625,10 @@ async function pushToPlatform(platformId, payload, onInfo, ctl = null) {
   return res;
 }
 
+function isSmzdmEditor(url) {
+  return /^https:\/\/post\.smzdm\.com\/(?:edit|api\/edit_new)\/[\w-]+\/?(?:[?#].*)?$/.test(url || "");
+}
+
 async function pushSteps(platformId, payload, onInfo, ctl) {
   const platform = PLATFORMS[platformId];
   if (!platform) return { ok: false, error: "未知平台：" + platformId };
@@ -672,8 +676,11 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
   // 跳转前后是两份页面脚本：把每一轮带回来的点击回执拼起来（例如什么值得买先点入口、再进编辑器）
   const clicked = [];
   let sawReceipt = false;
+  let adapterVersion = null;
   const withClicks = (res) => {
     if (!res || typeof res !== "object") return res;
+    if (res.adapterVersion) adapterVersion = res.adapterVersion;
+    else if (adapterVersion) res.adapterVersion = adapterVersion;
     if (Array.isArray(res.clicked)) {
       sawReceipt = true;
       clicked.push(...res.clicked);
@@ -684,6 +691,13 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
   while (attempts < 5) {
     attempts += 1;
     if (ctl && ctl.cancelled) return { ok: false, aborted: true, error: ctl.cancelled };
+    // 创建草稿只能点一次。旧脚本返回 pendingNavigation、新稿地址被重定向时也不能重入投稿首页。
+    if (platformId === "smzdm" && attempts > 1) {
+      const landed = await chrome.tabs.get(tab.id);
+      if (attempts > 2 || !isSmzdmEditor(landed.url)) {
+        return withClicks({ ok: false, uncertain: true, error: "未进入什么值得买的新稿编辑页，请核对「我的草稿」，墨川没有重复创建" });
+      }
+    }
     // 视频：每次进新页面（跳转后中继是新的）都要先把文件送进去
     if (payload.kind === "video" && platform.video) {
       const sent = await sendVideoToTab(tab.id, { ...payload, platformId }, onInfo, ctl);
@@ -696,7 +710,9 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
     if (res.navigate) {
       // S1：只许跳到这个平台自己的 https 域名，页面给的其它地址（扩展页、别的站）一律不跟
       const target = safeNavigateUrl(platformId, res.navigate);
-      if (!target) return { ok: false, error: "页面要求跳转到不认识的地址，墨川没有跟随" };
+      if (!target || (platformId === "smzdm" && (attempts !== 1 || !isSmzdmEditor(target)))) {
+        return withClicks({ ok: false, error: "页面要求跳转到不认识的地址，墨川没有跟随" });
+      }
       await chrome.tabs.update(tab.id, { url: target });
       await waitForTabComplete(tab.id, 60000);
       continue;
@@ -806,26 +822,36 @@ async function sendToTabWithRetry(tabId, message, ctl = null) {
       await sleep(700);
       continue;
     }
-    // 消息一旦交给中继就可能产生草稿或公开作品。只有明确没有接收端或未执行才能再次发送。
+    // 多图长文分段等待回执。接收端消失只能在第一次发送时重试，不能把查询失败当成稿件没送到。
+    const ticket = ["zhihu", "segmentfault", "smzdm"].includes(message.platformId) ? crypto.randomUUID() : null;
     if (ctl) ctl.inFlight = true;
+    let res;
     try {
-      const res = await chrome.tabs.sendMessage(tabId, { ...message, keys: { req: keys.req, reply: keys.reply } });
-      if (ctl) ctl.inFlight = false;
-      if (res && res.unarmed && unarmed < 3) {
-        unarmed += 1;
-        await sleep(400);
-        continue;
-      }
-      if (res) return res;
+      res = await chrome.tabs.sendMessage(tabId, { ...message, ticket, keys: { req: keys.req, reply: keys.reply } });
     } catch (e) {
-      if (ctl) ctl.inFlight = false;
       if (/Receiving end does not exist/i.test(String(e?.message || e))) {
+        if (ctl) ctl.inFlight = false;
         await miss();
         await sleep(700);
         continue;
       }
     }
-    const missing = { ok: false, uncertain: true, error: "未收到推送回执，未自动重试，请到平台核对作品和草稿" };
+    if (ticket) {
+      // 即使第一个响应通道意外关闭，也只按本轮编号查结果。页面已经离开则保留待核实。
+      while (!res || res.pendingTicket === ticket) {
+        if (ctl?.cancelled) return null;
+        res = await chrome.tabs.sendMessage(tabId, { type: "inkstream:read-receipt", ticket }).catch(() => null);
+        if (!res || res.missing) { res = null; break; }
+      }
+    }
+    if (ctl) ctl.inFlight = false;
+    if (res?.unarmed && unarmed < 3) {
+      unarmed += 1;
+      await sleep(400);
+      continue;
+    }
+    if (res) return { ...res, adapterVersion: res.adapterVersion || keys.version };
+    const missing = { ok: false, uncertain: true, adapterVersion: keys.version, error: "未收到推送回执，未自动重试，请到平台核对作品和草稿" };
     /* @dev-only */
     if (message.payload?.batch && message.payload.autoPublish) {
       missing.error = "未收到发布回执，未自动重试，请到平台确认是否已经发布";
