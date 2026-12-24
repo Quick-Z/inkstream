@@ -138,7 +138,7 @@ radios.forEach((r) => {
   r.addEventListener("change", () => {
     if (!r.checked) return;
     localStorage.setItem(IMAGE_MODE_KEY, r.value);
-    toast(r.value === "path" ? "已改为相对路径格式" : "已改为 inkstream-img 格式");
+    toast(r.value === "path" ? "图片引用已改为相对路径" : "图片引用已改为内部 ID");
   });
 });
 
@@ -588,6 +588,24 @@ const NO_RESUME = new Set(["cleanup", "backup"]);
 const nav = document.querySelector(".settings-nav");
 const navItems = [...document.querySelectorAll(".settings-nav-item")];
 const panes = [...document.querySelectorAll(".settings-pane")];
+const category = document.getElementById("settings-category");
+// 从实际侧栏生成各版本的分类。a11y.js 会把 select 升级为统一的分组菜单。
+for (const node of nav.children) {
+  if (node.classList.contains("settings-nav-heading")) {
+    const group = document.createElement("optgroup");
+    group.label = node.textContent.trim();
+    category.append(group);
+  } else if (node.dataset.pane) {
+    const option = document.createElement("option");
+    option.value = node.dataset.pane;
+    option.textContent = node.querySelector("span").textContent;
+    category.lastElementChild.append(option);
+  }
+}
+category.addEventListener("change", () => {
+  showPane(category.value);
+  scrollSettingsTop();
+});
 
 function showPane(name, { updateHash = true } = {}) {
   const valid = panes.some((p) => p.dataset.pane === name) ? name : "themes";
@@ -600,41 +618,12 @@ function showPane(name, { updateHash = true } = {}) {
   });
   if (updateHash) history.replaceState(null, "", `#${valid}`);
   localStorage.setItem(NAV_KEY, valid);
-  revealNavItem(navItems.find((b) => b.dataset.pane === valid));
+  category.value = valid;
+  document.getElementById("settings-group").textContent = category.selectedOptions[0]?.parentElement.label || "";
+  nav.querySelector(".active")?.scrollIntoView?.({ block: "nearest" });
   if (valid === "cleanup") onCleanupShown();
   else if (valid === "syntax") onSyntaxShown();
   else if (valid === "backup") onBackupShown();
-}
-
-/* UI-29：窄屏（≤820）导航变成横排滚动：两头有没看到的分类时显示渐隐，当前分类滚进可见范围 */
-function navScrollable() {
-  return !!nav && nav.scrollWidth - nav.clientWidth > 1;
-}
-
-function syncNavFade() {
-  if (!nav) return;
-  const max = nav.scrollWidth - nav.clientWidth;
-  const on = max > 1;
-  nav.classList.toggle("fade-start", on && nav.scrollLeft > 1);
-  nav.classList.toggle("fade-end", on && nav.scrollLeft < max - 1);
-}
-
-function revealNavItem(btn) {
-  if (!btn || !navScrollable()) return;
-  const box = nav.getBoundingClientRect();
-  const r = btn.getBoundingClientRect();
-  const pad = 32; // 留出渐隐的宽度，别让当前项正好落在渐隐里
-  if (r.left < box.left + pad) nav.scrollLeft -= box.left + pad - r.left;
-  else if (r.right > box.right - pad) nav.scrollLeft += r.right - (box.right - pad);
-  syncNavFade();
-}
-
-if (nav) {
-  nav.addEventListener("scroll", syncNavFade, { passive: true });
-  window.addEventListener("resize", () => {
-    syncNavFade();
-    revealNavItem(navItems.find((b) => b.classList.contains("active")));
-  });
 }
 
 navItems.forEach((btn) => {
@@ -724,7 +713,6 @@ mountThemeTabs();
 mountAbout(); // 版本号、检查更新
 renderRows();
 showPane(startPane(), { updateHash: false });
-syncNavFade();
 
 // 「关于」页里那排平台图标
 document.querySelectorAll("[data-plat-icon]").forEach((el) => {

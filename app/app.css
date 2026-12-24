@@ -2115,6 +2115,7 @@ html:has(body.settings-page.modal-open) {
 
 .settings-nav-heading { margin: 10px 10px 4px; color: var(--meta); font-size:var(--fs-xs); font-weight: 550; }
 .settings-nav-heading:first-child { margin-top: 4px; }
+.settings-compact { display: none; }
 .settings-body {
   min-width: 0px;
   /* 面板本身不滚：卡片才是固定高度的容器，内容在卡片内部滚，卡片四个圆角才始终完整 */
@@ -2208,15 +2209,6 @@ html:has(body.settings-page.modal-open) {
   font-size: var(--fs-base);
   line-height: 1.7;
   color: var(--shell-meta);
-}
-.option-sample {
-  margin-top: auto;
-  width: 100%;
-  padding: 9px 10px;
-  border-radius: var(--r-sm);
-  background: var(--tint-1);
-  font: var(--fs-sm)/1.5 var(--mono);
-  overflow-wrap: anywhere;
 }
 .settings-note {
   margin: 16px 0px 0px;
@@ -2963,35 +2955,23 @@ html:has(body.settings-page.modal-open) {
 }
 @media (max-width: 820px) {
   .settings-shell {
-    /* 窄屏导航横排在最上面、占第一行，面板拿剩下的高度自己滚 */
+    /* 分类菜单占第一行，面板拿剩下的高度自己滚 */
     grid-template-columns: minmax(0px, 1fr);
     grid-template-rows: auto minmax(0px, 1fr);
     gap: 12px;
     padding-top: 14px;
   }
-  .settings-nav {
-    position: static;
-    align-self: auto;
-    max-height: none;
-    flex-direction: row;
-    overflow-x: auto;
-    overflow-y: hidden;
-    padding: 4px;
+  .settings-nav { display: none; }
+  .settings-compact {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    font-size: var(--fs-sm);
+    color: var(--shell-meta);
+    padding-left: 4px;
   }
-  .settings-nav-item {
-    flex: 0 0 auto;
-    padding: 0px 11px;
-  }
-  .settings-nav-heading {
-    font-size: 0;
-    flex: none;
-    background: var(--hairline);
-    width: 1px;
-    height: 16px;
-    margin: 0 3px;
-    align-self: center;
-  }
-  .settings-nav-heading:first-child { display: none; }
+  .settings-compact .sel-trigger { background: var(--surface); height: 38px; }
 }
 @media (max-width: 680px) {
   .te-grid {
@@ -3083,7 +3063,7 @@ html:has(body.settings-page.modal-open) {
 /* ---------------- 保存状态（UI-25，长文、图文共用，写法见 app/save-state.js） ----------------
  * #save-state 带 data-state：ok（已打开 / 已保存）· dirty · saving · error · idle（还没有文稿）。
  * 宽屏是文字；保存失败无论多宽都用 --danger-ink，别再是一行浅灰小字。
- * ≤1080px 顶栏放不下整条状态行：只留保存状态，前面加彩色圆点（字数、图数让位）；≤760px 只剩圆点，文字在 title 里。 */
+ * ≤1080px 顶栏只留保存状态和彩色圆点，空间不足时编辑器让提示独占一行。 */
 .doc-meta #save-state[data-state="error"] {
   color: var(--danger-ink);
 }
@@ -3128,8 +3108,10 @@ html:has(body.settings-page.modal-open) {
 }
 @media (max-width: 760px) {
   body:not(.ink-focus) .doc-meta #save-state {
-    font-size: 0;
-    gap: 0;
+    font-size: var(--fs-xs);
+    gap: 5px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3901,6 +3883,11 @@ html:has(body.settings-page.modal-open) {
 .account-card:hover .account-open {
   opacity: 1;
 }
+.account-open:focus-visible {
+  opacity: 1;
+  color: var(--shell-ink);
+  background: var(--tint-2);
+}
 .account-open:hover {
   background: rgba(55, 53, 47, 0.06);
   color: var(--ink);
@@ -3929,6 +3916,11 @@ html:has(body.settings-page.modal-open) {
 .account-card:hover .account-recheck {
   opacity: 1;
 }
+.account-recheck:focus-visible {
+  opacity: 1;
+  color: var(--shell-ink);
+  background: var(--tint-2);
+}
 .account-recheck:hover:not(:disabled) {
   background: var(--tint-2);
   color: var(--ink);
@@ -3937,6 +3929,9 @@ html:has(body.settings-page.modal-open) {
 .account-card:hover .account-recheck:disabled {
   opacity: 0.35;
   cursor: not-allowed;
+}
+@media (hover: none) {
+  .account-open, .account-recheck { opacity: 1; }
 }
 
 /* ------------------------------------------------------------------ */

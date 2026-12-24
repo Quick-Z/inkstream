@@ -131,10 +131,6 @@ html .undo-toast,
 .about-sec-text code {
   background: var(--tint-2);
 }
-.option-sample {
-  color: var(--sub);
-  background: var(--tint-2);
-}
 .syntax-code {
   background: var(--tint-2);
   color: var(--ink);

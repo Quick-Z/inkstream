@@ -33,10 +33,15 @@
   .editor-topbar #btn-push > span { position: static; width: auto; height: auto; clip-path: none; }
   .editor-topbar #btn-add-plan svg { width: 16px; height: 16px; }
 }
-@media (min-width: 350px) and (max-width: 680px) {
+@media (max-width: 680px) {
   .editor-topbar .doc-meta:has(#save-state:not(:empty)) { display: flex; }
 }
-@media (max-width: 400px) {
+@media (max-width: 540px) {
+  body:not(.ink-focus) .editor-topbar.topbar { flex-wrap: wrap; row-gap: 0; padding-block: 6px; }
+  .editor-topbar .doc-meta { order: 1; flex: 1 0 100%; padding-left: 4px; }
+  .editor-topbar .doc-meta #save-state { min-height: 19px; margin: 0; }
+}
+@media (max-width: 410px) {
   .editor-topbar .brand-mark, .editor-topbar .brand-link::after { display: none; }
   .editor-topbar.topbar { padding-inline: 8px; gap: 3px; }
   .editor-topbar .brand-mode { padding-inline: 4px; }

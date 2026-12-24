@@ -2,7 +2,7 @@
  *
  * 长文、图文、视频各一套：上面是所有平台共用的默认开头 / 结尾，
  * 下面每个平台可以「用默认」或「单独设置」（单独设置两栏都空 = 这个平台什么都不加）。
- * 改完自动保存（chrome.storage.local，见 shared/body-wrap.js），推送时各页面按平台接到正文前后。
+ * 默认文案自动保存，单个平台在弹窗确认后保存。推送时各页面按平台接到正文前后。
  */
 
 import {
@@ -13,12 +13,12 @@ import {
   saveBodyWrap,
   normalizeBodyWrap,
   wrapIsOwn,
-  hasWrap,
   wrapFor
 } from "../shared/body-wrap.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { PLATFORMS as SITE_PLATFORMS } from "../shared/platforms.js";
 import { toast } from "./delete-undo.js";
+import { openModal } from "./push-dialog.js";
 
 const paneEl = document.getElementById("wrap");
 const tabsEl = document.getElementById("wrap-tabs");
@@ -30,6 +30,7 @@ const TAB_KEY = "inkstream:wrap-tab";
 let cfg = null;
 let current = "article";
 let saveTimer = null;
+let pendingSave = null;
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -49,16 +50,29 @@ function scheduleSave() {
   saveTimer = setTimeout(flushSave, 500);
 }
 
-async function flushSave() {
+async function flushSave(change) {
   clearTimeout(saveTimer);
   saveTimer = null;
+  const next = normalizeBodyWrap(cfg);
+  if (change) change(next);
+  // 先等上一次默认文案写完，再保存平台覆盖。写入失败时弹窗和原来的卡片都保留。
+  const write = () => saveBodyWrap(next);
+  const save = (pendingSave || Promise.resolve()).then(write, write);
+  pendingSave = save;
   try {
-    // 只存不换：输入框手里拿的是 cfg 里的对象，换成新对象后再输入就改不到了
-    await saveBodyWrap(cfg);
-    if (savedEl) savedEl.textContent = "已自动保存";
+    await save;
+    if (change) change(cfg);
+    if (savedEl && pendingSave === save && !saveTimer) {
+      savedEl.hidden = false;
+      savedEl.textContent = change ? "已保存" : "已自动保存";
+    }
+    return true;
   } catch (e) {
-    if (savedEl) savedEl.textContent = "没保存上";
-    toast("开头结尾没保存上，再改一下试试", { tone: "error" });
+    if (savedEl && pendingSave === save) savedEl.textContent = "没保存上";
+    toast("开头结尾保存失败，请重试", { tone: "error" });
+    return false;
+  } finally {
+    if (pendingSave === save) pendingSave = null;
   }
 }
 
@@ -87,11 +101,77 @@ function field(label, pair, key, placeholder, onChange) {
   ta.value = pair[key] || "";
   ta.addEventListener("input", () => {
     pair[key] = ta.value;
-    scheduleSave();
-    if (onChange) onChange();
+    onChange?.();
   });
   wrap.append(head, ta);
   return wrap;
+}
+
+function openOwnEditor(mod, platform, trigger, paint) {
+  const m = cfg[mod.key];
+  const wasOwn = wrapIsOwn(cfg, mod.key, platform.id);
+  const original = { ...(wasOwn ? m.own[platform.id] : m.all) };
+  const draft = { ...original };
+  const body = el("div", "wrap-modal-body");
+  const fields = el("div", "wrap-modal-fields");
+  fields.append(
+    field("开头", draft, "head", "留空就不加开头"),
+    field("结尾", draft, "foot", "留空就不加结尾")
+  );
+  body.appendChild(fields);
+  const [head, foot] = fields.querySelectorAll("textarea");
+  const follow = document.createElement("input");
+  if (wasOwn) {
+    follow.type = "checkbox";
+    const reset = el("label", "wrap-follow");
+    reset.append(follow, "恢复跟随默认开头和结尾");
+    follow.addEventListener("change", () => {
+      const shown = follow.checked ? cfg[mod.key].all : draft;
+      head.value = shown.head;
+      foot.value = shown.foot;
+      head.readOnly = foot.readOnly = follow.checked;
+    });
+    body.append(reset);
+  }
+  openModal({
+    title: `${platform.name} · ${mod.label}开头结尾`,
+    text: "保存后只对这个平台生效。两栏都留空，可让这个平台不加开头和结尾。",
+    body,
+    size: "m",
+    initialFocus: head,
+    dirty: () => follow.checked || draft.head !== original.head || draft.foot !== original.foot,
+    discardText: "放弃这次单独设置吗？未保存的内容会丢失。",
+    buttons: [
+      { id: "cancel", label: "取消" },
+      {
+        id: "save",
+        label: "保存",
+        kind: "primary",
+        onClick: async () => {
+          const value = follow.checked ? null : { ...draft };
+          head.disabled = foot.disabled = follow.disabled = true;
+          const ok = await flushSave(config => {
+            const own = config[mod.key].own;
+            if (value) own[platform.id] = value;
+            else delete own[platform.id];
+          });
+          if (ok) paint();
+          else head.disabled = foot.disabled = follow.disabled = false;
+          return ok;
+        }
+      }
+    ],
+    onOpen: ({ box }) => {
+      const id = `wrap-dialog-${platform.id}`;
+      box.id = id;
+      trigger.setAttribute("aria-controls", id);
+      trigger.setAttribute("aria-expanded", "true");
+    },
+    onClose: () => {
+      trigger.removeAttribute("aria-controls");
+      trigger.setAttribute("aria-expanded", "false");
+    }
+  });
 }
 
 function platformAvatar(id, name) {
@@ -114,10 +194,10 @@ function platformAvatar(id, name) {
 
 /** 卡片正文说明当前生效的开头和结尾。 */
 function statusText(modKey, id) {
-  const own = wrapIsOwn(cfg, modKey, id);
+  if (!wrapIsOwn(cfg, modKey, id)) return "跟随默认";
   const w = wrapFor(cfg, modKey, id);
-  if (!hasWrap(w)) return own ? "不加开头结尾" : "默认内容为空";
-  return w.head && w.foot ? "已设开头和结尾" : w.head ? "只加开头" : "只加结尾";
+  const summary = w.head && w.foot ? "开头和结尾" : w.head ? "只加开头" : w.foot ? "只加结尾" : "不添加";
+  return `单独设置 · ${summary}`;
 }
 
 /* ---------------- 渲染 ---------------- */
@@ -130,6 +210,7 @@ function renderTabs() {
     btn.setAttribute("role", "tab");
     btn.setAttribute("aria-selected", mod.key === current ? "true" : "false");
     btn.dataset.wrapTab = mod.key;
+    btn.id = `wrap-tab-${mod.key}`;
     btn.tabIndex = mod.key === current ? 0 : -1;
     btn.setAttribute("aria-controls", panelEl.id);
     btn.addEventListener("keydown", (e) => {
@@ -163,17 +244,16 @@ function renderPanel() {
   const mod = moduleDef(current);
   const m = cfg[mod.key];
   panelEl.innerHTML = "";
+  panelEl.setAttribute("aria-labelledby", `wrap-tab-${mod.key}`);
 
   // 默认（所有平台共用）
   const defBox = el("div", "wrap-block");
-  defBox.appendChild(el("h2", "wrap-sub", `${mod.label}：所有平台默认`));
+  defBox.appendChild(el("h2", "wrap-sub", `${mod.label}默认文案`));
   defBox.appendChild(el("p", "wrap-tip", formatTip(mod)));
-  const rows = [];
-  const refreshRows = () => rows.forEach((fn) => fn());
   const fields = el("div", "wrap-fields");
   fields.append(
-    field("开头", m.all, "head", "留空就不加开头", refreshRows),
-    field("结尾", m.all, "foot", "留空就不加结尾", refreshRows)
+    field("开头", m.all, "head", "留空就不加开头", scheduleSave),
+    field("结尾", m.all, "foot", "留空就不加结尾", scheduleSave)
   );
   defBox.appendChild(fields);
   panelEl.appendChild(defBox);
@@ -182,7 +262,7 @@ function renderPanel() {
   const platBox = el("div", "wrap-block");
   platBox.appendChild(el("h2", "wrap-sub", "按平台"));
   platBox.appendChild(
-    el("p", "wrap-tip", "默认每个平台都用上面那套。选「单独设置」后这个平台只用自己的开头结尾；两栏都留空，就表示这个平台什么都不加。")
+    el("p", "wrap-tip", "各平台跟随上方默认文案。点「编辑」可为单个平台设置例外，保存后生效。")
   );
   const list = el("ul", "platform-grid wrap-plat-list");
   mod.platforms.forEach((p) => {
@@ -190,74 +270,23 @@ function renderPanel() {
     const top = el("div", "auto-pub-top wrap-plat-top");
     const main = el("div", "auto-pub-main");
     const title = el("div", "auto-pub-title", p.name);
-    const status = el("div", "auto-pub-desc", statusText(mod.key, p.id));
+    const status = el("div", "auto-pub-desc");
+    status.id = `wrap-status-${p.id}`;
     main.append(title, status);
 
-    const seg = el("div", "seg wrap-mode");
-    seg.setAttribute("role", "radiogroup");
-    seg.setAttribute("aria-label", `${p.name}用哪套开头结尾`);
-    const mkBtn = (label, own) => {
-      const b = el("button", "", label);
-      b.type = "button";
-      b.setAttribute("role", "radio");
-      b.dataset.own = own ? "1" : "0";
-      return b;
-    };
-    const btnDef = mkBtn("用默认", false);
-    const btnOwn = mkBtn("单独设置", true);
-    seg.append(btnDef, btnOwn);
-
-    seg.addEventListener("keydown", (e) => {
-      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-      e.preventDefault();
-      const next = e.target === btnDef ? btnOwn : btnDef;
-      next.click();
-      next.focus();
-    });
-    const body = el("div", "wrap-plat-body");
-
+    const edit = el("button", "btn tiny wrap-edit", "编辑");
+    edit.type = "button";
+    edit.setAttribute("aria-label", `编辑${p.name}开头结尾`);
+    edit.setAttribute("aria-describedby", status.id);
+    edit.setAttribute("aria-haspopup", "dialog");
+    edit.setAttribute("aria-expanded", "false");
     const paint = () => {
-      const own = wrapIsOwn(cfg, mod.key, p.id);
-      btnDef.setAttribute("aria-checked", own ? "false" : "true");
-      btnOwn.setAttribute("aria-checked", own ? "true" : "false");
-      btnDef.tabIndex = own ? -1 : 0;
-      btnOwn.tabIndex = own ? 0 : -1;
-      li.classList.toggle("is-own", own);
+      li.classList.toggle("is-own", wrapIsOwn(cfg, mod.key, p.id));
       status.textContent = statusText(mod.key, p.id);
-      body.hidden = !own;
     };
-    const fillBody = () => {
-      body.innerHTML = "";
-      if (!wrapIsOwn(cfg, mod.key, p.id)) return;
-      const pair = m.own[p.id];
-      body.append(
-        field("开头", pair, "head", "留空就不加开头", paint),
-        field("结尾", pair, "foot", "留空就不加结尾", paint)
-      );
-    };
-    rows.push(paint);
-
-    btnDef.addEventListener("click", () => {
-      if (!wrapIsOwn(cfg, mod.key, p.id)) return;
-      delete m.own[p.id];
-      fillBody();
-      paint();
-      flushSave();
-    });
-    btnOwn.addEventListener("click", () => {
-      if (wrapIsOwn(cfg, mod.key, p.id)) return;
-      // 先抄一份默认，方便在默认的基础上改几个字
-      m.own[p.id] = { head: m.all.head, foot: m.all.foot };
-      fillBody();
-      paint();
-      flushSave();
-      const first = body.querySelector("textarea");
-      if (first) first.focus();
-    });
-
-    top.append(platformAvatar(p.id, p.name), main, seg);
-    li.append(top, body);
-    fillBody();
+    edit.addEventListener("click", () => openOwnEditor(mod, p, edit, paint));
+    top.append(platformAvatar(p.id, p.name), main, edit);
+    li.append(top);
     paint();
     list.appendChild(li);
   });
@@ -284,7 +313,7 @@ export async function mountBodyWrap() {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local" || !changes[BODY_WRAP_KEY]) return;
       // 自己刚存的不重画（会打断正在输入的框）；别的窗口改了或从备份恢复，没在输入时才重画
-      if (saveTimer) return;
+      if (saveTimer || pendingSave) return;
       if (JSON.stringify(normalizeBodyWrap(changes[BODY_WRAP_KEY].newValue)) === JSON.stringify(normalizeBodyWrap(cfg))) return;
       reload();
     });

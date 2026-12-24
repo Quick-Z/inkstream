@@ -219,7 +219,7 @@ export function photoClipPlan(platformId, { title, body, imageCount, shortText =
   }
 
   if (platformId === "reddit" && count) {
-    parts.unshift({ text: "仅文字", over: false, tip: "Reddit 草稿不保存图片" });
+    parts.unshift({ text: "仅文字", over: false, tip: "Reddit 仅推送文字" });
     return { parts, textOver: isTextOver, skippedImages: count };
   }
   return { parts, textOver: isTextOver };

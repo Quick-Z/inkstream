@@ -183,7 +183,7 @@ export async function editPlatform({ id, name, getSource, onChange, mode, ensure
     if (wrap.head || wrap.foot) hints.push("已计入设置的开头结尾");
     if (plan.usingShortText) hints.push("当前使用 X 短文案，单独改写后使用新内容");
     if (plan.usingShortTitle) hints.push("当前使用短标题");
-    if (id === "reddit") hints.push("Reddit 草稿仅保存文字");
+    if (id === "reddit") hints.push("Reddit 仅推送文字");
     notes.replaceChildren();
     if (hints.length) notes.append(el("div", "pv-muted", hints.join(" · ")));
     for (const warning of [...plan.blocks, ...plan.issues]) notes.append(el("div", "pv-alert", warning));

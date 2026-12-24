@@ -61,6 +61,19 @@ async function worker(t, respond, initial = {}) {
   return { start, read, send, data, messages, finished: finished.promise };
 }
 
+test("手动推送只在面板列明且本机开关仍打开的平台发布，范围不会传入平台页", async t => {
+  const w = await worker(t, () => ({ ok: true, detail: { saved: true } }), { [AUTO_PUBLISH_KEY]: { x: true, xhs: true } });
+  const response = await w.send({
+    type: "inkstream:start-job", platformIds: ["x", "xhs", "facebook"],
+    doc: { id: "p1", kind: "photo", requestId: "scope" },
+    payload: { kind: "photo", publishScope: ["xhs", "facebook"], autoPublish: true }
+  });
+  assert.equal(response.ok, true);
+  await w.finished;
+  assert.deepEqual(w.messages.map(m => m.payload.autoPublish), [false, true, false]);
+  assert.ok(w.messages.every(m => !("publishScope" in m.payload)));
+});
+
 test("后台丢回执不重发，启动消息去重，部分重试保留待核实项，手动核实必须对应最新回执", async (t) => {
   const w = await worker(t, ({ platformId }) => {
     if (platformId === "x") throw Error("The message port closed before a response was received.");

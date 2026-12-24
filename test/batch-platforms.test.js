@@ -75,6 +75,7 @@ test("Pinterest 静态封面保留视频候选，详情先验证编号、点赞�
   assert.deepEqual(day.counts, { pinterest: 1 });
   assert.equal(day.skipped, 3);
   assert.equal(day.failed, 1);
+  assert.ok(day.lastRun.batchId && log.every(row => row.batchId === day.lastRun.batchId));
   assert.deepEqual(log.map((row) => row.reason), [
     "", "不是视频", "标题含屏蔽词「抽奖」", "点赞 3，不到 100", "详情页与列表中的作品不一致，未保存"
   ]);

@@ -133,8 +133,11 @@ export function startRun({
   const scheduled = new Set();
   let activeToken;
   // 本次的停止条件只看当前运行器自己的计数。换工作页、换平台或跨零点都不重置。
-  const progress = emptyCounts();
+  const progress = { ...emptyCounts(), batchId };
   let receiptWriteFailed = false;
+
+  // 工作页重建时 runId 会变。所有结果和快照始终沿用同一轮的 batchId，回执撤掉 pending 也能查到。
+  const writeLog = (entry) => addLog({ ...entry, batchId });
 
   async function recordProgress(increment) {
     increment?.(progress);
@@ -329,7 +332,7 @@ export function startRun({
     const label = FEEDS[platform].label;
     const problem = async (title, reason, url, notice = reason) => {
       onIssue(platform, notice);
-      await addLog({ platform, status: "failed", title, reason, url });
+      await writeLog({ platform, status: "failed", title, reason, url });
       onChange();
     };
     const loginHint = quiet
@@ -397,7 +400,7 @@ export function startRun({
           if (why) {
             // 「已采过」太常见，只计数不记一行
             await recordProgress(d => d.skipped++);
-            if (why !== "已采过") await addLog({ platform, status: "skipped", title: card.title, url: card.url, reason: why });
+            if (why !== "已采过") await writeLog({ platform, status: "skipped", title: card.title, url: card.url, reason: why });
             onChange();
             continue;
           }
@@ -406,7 +409,7 @@ export function startRun({
           if (stopped) return;
           if (got?.skipped) {
             await recordProgress(d => d.skipped++);
-            await addLog({ platform, status: "skipped", title: got.title || card.title, url: card.url, reason: got.reason });
+            await writeLog({ platform, status: "skipped", title: got.title || card.title, url: card.url, reason: got.reason });
             onChange();
             await wait(3000, 8000);
             continue;
@@ -414,7 +417,7 @@ export function startRun({
           if (!got || !got.ok) {
             await recordProgress(d => d.failed++);
             const reason = got?.needLogin ? `帖子需要登录或验证。${loginHint}` : got?.error || "采集失败";
-            await addLog({ platform, status: "failed", title: card.title, url: card.url, reason });
+            await writeLog({ platform, status: "failed", title: card.title, url: card.url, reason });
             onChange();
             if (got && got.needLogin) {
               onIssue(platform, "帖子需要登录或验证，完成后可重新开始采集。");
@@ -443,7 +446,7 @@ export function startRun({
             queued.set(saved.recordId, { saved, rule });
           }
           await recordProgress(d => { d.counts[platform] = (d.counts[platform] || 0) + 1; });
-          await addLog({ ...saved, status: "saved", reason, pending: sync ? batchId : undefined });
+          await writeLog({ ...saved, status: "saved", reason, pending: sync ? batchId : undefined });
           onChange();
           if (sync && rule.syncWhen === "each" && !stopped) {
             // 仅在明确尚未导航到编辑器时保留队列项。丢失回执不会触发重发。
@@ -470,7 +473,7 @@ export function startRun({
           looked >= lookLimit ? "已达到本轮浏览上限" : "后台翻页和刷新后没有更多符合条件的新帖",
           `本轮已存 ${saved} 条`, skipped && `跳过 ${skipped} 条`, failed && `采集失败 ${failed} 条`, `本轮还差 ${left()} 条`
         ].filter(Boolean).join(" · ");
-        await addLog({ platform, status: "partial", title: where, reason });
+        await writeLog({ platform, status: "partial", title: where, reason });
         onChange();
         continue;
       }
@@ -479,7 +482,7 @@ export function startRun({
         ? "连续翻页仍未读到帖子，请检查登录状态或平台页面"
         : `看了 ${seen.size} 条，能采的都采了（其余被规则跳过或采集失败）`;
       if (!seen.size && !kw) return problem(where, reason, sourceUrl);
-      await addLog({ platform, status: "failed", title: where, reason });
+      await writeLog({ platform, status: "failed", title: where, reason });
       onChange();
     }
   }
@@ -509,7 +512,7 @@ export function startRun({
           const title = interrupted ? "采集中断" : "本轮已跳过该平台";
           onStatus(`${FEEDS[id].label}：${reason}，${title}`);
           await retireWindow();
-          await addLog({ platform: id, status: "failed", title, reason, url: FEEDS[id].homeUrl() });
+          await writeLog({ platform: id, status: "failed", title, reason, url: FEEDS[id].homeUrl() });
           onChange();
           if (interrupted) break;
         }

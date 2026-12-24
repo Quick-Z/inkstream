@@ -49,6 +49,28 @@ export function platformLimitsHtml(count, { label = "各平台张数上限", ove
   return `<span class="split-limits-label">${label}</span>${chips.join("")}`;
 }
 
+/** 只提示本次受影响的平台。单独选过图的目标按平台稿检查，原稿变动后需要重新核对。 */
+export function photoLimitSummary(images, ids, edits) {
+  if (!ids.length) return "尚未选择推送平台";
+  const notes = [];
+  let adjusted = false;
+  for (const { id, name, limit } of PLATFORM_IMAGE_LIMITS) {
+    if (!ids.includes(id)) continue;
+    const edit = edits[id];
+    if (edit?.imageIds) {
+      adjusted = true;
+      if (edit.sourceIds.length !== images.length || images.some((img, i) => img.id !== edit.sourceIds[i]) || edit.imageIds.length > limit) {
+        notes.push(`${name}需复核选图`);
+      }
+    } else if (images.length > limit) notes.push(`${name}只带前 ${limit} 张`);
+  }
+  if (ids.includes("reddit")) notes.push("Reddit 仅推送文字");
+  if (notes.length) return `<span class="split-limit is-over">${notes.join(" · ")}</span>`;
+  if (adjusted) return "已按平台选图，张数未超限";
+  const target = ids.length === 1 ? PLATFORM_IMAGE_LIMITS.find(p => p.id === ids[0])?.name : null;
+  return `${target || "所选平台"}可带上全部 ${images.length} 张图`;
+}
+
 function newPhotoId() {
   return "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }

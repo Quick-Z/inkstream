@@ -6,6 +6,7 @@ export const CONFIG_KEY = "inkstream:batch-config";
 export const DAY_KEY = "inkstream:batch-day";
 export const TRIGGER_KEY = "inkstream:batch-trigger";
 export const LOG_KEY = "inkstream:batch-log";
+export const BATCH_LOCK = "inkstream-batch";
 const LOG_MAX = 300;
 
 /** 顺序就是面板上的顺序 */
@@ -136,9 +137,19 @@ export function emptyCounts() {
   return { counts: {}, skipped: 0, failed: 0, pushed: 0, published: 0, waiting: 0, pushFailed: 0 };
 }
 
-export async function loadDay() {
+async function savedDay() {
   const got = await chrome.storage.local.get(DAY_KEY).catch(() => ({}));
-  const d = got[DAY_KEY];
+  return got[DAY_KEY];
+}
+
+// 结果列表跨天保留。轮次取自运行器快照，与今日计数和当前平台配置无关。
+export async function loadLastBatchId() {
+  const id = (await savedDay())?.lastRun?.batchId;
+  return typeof id === "string" && id.trim() ? id : "";
+}
+
+export async function loadDay() {
+  const d = await savedDay();
   const date = today();
   return d && d.date === date ? { ...emptyCounts(), ...d, counts: { ...(d.counts || {}) } } : { date, ...emptyCounts() };
 }

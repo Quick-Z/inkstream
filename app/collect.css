@@ -195,6 +195,20 @@ body.collect-body {
 .shelf-list .cp-search { height: 36px; background: var(--surface); border-color: var(--shell-edge); }
 .detail-empty .btn { margin-top: 8px; }
 #shelf-result { margin-left: 6px; font-size: var(--fs-sm); font-weight: 400; color: var(--meta); }
+.shelf-batch label, #shelf-keep-visible { min-height: 28px; white-space: nowrap; }
+.shelf-batch #shelf-selected { margin-left: 4px; color: var(--shell-ink); }
+.shelf-batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  margin-left: auto;
+  max-width: 100%;
+}
+#shelf-keep-visible:not([hidden]) + .shelf-batch-actions { flex-basis: 100%; }
+#shelf-batch-scope { margin-right: auto; font-variant-numeric: tabular-nums; }
+#shelf-batch-scope:empty { display: none; }
 /* 平台筛选：只占一行，一个按钮加浮层。平台一多，平铺的标签会越铺越乱。
    位置在面板右上角，兼作「当前条数」——数量不用再单独报一遍 */
 .filter-row {
@@ -372,12 +386,17 @@ body.collect-body {
   min-height: 0;
 }
 .shelf-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   padding: 24px 12px;
   text-align: center;
   font-size: var(--fs-sm);
   line-height: 1.8;
   color: var(--shell-meta);
 }
+.shelf-empty-last { display: none; }
 .shelf-item {
   display: flex;
   align-items: center;
@@ -552,6 +571,12 @@ body.collect-body {
 .detail-head {
   flex: 0 0 auto;
   padding: 18px 28px 0;
+}
+.detail-last-viewed {
+  margin: 0 0 8px;
+  color: var(--shell-meta);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
 }
 .detail-scroll {
   flex: 1 1 auto;
@@ -1213,6 +1238,7 @@ body.collect-body {
 /* ---------------- 窄屏 ---------------- */
 
 @media (max-width: 820px) {
+  .shelf-empty-last { display: block; }
   .detail-head {
     padding: 20px 20px 0;
   }
@@ -1257,7 +1283,16 @@ body.collect-body {
   .detail-note { flex-wrap: wrap; }
 }
 @media (max-width: 440px) {
-  .grab-ico, .src-bar .src-link { display: none; }
+  .grab-ico { display: none; }
+  .src-bar .src-link {
+    display: inline-flex;
+    max-width: 135px;
+  }
+  .src-bar .src-link::before {
+    content: "原帖";
+    flex: 0 0 auto;
+    color: var(--shell-meta);
+  }
   .src-bar { padding-left: 3px; }
   .src-link + .src-act::before { display: none; }
   .shelf .shelf-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }

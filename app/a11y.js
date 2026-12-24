@@ -192,7 +192,7 @@ function focusDialogBox(box) {
 function restoreFocus(target) {
   setTimeout(() => {
     const a = document.activeElement;
-    if (a && a !== document.body && a.isConnected) return; // 模块自己还过了
+    if (a && a !== document.body && a.isConnected && isShown(a)) return; // 模块自己还过了
     // 编辑区（contenteditable）不由这里还焦点：直接 focus() 会把光标放到文首，交给编辑器自己的光标恢复
     if (target && target.isConnected && !target.isContentEditable && isShown(target)) {
       target.focus({ preventScroll: true });

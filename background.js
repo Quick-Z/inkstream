@@ -496,8 +496,10 @@ async function runJob() {
       let res;
       try {
         const per = platformPayload(payload, p.id);
-        // 自动发布只由本机设置决定，不信任页面载荷里的同名字段
-        per.autoPublish = autoPublishOn(autoPublishMap, p.id);
+        // 本机开关始终必需。手动推送面板确认的范围只能收窄，准备期间新打开的开关留给下次。
+        per.autoPublish = autoPublishOn(autoPublishMap, p.id) &&
+          (!Object.hasOwn(payload, "publishScope") || (Array.isArray(payload.publishScope) && payload.publishScope.includes(p.id)));
+        delete per.publishScope;
         /* @dev-only */
         if (payload.batch === true) {
           Object.assign(per, await resolveBatchTarget(payload.batchToken, current.doc, p.id));

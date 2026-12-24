@@ -38,6 +38,14 @@ body.home-body {
   margin-inline: var(--shell-gutter);
   padding-top: 24px;
 }
+/* 内容计划和推送记录是独立工作页，宽屏使用通栏工作区。首页工作台继续保持左侧内容 + 右侧摘要的比例。 */
+@media (min-width: 821px) {
+  body.home-body:has(#plan-page:not([hidden])),
+  body.home-body:has(#history-page:not([hidden])) {
+    --shell-gutter: max(24px, calc((100% - 1440px) / 2));
+  }
+  .home-main > .home-view { width: 100%; }
+}
 #view-back[hidden] { display: none; }
 @media (max-width: 520px) {
   .home-body .topbar { gap: 4px; padding-inline: 10px; flex-wrap: wrap; }
@@ -301,9 +309,14 @@ body.home-body {
   color: var(--meta);
   letter-spacing: 0.2px;
 }
-/* 读屏标注来源，避免与分类切换器重复显示。 */
 .recent-src {
-  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: var(--r-xs);
+  background: var(--tint-1);
+  color: var(--shell-meta);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
 }
 .recent-meta-text {
   font-size: var(--fs-sm);

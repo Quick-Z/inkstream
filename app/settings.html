@@ -94,27 +94,35 @@
           <span id="nav-about-new" class="settings-nav-new" title="有新版本" hidden><span class="sr-only">有新版本</span></span>
         </button>
       </nav>
+      <div class="settings-compact">
+        <span id="settings-group" aria-hidden="true"></span>
+        <select id="settings-category" aria-label="设置分类"></select>
+      </div>
 
       <div class="settings-body">
         <section id="format" class="settings-pane hidden" data-pane="format">
           <div class="card settings-card">
             <h1 class="settings-h1">图片引用格式</h1>
-            <p class="settings-desc">决定编辑器里图片写成什么形式。两种格式都能正常预览和推送，区别在于可移植性和抗改动能力。</p>
+            <p class="settings-desc">选择长文中图片的 Markdown 写法。<span>两种格式都支持预览和推送。</span></p>
 
-            <div class="format-options" role="radiogroup" aria-label="图片引用格式">
+            <div class="format-options" role="radiogroup" aria-label="图片引用格式" aria-describedby="format-note">
               <label class="option-card">
-                <span class="option-title"><input type="radio" name="image-mode" value="internal" />内部 ID<span class="option-badge">默认</span></span>
-                <span class="option-desc">在墨川里，图片改名或移动后仍能显示。复制到其他编辑器时，图片引用会失效。</span>
-                <code class="option-sample">![01](inkstream-img:img_mx0ijk5n_0_w42f)</code>
+                <img src="home-art/photo.svg" width="44" height="38" alt="" />
+                <span class="option-title" id="format-internal">内部 ID <span class="option-badge">默认</span></span>
+                <span class="option-desc" id="format-internal-desc">仅墨川可识别。<span>改名或移动后仍能显示。</span></span>
+                <input type="radio" name="image-mode" value="internal" aria-labelledby="format-internal" aria-describedby="format-internal-desc" />
+                <span class="option-sample"><span>示例</span><code>![封面](inkstream-img:img_01)</code></span>
               </label>
               <label class="option-card">
-                <span class="option-title"><input type="radio" name="image-mode" value="path" />相对路径</span>
-                <span class="option-desc">保留原始图片路径，方便在其他编辑器中使用。图片改名或移动后需要重新导入。</span>
-                <code class="option-sample">![01](01.png)</code>
+                <img src="home-art/collect.svg" width="44" height="38" alt="" />
+                <span class="option-title" id="format-path">相对路径</span>
+                <span class="option-desc" id="format-path-desc">可跨编辑器使用。<span>改名或移动后需更新路径。</span></span>
+                <input type="radio" name="image-mode" value="path" aria-labelledby="format-path" aria-describedby="format-path-desc" />
+                <span class="option-sample"><span>示例</span><code>![封面](images/cover.png)</code></span>
               </label>
             </div>
 
-            <p class="settings-note">切换后会立刻把当前文稿转成新格式，之后打开或导入的文稿也会按新格式处理。图片文件本身不会被改动。</p>
+            <p class="settings-note" id="format-note">切换后会立即更新当前文稿中已匹配的图片引用。之后打开或导入的文稿也会使用新格式，原图不变。</p>
           </div>
         </section>
 
@@ -357,10 +365,10 @@
               </div>
               <span id="wrap-saved" class="wrap-saved" aria-live="polite" hidden></span>
             </div>
-            <p class="settings-desc">给长文、图文、视频分别设一段固定的开头和结尾，推送时自动接在正文前后，比如自我介绍、关注引导、版权声明。默认全空，留空就什么都不加；编辑器里的原稿不会被改动。每个平台可以用默认的，也可以单独设置。</p>
+            <p class="settings-desc">为长文、图文和视频分别设置固定文案。默认文案自动保存，推送时加在正文前后，编辑器原稿保持不变。</p>
 
             <div id="wrap-tabs" class="seg wrap-tabs" role="tablist" aria-label="模块"></div>
-            <div id="wrap-panel" class="wrap-panel"></div>
+            <div id="wrap-panel" class="wrap-panel" role="tabpanel"></div>
 
             <p class="settings-note">开头结尾也算进各平台的字数。正文本来就接近上限时，平台可能会把结尾截掉，推送前留意一下推送面板里的提示。</p>
           </div>

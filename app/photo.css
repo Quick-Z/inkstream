@@ -365,7 +365,11 @@
   border-bottom: none;
   gap: 4px 6px;
 }
-.split-platforms.photo-limits[hidden] {
+.split-platforms.photo-limits { font-size: var(--fs-sm); color: var(--shell-meta); }
+.photo-limits .split-limit { display: inline-block; }
+.photo-limits .link-btn { font-size: inherit; }
+.photo-limits #image-limit-details { flex-basis: 100%; padding: 0; border: 0; }
+.split-platforms.photo-limits[hidden], .photo-limits .split-platforms[hidden] {
   display: none;
 }
 

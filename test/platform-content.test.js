@@ -6,6 +6,7 @@ import { platformPlan, savedPlan, mediaVariants } from "../app/platform-content.
 import { composedText, photoClipPlan, xWeightedLength } from "../app/photo-clip.js";
 import { clearLocalResidue, clearTitleOverrides } from "../app/local-residue.js";
 import { startPushJob } from "../shared/push-client.js";
+import { photoLimitSummary, platformLimitsHtml } from "../app/photo-docs.js";
 
 setupDom();
 const { editPlatform, confirmPlatformPlans } = await import("../app/platform-editor.js");
@@ -32,6 +33,19 @@ function input(selector, value) {
 beforeEach(() => {
   localStorage.clear();
   document.body.replaceChildren();
+});
+
+test("编辑区只提示当前目标的图片限制，按平台选图后消除无关警告，仍能查看原稿的全部上限", () => {
+  assert.match(photoLimitSummary(images, [], {}), /尚未选择/);
+  assert.equal(photoLimitSummary(images, ["xhs"], {}), "小红书可带上全部 12 张图");
+  const summary = photoLimitSummary(images, ["xhs", "instagram", "x"], {});
+  assert.match(summary, /Instagram只带前 10 张.*X只带前 4 张/);
+  assert.doesNotMatch(summary, /小红书|沸点|Facebook/);
+  assert.match(photoLimitSummary(images, ["reddit"], {}), /仅推送文字/);
+  const edits = { x: { imageIds, sourceIds } };
+  assert.doesNotMatch(photoLimitSummary(images, ["x"], edits), /is-over/);
+  assert.match(photoLimitSummary(images.slice(1), ["x"], edits), /需复核选图/);
+  assert.match(platformLimitsHtml(12), /小红书 ≤ 18.*掘金沸点 ≤ 9.*Instagram ≤ 10.*X ≤ 4/);
 });
 
 test("同一份图文推四站，各自选图且不复制图片或让平台读取其他版本", () => {

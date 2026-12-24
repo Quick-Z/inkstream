@@ -8,7 +8,7 @@ function el(tag, cls, text) {
   return node;
 }
 
-export function makePlatformCard(def, { checked, action, enabledNote, onChange }) {
+export function makePlatformCard(def, { checked, action, description = def.desc, onChange }) {
   const card = el("li", "auto-pub-card");
   const top = el("div", "auto-pub-top");
   const icon = el("span", "auto-pub-icon");
@@ -16,11 +16,14 @@ export function makePlatformCard(def, { checked, action, enabledNote, onChange }
   icon.innerHTML = platformIcon(def.id, 32);
 
   const main = el("div", "auto-pub-main");
-  const title = el("div", "auto-pub-title", def.name);
+  const title = el("div", "auto-pub-title");
+  const name = el("span", "auto-pub-name", def.name);
+  name.title = def.name;
   const disabled = def.ready === false;
-  const badge = el("span", "option-badge", disabled ? "即将支持" : "已开启");
-  title.appendChild(badge);
-  main.append(title, el("div", "auto-pub-desc", def.desc));
+  const badge = el("span", "option-badge");
+  title.append(name, badge);
+  main.appendChild(title);
+  if (description) main.appendChild(el("div", "auto-pub-desc", description));
 
   const label = el("label", "inline-switch auto-pub-switch");
   const input = document.createElement("input");
@@ -35,21 +38,19 @@ export function makePlatformCard(def, { checked, action, enabledNote, onChange }
   top.append(icon, main, label);
   card.appendChild(top);
 
-  const note = enabledNote ? el("div", "auto-pub-note", enabledNote) : null;
-  if (note) card.appendChild(note);
-
-  function sync(on) {
+  function sync(on, saving = false) {
     input.checked = on && !disabled;
     input.setAttribute("aria-checked", String(input.checked));
     card.classList.toggle("is-on", input.checked);
-    badge.hidden = !disabled && !input.checked;
-    if (note) note.hidden = !input.checked;
+    card.setAttribute("aria-busy", String(saving));
+    badge.hidden = !disabled && !saving && !input.checked;
+    badge.textContent = disabled ? "即将支持" : saving ? "保存中" : "已开启";
   }
 
   sync(checked);
   input.addEventListener("change", () => {
     sync(input.checked);
-    onChange(def, input, sync);
+    onChange(def, input);
   });
   return { card, sync };
 }

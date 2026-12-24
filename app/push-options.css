@@ -123,6 +123,7 @@
 
 /* 这个平台开了自动发布：红色小条，推送前就能看到 */
 .po-auto-publish {
+  width: fit-content;
   margin-top: 2px;
   padding: 5px 8px;
   border-radius: 6px;
@@ -130,6 +131,30 @@
   color: var(--danger-ink);
   font-size: 11px;
   line-height: 1.6;
+}
+.push-public {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--danger-ink);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.push-public-icon { display: inline-flex; }
+.push-public-icon .plat-img { border-radius: 4px; }
+#push-modal .modal-actions { flex: none; flex-wrap: wrap; max-width: 100%; justify-content: flex-end; }
+#push-modal .modal-foot { flex-wrap: wrap; gap: 8px 14px; }
+#push-modal .push-summary { flex: 1 1 180px; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  #push-modal { padding: 12px; }
+  #push-modal .modal { max-height: calc(100dvh - 24px); }
+  #push-modal .modal-head { padding: 16px; }
+  #push-modal .modal-body { padding-inline: 8px; }
+  #push-modal .modal-foot { padding: 10px 16px 14px; }
+  #push-modal .push-summary { flex-basis: 100%; }
+  #push-modal .platform-item { gap: 8px; padding-inline: 8px; }
+  #push-modal :is(.platform-info, .platform-head) { overflow-wrap: anywhere; min-width: 0; }
 }
 
 .po-linkmode {

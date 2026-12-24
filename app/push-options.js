@@ -377,18 +377,20 @@ export function createPushOptions(ctx) {
     result.appendChild(paper);
   }
   // 自动发布开关：异步读，读到后重画一次；设置页里改了开关，这里也跟着更新
-  let autoPublishMap = {};
-  loadAutoPublishMap()
-    .then((map) => {
-      autoPublishMap = map || {};
-      sync();
-    })
-    .catch(() => {});
+  let autoPublishMap = null;
+  function applyDelivery(map) {
+    autoPublishMap = map || {};
+    sync();
+    ctx.onDeliveryChange?.();
+  }
+  loadAutoPublishMap().then(map => {
+    // 设置页推来的变更比首次异步读取更新。
+    if (autoPublishMap === null) applyDelivery(map);
+  });
   try {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local" || !changes[AUTO_PUBLISH_KEY]) return;
-      autoPublishMap = changes[AUTO_PUBLISH_KEY].newValue || {};
-      sync();
+      applyDelivery(changes[AUTO_PUBLISH_KEY].newValue);
     });
   } catch (e) {
     /* 非扩展环境忽略 */
@@ -429,6 +431,13 @@ export function createPushOptions(ctx) {
     }
   }
 
+  function delivery(id) {
+    if (autoPublishMap === null) return null;
+    if (autoPublishOn(autoPublishMap, id)) return "直接发布";
+    if (["instagram", "cnblogs", "watcha", "juejin_pin"].includes(id)) return "手动确认";
+    return id === "facebook" ? "草稿或手动确认" : "存草稿";
+  }
+
   function sync() {
     const list = ctx.listEl;
     if (!list) return;
@@ -446,6 +455,14 @@ export function createPushOptions(ctx) {
     };
     list.querySelectorAll(".platform-item[data-id]").forEach((li) => {
       const id = li.dataset.id;
+      const mode = delivery(id);
+      const desc = li.querySelector(".platform-desc");
+      if (desc) {
+        desc.dataset.defaultDesc ??= desc.textContent;
+        desc.classList.toggle("po-auto-publish", mode === "直接发布");
+        desc.textContent = !mode ? "正在读取推送方式…" : mode === "直接发布"
+          ? `直接发布，内容会公开${id === "reddit" ? "（仅文字）" : ""}` : desc.dataset.defaultDesc;
+      }
       let extra = li.querySelector(".po-extra");
       if (!ctx.isSelected(id)) {
         if (extra) extra.remove();
@@ -462,7 +479,6 @@ export function createPushOptions(ctx) {
       const plan = savedPlan(source(id), id, wrap);
       updateTitleLine(extra, id, plan);
       updateLinkNotice(extra, id, plan.text);
-      updateAutoPublishLine(extra, id);
       updateWrapLine(extra, wrap);
       // U4：没登录的平台在勾选时就提示，并给「去登录」（app/push-login.js）
       decorateLoginLine(extra, id);
@@ -472,12 +488,12 @@ export function createPushOptions(ctx) {
       if (extra.querySelector(".po-drain")) refreshScan(extra, id, plan);
       platformControl(extra, {
         id, name:names[id], getSource:() => contentSource()(id), plan, onChange:sync,
-        mode: autoPublishOn(autoPublishMap, id) ? "直接发布" : ["instagram", "cnblogs", "watcha", "juejin_pin"].includes(id)
-          ? "手动确认" : id === "facebook" ? "草稿或手动确认" : "存草稿",
+        mode: mode || "正在读取推送方式…",
         ensureSaved:ctx.ensureSaved, renderArticle
       });
     });
     renderIssueCount(list);
+    ctx.onSync?.();
   }
 
   /** P0-3：Markdown 平台拿到的是降级后的 Markdown，稿子里用了墨川私有语法时灰字提示一句 */
@@ -574,9 +590,7 @@ export function createPushOptions(ctx) {
       const name = normalizeRedditSubreddit(input.value);
       const typed = !!input.value.trim();
       input.classList.toggle("is-invalid", typed && !name);
-      note.textContent = name
-        ? `发布到 r/${name}；Reddit 草稿不保存图片，发布前自己补图`
-        : "必填：Reddit 必须有社区才能存草稿；草稿不保存图片";
+      note.textContent = name ? `目标社区 r/${name}，仅推送文字` : "请填写目标社区，Reddit 仅推送文字。";
     };
     input.addEventListener("input", () => {
       setRedditSubreddit(input.value);
@@ -667,21 +681,6 @@ export function createPushOptions(ctx) {
       extra.insertBefore(line, extra.querySelector(".po-drain"));
     }
     line.textContent = note;
-  }
-
-  /** 这个平台开了自动发布：面板里提前说清楚，别让用户以为是普通草稿 */
-  function updateAutoPublishLine(extra, id) {
-    let line = extra.querySelector(".po-auto-publish");
-    const on = autoPublishOn(autoPublishMap, id);
-    if (!on) {
-      if (line) line.remove();
-      return;
-    }
-    if (!line) {
-      line = el("div", "po-auto-publish");
-      extra.appendChild(line);
-    }
-    line.textContent = `已开启自动发布：推送后会直接点${names[id] || "平台"}的发布按钮，内容会公开`;
   }
 
   /**
@@ -894,7 +893,7 @@ export function createPushOptions(ctx) {
     });
   }
 
-  return { sync, plans };
+  return { sync, plans, delivery };
 }
 
 /* ------------------------------------------------------------------ */

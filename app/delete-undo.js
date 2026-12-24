@@ -213,16 +213,21 @@ function armToast(ms) {
 }
 
 /** 收起页面提示（排着队的下一条随后出来） */
-export function hideToast() {
+export function hideToast({ clearQueue = false } = {}) {
   if (typeof document === "undefined") return;
   clearTimeout(toastTimer);
+  if (clearQueue) {
+    clearTimeout(toastNextTimer);
+    toastNextTimer = null;
+    toastQueue.length = 0;
+  }
   toastNow = null;
   const el = document.getElementById("toast");
   if (el) {
     el.classList.add("hidden");
     resetToastLook(el);
   }
-  scheduleNextToast();
+  if (!clearQueue) scheduleNextToast();
 }
 
 /** 现在显示着的是不是「要紧的」那条（报错 / 带操作按钮）：普通提示不能把它顶掉 */

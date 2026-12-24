@@ -16,6 +16,7 @@ import {
   ARTICLE_TARGET_LIST,
   PHOTO_TARGET_LIST,
   TARGET_NAMES,
+  BATCH_LOCK,
   CONFIG_KEY,
   DAY_KEY,
   TRIGGER_KEY,
@@ -29,6 +30,7 @@ import {
   hasEnabledPlatforms,
   lastRunProgress,
   loadLog,
+  loadLastBatchId,
   clearLog,
   startRun
 } from "./batch-run.js";
@@ -69,10 +71,14 @@ const els = {
   issues: $("batch-issues"),
   rows: $("batch-rows"),
   warn: $("batch-warn"),
+  range: $("batch-range"),
+  logTotal: $("batch-log-total"),
+  rounds: $("batch-rounds"),
   filters: $("batch-filters"),
   destinations: $("batch-destinations"),
   log: $("batch-log"),
   logEmpty: $("batch-log-empty"),
+  resetFilters: $("batch-reset-filters"),
   logClear: $("batch-log-clear")
 };
 
@@ -86,6 +92,8 @@ let run = null;
 let releaseLock = null;
 let filter = "all";
 let destinationFilter = "";
+let roundFilter = "";
+let lastRunBatchId = "";
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -399,13 +407,36 @@ function showFullReceipt(event) {
   openModal({ title, body: renderDestinations(line.receipt), size: "s", buttons: [{ id: "ok", label: "关闭" }] });
 }
 
-// 列表会保留多轮记录。这里按正在查看的记录计数，不能把顶部的单次条数当成各平台的草稿数。
+// 记录数包括跳过、失败等结果，和顶部的入库进度分开。只按确切编号筛选，不用日期、条数或 pending 推断旧记录。
+function filterRounds(log) {
+  const ids = { all: "", current: run?.batchId || "", last: lastRunBatchId };
+  if (roundFilter !== ids.current && roundFilter !== ids.last) roundFilter = "";
+  els.range.hidden = !log.length;
+  els.rounds.hidden = !ids.current && !ids.last;
+  els.logTotal.hidden = !els.rounds.hidden;
+  els.logTotal.textContent = `全部记录 ${log.length} 条`;
+  const focused = document.activeElement;
+  for (const button of els.rounds.children) {
+    const id = ids[button.dataset.round];
+    button.hidden = button.dataset.round !== "all" && !id;
+    button.dataset.batchId = id;
+    button.setAttribute("aria-pressed", String(!button.hidden && id === roundFilter));
+    button.querySelector("span").textContent = id ? log.filter(item => item.batchId === id).length : log.length;
+  }
+  if (els.rounds.contains(focused) && focused.hidden) {
+    els.rounds.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+  }
+  return roundFilter ? log.filter(item => item.batchId === roundFilter) : log;
+}
+
+// 按轮次与状态的交集统计各去向。去向本身只约束下方的结果，不影响切换到其他去向。
 function filterDestinations(rows) {
   const counts = new Map();
   for (const { keys } of rows) {
     for (const key of keys) counts.set(key, (counts.get(key) || 0) + 1);
   }
-  if (!counts.has(destinationFilter)) destinationFilter = "";
+  // 当前交集为 0 时仍保留已选去向，用户可以单独再次点击它撤销条件。
+  if (destinationFilter && !counts.has(destinationFilter)) counts.set(destinationFilter, 0);
   const bar = els.destinations;
   bar.hidden = !counts.size;
   const focus = bar.contains(document.activeElement) && document.activeElement.dataset.destination;
@@ -422,18 +453,37 @@ function filterDestinations(rows) {
     buttons.push(button);
   }
   bar.replaceChildren(...buttons);
-  if (focus) buttons.find(btn => btn.dataset.destination === focus)?.focus({ preventScroll: true });
+  if (focus) {
+    const active = buttons.find(btn => btn.dataset.destination === focus) || els.filters.querySelector('[aria-pressed="true"]');
+    active.focus({ preventScroll: true });
+  }
   return destinationFilter ? rows.filter(row => row.keys.has(destinationFilter)) : rows;
 }
 
 function renderEmptyHint() {
+  els.resetFilters.hidden = els.logEmpty.hidden || els.filters.hidden;
   if (els.logEmpty.hidden) return;
+  const title = els.logEmpty.querySelector("p");
   const hint = els.logEmpty.querySelector("span");
-  if (!els.filters.hidden) hint.textContent = "换个筛选条件试试。";
-  else if (run) hint.textContent = "每条素材处理完成后，结果会显示在这里。";
-  else if (cfg.schedule.enabled && Object.values(cfg.platforms).some((rule) => rule.enabled)) {
-    hint.textContent = `已设置每天 ${cfg.schedule.time} 自动采集，结果会显示在这里。`;
-  } else hint.textContent = "开启要采集的平台，点击「开始采集」。";
+  if (els.filters.hidden) {
+    title.textContent = run ? "正在采集" : "还没有采集结果";
+    if (run) hint.textContent = "每条素材处理完成后，结果会显示在这里。";
+    else if (cfg.schedule.enabled && hasEnabledPlatforms(cfg)) {
+      hint.textContent = `已设置每天 ${cfg.schedule.time} 自动采集，结果会显示在这里。`;
+    } else hint.textContent = "开启要采集的平台，点击「开始采集」。";
+    return;
+  }
+  if (roundFilter && !log.some(item => item.batchId === roundFilter)) {
+    const current = roundFilter === run?.batchId;
+    title.textContent = current ? "本次还没有记录" : "没有保留上次采集的记录";
+    hint.textContent = current ? "每条素材处理完成后，结果会显示在这里。" : "可以切换到「全部记录」查看其他结果。";
+  } else {
+    title.textContent = "没有符合条件的结果";
+    hint.textContent = "只显示同时符合所选条件的记录。";
+  }
+  els.resetFilters.querySelector('[data-reset-filter="destination"]').hidden = !destinationFilter;
+  els.resetFilters.querySelector('[data-reset-filter="status"]').hidden = filter === "all";
+  els.resetFilters.querySelector('[data-reset-filter="round"]').hidden = !roundFilter;
 }
 
 // 缩略图只读本地素材。旧日志没有素材编号，同平台按作品编号匹配，兼容链接参数变化。
@@ -441,6 +491,7 @@ const previews = new Map();
 let previewKeys = new Set();
 let legacyIndex;
 let logRevision = 0;
+let log = [];
 
 function postKey(item) {
   return `${item.platform}:${FEEDS[item.platform]?.idOf?.(item.url) || item.url}`;
@@ -524,23 +575,34 @@ const previewObserver = typeof IntersectionObserver === "undefined" ? null : new
   }
 }, { rootMargin: "180px" });
 
-async function renderLog() {
+// 只在记录变化时读取存储。采集中快照已被本次进度覆盖，保留启动前读到的上一轮编号。
+async function reloadLog() {
   const revision = ++logRevision;
-  const log = await loadLog();
+  const [records, lastId] = await Promise.all([loadLog(), run ? lastRunBatchId : loadLastBatchId()]);
   if (revision !== logRevision) return;
-  previewObserver?.disconnect();
-  receiptObserver?.disconnect();
+  log = records;
+  lastRunBatchId = lastId;
   previewKeys = new Set(log.flatMap((it) => it.recordId ? [it.recordId, postKey(it)] : [postKey(it)]));
   for (const key of previews.keys()) if (!previewKeys.has(key)) previews.delete(key);
-  if (!log.length) legacyIndex = null;
-  if (!log.length) filter = "all";
+  if (!log.length) {
+    legacyIndex = null;
+    filter = "all";
+    destinationFilter = "";
+    roundFilter = "";
+  }
+  renderLog();
+}
+
+function renderLog() {
+  previewObserver?.disconnect();
+  receiptObserver?.disconnect();
   els.filters.hidden = els.logClear.hidden = !log.length;
   for (const btn of els.filters.children) btn.setAttribute("aria-pressed", String(btn.dataset.filter === filter));
-  const items = filterDestinations(log.map(resultRow).filter(({ item, state }) =>
+  const roundLog = filterRounds(log);
+  const items = filterDestinations(roundLog.map(resultRow).filter(({ item, state }) =>
     filter === "all" || state.group === filter || (filter === "attention" && item.attention)));
   els.log.hidden = !items.length;
   els.logEmpty.hidden = !!items.length;
-  els.logEmpty.querySelector("p").textContent = log.length ? "没有符合条件的结果" : run ? "正在采集" : "还没有采集结果";
   renderEmptyHint();
   const list = document.createDocumentFragment();
   for (const row of items) {
@@ -832,7 +894,7 @@ function startOrStop() {
 function startBatch(config, scheduled = false) {
   if (run) return;
   // 同一时间只许一个批量采集页在跑（开了两个标签页时另一个点不动）
-  navigator.locks.request("inkstream-batch", { ifAvailable: true }, (lock) => {
+  navigator.locks.request(BATCH_LOCK, { ifAvailable: true }, (lock) => {
     if (!lock) {
       if (!scheduled) showView("task-results");
       els.live.classList.remove("is-hint");
@@ -847,6 +909,7 @@ function startBatch(config, scheduled = false) {
       if (!scheduled) {
         filter = "all";
         destinationFilter = "";
+        roundFilter = "";
         $("task-results").scrollTop = els.log.scrollTop = 0;
         showView("task-results");
       }
@@ -867,14 +930,14 @@ function startBatch(config, scheduled = false) {
           setRunning(false);
           els.live.textContent = prefix + t;
           renderSummary();
-          renderLog();
+          reloadLog();
           if (releaseLock) releaseLock();
           releaseLock = null;
         }
       });
       run = { config, ...task };
       renderSummary();
-      renderLog();
+      reloadLog();
     });
   });
 }
@@ -914,12 +977,12 @@ async function init() {
   els.logClear.innerHTML = ICON.cleanup;
   [cfg, publishMap] = await Promise.all([loadConfig(), loadAutoPublishMap()]);
   initRows();
-  await Promise.all([renderSummary(), renderLog()]);
+  await Promise.all([renderSummary(), reloadLog()]);
   // 留在后台的页面跨天后刷新累计统计，本轮的条数继续由运行器维护。
   window.addEventListener("focus", () => {
     if (displayedDay !== today()) {
       renderSummary(true);
-      renderLog();
+      reloadLog();
     }
   });
   els.schedule.addEventListener("change", () => {
@@ -936,11 +999,17 @@ async function init() {
   els.start.addEventListener("click", startOrStop);
   els.log.addEventListener("click", showFullReceipt);
   els.log.addEventListener("keydown", showFullReceipt);
+  els.rounds.addEventListener("click", (e) => {
+    const next = e.target.closest("[data-round]");
+    if (!next) return;
+    roundFilter = next.dataset.batchId;
+    els.log.scrollTop = 0;
+    renderLog();
+  });
   els.filters.addEventListener("click", (e) => {
     const next = e.target.closest("[data-filter]");
     if (!next) return;
     filter = next.dataset.filter;
-    destinationFilter = "";
     els.log.scrollTop = 0;
     renderLog();
   });
@@ -952,6 +1021,20 @@ async function init() {
     els.log.scrollTop = 0;
     renderLog();
   });
+  els.resetFilters.addEventListener("click", (e) => {
+    const next = e.target.closest("[data-reset-filter]");
+    if (!next) return;
+    const key = next.dataset.resetFilter;
+    const destination = destinationFilter;
+    if (key === "destination") destinationFilter = "";
+    if (key === "status") filter = "all";
+    if (key === "round") roundFilter = "";
+    els.log.scrollTop = 0;
+    renderLog();
+    const control = key === "round" ? els.rounds.querySelector('[data-round="all"]')
+      : key === "destination" ? els.destinations.querySelector(`[data-destination="${destination}"]`) : null;
+    (control || els.filters.querySelector('[aria-pressed="true"]')).focus();
+  });
   els.logClear.addEventListener("click", async () => {
     if (await confirmDialog({
       title: "清空全部采集结果？",
@@ -959,8 +1042,8 @@ async function init() {
       confirmLabel: "清空"
     })) {
       await clearLog();
-        els.issues.replaceChildren();
-      renderLog();
+      els.issues.replaceChildren();
+      reloadLog();
     }
   });
   // 运行中以存储变更为准，跳过已采过的帖子只更新数量，不重复重绘整个结果列表。
@@ -974,7 +1057,8 @@ async function init() {
     }
     if (changes[CONFIG_KEY]) reloadConfig();
     else if (changes[DAY_KEY]) renderSummary();
-    if (changes[LOG_KEY]) renderLog();
+    const day = changes[DAY_KEY];
+    if (changes[LOG_KEY] || (!run && day?.newValue?.lastRun?.batchId !== day?.oldValue?.lastRun?.batchId)) reloadLog();
   });
   if (chrome.storage.session) await checkScheduledRun();
 }

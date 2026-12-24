@@ -32,6 +32,8 @@ import { loadPushHistory, unverifiedTargets } from "../shared/push-history.js";
 import { renderPushResult, platformStatusView, platformReviewLink } from "./push-result.js";
 import { checkTitlesBeforePush } from "./push-title-check.js";
 import { redditSubreddit } from "./push-options.js";
+import { LOGIN_EVENT, pushSummaryText } from "./push-login.js";
+import { platformIcon } from "../shared/brand-icons.js";
 import { paintActionBadge } from "../shared/update-check.js";
 import { titleOr } from "../shared/text.js";
 import { NO_TITLE_FIELD } from "../shared/title-limits.js";
@@ -70,6 +72,7 @@ function withTimeout(promise, ms) {
  * @param {()=>{id:any,title:string}} cfg.getDoc
  * @param {()=>string} [cfg.getRawTitle]  标题框里的原文（空标题提示用）
  * @param {()=>string[]} cfg.getSelected
+ * @param {(id:string)=>string|null} [cfg.getDelivery] 推送方式，未读完开关时为 null
  * @param {(id:string,on:boolean)=>void} [cfg.setSelected]
  * @param {()=>void} [cfg.persistSelection]
  * @param {()=>void} [cfg.renderPlatformList]
@@ -145,6 +148,52 @@ export function createPushPanel(cfg) {
   if (actions && els.btnStartPush) {
     actions.insertBefore(stopBtn, els.btnStartPush);
     actions.insertBefore(againBtn, els.btnStartPush);
+  }
+
+  // 与平台行、单独调整的预览共用同一份开关。登录探测完成时只更新摘要，不改按钮状态。
+  function publishScope(ids) {
+    return ids.filter(id => cfg.getDelivery?.(id) === "直接发布");
+  }
+
+  function paintDelivery() {
+    const summary = els.pushSummary;
+    if (!cfg.getDelivery || !summary || state.running || mode === "running" || mode === "foreign") return;
+    const ids = mode === "retry" ? retryIds : cfg.getSelected();
+    const publicIds = publishScope(ids);
+    if (mode === "start") {
+      const { text, warn } = pushSummaryText(ids);
+      const counts = new Map();
+      for (const id of ids) {
+        const action = cfg.getDelivery(id);
+        if (action && action !== "直接发布") counts.set(action, (counts.get(action) || 0) + 1);
+      }
+      summary.classList.toggle("is-warn", warn);
+      summary.textContent = ids.some(id => !cfg.getDelivery(id)) ? "正在读取推送方式…" : !ids.length ? text
+        : [...counts].map(([action, n]) => `${n} 个${action}`).join(" · ");
+      if (warn) summary.append(el("div", "push-login-summary", text));
+    } else {
+      // 再推、重试保留刚才的回执，只补上下一次会公开的平台。
+      summary.querySelector(".push-public")?.remove();
+    }
+    if (!publicIds.length) return;
+    const line = el("div", "push-public");
+    const prefix = mode === "retry" ? "重试时" : mode === "again" ? "再推时" : "";
+    line.append(el("span", "", `${prefix}${publicIds.length} 个直接发布`));
+    for (const id of publicIds) {
+      const name = cfg.platforms.find(p => p.id === id)?.name || platformName(id);
+      const icon = el("span", "push-public-icon");
+      icon.setAttribute("role", "img");
+      icon.setAttribute("aria-label", name);
+      icon.title = name;
+      icon.innerHTML = platformIcon(id, 16);
+      if (!icon.firstChild) icon.textContent = name;
+      line.append(icon);
+    }
+    summary.append(line);
+  }
+  if (cfg.getDelivery && els.pushSummary) {
+    els.pushSummary.setAttribute("role", "status");
+    document.addEventListener(LOGIN_EVENT, paintDelivery);
   }
 
   // UI-79 / P1-9：停止并进悬浮按钮本体；结束后没看过的悬浮按钮 9 秒后自动淡出，带 × 可手动收起
@@ -233,11 +282,7 @@ export function createPushPanel(cfg) {
       dialog.classList.remove("show-unselected");
     }
     showUnselected = false;
-    if (els.btnStartPush) {
-      els.btnStartPush.textContent = "开始推送";
-      els.btnStartPush.disabled = !cfg.getSelected().length;
-    }
-    toggleAllLabel();
+    refreshSelection();
     // 过期的结果别留在面板里冒充这次的
     if (els.pushProgress) {
       els.pushProgress.classList.add("hidden");
@@ -340,10 +385,12 @@ export function createPushPanel(cfg) {
       row = el("li", "platform-more-row");
       const btn = el("button", "link-btn platform-more-btn");
       btn.type = "button";
+      btn.setAttribute("aria-controls", els.platformList.id || "platform-list");
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         showUnselected = !showUnselected;
         dialog.classList.toggle("show-unselected", showUnselected);
+        btn.setAttribute("aria-expanded", String(showUnselected));
         paintRunningFilter(job, true);
       });
       row.appendChild(btn);
@@ -351,6 +398,7 @@ export function createPushPanel(cfg) {
     }
     const btn = row.querySelector(".platform-more-btn");
     btn.textContent = showUnselected ? "收起其他平台 ▴" : `其他 ${count} 个平台 ▸`;
+    btn.setAttribute("aria-expanded", String(showUnselected));
   }
 
   function selectableIds() {
@@ -542,6 +590,7 @@ export function createPushPanel(cfg) {
       if (els.pushSummary) {
         els.pushSummary.classList.toggle("is-warn", sum.tone === "waiting");
         els.pushSummary.textContent = finishedSummary(job);
+        paintDelivery();
       }
       flagFinished(job, sum);
       clearBadgeIfSeen();
@@ -573,11 +622,11 @@ export function createPushPanel(cfg) {
   function retryCurrent(ids, jobId) {
     if (checking || dialogBusy || current?.id !== jobId || state.running || !isMine(current)) return;
     const only = mineOf(current).filter((p) => ids.includes(p.id) && canRetryPlatform(p)).map((p) => p.id);
-    if (only.length) return cfg.runPush({ only, retryOf: jobId });
+    if (only.length) return cfg.runPush({ only, retryOf: jobId, publishScope: publishScope(only) });
   }
 
   // 即使面板的 30 分钟展示期已过，也要按文稿和平台核对历史。确认只对本轮和此次选中的平台有效。
-  async function startChecked(ids) {
+  async function startChecked(ids, scope = publishScope(ids)) {
     if (checking || dialogBusy || state.running) return;
     const doc = { id: docId(), kind, videoId: videoId() };
     checking = true;
@@ -620,7 +669,7 @@ export function createPushPanel(cfg) {
         verified = { docId: doc.id, videoId: doc.videoId, targets: Object.fromEntries(targets.map((t) => [t.id, t.jobId])) };
       }
       if (doc.id !== docId() || doc.videoId !== videoId() || state.running || mode === "foreign") return;
-      return await cfg.runPush({ only: ids });
+      return await cfg.runPush({ only: ids, publishScope: scope });
     } finally {
       checking = false;
       verified = null;
@@ -629,6 +678,7 @@ export function createPushPanel(cfg) {
 
   async function primary({ keyboard = false } = {}) {
     if (dialogBusy || checking) return;
+    if (cfg.getDelivery && cfg.getSelected().some(id => !cfg.getDelivery(id))) return;
     if (mode === "running") return;
     if (mode === "foreign") {
       cfg.toast(foreign ? foreignText(foreign) : "另一篇正在推送，等它推完再推这篇");
@@ -646,18 +696,20 @@ export function createPushPanel(cfg) {
   async function pushAgain() {
     if (dialogBusy || checking || state.running) return;
     const selected = cfg.getSelected();
+    const scope = publishScope(selected);
     if (!selected.length) {
       cfg.toast("先选一个平台");
       return;
     }
     const done = current ? mineOf(current).filter((p) => ["done", "waiting", "needsInfo"].includes(platformOutcome(p)) && selected.includes(p.id)) : [];
     const dup = done.map((p) => p.id);
-    if (dup.length) {
+    if (dup.length || (mode === "retry" && scope.length)) {
       const fb = dup.includes("facebook") ? "Facebook 只能留一条草稿，已有草稿时会报错。" : "";
       dialogBusy = true;
       const choice = await openPushDialog({
         title: "确认再次推送？",
-        text: `${names(dup)} 上一次已填入内容。` +
+        text: (scope.length ? `${names(scope)} 将直接发布，内容会公开。` : "") +
+          (dup.length ? `${names(dup)} 上一次已填入内容。` : "") +
           (done.some((p) => p.published) ? "已发布的内容可能会重复发布。" : "") +
           (done.some((p) => platformOutcome(p) !== "done") ? "仍需处理的内容会重新填入新标签页。" : "") +
           (done.some((p) => platformOutcome(p) === "done" && !p.published) ? "已保存的平台可能会多一份草稿。" : "") + fb,
@@ -671,7 +723,7 @@ export function createPushPanel(cfg) {
       if (choice === "retry" && current) return retryCurrent(retryIds, current.id);
       if (choice !== "all") return;
     }
-    return startChecked(selected);
+    return startChecked(selected, scope);
   }
 
   /* ---------------- 开始前：标题检查 + 登录检查（U4） ---------------- */
@@ -701,7 +753,7 @@ export function createPushPanel(cfg) {
     }
     // Reddit 没有社区就存不了草稿：在开标签页之前拦住，别让用户白等
     if (ids.includes("reddit") && !redditSubreddit()) {
-      cfg.toast("Reddit 要先填社区名（例如 test），再开始推送", { tone: "error" });
+      cfg.toast("请先填写 Reddit 社区名（例如 test），再开始推送", { tone: "error" });
       const input = document.querySelector('#platform-list li[data-id="reddit"] .po-subreddit-input');
       if (input) {
         input.focus();
@@ -1108,10 +1160,7 @@ export function createPushPanel(cfg) {
     if (!alive && state.running) {
       state.running = false;
       if (typeof cfg.renderPlatformList === "function") cfg.renderPlatformList();
-      if (els.btnStartPush) {
-        els.btnStartPush.disabled = !cfg.getSelected().length;
-        els.btnStartPush.textContent = "开始推送";
-      }
+      resetStart();
     }
     if (!fresh) return;
     state.job = res.job;
@@ -1122,17 +1171,20 @@ export function createPushPanel(cfg) {
 
   /** 勾选变化：开始态更新主按钮；结束后只动按钮可用性，不覆盖结束文案（UI-74 / P1-5） */
   function refreshSelection() {
-    const count = cfg.getSelected().length;
+    const selected = cfg.getSelected();
+    const count = selected.length;
     paintTitleHint();
     toggleAllLabel();
     if (state.running || mode === "running") {
       if (els.btnStartPush) els.btnStartPush.disabled = true;
       return;
     }
+    paintDelivery();
     if (mode === "start") {
       if (els.btnStartPush) {
-        els.btnStartPush.textContent = "开始推送";
-        els.btnStartPush.disabled = count === 0;
+        const publishing = publishScope(selected).length;
+        els.btnStartPush.textContent = publishing ? (publishing === count ? "确认发布" : "推送并发布") : "开始推送";
+        els.btnStartPush.disabled = count === 0 || !!cfg.getDelivery && selected.some(id => !cfg.getDelivery(id));
       }
       return;
     }

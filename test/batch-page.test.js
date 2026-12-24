@@ -189,6 +189,19 @@ test("旧配置每次 2 条，同一天连续两轮各采 2 条，进度重新�
     assert.equal(find("#batch-summary").textContent, "1 / 2 条");
     assert.equal(find("#batch-progress").getAttribute("aria-valuenow"), "1");
     assert.equal(find('[data-id="xhs"] .batch-amount').textContent, "1 / 2");
+    assert.equal(data[DAY_KEY].lastRun.batchId, starts.at(-1));
+    assert.equal(find('[data-round="current"] span').textContent, "1");
+    assert.equal(find('[data-round="last"]').hidden, round === 1);
+    const ids = () => [...find("#batch-log").querySelectorAll(".batch-material")].map(link => link.dataset.id);
+    if (round === 2) {
+      find('[data-round="last"]').click();
+      await tick();
+      assert.deepEqual(ids(), ["1-2", "1-1"]);
+    }
+    find('[data-round="current"]').focus();
+    find('[data-round="current"] span').click();
+    await tick();
+    assert.deepEqual(ids(), [`${round}-1`]);
     t.mock.timers.tick(12500);
     await tick();
     assert.equal(find("#batch-summary").textContent, "2 / 2 条");
@@ -197,9 +210,18 @@ test("旧配置每次 2 条，同一天连续两轮各采 2 条，进度重新�
     assert.equal(input.value, "2");
     assert.equal(data[DAY_KEY].counts.xhs, round * 2);
     assert.equal(data[LOG_KEY].length, round * 2);
+    assert.equal(find('[data-round="current"]').hidden, true);
+    assert.equal(find('[data-round="last"]').getAttribute("aria-pressed"), "true");
+    assert.equal(document.activeElement, find('[data-round="last"]'));
+    assert.equal(find('[data-round="all"] span').textContent, String(round * 2));
+    assert.deepEqual(ids(), [`${round}-2`, `${round}-1`]);
+    find('[data-round="all"]').click();
+    await tick();
+    assert.equal(ids().length, round * 2);
     assert.match(find("#batch-stats").textContent, new RegExp(`今日累计 ${round * 2} 条`));
   }
   assert.equal(new Set(starts).size, 2);
+  assert.deepEqual(data[LOG_KEY].map(row => row.batchId), [starts[1], starts[1], starts[0], starts[0]]);
   assert.deepEqual(collected, ["1-1", "1-2", "2-1", "2-2"]);
 });
 
@@ -555,6 +577,90 @@ test("批量页待确认、需补信息和待核实都进待处理，混合回�
   }
 });
 
+test("旧进度没有轮次编号，只标全部记录，不按条数、时间或待同步字段拼出上次采集", async t => {
+  const data = {
+    [DAY_KEY]: { date: today(), counts: { xhs: 4 }, lastRun: { counts: { xhs: 2 }, targets: runTargets(normalizeConfig().platforms) } },
+    [LOG_KEY]: Array.from({ length: 4 }, (_, i) => ({
+      status: "pushed", platform: "xhs", title: `旧稿${i}`, at: Date.now(), pending: "old", reason: "已存草稿到知乎"
+    }))
+  };
+  const find = await loadPage(t, data);
+  assert.equal(find("#batch-title").textContent, "上次采集");
+  assert.equal(find("#batch-range").hidden, false);
+  assert.equal(find("#batch-log-total").textContent, "全部记录 4 条");
+  assert.equal(find("#batch-log-total").hidden, false);
+  assert.equal(find("#batch-rounds").hidden, true);
+  assert.equal(find('[data-destination="zhihu"]').textContent, "4");
+  assert.equal(find("#batch-log").childElementCount, 4);
+  assert.ok(data[LOG_KEY].every(item => !Object.hasOwn(item, "batchId")));
+});
+
+test("轮次、状态和草稿去向始终取交集，空结果可分别撤销条件，收新日志时保留选项", async t => {
+  const data = {
+    [DAY_KEY]: { date: "2024-01-01", lastRun: { batchId: "latest" } },
+    [LOG_KEY]: [
+      { title: "未启动的定时采集", status: "skipped" },
+      { title: "最近一轮草稿", batchId: "latest", status: "pushed", destinations: [{ id: "zhihu", outcome: "draft" }] },
+      { title: "最近一轮失败", batchId: "latest", status: "sync-partial", destinations: [
+        { id: "wechat", outcome: "draft" }, { id: "zhihu", outcome: "error" }
+      ], reason: "已存草稿到微信公众号；知乎失败（未登录）" },
+      { title: "其他去向", batchId: "latest", status: "saved" },
+      { title: "前一轮失败", batchId: "older", status: "sync-partial", destinations: [{ id: "zhihu", outcome: "draft" }] },
+      { title: "旧草稿", pending: "latest", status: "pushed", reason: "已存草稿到知乎" }
+    ].map(row => ({ ...row, platform: "xhs", at: Date.now() }))
+  };
+  const find = await loadPage(t, data);
+  const titles = () => [...find("#batch-log").querySelectorAll(".batch-log-title")].map(el => el.textContent);
+  const click = async selector => { find(selector).click(); await tick(); };
+  const zhihu = '[data-destination="zhihu"]';
+  const last = '[data-round="last"]';
+  const failed = '[data-filter="failed"]';
+  const pressed = selector => find(selector).getAttribute("aria-pressed") === "true";
+  assert.equal(find("#batch-summary").textContent, "0 / 30 条");
+  assert.equal(find('[data-round="all"] span').textContent, "6");
+  assert.equal(find(`${last} span`).textContent, "3");
+  await click(zhihu);
+  assert.equal(titles().length, 3);
+  await click('[data-filter="success"]');
+  assert.deepEqual(titles(), ["最近一轮草稿", "旧草稿"]);
+  assert.equal(find(zhihu).getAttribute("aria-label"), "知乎草稿，2 条");
+  await click(last);
+  assert.deepEqual(titles(), ["最近一轮草稿"]);
+  await click(failed);
+  assert.deepEqual(titles(), []);
+  assert.ok(pressed(last) && pressed(failed) && pressed(zhihu));
+  assert.equal(find(zhihu).textContent, "0");
+  assert.equal(find('[data-destination="wechat"]').textContent, "1");
+  assert.equal(find("#batch-log-empty").hidden, false);
+  assert.equal(find("#batch-reset-filters").hidden, false);
+  assert.equal(find("#batch-reset-filters").querySelectorAll("button:not([hidden])").length, 3);
+  await click('[data-reset-filter="round"]');
+  assert.deepEqual(titles(), ["前一轮失败"]);
+  assert.ok(pressed(zhihu) && pressed(failed));
+  await click(last);
+  await click('[data-reset-filter="status"]');
+  assert.deepEqual(titles(), ["最近一轮草稿"]);
+  assert.ok(pressed(zhihu) && pressed(last));
+  await click(failed);
+  await click('[data-reset-filter="destination"]');
+  assert.deepEqual(titles(), ["最近一轮失败"]);
+  assert.ok(pressed(last) && pressed(failed));
+  assert.equal(find('[data-outcome="error"] .batch-detail-text').textContent, "未登录");
+  assert.doesNotMatch(find("#batch-log").textContent, /知乎|微信公众号/);
+  await click('[data-destination="wechat"]');
+  await click('[data-filter="skipped"]');
+  assert.deepEqual(titles(), []);
+  assert.equal(find("#batch-destinations").hidden, false);
+  assert.equal(find('[data-destination="wechat"]').textContent, "0");
+  data[LOG_KEY].unshift({ platform: "xhs", status: "skipped", title: "上次跳过", batchId: "latest", at: Date.now() });
+  globalThis.chrome.storage.onChanged.emit({ [LOG_KEY]: {} }, "local");
+  await tick();
+  assert.deepEqual(titles(), []);
+  await click('[data-destination="wechat"]');
+  assert.deepEqual(titles(), ["上次跳过"]);
+  assert.equal(find("#batch-reset-filters").hidden, true);
+});
+
 test("采集结果分开显示来源、入库和草稿去向，按平台筛选兼容旧回执及混合结果", async t => {
   const rows = [
     { status: "pushed", reason: "已存草稿到知乎" },
@@ -615,6 +721,9 @@ test("采集结果分开显示来源、入库和草稿去向，按平台筛选�
   button("library").click();
   await tick();
   assert.equal(titles().length, 5);
+  button("library").click();
+  await tick();
+  assert.equal(titles().length, 7);
   find('[data-filter="failed"]').click();
   await tick();
   assert.deepEqual(titles(), ["第1条", "第4条", "第5条"]);

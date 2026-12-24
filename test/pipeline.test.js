@@ -42,6 +42,17 @@ test("rewriteImageRefs 各模式输出不变", (t) => {
   });
 });
 
+test("图片引用格式的两个示例可以往返，保留说明、未匹配引用和原图", () => {
+  const images = [Object.freeze({ ...IMAGES[0], id: "img_01", filename: "cover.png", path: "images/cover.png" })];
+  const rest = '\n![插图](missing.png)\n![远程](https://example.org/p.png)\n![旧图](inkstream-img:gone)';
+  const internal = '![封面](inkstream-img:img_01 "图注")' + rest;
+  const path = '![封面](images/cover.png "图注")' + rest;
+  assert.deepEqual(pipeline.rewriteImageRefs(internal, images, "path"), { markdown: path, changed: 1, matched: 1 });
+  assert.deepEqual(pipeline.rewriteImageRefs(path, images, "internal"), { markdown: internal, changed: 1, matched: 1 });
+  assert.equal(pipeline.rewriteImageRefs(path, images, "path").changed, 0);
+  assert.equal(pipeline.rewriteImageRefs(internal, images, "internal").changed, 0);
+});
+
 test("scanImages / inspectLinks 输出不变", (t) => {
   t.assert.snapshot({ images: pipeline.scanImages(SAMPLE, IMAGES), links: pipeline.inspectLinks(SAMPLE) });
 });

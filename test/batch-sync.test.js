@@ -274,6 +274,10 @@ test("后台标签组丢失后只为同步建立新的静音组，图文仍按�
   const open = messages.find(m => m.type === "inkstream:batch-open");
   const group = messages.find(m => m.type === "inkstream:batch-sync-group");
   assert.ok(group && group.runId !== open.runId);
+  // 采集工作页更换、失败日志和异步回执都属于同一轮，撤掉 pending 后仍能筛选。
+  assert.equal(day.lastRun.batchId, open.runId);
+  assert.deepEqual(log.map(row => [row.status, row.batchId]), [["failed", open.runId], ["pushed", open.runId]]);
+  assert.ok(log.every(row => !row.pending));
   assert.deepEqual(events, ["collect xhs", "sync xhs"]);
   assert.equal(day.pushed, 1);
   assert.match(log.find(row => row.recordId === "xhs").reason, /已存草稿到小红书/);

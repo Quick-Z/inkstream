@@ -5,7 +5,7 @@ import { accountById } from "../shared/accounts.js";
 import { PLATFORMS } from "../shared/platforms.js";
 import { platformName } from "../shared/job.js";
 /* @dev-only */
-import { CONFIG_KEY, DAY_KEY, lastRunProgress, loadConfig, loadDay } from "../shared/batch-config.js";
+import { BATCH_LOCK, CONFIG_KEY, DAY_KEY, lastRunProgress, loadConfig, loadDay } from "../shared/batch-config.js";
 import { effectiveRule, operationConfig, words, fold } from "./operations-rules.js";
 import { OPERATIONS_JOB, operationsActive } from "../shared/operations-schedule.js";
 import { platformIcon } from "../shared/brand-icons.js";
@@ -26,6 +26,14 @@ export function taskTotals(config, counts) {
   return { done, target };
 }
 
+// 只有控制页持有这把锁时才在运行。进度快照、排队的定时任务和遗留工作页都不能证明还在采集。
+async function batchRunning() {
+  try {
+    const locks = await globalThis.navigator?.locks?.query?.();
+    return locks?.held.some(lock => lock.name === BATCH_LOCK) ?? false;
+  } catch { return false; }
+}
+
 function mountTasks(host, tasks) {
   host.innerHTML = tasks.map(entry => `
     <a class="entry" data-entry="${entry.key}" href="${entry.href}" title="${entry.label} · ${platforms(entry)}">
@@ -37,14 +45,20 @@ function mountTasks(host, tasks) {
   const operations = host.querySelector('[data-entry="operations"] .task-detail');
   const settingsKey = "inkstream:operations";
   let revision = 0;
+  let batchRefreshTimer;
   async function refreshBatch() {
     const seq = ++revision;
     try {
-      const [config, day] = await Promise.all([loadConfig(), loadDay()]);
+      const [config, day, running] = await Promise.all([loadConfig(), loadDay(), batchRunning()]);
       if (seq !== revision || !batch.isConnected) return;
-      const { done, target } = taskTotals(config, lastRunProgress(config.platforms, day).counts);
+      const last = lastRunProgress(config.platforms, day);
+      const { done, target } = taskTotals(config, last.counts);
+      // 最后一次进度写入通常早于释放锁。只在运行时复查，关闭或异常退出控制页也能恢复「上次采集」。
+      window.clearTimeout(batchRefreshTimer);
+      if (running && !document.hidden) batchRefreshTimer = window.setTimeout(refreshBatch, 2000);
       if (target) {
-        const text = done ? `单次进度 <b>${done} / ${target}</b> 条` : `每次采集 <b>${target}</b> 条`;
+        const text = last.targets ? `${running ? "采集中" : "上次采集"} <b>${done} / ${target}</b> 条`
+          : `每次采集 <b>${target}</b> 条`;
         batch.innerHTML = `<span>${text}</span><span class="task-track"><i></i></span>`;
         batch.querySelector("i").style.width = `${done / target * 100}%`;
       } else batch.textContent = "选择采集平台";

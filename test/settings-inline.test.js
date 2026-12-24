@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { hideToast } from "../app/delete-undo.js";
 import { mountInlineButtons } from "../app/settings-inline.js";
+import { mountAutoPublish } from "../app/settings-publish.js";
 import { AUTO_PUBLISH_KEY } from "../shared/auto-publish.js";
 
 const html = readFileSync(new URL("../app/settings.html", import.meta.url), "utf8");
@@ -80,17 +81,20 @@ test("页面采集开关保存失败时还原卡片和总开关，不通知后�
   assert.deepEqual(messages, []);
 });
 
-test("共用卡片后自动发布仍保留开启提示，切换不会改动页面采集按钮", async (t) => {
+test("共用卡片用选中态表达自动发布，切换不会改动页面采集按钮", async (t) => {
   const { toggle, messages } = await mount(t, { instagram: true });
-  const { mountAutoPublish } = await import("../app/settings-publish.js");
   await mountAutoPublish();
   const input = document.querySelector('#auto-publish-list [aria-label="Reddit 自动发布"]');
   const card = input.closest("li");
   assert.equal(input.checked, true);
-  assert.match(card.querySelector(".auto-pub-note").textContent, /自动发布/);
+  const badge = card.querySelector(".option-badge");
+  assert.equal(badge.textContent, "已开启");
+  assert.equal(badge.hidden, false);
+  assert.equal(card.querySelector(".auto-pub-note"), null);
+  assert.match(toggle("instagram").closest("li").querySelector(".auto-pub-desc").textContent, /首页、探索和帖子详情/);
   await click(input);
   assert.equal(card.classList.contains("is-on"), false);
-  assert.equal(card.querySelector(".auto-pub-note").hidden, true);
+  assert.equal(badge.hidden, true);
   assert.equal((await globalThis.chrome.storage.local.get(AUTO_PUBLISH_KEY))[AUTO_PUBLISH_KEY].reddit, undefined);
   assert.equal(toggle("instagram").checked, true);
   assert.deepEqual(messages, ["inkstream:inline-refresh"]);

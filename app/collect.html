@@ -74,7 +74,7 @@
             <button type="button" id="shelf-select" class="shelf-control" aria-pressed="false" aria-controls="shelf-batch shelf">多选</button>
           </div>
           <div id="shelf-tools" class="shelf-tools" role="group" aria-label="筛选素材">
-            <button id="shelf-favorite" class="shelf-control" type="button" aria-pressed="false" title="只看已收藏的素材">收藏</button>
+            <button id="shelf-favorite" class="shelf-control" type="button" aria-pressed="false" title="只看已收藏的素材">只看收藏</button>
             <select id="shelf-group" aria-label="按合集筛选"><option value="">合集</option></select>
             <select id="shelf-kind" aria-label="按类型筛选">
               <option value="">类型</option>
@@ -87,9 +87,13 @@
           <div id="shelf-batch" class="shelf-batch" role="group" aria-label="整理已选素材" hidden>
             <label><input id="shelf-check-all" type="checkbox" />全选</label>
             <span id="shelf-selected" role="status"></span>
-            <button id="batch-favorite" type="button" class="shelf-control" disabled>收藏</button>
-            <button id="batch-groups" type="button" class="shelf-control" aria-haspopup="dialog" disabled>整理合集</button>
-            <button id="batch-compose" type="button" class="shelf-control" aria-haspopup="dialog" disabled>合成长文</button>
+            <button id="shelf-keep-visible" type="button" class="link-btn" hidden>只保留当前可见</button>
+            <div class="shelf-batch-actions">
+              <span id="shelf-batch-scope"></span>
+              <button id="batch-favorite" type="button" class="shelf-control" aria-describedby="shelf-selected shelf-batch-scope" disabled>加入收藏</button>
+              <button id="batch-groups" type="button" class="shelf-control" aria-describedby="shelf-selected shelf-batch-scope" aria-haspopup="dialog" disabled>整理合集</button>
+              <button id="batch-compose" type="button" class="shelf-control" aria-describedby="shelf-selected shelf-batch-scope" aria-haspopup="dialog" disabled>合成长文</button>
+            </div>
           </div>
           <ul id="shelf" class="shelf-items"></ul>
           <button id="shelf-trash" class="shelf-trash" type="button" hidden>最近删除<span id="shelf-trash-count" class="shelf-trash-count"></span></button>

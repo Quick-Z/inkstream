@@ -160,6 +160,23 @@ test("商店版设置可切换到页面按钮、备份和清理，五个平台�
   assert.equal(window.location.hash, "#appearance");
   assert.ok($("#appearance #appearance-picker"));
   assert.equal($(".topbar #appearance-picker"), null);
+  const categories = $("#settings-category");
+  assert.equal(categories.value, "appearance");
+  assert.deepEqual([...categories.options].map(o => o.value), [...document.querySelectorAll(".settings-nav-item")].map(b => b.dataset.pane));
+  assert.equal(categories.querySelectorAll("optgroup").length, 4);
+  assert.equal(categories.querySelector('[value="agent"]'), null);
+  categories.value = "format";
+  categories.dispatchEvent(new window.Event("change"));
+  assert.equal(window.location.hash, "#format");
+  assert.equal($(".settings-nav-item.active").dataset.pane, "format");
+  assert.equal($("#settings-group").textContent, "界面与写作");
+  assert.equal($("#format input:checked").value, "internal");
+  for (const mode of ["path", "internal"]) {
+    $(`#format input[value="${mode}"]`).closest("label").querySelector("code").click();
+    assert.equal(localStorage.getItem("inkstream:image-ref-mode"), mode);
+    assert.equal($("#format input:checked").value, mode);
+  }
+  hideToast();
   await show("inline");
   assert.equal($("#inline [data-store-only]").hidden, false);
   assert.doesNotMatch($("#inline").textContent, /下载|飞书/);

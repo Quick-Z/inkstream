@@ -50,8 +50,8 @@ import { initSidebarDrawer } from "./sidebar-drawer.js";
 import { initEditorActions, syncEditorDocument } from "./editor-actions.js";
 import { openAppPage } from "./nav.js";
 import { platformKey, isModKey, isMac } from "./keys.js";
-import { pushSummaryText, LOGIN_EVENT } from "./push-login.js";
-import { platformLimitsHtml } from "./photo-docs.js";
+import { platformLimitsHtml, photoLimitSummary } from "./photo-docs.js";
+import { readPlatformEdits } from "../shared/platform-edits.js";
 import { untitledLabel, escapeHtmlText as escapeHtml } from "../shared/text.js";
 import {
   movePhotoToTrash,
@@ -169,6 +169,9 @@ async function init() {
     "image-grid",
     "image-count",
     "image-limits",
+    "image-limit-summary",
+    "image-limit-toggle",
+    "image-limit-details",
     "image-hint",
     "btn-add-image",
     "btn-cover",
@@ -903,18 +906,18 @@ function renderGrid() {
   renderImageLimits();
 }
 
-/**
- * UI-98：计数旁边列出各平台的张数上限（和拆成卡片同一条，photo-docs.js），
- * X 最多 4 张、Instagram 10 张，不用等打开推送面板才知道会被截掉。没有图时不显示。
- */
+/** 简要说明当前选择，展开后对照所有平台使用原稿时的张数上限。 */
 function renderImageLimits() {
   const box = els.imageLimits;
   if (!box) return;
   const n = state.images.length;
   box.hidden = n === 0;
   if (!n) return;
-  const html = platformLimitsHtml(n, { overTitle: (p) => `推到${p.name}时只带前 ${p.limit} 张` });
-  if (box.innerHTML !== html) box.innerHTML = html;
+  const ids = PLATFORMS.filter(p => state.selection[p.id]).map(p => p.id);
+  els.imageLimitSummary.innerHTML = photoLimitSummary(state.images, ids, readPlatformEdits("photo", state.currentId));
+  if (!els.imageLimitDetails.hidden) {
+    els.imageLimitDetails.innerHTML = platformLimitsHtml(n, { label: "按原稿张数比较" }) + '<span class="split-limit">Reddit 仅文字</span>';
+  }
 }
 
 /** UI-98：把第 idx 张挪到第一张当封面，焦点跟到新的第一张上 */
@@ -1094,6 +1097,13 @@ function updateDocTitle() {
 /* ------------------------------------------------------------------ */
 
 function bindEvents() {
+  els.imageLimitToggle.addEventListener("click", () => {
+    const show = els.imageLimitDetails.hidden;
+    els.imageLimitDetails.hidden = !show;
+    els.imageLimitToggle.setAttribute("aria-expanded", String(show));
+    els.imageLimitToggle.textContent = show ? "收起限制" : "查看全部限制";
+    renderImageLimits();
+  });
   els.titleInput.addEventListener("input", () => {
     state.title = els.titleInput.value;
     updateCounts();
@@ -1749,25 +1759,9 @@ function renderPlatformList() {
   updateSummary();
 }
 
-/** 页脚「已选 n 个平台」；有没登录的平台时说出来并标成提醒色（push-login.js） */
-function renderPushSummary() {
-  const { text, warn } = pushSummaryText(PLATFORMS.filter((p) => state.selection[p.id]).map((p) => p.id));
-  els.pushSummary.textContent = text;
-  els.pushSummary.classList.toggle("is-warn", warn);
-}
-document.addEventListener(LOGIN_EVENT, () => {
-  if (!(state.job && isJobFresh(state.job) && !state.running)) renderPushSummary();
-});
-
 function updateSummary() {
-  const count = PLATFORMS.filter((p) => state.selection[p.id]).length;
-  // P1-5：结束后改勾选只更新主按钮，不覆盖结束文案
-  if (!(state.job && isJobFresh(state.job) && !state.running)) {
-    renderPushSummary();
-  }
   pushOptionsUi().sync();
-  if (pushPanelCtl) pushPanelCtl.refreshSelection();
-  else els.btnStartPush.disabled = count === 0 || state.running;
+  pushPanel().refreshSelection();
 }
 
 /* 推送面板里的分平台选项：标题上限/短标题、公众号贴图的导流自查（app/push-options.js） */
@@ -1776,6 +1770,8 @@ function pushOptionsUi() {
   if (!pushOptions) {
     pushOptions = createPushOptions({
       listEl: els.platformList,
+      onDeliveryChange: () => pushPanel().refreshSelection(),
+      onSync: renderImageLimits,
       isSelected: (id) => !!state.selection[id],
       getTitle: () => state.title.trim() || "未命名图文",
       getRawTitle: () => state.title,
@@ -1806,6 +1802,7 @@ function pushPanel() {
   if (!pushPanelCtl) {
     pushPanelCtl = createPushPanel({
       page: "photo",
+      getDelivery: pushOptionsUi().delivery,
       els,
       state,
       platforms: PLATFORMS,
@@ -1897,6 +1894,7 @@ async function runPush(opts = {}) {
   try {
     const payload = await buildPayload(chosen.map((p) => p.id), { confirm:true, automatic:auto });
     if (!payload) return;
+    if (!auto) payload.publishScope = opts.publishScope || [];
     const sizeCheck = checkPayloadSize(payload);
     if (sizeCheck.level === "block") throw new Error(sizeCheck.message);
     if (sizeCheck.level === "warn") toast(sizeCheck.message);

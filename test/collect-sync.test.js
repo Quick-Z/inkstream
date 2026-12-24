@@ -144,6 +144,7 @@ test("外部链接只预填，确认入库后关闭弹窗并定位新素材，�
   assert.ok($('[aria-controls="detail"][aria-pressed="true"]'));
   assert.ok($('#shelf-favorite[aria-pressed="true"]'));
   assert.ok($(".shelf-empty"));
+  assert.ok($(".detail-last-viewed:not([hidden])"));
   t.mock.timers.tick(9000);
 });
 
@@ -167,6 +168,10 @@ test("批量页逐条保存，另一个窗口的素材库实时插入并保留�
     };
     assert.equal(detailView.getAttribute("aria-pressed"), "true");
     assert.ok($("#grab[hidden]"));
+    assert.equal($("[data-empty-action]").textContent, "采集链接");
+    $("[data-empty-action]").click();
+    assert.equal(document.activeElement, $(".grab-dialog #url-input"));
+    $(".grab-dialog .modal-close").click();
     $(".detail-empty [data-open-grab]").click();
     assert.equal(document.activeElement, $(".grab-dialog #url-input"));
     assert.ok($(".grab-dialog #grab-import"));
@@ -343,4 +348,92 @@ test("批量页逐条保存，另一个窗口的素材库实时插入并保留�
       if (videoCount > 1) assert.ok(meta.includes(`${videoCount} 个视频`));
     }
   });
+});
+
+test("跨页勾选可反复搜索、切平台和全选，刷新只清理已离库的编号", async (t) => {
+  t.after(() => docs.clear());
+  const make = (id, title, platform = "xhs") => ({ id, title, platform, kind: "article", collectedAt: 1, markdown: title });
+  const records = [
+    make("a", "山路"), make("b", "海边", "instagram"), make("c", "林间"),
+    ...Array.from({ length: 118 }, (_, i) => make(`filler${i}`, `填充 ${i}`, "x")),
+    make("tail", "山顶")
+  ];
+  docs.set(INDEX_KEY, records.map(indexEntryOf));
+  for (const item of records) docs.set(recordKey(item.id), item);
+  const { sender } = await openShelf(t);
+  const { window } = globalThis;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const search = $("#shelf-search");
+  const checkAll = $("#shelf-check-all");
+  const keep = $("#shelf-keep-visible");
+  function assertSelection(total, hidden = 0) {
+    assert.equal($("#shelf-selected").textContent, `已选 ${total} 条` + (hidden ? ` · 隐藏 ${hidden} 条` : ""));
+    assert.equal($("#shelf-batch-scope").textContent, hidden ? `操作全部 ${total} 条` : "");
+    assert.equal(keep.hidden, !hidden);
+    assert.equal(document.querySelectorAll(".shelf-check:checked").length, total - hidden);
+    assert.equal(document.querySelectorAll(".shelf-item.is-checked").length, total - hidden);
+  }
+
+  $("#shelf-select").click();
+  $('[data-id="a"]').click();
+  $('[data-id="b"]').click();
+  $('[data-filter="xhs"]').click();
+  assertSelection(2, 1);
+  assert.ok(checkAll.indeterminate);
+  checkAll.click();
+  assertSelection(4, 1);
+  assert.ok(checkAll.checked && !checkAll.indeterminate);
+  checkAll.click();
+  assertSelection(1, 1);
+  assert.ok(!checkAll.checked && !checkAll.indeterminate);
+
+  $('[data-id="a"]').click();
+  $('[data-filter="all"]').click();
+  $("[data-shelf-more]").click();
+  $('[data-id="tail"]').click();
+  assertSelection(3);
+  search.value = "山";
+  search.dispatchEvent(new window.Event("input"));
+  t.mock.timers.tick(120);
+  assert.deepEqual(titles(), ["山路", "山顶"]);
+  assertSelection(3, 1);
+  $('[data-id="a"] input').click();
+  assertSelection(2, 1);
+  $('[data-id="a"] input').click();
+  sender.postMessage({ type: "saved" });
+  await tick();
+  assertSelection(3, 1);
+  search.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  assert.equal(search.value, "");
+  assert.equal(titles().length, 120);
+  assertSelection(3, 1);
+
+  const incoming = make("incoming", "新入库", "x");
+  sender.postMessage({ type: "collect", entry: indexEntryOf(incoming) });
+  assertSelection(3, 1);
+  assert.equal($('[data-id="incoming"] input').checked, false);
+  checkAll.click();
+  assertSelection(121, 1);
+  checkAll.click();
+  assertSelection(1, 1);
+  $('[data-id="b"]').click();
+  $("[data-shelf-more]").click();
+  assert.equal($('[data-id="tail"] input').checked, true);
+  assertSelection(2);
+  $('[data-filter="instagram"]').click();
+  assertSelection(2, 1);
+  keep.focus();
+  keep.click();
+  assertSelection(1);
+  assert.equal(document.activeElement, checkAll);
+  $('[data-filter="xhs"]').click();
+  assert.equal($('[data-id="tail"] input').checked, false);
+  $('[data-id="a"]').click();
+  assertSelection(2, 1);
+  docs.set(INDEX_KEY, records.filter((item) => item.id !== "b").map(indexEntryOf));
+  sender.postMessage({ type: "collect" });
+  await tick();
+  assertSelection(1);
+  assert.ok($('[data-id="a"] input').checked);
+  assert.ok($("#batch-compose").disabled);
 });

@@ -69,7 +69,6 @@ import { initTranslate } from "./translate.js";
 // P1-1 块选择态 / P1-3 浮条「转换成」下拉
 import { initBlockSelect, blockSelectMouseDown, resetBlockSelection, openBlockSelectionMenu } from "./block-select.js";
 // P1-6 代码块增强 / P1-7 表格增强
-import { pushSummaryText, LOGIN_EVENT } from "./push-login.js";
 import { initCodeTools, hideCodeTools } from "./code-tools.js";
 import { initTableTools, hideHandles as hideTableHandles } from "./table-tools.js";
 // 从 app.js 拆出去的编辑器模块（它们也反过来从这里取共享的状态和工具函数）
@@ -1786,7 +1785,7 @@ function bindEvents() {
       resetHistory();
       doSave(false);
       // UI-60：中英文之间留空格
-      toast(mode === "path" ? "图片引用已改为相对路径格式" : "图片引用已改为 inkstream-img 格式");
+      toast(mode === "path" ? "图片引用已改为相对路径" : "图片引用已改为内部 ID");
     }
   });
 
@@ -2348,28 +2347,9 @@ async function downloadArticle() {
 /* 推送                                                                */
 /* ------------------------------------------------------------------ */
 
-/** 页脚「已选 n 个平台」；有没登录的平台时说出来并标成提醒色（push-login.js） */
-function renderPushSummary() {
-  const ids = PLATFORMS.filter((p) => state.selection[p.id] && !platformDisabled(p.id)).map((p) => p.id);
-  const { text, warn } = pushSummaryText(ids);
-  els.pushSummary.textContent = text;
-  els.pushSummary.classList.toggle("is-warn", warn);
-}
-document.addEventListener(LOGIN_EVENT, () => {
-  if (!(state.job && isJobFresh(state.job) && !state.running)) renderPushSummary();
-});
-
 function updateSummary() {
-  const count = PLATFORMS.filter((p) => state.selection[p.id] && !platformDisabled(p.id)).length;
-  // P1-5：结束后改勾选只更新主按钮，不覆盖结束文案（「完成 2 个…」）
-  if (!(state.job && isJobFresh(state.job) && !state.running)) {
-    renderPushSummary();
-  }
   pushOptionsUi().sync();
-  if (pushPanelCtl) pushPanelCtl.refreshSelection();
-  else {
-    els.btnStartPush.disabled = count === 0 || state.running;
-  }
+  pushPanel().refreshSelection();
 }
 
 /* 推送面板里的分平台选项：标题上限/短标题、公众号外链模式与导流自查（app/push-options.js） */
@@ -2378,6 +2358,7 @@ function pushOptionsUi() {
   if (!pushOptions) {
     pushOptions = createPushOptions({
       listEl: els.platformList,
+      onDeliveryChange: () => pushPanel().refreshSelection(),
       isSelected: (id) => !!state.selection[id] && !platformDisabled(id),
       getTitle: () => titleOr(state.title, "article"), // UI-46
       getRawTitle: () => state.title,
@@ -2413,6 +2394,7 @@ function pushPanel() {
   if (!pushPanelCtl) {
     pushPanelCtl = createPushPanel({
       page: "editor",
+      getDelivery: pushOptionsUi().delivery,
       els,
       state,
       platforms: PLATFORMS,
@@ -2590,6 +2572,7 @@ async function runPush(opts = {}) {
   try {
     payload = await buildPayload(chosen.map((p) => p.id), { confirm:true, automatic:auto });
     if (!payload) { resetPushButton(); return; }
+    if (!auto) payload.publishScope = opts.publishScope || [];
     /* @dev-only */ if (auto) Object.assign(payload, { batch: true, batchToken: opts.batchToken }); /* @end-dev-only */
   } catch (e) {
     resetPushButton();

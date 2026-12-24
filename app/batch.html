@@ -86,9 +86,17 @@
         <div class="pane-head">
           <h2 id="result-title" class="pane-title">采集结果</h2>
           <span id="batch-result-count" class="batch-note"></span>
-          <div id="batch-destinations" role="group" aria-label="按素材库和草稿平台筛选当前列表" hidden></div>
-          <div id="batch-filters" class="seg" role="group" aria-label="筛选采集结果" hidden>
-            <button type="button" data-filter="all" aria-pressed="true">全部</button>
+          <div id="batch-range" hidden>
+            <span id="batch-log-total" class="batch-note" data-tip="保留的全部记录，包括跳过和失败"></span>
+            <div id="batch-rounds" class="seg" role="group" aria-label="记录范围" hidden>
+              <button type="button" data-round="all" aria-pressed="true" data-tip="保留的全部记录，包括跳过和失败">全部记录 <span></span></button>
+              <button type="button" data-round="current" aria-pressed="false" data-tip="本次采集的记录，包括跳过和失败">本次 <span></span></button>
+              <button type="button" data-round="last" aria-pressed="false" data-tip="上次采集的记录，包括跳过和失败">上次 <span></span></button>
+            </div>
+            <div id="batch-destinations" role="group" aria-label="按素材库和草稿平台筛选当前列表" hidden></div>
+          </div>
+          <div id="batch-filters" class="seg" role="group" aria-label="按状态筛选采集结果" hidden>
+            <button type="button" data-filter="all" aria-pressed="true">全部状态</button>
             <button type="button" data-filter="success" aria-pressed="false">成功</button>
             <button type="button" data-filter="attention" aria-pressed="false">待处理</button>
             <button type="button" data-filter="skipped" aria-pressed="false">跳过</button>
@@ -103,6 +111,11 @@
           <img src="home-art/batch.svg" width="104" height="90" alt="" />
           <p>还没有采集结果</p>
           <span>开启要采集的平台，点击「开始采集」。</span>
+          <div id="batch-reset-filters" hidden>
+            <button class="link-btn" type="button" data-reset-filter="destination">清除去向筛选</button>
+            <button class="link-btn" type="button" data-reset-filter="status">清除状态筛选</button>
+            <button class="link-btn" type="button" data-reset-filter="round">清除轮次筛选</button>
+          </div>
         </div>
       </section>
     </main>

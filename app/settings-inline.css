@@ -158,6 +158,7 @@
   min-width: 0;
   padding: 14px;
 }
+.auto-pub-card { min-height: 86px; }
 .auto-pub-top, .account-head {
   display: flex;
   align-items: center;
@@ -224,13 +225,24 @@
   background: var(--tint-3);
   color: var(--shell-ink);
 }
-.auto-pub-note {
-  font-size: 11px;
-  line-height: 1.55;
-  color: var(--link-ink);
+/* 最小卡宽下也给「小红书写长文」和三字状态留出同一行，保存时不挤动下一排。 */
+#auto-publish-list .auto-pub-top { gap: 7px; }
+#auto-publish-list .auto-pub-title {
+  flex-wrap: nowrap;
+  gap: 4px;
+  white-space: nowrap;
 }
-.auto-pub-note[hidden] {
-  display: none;
+#auto-publish-list .auto-pub-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#auto-publish-list .option-badge {
+  flex: none;
+  padding-inline: 4px;
+}
+#auto-publish-list [aria-busy="true"] .option-badge {
+  color: var(--info-ink);
+  background: var(--info-bg);
 }
 /* 宽屏只排一行，收窄后和其他平台网格按相同的最小卡宽换行。 */
 #inline .settings-card { container-type: inline-size; }

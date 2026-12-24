@@ -94,6 +94,7 @@ export const SHELF_PAGE = 120;
 
 let shelfQuery = "";
 let shelfShown = SHELF_PAGE;
+let shelfSearchTimer = null;
 
 export function shelfLimit() {
   return shelfShown;
@@ -105,6 +106,15 @@ export function showMoreShelf() {
 
 export function resetShelfPage() {
   shelfShown = SHELF_PAGE;
+}
+
+/** 立即清掉搜索，取消尚未触发的输入回调。筛选菜单由素材库页面一并重置。 */
+export function clearShelfSearch() {
+  clearTimeout(shelfSearchTimer);
+  shelfSearchTimer = null;
+  shelfQuery = "";
+  const input = document.getElementById("shelf-search");
+  if (input) input.value = "";
 }
 
 /** 标题 / 作者里包含关键词（不分大小写，空格分开的多个词都要命中） */
@@ -126,6 +136,8 @@ export function hasShelfQuery() {
  */
 export function mountShelfSearch(shelfEl, onChange) {
   if (!shelfEl || document.getElementById("shelf-search")) return;
+  clearShelfSearch();
+  resetShelfPage();
   const wrap = document.createElement("div");
   wrap.className = "cp-search";
   wrap.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>`;
@@ -139,22 +151,17 @@ export function mountShelfSearch(shelfEl, onChange) {
   wrap.appendChild(input);
   shelfEl.parentNode.insertBefore(wrap, document.getElementById("shelf-tools") || shelfEl);
 
-  let timer = null;
   input.addEventListener("input", () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
+    clearTimeout(shelfSearchTimer);
+    shelfSearchTimer = setTimeout(() => {
       shelfQuery = input.value;
-      shelfShown = SHELF_PAGE;
       onChange();
     }, 120);
   });
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && input.value) {
+    if (e.key === "Escape" && !e.isComposing && (input.value || hasShelfQuery())) {
       e.preventDefault();
-      clearTimeout(timer);
-      input.value = "";
-      shelfQuery = "";
-      shelfShown = SHELF_PAGE;
+      clearShelfSearch();
       onChange();
     }
   });
