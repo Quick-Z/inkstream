@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "墨川",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "description": "采集单篇帖子到本地素材库，编辑长文、图文和视频，再推送到各平台草稿箱。默认只存草稿，可按平台开启自动发布。",
   "minimum_chrome_version": "116",
   "permissions": [
