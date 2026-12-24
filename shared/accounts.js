@@ -135,6 +135,16 @@ export const ACCOUNT_PLATFORMS = [
     guestCookies: ["web_session"]
   },
   {
+    id: "bilibili",
+    label: "哔哩哔哩",
+    short: "B 站",
+    uses: ["推草稿", "采集"],
+    tone: { bg: "rgba(251, 114, 153, 0.12)", ink: "#c2185b", text: "B" },
+    openUrl: "https://member.bilibili.com/platform/upload-manager/article?group=draft",
+    probeUrl: "https://member.bilibili.com/",
+    cookies: ["SESSDATA"]
+  },
+  {
     id: "instagram",
     label: "Instagram",
     short: "Instagram",

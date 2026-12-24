@@ -6,7 +6,8 @@
 import { chatCompletion, cleanAIOutput, hasOriginPermission, isAIConfigured, loadAIConfig, originPatternFor } from "./ai-config.js";
 import { composedText, xWeightedLength } from "./photo-clip.js";
 import { loadBodyWrap, wrapFor, wrapText } from "../shared/body-wrap.js";
-import { NO_TITLE_FIELD, titleLength } from "../shared/title-limits.js";
+import { NO_TITLE_FIELD } from "../shared/title-limits.js";
+import { platformFieldLength } from "./platform-content.js";
 import { VIDEO_PLATFORMS } from "../shared/video-draft.js";
 
 const FORMAT = {
@@ -37,6 +38,7 @@ const STYLE = {
   xhs_video: "标题点出实际收获，简介突出一个可借鉴的做法，语气亲切。",
   wechat_video: "标题交代主题，介绍用一两句概括视频要点，方便读者判断是否观看。",
   douyin_video: "用简短口语点明看点，简介补充关键信息，避免夸张的悬念。",
+  bilibili_video: "标题点明视频主题和看点，简介补充背景，保留原有分段、时间戳和出处。",
   tiktok_video: "首行用自然短句直接抛出看点，后面只补充理解视频所需的背景。",
   instagram_video: "用简短的首行点明 Reels 主题，后面补充一处值得关注的细节。",
   youtube_video: "标题前半段放便于搜索的主题词，说明前两行概括内容，保留原有章节和时间戳。"
@@ -109,7 +111,7 @@ function protect(text) {
 
 // 与平台预览一致：Facebook 只限制正文，X 加权，其余合并标题的平台按 UTF-16 计数。
 function bodyLength({ title, body }, { platformId, combined }, wrap) {
-  if (!combined) return titleLength(wrapText(body.trim(), wrap));
+  if (!combined) return platformFieldLength(wrapText(body.trim(), wrap), platformId);
   const full = composedText(title, body, platformId, wrap);
   return platformId === "x" ? xWeightedLength(full) : full.length;
 }
@@ -148,7 +150,7 @@ function prepare(draft, prompt, target, wrap) {
 
 function lengthIssue(suggestion, target, wrap) {
   const { titleLimit, bodyLimit, combined } = target;
-  if (titleLimit > 0 && titleLength(suggestion.title) > titleLimit) return `标题超过 ${titleLimit} 字`;
+  if (titleLimit > 0 && platformFieldLength(suggestion.title, target.platformId) > titleLimit) return `标题超过 ${titleLimit} 字`;
   if (bodyLimit > 0 && bodyLength(suggestion, target, wrap) > bodyLimit) {
     return `${combined ? "标题和正文合计" : "正文"}超过 ${bodyLimit} 字`;
   }

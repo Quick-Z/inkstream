@@ -14,7 +14,7 @@
   // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
   const SRC_BRIDGE = "inkstream-run";
   const SRC_PAGE = "inkstream-result";
-  const ADAPTER_VERSION = 35;
+  const ADAPTER_VERSION = 36;
   const PROBE_EVENT = "inkstream:adapter-probe";
   const ARM_EVENT = "inkstream:adapter-arm";
 
@@ -2098,6 +2098,115 @@
       await sleep(2000);
     }
     return { ok: false, error: "视频上传超过 60 分钟还没完成，墨川先停手了；页面里的上传可能还在继续" };
+  }
+
+  /* ---------------- B 站视频投稿 ---------------- */
+
+  // 存稿成功后创作中心会立即跳到草稿箱。监听本轮新出现的提示，避免轮询错过跳转前的回执。
+  async function saveBilibiliDraft(report) {
+    const button = document.querySelector(".video-up-app .submit-container .submit-draft");
+    if (!isVisible(button) || button.matches(':disabled, [aria-disabled="true"], .btn-disabled, .btn-loading') || buttonLabel(button) !== "存草稿") {
+      return {
+        ok: true, message: "B 站视频已上传，当前无法自动存草稿。请在投稿页核对封面、创作声明、分区和标签后手动保存",
+        detail: { video: true, saved: false, waiting: true, waitingStage: "editor" }
+      };
+    }
+    report({ stage: "save" });
+    const before = pageText();
+    return new Promise((resolve) => {
+      const finish = (result) => {
+        clearTimeout(timer);
+        observer.disconnect();
+        resolve(result);
+      };
+      const observer = new MutationObserver(() => {
+        const text = pageText();
+        const problem = newNotice(/草稿箱已达到上限/, before, text) ||
+          newNotice(/该视频还未上传完成|确认保存草稿吗|不支持保存草稿|(?:草稿)?保存失败|未能?保存成功|请先上传封面|请(?:选择|填写)(?:创作声明|分区|标签)/, before, text);
+        if (problem) return finish(videoNeedsInfo(`B 站提示「${problem}」，请在投稿页核对`));
+        if (newNotice(/已存入草稿箱|稿件已成功存入草稿箱/, before, text)) {
+          finish({
+            ok: true, message: "已存入 B 站草稿箱。投稿前请确认封面、创作声明、分区和标签",
+            detail: { video: true, saved: true }
+          });
+        }
+      });
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+      const timer = setTimeout(() => finish({
+        ok: false, uncertain: true, timeout: true, error: "已点「存草稿」，未收到保存回执，请先到 B 站草稿箱核对"
+      }), 15000);
+      const hit = safeClick(button, { allow: /^存草稿$/ });
+      if (!hit.ok) finish(videoNeedsInfo(hit.error));
+    });
+  }
+
+  async function fillBilibiliVideo(payload, report = sendProgress) {
+    const file = videoFileOf(payload);
+    if (!file) return { ok: false, error: VIDEO_MISSING };
+    const login = { ok: false, loginRequired: true, error: "请先在这个浏览器里登录 B 站创作中心，再回来重推" };
+    // 创作中心还有字幕、封面、追加分 P 等文件框，只向新投稿的入口交一份文件。
+    const entry = await waitFor(() => {
+      if (/扫码登录|登录后投稿|请先登录/.test(pageText())) return login;
+      const tip = document.querySelector(".video-entrance .entrance-tip .tip-text")?.innerText?.trim();
+      if (/无法使用投稿|实名认证|已被禁用/.test(tip)) return { ok: false, error: `B 站提示「${tip.slice(0, 100)}」` };
+      if (document.querySelector(".video-up-app .file-item-content")) return { ok: false, error: "B 站投稿页已有视频，请先处理当前稿件" };
+      const input = document.querySelector('.video-entrance .bcc-upload-wrapper input[type="file"]');
+      return input && !input.disabled && /mp4|mov|video/i.test(input.accept) ? { input } : null;
+    }, { timeout: 30000, interval: 500 });
+    if (!entry) return { ok: false, error: "未找到 B 站视频上传入口，请检查创作中心的投稿权限" };
+    if (!entry.input) return entry;
+    report({ stage: "video", ratio: 0 });
+    setFiles(entry.input, [file]);
+
+    // 百分比到 100% 之后还要合并。只认文件行明确的成功状态，跳过页脚「无需等待上传完成」等提示。
+    const started = Date.now();
+    let row;
+    const up = await waitFor(() => {
+      const rows = document.querySelectorAll(".video-up-app .file-item-content");
+      if (rows.length > 1 || (row && rows[0] !== row) || document.querySelectorAll(".video-up-app .task-list .task").length > 1) {
+        return { ok: false, error: "B 站投稿列表有变化，已停止填写，请在页面核对视频" };
+      }
+      row = rows[0];
+      const failure = row ? row.querySelector(".file-item-content-status .fail") : document.querySelector(".toaster-v2-wrp.error");
+      if (failure) {
+        const error = failure.innerText.trim().slice(0, 120);
+        return /登录/.test(error) ? login : { ok: false, error: `B 站上传失败：${error}` };
+      }
+      if (!row && Date.now() - started > 30000) return { ok: false, error: "B 站没有开始上传，请检查视频格式和投稿权限" };
+      if (row?.querySelector(".file-item-content-status .success")) return { ok: true };
+      const pct = parseFloat(row?.querySelector(".progress-text")?.textContent);
+      report({ stage: "video", ratio: Number.isFinite(pct) ? Math.min(0.99, pct / 100) : -1 });
+      return null;
+    }, { timeout: 60 * 60 * 1000, interval: 1500 });
+    if (!up) return { ok: false, error: "B 站上传超过 60 分钟，请在投稿页检查上传进度" };
+    if (!up.ok) return up;
+
+    const clip = (value, max) => String(value || "").trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+    const title = clip(payload.title, 80);
+    const desc = clip(payload.body, 2000).replace(/\r\n?/g, "\n");
+    const titleSelector = ".video-up-app .video-title-content input";
+    if (title) {
+      report({ stage: "title" });
+      if (!await writeTitleInput(titleSelector, title)) return videoNeedsInfo("B 站标题未写入，请手动填写");
+    }
+    if (desc) {
+      report({ stage: "text" });
+      const editor = await waitFor(() => document.querySelector('.video-up-app .desc-container .ql-editor[contenteditable="true"]'), { timeout: 12000 });
+      if (!editor) return videoNeedsInfo("没有找到 B 站简介框，请手动填写");
+      // 简介和动态都有 Quill 编辑器。简介只在 user 来源的 text-change 事件里同步到稿件。
+      const quill = editor.parentElement.__quill || editor.closest(".archive-info-editor")?.__vue__?.quill;
+      if (quill?.setText) quill.setText(desc, "user");
+      else await typeIntoRich(editor, desc);
+      const matches = () => {
+        const actual = quill?.getText ? quill.getText().replace(/\n$/, "") : editor.innerText.trim();
+        const counter = editor.closest(".desc-container")?.querySelector(".mention-max span");
+        return editor.isConnected && actual === desc && (!counter || Number(counter.textContent) === desc.length);
+      };
+      if (!await waitFor(matches, { timeout: 3000, interval: 150 })) return videoNeedsInfo("B 站简介与原稿不符，请手动核对");
+    }
+    if (!row.isConnected || document.querySelectorAll(".video-up-app .file-item-content").length !== 1 ||
+        (title && titleValueNow(titleSelector) !== title)) return videoNeedsInfo("B 站视频或标题有变化，请核对当前稿件");
+    return saveBilibiliDraft(report);
   }
 
   /** 小红书正文：带 #话题 时按原顺序交替写文字和话题（图文、视频笔记共用） */
@@ -4225,6 +4334,8 @@
       };
     },
 
+    bilibili_video: fillBilibiliVideo,
+
     async tiktok_video(payload, report = sendProgress) {
       const file = videoFileOf(payload);
       if (!file) return { ok: false, error: VIDEO_MISSING };
@@ -4636,6 +4747,7 @@
     xhs_video: "小红书",
     wechat_video: "公众号",
     douyin_video: "抖音创作者中心",
+    bilibili_video: "B 站创作中心",
     watcha: "观猹",
     tiktok_video: "TikTok",
     instagram_video: "Instagram",

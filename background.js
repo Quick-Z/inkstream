@@ -81,6 +81,7 @@ const PLATFORMS = {
   // 公众号视频消息：和贴图一样先落在首页拿 token，再由适配器跳到视频消息编辑器
   wechat_video: { name: "公众号视频", start: "https://mp.weixin.qq.com/", video: true },
   douyin_video: { name: "抖音", start: "https://creator.douyin.com/creator-micro/content/upload", video: true },
+  bilibili_video: { name: "B 站", start: "https://member.bilibili.com/platform/upload/video/frame", video: true },
   tiktok_video: { name: "TikTok", start: "https://www.tiktok.com/tiktokstudio/upload?from=webapp", video: true },
   instagram_video: { name: "Instagram Reels", start: "https://www.instagram.com/", video: true },
   // youtube.com/upload 会跳到工作室并直接打开上传框
@@ -646,6 +647,16 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
     if (onInfo) onInfo({ tabId: tab.id });
   }
   await waitForTabComplete(tab.id, 45000);
+
+  // B 站未登录时可能跳到通行证页。在补注入脚本和传送视频前先确认仍在创作中心。
+  if (platformId === "bilibili_video") {
+    const { url } = await chrome.tabs.get(tab.id);
+    const target = safeNavigateUrl(platformId, url);
+    if (!target || new URL(target).pathname !== new URL(platform.start).pathname) {
+      const loginRequired = /^https:\/\/passport\.bilibili\.com\/|\/login\b/i.test(url || "");
+      return { ok: false, loginRequired, error: loginRequired ? "请先登录 B 站，再回来重推" : "未能打开 B 站视频投稿页，视频未传送" };
+    }
+  }
 
   let fresh = await waitForProtocol(tab.id, 1200);
   if (!fresh) {

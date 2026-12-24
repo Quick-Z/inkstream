@@ -544,7 +544,7 @@ async function openDetail(id, { scroll = true, reveal = false } = {}) {
         <div class="detail-editor-group" role="group" aria-label="转成文稿">
           <button class="btn" data-act="article" title="用这条素材新建一篇长文，在新标签页打开">${ENTRY_ICONS.long}转成长文</button>
           <button class="btn" data-act="photo" title="用这条素材新建一篇图文（最多 ${PHOTO_LIMIT} 张图），在新标签页打开">${ENTRY_ICONS.photo}转成图文</button>
-          ${hasVideos ? `<button class="btn" data-act="video" title="把这条视频和文案带进视频页，推到小红书、抖音、YouTube 等平台">${ENTRY_ICONS.video}发视频</button>` : ""}
+          ${hasVideos ? `<button class="btn" data-act="video" title="把这条视频和文案带进视频页，推到小红书、抖音、B 站、YouTube 等平台">${ENTRY_ICONS.video}发视频</button>` : ""}
         </div>
         ${downloadBtn}
         <span class="spacer"></span>

@@ -147,6 +147,7 @@ const NAV_DOMAINS = {
   xhs_video: ["xiaohongshu.com"],
   wechat_video: ["mp.weixin.qq.com"],
   douyin_video: ["douyin.com"],
+  bilibili_video: ["member.bilibili.com"],
   tiktok_video: ["tiktok.com"],
   instagram_video: ["instagram.com"],
   youtube_video: ["youtube.com"]

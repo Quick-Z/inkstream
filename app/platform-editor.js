@@ -174,7 +174,7 @@ export async function editPlatform({ id, name, getSource, onChange, mode, ensure
     plan = platformPlan(source, id, fields, wrap);
     for (const key of ["title", "body"]) {
       resets[key].hidden = fields[key] == null;
-      const count = key === "title" ? [...plan.title].length : plan.count;
+      const count = key === "title" ? plan.titleLength : plan.count;
       const prefix = key === "body" && limits.combined && id !== "facebook" ? id === "x" ? "加权合计 " : "合计 " : "";
       counts[key].textContent = `${prefix}${count}${limits[key] ? ` / ${limits[key]}` : ""}`;
     }

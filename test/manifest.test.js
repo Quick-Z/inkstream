@@ -12,11 +12,12 @@ function parsePattern(p) {
   return { scheme: m[1], host: m[2], path: m[3] };
 }
 
-/** a 是否覆盖 b（只处理本项目用到的形状：路径都是 /*，host 是 *.domain 或具体域名） */
+/** a 是否覆盖 b。本站点规则的路径都以 /* 结尾，内容脚本可进一步限定目录。 */
 function covers(a, b) {
   const A = parsePattern(a);
   const B = parsePattern(b);
-  if (A.scheme !== B.scheme || A.path !== "/*" || B.path !== "/*") return false;
+  if (A.scheme !== B.scheme || !A.path.endsWith("/*") || !B.path.endsWith("/*")) return false;
+  if (!B.path.startsWith(A.path.slice(0, -1))) return false;
   if (A.host === B.host) return true;
   if (!A.host.startsWith("*.")) return false;
   const domain = A.host.slice(2);

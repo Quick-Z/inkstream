@@ -201,6 +201,7 @@ export function canRetryPlatform(p) {
 function waitingAction(id) {
   if (id === "cnblogs") return "保存或发布";
   if (id === "youtube_video") return "确认设置";
+  if (id === "bilibili_video") return "保存或投稿";
   return ["instagram", "instagram_video", "facebook"].includes(id) ? "分享" : "发布";
 }
 
@@ -373,6 +374,7 @@ export const PUSH_PLATFORM_NAMES = {
   xhs_video: "小红书视频",
   wechat_video: "公众号视频",
   douyin_video: "抖音",
+  bilibili_video: "B 站",
   tiktok_video: "TikTok",
   instagram_video: "Instagram Reels",
   youtube_video: "YouTube"

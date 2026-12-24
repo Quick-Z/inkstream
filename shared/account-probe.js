@@ -17,6 +17,7 @@ const PUSH_TO_ACCOUNT = {
   xhs_article: "xhs",
   wechat_video: "wechat",
   xhs_video: "xhs",
+  bilibili_video: "bilibili",
   instagram_video: "instagram"
 };
 

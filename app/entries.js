@@ -91,7 +91,7 @@ export const ENTRIES = [
     key: "video",
     label: "视频",
     note: "上传与分发视频",
-    plats: ["xhs", "wechat", "douyin", "tiktok", "instagram", "youtube"],
+    plats: ["xhs", "wechat", "douyin", "bilibili", "tiktok", "instagram", "youtube"],
     href: "video.html",
     fresh: false,
     freshLabel: "发视频"

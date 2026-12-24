@@ -74,6 +74,26 @@ test("手动推送只在面板列明且本机开关仍打开的平台发布，�
   assert.ok(w.messages.every(m => !("publishScope" in m.payload)));
 });
 
+test("B 站投稿页跳到登录页时，不传视频和文案，回执提示重新登录", async t => {
+  const w = await worker(t, () => assert.fail("登录页不接收推送"));
+  const { chrome } = globalThis;
+  const create = chrome.tabs.create;
+  let opened;
+  const requests = [];
+  chrome.tabs.create = opts => { opened = opts.url; return create(opts); };
+  chrome.tabs.get = async () => ({ status: "loading", url: "https://passport.bilibili.com/login" });
+  chrome.tabs.sendMessage = async (_, msg) => { requests.push(msg.type); };
+  const result = await w.send({
+    type: "inkstream:start-job", platformIds: ["bilibili_video"], doc: { id: "video-draft", kind: "video" },
+    payload: { kind: "video", video: { token: "check" }, title: "视频" }
+  });
+  assert.ok(result.ok);
+  const { platforms } = await w.finished;
+  assert.equal(opened, "https://member.bilibili.com/platform/upload/video/frame");
+  assert.ok(platforms[0].loginRequired);
+  assert.ok(requests.every(type => type === "inkstream:abort"));
+});
+
 test("后台丢回执不重发，启动消息去重，部分重试保留待核实项，手动核实必须对应最新回执", async (t) => {
   const w = await worker(t, ({ platformId }) => {
     if (platformId === "x") throw Error("The message port closed before a response was received.");

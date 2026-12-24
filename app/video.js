@@ -44,6 +44,7 @@ const SITE_OF = {
   xhs_video: "xhs",
   wechat_video: "wechat",
   douyin_video: "douyin",
+  bilibili_video: "bilibili",
   tiktok_video: "tiktok",
   instagram_video: "instagram",
   youtube_video: "youtube"
@@ -57,6 +58,7 @@ const VIDEO_RULES = {
   xhs_video: { maxSeconds: 60 * 60, maxBytes: 20 * 1024 ** 3 },
   wechat_video: { maxSeconds: 0, maxBytes: 1 * 1024 ** 3 },
   douyin_video: { maxSeconds: 60 * 60, maxBytes: 16 * 1024 ** 3 },
+  bilibili_video: { maxSeconds: 10 * 60 * 60, maxBytes: 16 * 1024 ** 3 },
   tiktok_video: { maxSeconds: 60 * 60, maxBytes: 10 * 1024 ** 3 },
   instagram_video: { maxSeconds: 15 * 60, maxBytes: 4 * 1024 ** 3 },
   youtube_video: { maxSeconds: 0, maxBytes: 0 }
@@ -256,8 +258,8 @@ function videoIssues(ids = selectedIds()) {
   if (ids.includes("instagram_video") && f.width && f.height && f.width > f.height) {
     out.push("Instagram Reels：横屏视频会被裁成竖屏显示，最好用 9:16 的竖屏视频");
   }
-  if (f.type && !/mp4|quicktime/.test(f.type) && ids.some((id) => id !== "youtube_video")) {
-    out.push(`这条是 ${f.type.split("/")[1] || f.type} 格式，除 YouTube 外的平台大多只收 mp4 / mov`);
+  if (f.type && !/mp4|quicktime/.test(f.type) && ids.some((id) => id !== "youtube_video" && id !== "bilibili_video")) {
+    out.push(`这条是 ${f.type.split("/")[1] || f.type} 格式，部分平台可能只收 mp4 / mov`);
   }
   return out;
 }
@@ -642,7 +644,7 @@ function updateSummary() {
       continue;
     }
     const plan = savedPlan(videoSource(), id, wrapFor(wrapCfg, "video", id));
-    const mode = id === "instagram_video" ? "手动确认" : id === "douyin_video" ? "暂存或手动确认" : "存草稿";
+    const mode = id === "instagram_video" ? "手动确认" : ["douyin_video", "bilibili_video"].includes(id) ? "暂存或手动确认" : "存草稿";
     platformControl(host, { id, name, getSource: videoSource, plan, onChange: updateSummary, mode });
   }
   renderIssueCount(els.platformList);

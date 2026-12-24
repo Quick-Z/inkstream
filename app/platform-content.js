@@ -42,6 +42,11 @@ function sameIds(a, b) {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
+// B 站标题的 maxlength 和简介计数都按 UTF-16 长度计算，表情可能占两格。
+export function platformFieldLength(value, id) {
+  return id === "bilibili_video" ? value.length : [...value].length;
+}
+
 /** 只覆盖实际调整的字段。用户改过图片顺序或选图后，按稳定 ID 追踪选中的图片。 */
 export function platformPlan(source, id, edit = {}, wrap = null) {
   const { moduleKey, images = [] } = source;
@@ -53,7 +58,8 @@ export function platformPlan(source, id, edit = {}, wrap = null) {
   const rawTitle = String(source.title || "").trim();
   const originalTitle = rawTitle || (limits.combined ? "" : source.fallbackTitle || "");
   const editedText = edit.title != null || edit.body != null;
-  const useShortTitle = edit.title == null && limits.title && [...originalTitle].length > limits.title && shortTitle;
+  const lengthOf = value => platformFieldLength(value, id);
+  const useShortTitle = edit.title == null && limits.title && lengthOf(originalTitle) > limits.title && shortTitle;
   let title = (edit.title ?? (useShortTitle || originalTitle)).trim();
   const body = edit.body ?? source.body ?? "";
   let text = wrapText(moduleKey === "article" ? body : body.trim(), wrap);
@@ -89,26 +95,27 @@ export function platformPlan(source, id, edit = {}, wrap = null) {
     if (reason) blocks.push(reason);
   }
   if (edit.title != null && !limits.combined && !title && id !== "reddit") blocks.push("请填写该平台的标题，或恢复跟随原稿。");
-  const titleLength = [...title].length;
+  const titleLength = lengthOf(title);
   const titleCut = limits.title && titleLength > limits.title;
   if (titleCut) issues.push(`标题超出 ${titleLength - limits.title} 字`);
   const full = limits.combined ? composedText(title, text) : text;
   const article = moduleKey === "article" && id === "reddit" && source.buildArticle
     ? redditArticle(source.buildArticle(text), limits.body) : null;
   // X、Instagram、沸点和短视频配文按合并值截断，其余按正文截断。
-  const count = article?.count ?? (id === "x" ? xWeightedLength(full) : limits.combined && id !== "facebook" ? full.length : [...text].length);
+  const count = article?.count ?? (id === "x" ? xWeightedLength(full) : limits.combined && id !== "facebook" ? full.length : lengthOf(text));
   const over = limits.body && count > limits.body;
-  let finalTitle = titleCut ? [...title].slice(0, limits.title).join("") : title;
+  const clipField = (value, limit) => id === "bilibili_video" ? clipCombined(value, limit) : [...value].slice(0, limit).join("");
+  let finalTitle = titleCut ? clipField(title, limits.title) : title;
   let finalBody = text;
   if (over) {
     issues.push(`${id === "x" ? "X 加权计数" : limits.combined && id !== "facebook" ? "合计" : "正文"} ${count} / ${limits.body}，超出部分会截断`);
     if (limits.combined && id !== "facebook") {
       finalTitle = "";
       finalBody = clipCombined(full, limits.body, id === "x");
-    } else if (!article) finalBody = [...text].slice(0, limits.body).join("");
+    } else if (!article) finalBody = clipField(text, limits.body);
   }
   return {
-    id, limits, editedText, usingShortText, usingShortTitle: !!useShortTitle, titleCut: !!titleCut, clip, title, text, count, issues, blocks, edit,
+    id, limits, editedText, usingShortText, usingShortTitle: !!useShortTitle, titleCut: !!titleCut, titleLength, clip, title, text, count, issues, blocks, edit,
     article, finalTitle, finalBody, previewText: limits.combined ? composedText(finalTitle, finalBody) : finalBody,
     images: moduleKey === "photo" ? selected.slice(0, limits.images) : selected
   };

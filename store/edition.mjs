@@ -53,6 +53,7 @@ export const STORE_KEEP_HOSTS = [
   "https://*.watcha.cn/*",
   "https://*.douyin.com/*",
   "https://*.tiktok.com/*",
+  "https://member.bilibili.com/*",
   "https://*.youtube.com/*"
 ];
 /** 开发者版采集脚本不进商店版。单篇可见内容只在用户主动操作时注入读取。 */
@@ -220,7 +221,10 @@ export function storeManifest(manifest) {
   delete m.key;
   delete m.declarative_net_request;
   m.permissions = (m.permissions || []).filter((p) => !STORE_DROP_PERMISSIONS.includes(p));
-  m.host_permissions = (m.host_permissions || []).filter((h) => STORE_KEEP_HOSTS.includes(h));
+  // 开发者版单篇采集覆盖 B 站各子域，商店版只需为视频投稿保留创作中心。
+  m.host_permissions = (m.host_permissions || [])
+    .map(h => h === "https://*.bilibili.com/*" ? "https://member.bilibili.com/*" : h)
+    .filter(h => STORE_KEEP_HOSTS.includes(h));
   m.content_scripts = (m.content_scripts || []).filter((cs) => !(cs.js || []).some((f) => STORE_DROP_SCRIPTS.includes(f)));
   for (const script of m.content_scripts) {
     if (script.js?.includes("content/inline-buttons.js")) script.matches = script.matches.filter((host) => INLINE_HOSTS.has(host));

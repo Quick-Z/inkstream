@@ -19,11 +19,12 @@ export const VIDEO_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 /** 每块 8MB：base64 后约 11MB，离扩展消息 64MB 的上限还很远 */
 export const VIDEO_CHUNK_BYTES = 8 * 1024 * 1024;
 
-/** 视频发布的六个平台：推送 id、名字、标题上限、正文上限、说明 */
+/** 视频发布平台：推送 id、名字、标题上限、正文上限、说明 */
 export const VIDEO_PLATFORMS = [
   { id: "xhs_video", name: "小红书", title: 20, body: 1000, desc: "视频笔记，填好标题和正文后存进草稿箱" },
   { id: "wechat_video", name: "公众号视频", title: 64, body: 120, desc: "视频消息，上传后填标题和介绍，保存草稿" },
   { id: "douyin_video", name: "抖音", title: 30, body: 1000, desc: "上传视频、填标题和简介；能暂存就暂存，否则停在发布前" },
+  { id: "bilibili_video", name: "B 站", title: 80, body: 2000, desc: "上传视频、填标题和简介，尝试存草稿。投稿前请核对封面、创作声明、分区和标签" },
   { id: "tiktok_video", name: "TikTok", title: 0, body: 4000, desc: "上传视频、填描述，存进 TikTok 草稿" },
   { id: "instagram_video", name: "Instagram Reels", title: 0, body: 2200, desc: "以 Reels 上传、填配文，停在分享前（网页版没有草稿箱）" },
   { id: "youtube_video", name: "YouTube", title: 100, body: 5000, desc: "上传到 YouTube 工作室，填标题和说明，自动存成草稿" }

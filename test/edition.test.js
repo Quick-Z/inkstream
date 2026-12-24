@@ -199,6 +199,12 @@ test("商店版 manifest：不带 key，不注入全量采集器，保留转存�
     });
   for (const cs of m.content_scripts) for (const url of cs.matches) assert.ok(covered(url), `商店版缺 ${url} 的网站权限`);
   assert.ok(m.host_permissions.includes("https://*.youtube.com/*"));
+  assert.ok(src.host_permissions.includes("https://*.bilibili.com/*"));
+  assert.ok(m.host_permissions.includes("https://member.bilibili.com/*"));
+  assert.ok(!m.host_permissions.includes("https://*.bilibili.com/*"));
+  for (const file of ["content/adapter.js", "content/bridge.js"]) {
+    assert.ok(m.content_scripts.find(cs => cs.js.includes(file)).matches.includes("https://member.bilibili.com/platform/upload/*"));
+  }
   assert.ok(m.host_permissions.length < src.host_permissions.length);
 });
 
