@@ -1,7 +1,7 @@
 /**
  * 墨川 — 平台登录探测（设置页「平台账号」与推送弹窗共用）
  *
- * 只问浏览器「这个平台有没有登录态 Cookie」，不发任何网络请求、不读 Cookie 的值以外的东西，
+ * 默认检查指定的登录 Cookie。思否、观猹在临时后台标签页检查当前会话，
  * 结果只留在内存里。清单（probeUrl / cookies / openUrl）在 shared/accounts.js。
  *
  * 结果：{ status: "in" | "out" | "unknown", matched: Cookie 名 }
@@ -49,11 +49,25 @@ function canReadCookies() {
   return typeof chrome !== "undefined" && !!chrome.cookies && typeof chrome.cookies.get === "function";
 }
 
-/**
- * 登录态不在 Cookie 里的站点：后台开一个隐藏标签页，在页面上下文里读 localStorage。
- * 观猹用 watcha.accessToken（Bearer），页面的接口请求根本不带登录 Cookie。
- */
+/** Cookie 名无法判定登录的站点。read 注入隔离环境，不能引用模块变量。 */
 const PAGE_PROBES = {
+  segmentfault: {
+    url: accountById("segmentfault").probeUrl,
+    read: () => {
+      if (location.origin !== "https://segmentfault.com") return null;
+      try {
+        const data = JSON.parse(document.getElementById("__NEXT_DATA__")?.textContent || "null");
+        const session = data?.props?.pageProps?.initialState?.global?.sessionUser;
+        if (session === null) return false;
+        const user = session?.user;
+        if (!/^[1-9]\d*$/.test(String(user?.id))) return null;
+        const name = typeof user.name === "string" ? user.name.trim().slice(0, 60) : "";
+        return { loggedIn: true, name };
+      } catch {
+        return null;
+      }
+    }
+  },
   watcha: {
     url: "https://watcha.cn/square/discuss",
     read: () => {
@@ -70,7 +84,7 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** 返回 true / false；环境不支持或页面打不开时返回 null（= 不知道） */
+/** 返回布尔值或带昵称的登录结果，无法确认时返回 null。 */
 async function probePageLogin(probe, openTab) {
   if (typeof chrome === "undefined" || !chrome.tabs || !chrome.scripting) return null;
   let tabId = 0;
@@ -90,7 +104,7 @@ async function probePageLogin(probe, openTab) {
       if (status === "complete") {
         try {
           const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: probe.read });
-          if (res && (typeof res.result === "boolean" || res.result === null)) return res.result;
+          if (res?.result?.loggedIn === true || typeof res?.result === "boolean" || res?.result === null) return res.result;
         } catch (e) {
           /* 还在跳转，下一轮再看 */
         }
@@ -140,7 +154,7 @@ function cookieHasLogin(cookie) {
 /**
  * 探测一个账号平台（ACCOUNT_PLATFORMS 里的条目）
  *
- * 有些站会给**游客**也发一个同名 Cookie（小红书 web_session、思否 sl-session），
+ * 有些站会给**游客**也发一个同名 Cookie（如小红书 web_session），
  * 只看有没有值会把这些站一律判成「已登录」——退出登录后面板不提示，用户直接推，
  * 白等半分钟才失败。所以清单里可以标 guestCookies：只有「登录后才会有的」才算数，
  * 只剩游客 Cookie 时如实返回 unknown（界面不提示也不拦，交给适配器认登录墙）。
@@ -150,6 +164,7 @@ export async function probeAccount(platform, openTab) {
   const pageProbe = PAGE_PROBES[platform.id];
   if (pageProbe) {
     const ok = await probePageLogin(pageProbe, openTab);
+    if (ok?.loggedIn === true) return { status: "in", matched: "", name: ok.name };
     if (ok === true) return { status: "in", matched: "" };
     if (ok === false) return { status: "out", matched: "" };
     return { status: "unknown", matched: "" };

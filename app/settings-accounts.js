@@ -141,7 +141,7 @@ async function loadIdentities({ force = false, only = null, alive = () => true }
 
   await Promise.all(
     targets.map(async (p) => {
-      const name = await resolveAccountNameOnce(p.id);
+      const name = state.results.get(p.id)?.name ?? await resolveAccountNameOnce(p.id);
       if (!alive()) return;
       cache[p.id] = { name, at: Date.now() };
       if (name) state.identities.set(p.id, name);
@@ -177,7 +177,8 @@ async function probeSettled(platform, alive) {
   if (!alive()) return null;
 
   // 只复核「检测到登录」的平台：退出登录不会留下登录 Cookie，但登录中的平台可能提前写入
-  if (result.status === "in") {
+  // 已从同一次页面会话拿到身份，无需再次打开后台标签页。
+  if (result.status === "in" && result.name === undefined) {
     await sleep(CONFIRM_MS);
     if (!alive()) return null;
     const again = await probe(platform);

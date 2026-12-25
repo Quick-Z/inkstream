@@ -3,7 +3,7 @@
  *
  * push-options.js 每次 sync 时给勾选平台的 .po-extra 调一次 decorateLoginLine：
  * 浏览器里没有这个平台的登录 Cookie 时，在平台行里加一句「没检测到登录 · 去登录」。
- * 探测复用设置页的同一套逻辑（shared/account-probe.js），只读本机 Cookie，不联网。
+ * 探测复用设置页的同一套逻辑（shared/account-probe.js），按平台检查登录 Cookie 或页面会话。
  * 用户去登录后切回来（页面重新可见）会重新探测一遍。
  * 提示出现 / 消失时发 LOGIN_EVENT，页脚用 pushSummaryText 写「其中 n 个没检测到登录」。
  */
