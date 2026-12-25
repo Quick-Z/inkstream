@@ -5,7 +5,7 @@ import { platformOf } from "./platforms.js";
 const paths = {
   wechat: /^\/s\/([\w-]+)$/,
   xhs: /^\/(?:explore|discovery\/item)\/([a-z0-9]+)$/i,
-  instagram: /^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]+)$/,
+  instagram: /^(?:\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]+)|\/share\/[\w-]+)$/,
   x: /^\/(?:[\w]+|i\/web)\/status\/(\d+)(?:\/(?:photo|video)\/\d+)?$/,
   facebook: /^(?:\/[\w.-]+){0,3}\/(?:posts|permalink|photos|videos|reel)\/(?:[^/]+\/)?([\w-]+)$/,
   reddit: /^\/(?:r\/[^/]+\/)?comments\/([a-z0-9]+)(?:\/[^/]+){0,2}$/i,
@@ -64,7 +64,8 @@ export function collectableInfo(raw) {
     (site === "reddit" && /^\/r\/[^/]+\/s\/[\w-]+$/.test(path)) ||
     (site === "tiktok" && /^\/t\/[\w-]+$/.test(path)) ||
     (site === "kuaishou" && /^\/f\/[\w-]+$/.test(path)) ||
-    (site === "toutiao" && /^\/is\/[\w-]+$/.test(path));
+    (site === "toutiao" && /^\/is\/[\w-]+$/.test(path)) ||
+    (site === "instagram" && /^\/share\/[\w-]+$/.test(path));
   const id = short || shareHosts.has(u.hostname) ? "" : postId(site, u, path);
   return { platform, label: platform.label, collectable: !!id || short, short, id, reason: id || short ? "" : "请打开具体的一条帖子" };
 }

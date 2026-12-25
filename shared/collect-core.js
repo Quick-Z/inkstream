@@ -30,7 +30,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const POST_PATTERNS = {
   wechat: [/\/s\/[\w-]+/, /\/s\?/, /\/mp\/appmsg\/show/],
   xhs: [/\/explore\/[0-9a-z]+/i, /\/discovery\/item\//i, /xhslink\.com\//i],
-  instagram: [/^https?:\/\/(?:[\w-]+\.)*instagram\.com\/(?:[\w.]+\/)?(?:p|reels?|tv)\/[\w-]+\/?(?:[?#]|$)/i],
+  instagram: [
+    /^https?:\/\/(?:[\w-]+\.)*instagram\.com\/(?:[\w.]+\/)?(?:p|reels?|tv)\/[\w-]+\/?(?:[?#]|$)/i,
+    /^https?:\/\/(?:[\w-]+\.)*instagram\.com\/share\/[\w-]+\/?(?:[?#]|$)/i
+  ],
   x: [/\/status\/\d+/],
   facebook: [/\/posts\//, /permalink\.php/, /story_fbid=/, /\/photo/, /\/videos\//, /\/reel\//, /\/watch\/?\?v=/],
   reddit: [/\/comments\/[a-z0-9]+/i, /\/r\/[^/]+\/s\/[a-z0-9_-]+/i],
@@ -182,7 +185,7 @@ async function resolveTab(url, tabId, info, windowId = null) {
 /* 页面脚本                                                            */
 /* ------------------------------------------------------------------ */
 
-const COLLECTOR_VERSION = 14; // 与 content/collector.js 里的 VERSION 保持一致
+const COLLECTOR_VERSION = 15; // 与 content/collector.js 里的 VERSION 保持一致
 // content/collect-bridge.js 的 BRIDGE_PROTOCOL：4 起请求 / 回包都带一次性密钥（S5）
 const BRIDGE_PROTOCOL = 4;
 
@@ -1003,7 +1006,8 @@ export async function collectUrl(url, options = {}) {
     // 分享短链本身没有作品编号，仍然使用落点地址。
     const checkPost = info.collectable &&
       ["instagram", "facebook", "pinterest", "threads", "douyin", "kuaishou"].includes(info.platform.id) &&
-      !/^https?:\/\/(?:pin\.it|v\.(?:douyin|kuaishou)\.com|(?:www\.)?kuaishou\.com\/f)\//i.test(url);
+      !/^https?:\/\/(?:pin\.it|v\.(?:douyin|kuaishou)\.com|(?:www\.)?kuaishou\.com\/f)\//i.test(url) &&
+      !/^https?:\/\/(?:[\w-]+\.)*instagram\.com\/share\/[\w-]+\/?(?:[?#]|$)/i.test(url);
     const readUrl = checkPost || canReadFromTab(ready.url, url, info) ? url : ready.url || url;
     let res = await readPage(tab.id, readUrl);
     if (!res || !res.ok) {

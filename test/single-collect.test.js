@@ -58,6 +58,11 @@ test("无效、列表、受限平台与伪装的站点不会启动任务", async
 test("短链落地须同平台，直接链接须同一条，保存的地址只保留帖子参数", () => {
   assert.ok(matchesPost("https://pin.it/ab12", pin));
   assert.ok(matchesPost("https://xhslink.com/a/short", note));
+  const instagramShare = "https://www.instagram.com/share/OP0Iloze9";
+  const instagramPost = "https://www.instagram.com/p/DhTPq2jkqJA/";
+  assert.equal(collectableInfo(instagramShare).short, true);
+  assert.ok(matchesPost(instagramShare, instagramPost));
+  assert.ok(!matchesPost(instagramShare, "https://www.instagram.com/"));
   assert.ok(!matchesPost("https://pin.it/ab12", note));
   assert.ok(!matchesPost(note, note + "2"));
   assert.ok(!matchesPost(note, "https://www.xiaohongshu.com/"));

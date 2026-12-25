@@ -38,6 +38,20 @@ test("Instagram 轮播按顺序保留配文和每张图片", async () => {
   assert.deepEqual(Array.from(res.images, (img) => img.url), ["https://example.com/first.jpg", "https://example.com/second.jpg"]);
 });
 
+test("Instagram 分享短链落地后按当前帖子读取", async () => {
+  const share = "https://www.instagram.com/share/OP0Iloze9";
+  const landed = "https://www.instagram.com/p/DhTPq2jkqJA/?lqvp=test";
+  const media = {
+    code: "DhTPq2jkqJA", user: { username: "demo" }, caption: { text: "分享帖" },
+    image_versions2: { candidates: [{ url: "https://example.com/share.jpg" }] }
+  };
+  const res = await collectPage(landed, `<script type="application/json">${JSON.stringify(media)}</script>`, share);
+  assert.ok(res.ok, res.error);
+  assert.equal(res.author, "demo");
+  assert.equal(res.text, "分享帖");
+  assert.equal(res.images[0].url, "https://example.com/share.jpg");
+});
+
 test("打开 Instagram 单帖后跳到登录页，不把登录页描述当成素材", async () => {
   const res = await collectPage("https://www.instagram.com/accounts/login/?next=%2Fp%2Fdemo%2F",
     '<meta property="og:title" content="Instagram"><meta name="description" content="Log in to Instagram">',

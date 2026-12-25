@@ -92,6 +92,13 @@ test("Threads / Pinterest / YouTube / Bluesky", () => {
   no("https://bsky.app/profile/bsky.app");
 });
 
+test("Instagram 分享短链", () => {
+  yes("instagram", "https://www.instagram.com/share/OP0Iloze9");
+  yes("instagram", "https://www.instagram.com/share/OP0Iloze9/?utm_source=ig_web_copy_link");
+  no("https://www.instagram.com/share/");
+  no("https://www.instagram.com/share/OP0Iloze9/comments/");
+});
+
 test("分享文案里抠链接：子域名和短链也认", () => {
   assert.equal(extractUrl("【标题】 https://b23.tv/AbC123x 点击查看"), "https://b23.tv/AbC123x");
   assert.equal(extractUrl("看这个 zhuanlan.zhihu.com/p/31398409 不错"), "https://zhuanlan.zhihu.com/p/31398409");

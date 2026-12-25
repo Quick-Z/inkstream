@@ -8,7 +8,7 @@
  * 不写任何东西回页面，不点关注、不点赞；只有 Instagram 多图会点「下一张」把图翻完。
  */
 (() => {
-  const VERSION = 14;
+  const VERSION = 15;
   // S5 / S6：版本号和 teardown 不再挂在 window 上（页面可写、可零成本识别），也不再替换全局 postMessage。
   // 改成私有探测事件：已有实例在捕获阶段回 { version, teardown } 并拦下事件。
   // 版本一样或更新就跳过；旧的先摘掉监听再装新的，老标签页不用刷新也能用上新采集器（后台按版本号补注入）。
@@ -793,11 +793,22 @@
       /^\/(?:accounts\/login|challenge|checkpoint)(?:\/|$)/.test(location.pathname) ||
       !!$('input[type="password"], form[action*="/accounts/login"]');
     const postCode = (path) => path.match(/^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]+)\/?$/)?.[1];
-    const code = postCode(new URL(url).pathname);
+    const requestedPath = new URL(url).pathname;
+    const requestedShare = /^\/share\/[\w-]+\/?$/.test(requestedPath);
+    let code = postCode(requestedPath);
     // 失效链接可能跳回首页或下一条推荐，不能从推荐流里拿第一条充数。
     const atPost = () => code && postCode(location.pathname) === code && /(^|\.)instagram\.com$/.test(location.hostname);
-    await waitFor(() => loginPage() || !atPost() || $("article") || meta("og:title") ||
-      $$('script[type="application/json"]').some((s) => s.textContent.includes(code) && s.textContent.includes("image_versions2")), 12000);
+    const pageContent = () => {
+      const currentCode = code || (requestedShare ? postCode(location.pathname) : "");
+      return $("article") || meta("og:title") || (currentCode &&
+        $$('script[type="application/json"]').some((s) => s.textContent.includes(currentCode) && s.textContent.includes("image_versions2")));
+    };
+    await waitFor(() => {
+      if (loginPage()) return true;
+      if (requestedShare) return !!postCode(location.pathname) && pageContent();
+      return !atPost() || pageContent();
+    }, 12000);
+    if (!code && requestedShare) code = postCode(location.pathname);
     if (loginPage()) return { loggedOut: true };
     if (!atPost()) throw new Error("没有打开目标 Instagram 帖子，可能已删除或不可见");
 
