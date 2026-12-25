@@ -10,12 +10,14 @@
 
 import { getDoc, updateDoc } from "./collect-db.js";
 import { editKey } from "./platform-edits.js";
+import { MAX_VIDEO_BYTES } from "./media-limits.js";
 
 export const VIDEO_DRAFT_KEY = "video-draft";
 export const VIDEO_FILE_KEY = "video-draft-file";
 
 /** 一次最多推多大的视频：浏览器要在内存里拼一份完整文件，太大会卡死标签页 */
-export const VIDEO_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+export { MAX_VIDEO_BYTES };
+export const VIDEO_MAX_BYTES = MAX_VIDEO_BYTES;
 /** 每块 8MB：base64 后约 11MB，离扩展消息 64MB 的上限还很远 */
 export const VIDEO_CHUNK_BYTES = 8 * 1024 * 1024;
 

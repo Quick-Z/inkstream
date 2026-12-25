@@ -2,6 +2,7 @@
 import { readVisiblePost } from "./visible-post.js";
 import { allowedMedia, collectableInfo, matchesPost, sourceLink } from "./single-sites.js";
 import { saveSinglePost } from "./collect-db.js";
+import { MAX_VIDEO_BYTES } from "./media-limits.js";
 export { collectableInfo };
 
 const MB = 1024 * 1024;
@@ -60,7 +61,7 @@ async function makeCover(asset) {
 export async function collectMedia(site, post, { signal, onProgress }) {
   const result = { images: [], videos: [], notes: [] };
   const seen = new Set();
-  let remaining = 100 * MB;
+  let remaining = MAX_VIDEO_BYTES;
   for (const type of ["images", "videos"]) {
     const video = type === "videos";
     const list = post[type] || [];
@@ -70,7 +71,7 @@ export async function collectMedia(site, post, { signal, onProgress }) {
       if (!allowedMedia(site, url) || seen.has(url) || !remaining) continue;
       seen.add(url);
       onProgress({ step: type, label: video ? "保存视频" : "保存配图", ratio: video ? 0.85 : 0.4 + result.images.length * 0.02 });
-      const asset = await readAsset(url, video, Math.min(remaining, (video ? 80 : 10) * MB), signal).catch(() => null);
+      const asset = await readAsset(url, video, Math.min(remaining, video ? MAX_VIDEO_BYTES : 10 * MB), signal).catch(() => null);
       if (asset) {
         remaining -= asset.size;
         result[type].push(asset);

@@ -1438,7 +1438,7 @@ async function runInlineDownload(task) {
         continue;
       }
       try {
-        // 视频要真的拿到字节才能放进 zip；和素材库采集同一个 80MB 上限
+        // 视频要真的拿到字节才能放进 zip；和素材库采集同一个 2GB 上限
         const hit = await fetchBinary(mediaCandidates(raw, platform), {
           maxBytes: MAX_VIDEO_BYTES,
           cache: "no-store"

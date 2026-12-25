@@ -18,6 +18,7 @@ after(() => hooks.deregister());
 const { collectableInfo, collectUrl } = await import("../shared/collect-entry.js");
 const { matchesPost, sourceLink, collectOrigins, allowedMedia } = await import("../shared/single-sites.js");
 const { collectMedia } = await import("../shared/single-collect.js");
+const { MAX_VIDEO_BYTES } = await import("../shared/media-limits.js");
 const { pasteIssue } = await import("../app/paste-check.js");
 const { requestCollect } = await import("../app/collect-request.js");
 const note = "https://www.xiaohongshu.com/explore/abc123";
@@ -139,4 +140,35 @@ test("媒体限定来源和类型，不携带凭据或跟随跳转，跳过超�
     assert.equal(opts.redirect, "error");
     assert.equal(opts.referrerPolicy, "no-referrer");
   }
+});
+
+test("商店版素材库可以保存超过 80MB 但不超过 2GB 的视频", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push({ url, options });
+    return new Response("video", {
+      headers: {
+        "content-type": "video/mp4",
+        "content-length": String(url.endsWith("too-large.mp4") ? MAX_VIDEO_BYTES + 1 : 100 * 1024 * 1024)
+      }
+    });
+  });
+
+  const assets = await collectMedia("x", {
+    images: [],
+    videos: [{ url: "https://video.twimg.com/over-80mb.mp4" }]
+  }, { onProgress() {} });
+
+  assert.equal(MAX_VIDEO_BYTES, 2 * 1024 * 1024 * 1024);
+  assert.equal(assets.videos.length, 1);
+  assert.equal(assets.videos[0].mime, "video/mp4");
+  assert.equal(assets.videos[0].size, 5);
+
+  const tooLarge = await collectMedia("x", {
+    images: [],
+    videos: [{ url: "https://video.twimg.com/too-large.mp4" }]
+  }, { onProgress() {} });
+  assert.equal(tooLarge.videos.length, 0);
+  assert.match(tooLarge.notes[0], /部分视频/);
+  assert.equal(calls.length, 2);
 });

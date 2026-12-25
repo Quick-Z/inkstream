@@ -8,7 +8,8 @@
  * 不写任何东西回页面，不点关注、不点赞；只有 Instagram 多图会点「下一张」把图翻完。
  */
 (() => {
-  const VERSION = 14;
+  const VERSION = 15;
+  const MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024;
   // S5 / S6：版本号和 teardown 不再挂在 window 上（页面可写、可零成本识别），也不再替换全局 postMessage。
   // 改成私有探测事件：已有实例在捕获阶段回 { version, teardown } 并拦下事件。
   // 版本一样或更新就跳过；旧的先摘掉监听再装新的，老标签页不用刷新也能用上新采集器（后台按版本号补注入）。
@@ -3579,11 +3580,12 @@
   }
 
   /**
-   * 挑画质：80MB 以内最清楚的 H.264 画面（最高 1080p）+ 最好的 AAC 声音，下载后在本地合成；
+   * 挑画质：2GB 以内最清楚的 H.264 画面（最高 1080p）+ 最好的 AAC 声音，下载后在本地合成；
    * 放不下就用画面声音本来在一起的 360p；还放不下就只存链接。
    */
   function ytPickStreams(sd, lengthSeconds) {
-    const LIMIT = 78 * 1024 * 1024;
+    // 给合成后的 mp4 留少量容器开销，仍与素材库的 2GB 上限一致。
+    const LIMIT = MAX_VIDEO_BYTES - 2 * 1024 * 1024;
     const adaptive = (sd.adaptiveFormats || []).filter((f) => f && f.url);
     const size = (f) => Number(f.contentLength) || Math.round(((Number(f.approxDurationMs) || lengthSeconds * 1000) * (Number(f.bitrate) || 0)) / 8000);
     const videos = adaptive
@@ -3632,7 +3634,7 @@
     let videoNote = "";
     if (d.isLive) videoNote = "直播不下载，只存了封面、简介和原链接";
     else if (!pick) videoNote = "YouTube 没给这个视频的下载地址（可能是会员专享、有年龄限制或地区限制），只存了封面、简介和原链接";
-    else if (pick.tooBig) videoNote = `视频太长（最低画质也约 ${pick.tooBig}MB，超过 80MB），只存了封面、简介和原链接`;
+    else if (pick.tooBig) videoNote = `视频太长（最低画质也约 ${pick.tooBig}MB，超过 ${Math.round(MAX_VIDEO_BYTES / 1048576)}MB），只存了封面、简介和原链接`;
     return {
       kind: "video",
       permalink: pageUrl,

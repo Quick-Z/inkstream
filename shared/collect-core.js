@@ -14,9 +14,10 @@ import { updateDoc, INDEX_KEY, recordKey, imagesKey, videosKey, indexEntryOf } f
 import { armMainWorld, probeMainWorld, COLLECTOR_ARM_EVENT, COLLECTOR_PROBE_EVENT } from "./msg-guard.js";
 import { acquireMediaReferer, releaseMediaReferer } from "./media-referer.js";
 import { muxAudioVideo } from "./mp4-mux.js";
+import { MAX_VIDEO_BYTES } from "./media-limits.js";
 
 export const MAX_IMAGES = 30;
-export const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
+export { MAX_VIDEO_BYTES };
 const IMG_MAX_EDGE = 2400;
 const IMG_KEEP_BYTES = 3 * 1024 * 1024;
 const READ_TIMEOUT = 120000;
@@ -182,7 +183,7 @@ async function resolveTab(url, tabId, info, windowId = null) {
 /* 页面脚本                                                            */
 /* ------------------------------------------------------------------ */
 
-const COLLECTOR_VERSION = 14; // 与 content/collector.js 里的 VERSION 保持一致
+const COLLECTOR_VERSION = 15; // 与 content/collector.js 里的 VERSION 保持一致
 // content/collect-bridge.js 的 BRIDGE_PROTOCOL：4 起请求 / 回包都带一次性密钥（S5）
 const BRIDGE_PROTOCOL = 4;
 
@@ -432,7 +433,7 @@ async function fetchOnce(url, credentials, { signal = null, maxBytes = 0, cache 
       size += value.byteLength;
       if (maxBytes && size > maxBytes) {
         ctrl.abort();
-        throw tooLargeError(declared, maxBytes); // 没声明长度时只知道「超过了」
+        throw tooLargeError(declared || size, maxBytes);
       }
       chunks.push(value);
       if (onBytes) {
@@ -663,6 +664,8 @@ async function downloadImages(list, platform, onProgress, shouldStop, signal = n
  */
 async function fetchRanged(url, total, { signal = null, onBytes = null } = {}) {
   const CHUNK = 8 * 1024 * 1024;
+  if (!Number.isFinite(total) || total <= 0) throw new Error("视频分块大小无效");
+  if (total > MAX_VIDEO_BYTES) throw tooLargeError(total, MAX_VIDEO_BYTES);
   const parts = [];
   let got = 0;
   for (let start = 0; start < total; start += CHUNK) {
@@ -686,6 +689,7 @@ async function fetchRanged(url, total, { signal = null, onBytes = null } = {}) {
         if (res.status !== 206 && res.status !== 200) throw new Error(`HTTP ${res.status}`);
         const buf = new Uint8Array(await res.arrayBuffer());
         if (res.status === 200) {
+          if (buf.length > MAX_VIDEO_BYTES) throw tooLargeError(buf.length, MAX_VIDEO_BYTES);
           if (onBytes) onBytes(buf.length, total);
           return buf;
         }
@@ -733,6 +737,7 @@ async function downloadMuxed(video, label, onProgress, signal) {
   const aBytes = await fetchRanged(ap.url, Number(ap.size), { signal, onBytes: (b) => tick(Number(vp.size) + b) });
   onProgress({ step: "videos", label: `${label} · 合成画面和声音`, ratio: 0.95 });
   const merged = muxAudioVideo(vBytes, aBytes, { durationSeconds: Number(video.duration) || 0 });
+  if (merged.length > MAX_VIDEO_BYTES) throw tooLargeError(merged.length, MAX_VIDEO_BYTES);
   return new Blob([merged], { type: "video/mp4" });
 }
 
@@ -785,7 +790,7 @@ async function downloadVideos(list, platform, onProgress, shouldStop, signal = n
     }
     if (video.url && /^https?:/i.test(video.url)) {
       try {
-        // R10：视频不走 force-cache；流式累计字节，超过 80MB 立刻中止；下载中持续报进度，免得被判卡死
+        // R10：视频不走 force-cache；流式累计字节，超过上限立刻中止；下载中持续报进度，免得被判卡死
         let lastTick = 0;
         const hit = await fetchBinary(mediaCandidates(video.url, platform), {
           signal,
@@ -806,9 +811,10 @@ async function downloadVideos(list, platform, onProgress, shouldStop, signal = n
       } catch (e) {
         if (e && e.aborted) throw e;
         if (e && e.tooLarge) {
+          const limitMb = Math.round(MAX_VIDEO_BYTES / 1048576);
           asset.note = e.bytes
-            ? `视频约 ${(e.bytes / 1048576).toFixed(0)}MB，超过 80MB 只保留地址`
-            : "视频超过 80MB，只保留地址";
+            ? `视频约 ${(e.bytes / 1048576).toFixed(0)}MB，超过 ${limitMb}MB 只保留地址`
+            : `视频超过 ${limitMb}MB，只保留地址`;
         } else {
           asset.note = asset.note || "视频直链下载失败，只保留地址";
         }

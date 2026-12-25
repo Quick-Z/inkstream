@@ -327,7 +327,7 @@ function encodeValue(value, ctx, depth = 0) {
   return out;
 }
 
-/** 不带视频时：视频条目留地址和封面，blob 置空（和「超过 80MB 只存地址」的旧记录同构） */
+/** 不带视频时：视频条目留地址和封面，blob 置空（和超出采集上限只存地址的旧记录同构） */
 function stripVideos(list) {
   if (!Array.isArray(list)) return { list, skipped: 0 };
   let skipped = 0;
