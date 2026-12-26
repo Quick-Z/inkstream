@@ -15,7 +15,7 @@
 import { collectableInfo, collectUrl, indexEntry } from "./collect-core.js";
 import { FEEDS, contentSkipReason, scrollFeed } from "./feed-scan.js";
 import { advanceInstagramFeed } from "./batch-instagram.js";
-import { createQuietGroup, closeQuietGroup, quietFeedTab, openQuietTab } from "./quiet-tabs.js";
+import { createQuietGroup, closeQuietGroup, quietWorkTab, openQuietTab } from "./quiet-tabs.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pause = (min, max) => sleep(min + Math.random() * (max - min));
@@ -25,7 +25,55 @@ const windowKey = (runId) => `inkstream:batch-window:${runId}`;
 const CLOSED = { ok: false, closed: true, error: "采集页已关闭、移出或标签组状态已改变" };
 const collecting = new Map();
 const opening = new Map();
-class FrozenPageError extends Error {}
+const workTabs = new Map();
+class FrozenPageError extends Error {
+  constructor(page) {
+    super(`浏览器暂停了后台${page}。若重新加载后仍无法读取，可关闭「后台采集」使用独立窗口`);
+  }
+}
+
+// 在导航之前登记本次要用的标签页。新文档在 document_start 连接，比平台首页加载完再注入更早。
+async function navigateWorkTab(win, tab, url, reuseOnly) {
+  if (win.groupId != null) {
+    const origin = new URL(url).origin;
+    // 恢复时保留当前来源的登录、验证等跳转，已离开站点的标签不再接管。
+    if (reuseOnly && !tab.url?.startsWith(origin + "/")) return false;
+    workTabs.get(tab.id)?.port?.disconnect();
+    workTabs.set(tab.id, { group: win, origin, port: null });
+    if (reuseOnly) {
+      await chrome.tabs.reload(tab.id);
+      return true;
+    }
+  }
+  return !!await chrome.tabs.update(tab.id, { url });
+}
+
+export async function connectBatchWorkPage(port) {
+  if (port.name !== "inkstream:batch-work-page") return;
+  const sender = port.sender;
+  const id = sender?.tab?.id;
+  const work = workTabs.get(id);
+  if (!work || sender.id !== chrome.runtime.id || sender.frameId !== 0 || sender.origin !== work.origin) {
+    port.disconnect();
+    return;
+  }
+  const tab = await quietWorkTab(work.group, id).catch(() => null);
+  if (!tab || workTabs.get(id) !== work) return port.disconnect();
+  try {
+    port.postMessage({ hold: true });
+    work.port?.disconnect();
+    work.port = port;
+    port.onDisconnect.addListener(() => { if (work.port === port) work.port = null; });
+  } catch { /* 导航期间旧文档可能已经断开 */ }
+}
+
+function releaseWorkTabs(runId) {
+  for (const [id, work] of workTabs) {
+    if (work.group.runId !== runId) continue;
+    workTabs.delete(id);
+    work.port?.disconnect();
+  }
+}
 
 async function windowFor(runId) {
   const key = windowKey(runId);
@@ -33,20 +81,11 @@ async function windowFor(runId) {
   return win && win.runId === runId ? win : null;
 }
 
-async function feedTab(win) {
+async function workTab(win, tabId = win?.tabId) {
   if (!win) return null;
-  if (win.groupId != null) {
-    let tab = await quietFeedTab(win);
-    // 给临时冻结的标签一点恢复时间。始终保持折叠，超时交给批量页记录并跳过。
-    for (let i = 0; tab?.frozen && i < 6; i++) {
-      await sleep(250);
-      tab = await quietFeedTab(win);
-    }
-    if (tab?.frozen) throw new FrozenPageError("浏览器冻结了后台采集页，已保持标签组折叠，可稍后重试");
-    return tab;
-  }
+  if (win.groupId != null) return quietWorkTab(win, tabId);
   try {
-    const tab = await chrome.tabs.get(win.tabId);
+    const tab = await chrome.tabs.get(tabId);
     return tab?.windowId === win.windowId ? tab : null;
   } catch (error) {
     if (/No tab with id|Invalid tab ID/i.test(error.message)) return null;
@@ -54,36 +93,63 @@ async function feedTab(win) {
   }
 }
 
-async function waitTabLoaded(win, timeout = 15000) {
+async function readableTab(win, tabId = win?.tabId) {
+  let tab = await workTab(win, tabId);
+  if (win?.groupId == null) return tab;
+  for (let i = 0; tab?.frozen && i < 6; i++) {
+    await sleep(250);
+    tab = await workTab(win, tabId);
+  }
+  if (tab?.frozen || tab?.discarded) {
+    throw new FrozenPageError(tabId === win.detailId ? "详情页" : "列表页");
+  }
+  return tab;
+}
+
+async function waitTabLoaded(win, signal, tabId = win.tabId) {
+  const detail = tabId === win.detailId;
+  const timeout = detail ? 45000 : 15000;
   const start = Date.now();
   while (Date.now() - start < timeout) {
-    const tab = await feedTab(win);
+    signal.throwIfAborted();
+    const tab = await workTab(win, tabId);
     if (!tab) return CLOSED;
-    if (!tab.pendingUrl && tab.url && tab.url !== "about:blank" && tab.status === "complete") return { ok: true };
+    // 导航时旧文档（包括空白页）可能仍显示 frozen。只检查已提交的目标文档。
+    if (!tab.pendingUrl && tab.url && tab.url !== "about:blank" && (tab.status === "complete" || tab.discarded)) {
+      const ready = win.groupId != null && (tab.frozen || tab.discarded) ? await readableTab(win, tabId) : tab;
+      if (!ready) return CLOSED;
+      if (ready.status === "complete" && !ready.pendingUrl && ready.url === tab.url) return { ok: true, tab: ready };
+    }
     await sleep(500);
   }
+  // 单帖在时间上限内未就绪，只记这条失败，继续处理同一列表的后续帖子。
+  if (detail) return { ok: false, error: "详情页加载超过 45 秒，请检查网络或帖子链接" };
   return { ok: false, timedOut: true, error: "列表页加载超过 15 秒，请检查网络或平台页面" };
 }
 
-async function openPage(runId, platform, keyword, quiet, windowId) {
+async function openPage(runId, source, windowId) {
   const controller = new AbortController();
   opening.set(runId, controller);
   try {
-    return await navigate(runId, platform, keyword, quiet, windowId, controller.signal);
+    return await navigate(runId, source, windowId, controller.signal);
   } finally {
     if (opening.get(runId) === controller) opening.delete(runId);
     if (controller.signal.aborted) await closeWindow(runId);
   }
 }
 
-async function navigate(runId, platform, keyword, quiet, windowId, signal) {
+async function navigate(runId, source, windowId, signal) {
   // 整轮结束只需要一组有效的后台标签页。上个平台若超时被清理，用新编号建空白组。
-  const syncOnly = platform === null && quiet;
+  const syncOnly = source === null;
+  const quiet = source?.quiet !== false;
+  const platform = String(source?.platform || "");
+  const keyword = String(source?.keyword || "").trim();
   const feed = FEEDS[platform];
   if (!syncOnly && !feed) return { ok: false, error: `暂不支持「${platform}」` };
   const url = syncOnly ? null : keyword ? feed.searchUrl(keyword) : feed.homeUrl();
   let win = await windowFor(runId);
   signal.throwIfAborted();
+  if (source?.reuseOnly && !win) return CLOSED;
   if (!win && quiet) {
     try {
       win = { runId, ...await createQuietGroup(windowId) };
@@ -96,10 +162,12 @@ async function navigate(runId, platform, keyword, quiet, windowId, signal) {
   if (win) {
     signal.throwIfAborted();
     if ((win.groupId != null) !== quiet) return CLOSED;
-    if (!(await feedTab(win))) return CLOSED;
+    const tab = await workTab(win);
+    if (!tab) return CLOSED;
     signal.throwIfAborted();
     if (syncOnly) return { ok: true, group: win };
-    await chrome.tabs.update(win.tabId, { url });
+    // 冻结的是旧文档，浏览器仍可在同一标签页中导航。
+    if (!await navigateWorkTab(win, tab, url, source.reuseOnly)) return CLOSED;
   } else {
     // 单独一个普通窗口、不抢焦点：看得见墨川在干什么，随时可以关掉
     const w = await chrome.windows.create({ url, focused: false, type: "normal", width: 1200, height: 900 });
@@ -114,7 +182,7 @@ async function navigate(runId, platform, keyword, quiet, windowId, signal) {
     }
   }
   signal.throwIfAborted();
-  const loaded = await waitTabLoaded(win);
+  const loaded = await waitTabLoaded(win, signal);
   if (!loaded.ok) return loaded;
   await pause(2500, 4500);
   return quiet ? { ok: true, group: win } : { ok: true };
@@ -127,30 +195,48 @@ export async function openBatchDraft(runId, url) {
   return openQuietTab(win, url);
 }
 
+// tabs.get 后仍可能发生冻结，此时注入的读取/翻页脚本会一直等到文档恢复。
+// 监听浏览器的生命周期事件，让控制页在同一轮内重载来源，并丢弃旧文档迟到的结果。
+async function runListScript(win, options) {
+  if (win.groupId == null) return chrome.scripting.executeScript(options);
+  let changed;
+  const paused = new Promise((_, reject) => {
+    changed = (id, info) => {
+      if (id === win.tabId && (info.frozen || info.discarded)) reject(new FrozenPageError("列表页"));
+    };
+    chrome.tabs.onUpdated.addListener(changed);
+  });
+  try {
+    return await Promise.race([chrome.scripting.executeScript(options), paused]);
+  } finally {
+    chrome.tabs.onUpdated.removeListener(changed);
+  }
+}
+
 async function scanPage(runId, platform, scroll) {
   const feed = FEEDS[platform];
   if (!feed) return { ok: false, error: `暂不支持「${platform}」` };
   const win = await windowFor(runId);
-  const tab = await feedTab(win);
+  const tab = await readableTab(win);
   if (!tab) return CLOSED;
   if (scroll) {
     const instagramHome = win.groupId != null && platform === "instagram" && tab.url?.split(/[?#]/)[0] === feed.homeUrl();
-    await chrome.scripting.executeScript({
+    await runListScript(win, {
       target: { tabId: win.tabId },
       func: instagramHome ? advanceInstagramFeed : scrollFeed,
       args: instagramHome ? [] : [0.6, 1.2, feed.cardSelector || ""]
     });
     await pause(1800, 4000);
-    if (!(await feedTab(win))) return CLOSED;
+    if (!(await readableTab(win))) return CLOSED;
   }
-  const read = async () => (await chrome.scripting.executeScript({
+  const read = async () => (await runListScript(win, {
     target: { tabId: win.tabId }, func: feed.scan, world: feed.world || "ISOLATED", injectImmediately: true
   }))[0]?.result;
   let out = await read();
   // 登录状态可能晚于首屏到达。普通登录提示短暂复查一次，明确的验证或设备限制直接退出。
   if ((platform === "xhs" || platform === "instagram") && out?.loginWall && !out.verification && !out.deviceLimit) {
     await sleep(1200);
-    if (!(await feedTab(win))) return CLOSED;
+    if (!(await readableTab(win))) return CLOSED;
     out = await read();
   }
   if (!Array.isArray(out?.cards)) return { ok: false, error: "列表页没有返回扫描结果" };
@@ -184,12 +270,17 @@ async function collectOne(runId, platform, url, filters) {
   let started = false;
   try {
     const win = await windowFor(runId);
-    if (!(await feedTab(win))) return CLOSED;
+    const tab = await workTab(win, win?.detailId ?? win?.tabId);
+    if (!tab) return CLOSED;
     mine.signal.throwIfAborted();
     started = true;
-    // 后台只导航本轮的详情页，不能复用用户的标签页或在登录时切到前台。
-    const preparedTab = win.groupId != null ? await chrome.tabs.update(win.detailId, { url }) : null;
-    if (win.groupId != null && !preparedTab) return CLOSED;
+    let preparedTab = null;
+    if (win.groupId != null) {
+      if (!await navigateWorkTab(win, tab, url)) return CLOSED;
+      const loaded = await waitTabLoaded(win, mine.signal, win.detailId);
+      if (!loaded.ok) return loaded;
+      preparedTab = loaded.tab;
+    }
     mine.signal.throwIfAborted();
     const res = await collectUrl(url, {
       windowId: win.windowId,
@@ -230,8 +321,9 @@ async function collectOne(runId, platform, url, filters) {
     }
     return { ok: false, error: (res && res.error) || "没读到内容", needLogin: !!(res && res.needLogin) };
   } catch (e) {
-    if (e instanceof FrozenPageError) throw e;
-    // 只有在详情页导航之前失败才能安全重试，防止重复入库。
+    // 只有在 waitTabLoaded 确认冻结时才知道 collectUrl 尚未执行，可以重载同一详情。
+    if (e instanceof FrozenPageError) return { ok: false, frozen: true, retryable: !mine.signal.aborted, error: e.message };
+    // 其他异常沿用导航后不重试的约定，避免重复入库。
     return { ok: false, retryable: !started && !mine.signal.aborted, error: String(e?.message || e) };
   } finally {
     if (collecting.get(runId) === mine) collecting.delete(runId);
@@ -241,10 +333,11 @@ async function collectOne(runId, platform, url, filters) {
 async function closeWindow(runId) {
   opening.get(runId)?.abort();
   collecting.get(runId)?.abort();
+  releaseWorkTabs(runId);
   const win = await windowFor(runId);
   if (!win) return { ok: true };
   if (win.groupId != null) await closeQuietGroup(win);
-  else if (await feedTab(win)) await chrome.windows.remove(win.windowId).catch(() => {});
+  else if (await workTab(win)) await chrome.windows.remove(win.windowId).catch(() => {});
   await chrome.storage.session.remove(windowKey(runId));
   return { ok: true };
 }
@@ -252,7 +345,7 @@ async function closeWindow(runId) {
 async function showLoginWindow(runId) {
   const win = await windowFor(runId);
   if (win?.groupId != null) return { ok: false, error: "后台采集不会弹出登录窗口" };
-  if (!(await feedTab(win))) return CLOSED;
+  if (!(await workTab(win))) return CLOSED;
   // 这个窗口留给用户登录，后续平台换新窗口，收尾时也不要把登录页关掉。
   await chrome.storage.session.remove(windowKey(runId));
   await chrome.windows.update(win.windowId, { focused: true, state: "normal" });
@@ -270,10 +363,10 @@ export function handleBatchMessage(msg, sendResponse, senderTab) {
       sendResponse({ ok: true });
       return false;
     case "inkstream:batch-open":
-      reply(openPage(runId, String(msg.platform || ""), String(msg.keyword || "").trim(), msg.quiet !== false, senderTab?.windowId));
+      reply(openPage(runId, msg, senderTab?.windowId));
       return true;
     case "inkstream:batch-sync-group":
-      reply(openPage(runId, null, "", true, senderTab?.windowId));
+      reply(openPage(runId, null, senderTab?.windowId));
       return true;
     case "inkstream:batch-scan":
       reply(scanPage(runId, String(msg.platform || ""), !!msg.scroll));
@@ -284,6 +377,7 @@ export function handleBatchMessage(msg, sendResponse, senderTab) {
     case "inkstream:batch-stop":
       opening.get(runId)?.abort();
       collecting.get(runId)?.abort();
+      releaseWorkTabs(runId);
       sendResponse({ ok: true });
       return false;
     case "inkstream:batch-close":

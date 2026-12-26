@@ -46,12 +46,14 @@ export async function runBatch(t, html, { keywords = [], details = {}, platforms
     },
     tabs: {
       query: async () => [],
-      get: async (id) => ({ windowId: 1, status: "complete", url: id === 3 ? detail : url }),
+      get: async (id) => ({ id, windowId: 1, status: "complete", url: id === 3 ? detail : url }),
       create: async (options) => { detail = options.url; return { id: 3, windowId: 1 }; },
-      async update(_, options) {
-        if (!options.url) return;
-        url = options.url;
-        events.push(["open", url]);
+      async update(id, options) {
+        if (options.url) {
+          url = options.url;
+          events.push(["open", url]);
+        }
+        return { id, windowId: 1, url, status: "complete" };
       },
       remove: async (id) => events.push(["closeTab", id]),
       sendMessage: async (_, msg) => {

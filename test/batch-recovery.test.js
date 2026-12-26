@@ -110,6 +110,55 @@ test("Instagram 旧设置也只刷新原页，迟到的新推荐去重并按剩�
   assert.ok(log.every((entry) => entry.status === "saved"));
 });
 
+test("Instagram 首页在第一次打开时已冻结，沿用原组恢复后从 0 采到 10 条", async t => {
+  const posts = Array.from({ length: 10 }, (_, i) => String(i + 1));
+  const { calls, counts, issues } = await run(t, { ...igRun,
+    open: n => n === 1 ? { ok: false, frozen: true, error: "后台列表页冻结" } : ok,
+    scan: () => igCards(...posts)
+  });
+  assert.deepEqual(counts, { instagram: 10 });
+  assert.equal(issues.length, 0);
+  assert.deepEqual(calls.open.map(m => [m.keyword, !!m.reuseOnly]), [["", false], ["", true]]);
+  assert.equal(calls.open[1].runId, calls.open[0].runId);
+  assert.equal(calls.show.length, 0);
+});
+
+test("Instagram 后台列表冻结后重载原来源，重合的推荐只采一次并续满 10 条", async t => {
+  const { calls, counts, log, issues, summary } = await run(t, {
+    ...igRun, instagramKeywords: ["海边"],
+    scan: n => n === 1 ? igCards("1", "2", "3") : n === 2 ? { ok: false, frozen: true, error: "列表页冻结" } :
+      igCards("2", "3", "4", "5", "6", "7", "8", "9", "10"),
+    collect: n => n === 2 ? { ok: false, frozen: true, retryable: true, error: "详情页冻结" } : ok
+  });
+  assert.equal(counts.instagram, 10);
+  assert.equal(summary, "本次已采够");
+  assert.equal(issues.length, 0);
+  assert.equal(log.length, 10);
+  assert.equal(new Set(log.map(row => row.url)).size, 10);
+  assert.ok(log.every(row => row.status === "saved"));
+  assert.deepEqual(calls.scan.map(msg => msg.scroll), [false, true, false]);
+  assert.deepEqual(calls.open.map(msg => [msg.keyword, msg.quiet, !!msg.reuseOnly]), [["海边", true, false], ["海边", true, true]]);
+  assert.equal(new Set([...calls.scan, ...calls.open, ...calls.collect].map(msg => msg.runId)).size, 1);
+  assert.equal(calls.collect.length, 11);
+  assert.equal(calls.collect[1].url, calls.collect[2].url);
+  assert.equal(calls.show.length, 0);
+});
+
+test("持续冻结只在原页恢复一次", async t => {
+  const stalled = await run(t, { ...igRun, scan: () => ({ ok: false, frozen: true, error: "后台列表页仍冻结" }) });
+  assert.equal(stalled.calls.open.length, 2);
+  assert.equal(stalled.calls.scan.length, 2);
+  assert.equal(stalled.calls.collect.length, 0);
+  assert.equal(stalled.issues.length, 1);
+});
+
+test("详情可能已入库时即使浏览器报冻结也不重发", async t => {
+  const ambiguous = await run(t, { ...igRun, collect: () => ({ ok: false, frozen: true, retryable: false, error: "详情页冻结" }) });
+  assert.equal(ambiguous.calls.collect.length, 1);
+  assert.equal(ambiguous.calls.open.length, 1);
+  assert.deepEqual(ambiguous.counts, {});
+});
+
 test("Instagram 后台推荐不足时只记未采满，保留实际条数，不申请新窗口", async (t) => {
   const { calls, counts, log } = await run(t, igRun);
   assert.equal(calls["ig-more"].length, 0);

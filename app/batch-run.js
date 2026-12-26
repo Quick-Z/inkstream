@@ -102,12 +102,30 @@ export function startRun({
   };
 
   // 列表读取可以安全重试。单帖只有后台确认尚未开始采集才重试，避免重复入库或推稿。
-  async function request(msg, label) {
+  async function request(msg, label, source) {
     const delays = [2000, 5000];
+    let recovered = false;
     for (let attempt = 0; !stopped; attempt++) {
       const res = await send(msg);
       if (stopped || res?.skipped || res?.needLogin || res?.loginWall) return res;
-      if (res?.timedOut || res?.frozen) throw new Error(res.error);
+      if (res?.frozen) {
+        // 列表可从当前来源重新加载；详情只在后台确认尚未开始入库时重试。
+        const canReload = msg.type === "inkstream:batch-collect" ? res.retryable === true : (source || msg).quiet;
+        if (recovered || !canReload) throw new Error(res.error);
+        recovered = true;
+        onStatus(`${label}：工作页已冻结，正在原标签页重新加载`);
+        if (source) {
+          const opened = await send({ ...source, reuseOnly: true });
+          if (stopped) return;
+          if (opened?.closed || opened?.stopped) throw new CollectionInterrupted(opened.error || "采集页已关闭");
+          if (!opened?.ok) throw new Error(opened?.error || "重新加载后台列表页失败");
+          msg = { ...msg, scroll: false };
+        } else if (msg.type === "inkstream:batch-open") {
+          msg = { ...msg, reuseOnly: true };
+        }
+        continue;
+      }
+      if (res?.timedOut) throw new Error(res.error);
       if (res?.ok) {
         if (attempt > 0) onStatus(`${label}成功，继续采集`);
         return res;
@@ -352,6 +370,7 @@ export function startRun({
       if (stopped || left() <= 0) return;
       const where = kw ? `搜索「${kw}」` : "首页推荐";
       const sourceUrl = kw ? FEEDS[platform].searchUrl(kw) : FEEDS[platform].homeUrl();
+      const source = { type: "inkstream:batch-open", platform, keyword: kw, quiet };
       const seen = new Set();
       let idle = 0;
       let openSource = true;
@@ -364,12 +383,12 @@ export function startRun({
       while (!stopped && left() > 0 && idle < 5 && looked < lookLimit) {
         if (openSource) {
           onStatus(opened ? `${label}：在原标签页刷新首页推荐` : `${label}：打开${where}`);
-          opened = await request({ type: "inkstream:batch-open", platform, keyword: kw, quiet }, `${label}：打开页面`);
+          opened = await request(source, `${label}：打开页面`);
           if (stopped) return;
           if (!opened?.ok) return problem(where, opened?.error || "页面没打开", sourceUrl);
         }
         onStatus(openSource ? `${label}：读取${where}的帖子列表` : `${label}：翻页查找新帖子，已看 ${seen.size} 条`);
-        const res = await request({ type: "inkstream:batch-scan", platform, scroll: !openSource }, `${label}：读取列表`);
+        const res = await request({ type: "inkstream:batch-scan", platform, scroll: !openSource }, `${label}：读取列表`, source);
         if (stopped) return;
         if (!res || !res.ok) {
           return problem(where, res?.error || "读取列表时后台没有响应", sourceUrl);

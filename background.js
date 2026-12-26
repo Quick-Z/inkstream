@@ -19,7 +19,7 @@ import {
 } from "./shared/collect-core.js";
 import { initAgentLink } from "./shared/agent-link.js";
 import { agentStopJob } from "./shared/agent-tasks.js";
-import { handleBatchMessage, openBatchDraft } from "./shared/batch-worker.js";
+import { connectBatchWorkPage, handleBatchMessage, openBatchDraft } from "./shared/batch-worker.js";
 import { initBatchSchedule } from "./shared/batch-schedule.js";
 import { initOperationsSchedule } from "./shared/operations-schedule.js";
 import { resolveBatchTarget } from "./shared/batch-sync.js";
@@ -1819,6 +1819,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 // SW 被回收后重新起来时也把检查更新的闹钟补上（Chrome 只有重装才会清掉，但补一次不亏）
 ensureUpdateAlarm();
 initBatchSchedule();
+chrome.runtime.onConnect?.addListener(connectBatchWorkPage);
 const operationsSchedule = initOperationsSchedule(undefined, async () => {
   if (!(await ensureOffscreen())) throw new Error("无法读取 AI 配置，请重新打开浏览器");
   return chrome.runtime.sendMessage({ type: "inkstream:operations-ai-config" });

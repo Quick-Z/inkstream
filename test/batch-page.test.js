@@ -848,7 +848,7 @@ test("采集时进度条跟随当前平台，达到目标后切换，停止后�
   await tick();
   assert.equal(find(".is-collecting"), null);
   assert.equal(find("#batch-start-label").textContent, "开始采集");
-  assert.equal(find("#batch-state").textContent, "未运行");
+  assert.equal(find("#batch-state").textContent, "未采满");
   assert.ok(find("#batch-start").classList.contains("primary"));
   assert.equal(find('[data-id="instagram"] .batch-platform-progress').hidden, true);
   assert.equal(find('[data-id="xhs"] .batch-amount').textContent, "1 / 1");

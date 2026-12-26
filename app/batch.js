@@ -273,7 +273,7 @@ async function renderSummary(configChanged = false) {
   els.progress.hidden = !target;
   setProgress(els.progress, done, target);
   if (!run) {
-    els.state.textContent = complete ? "已完成" : !target ? "待配置" : "未运行";
+    els.state.textContent = complete ? "已完成" : !target ? "待配置" : current.targets ? "未采满" : "未运行";
     els.hint.hidden = cfg.schedule.enabled && !!target;
     els.hint.textContent = target ? "采集时请保持本页打开，可以切换到其他标签页。" : "请先开启至少一个采集平台。";
     els.start.disabled = !target;

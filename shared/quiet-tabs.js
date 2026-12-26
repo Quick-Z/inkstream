@@ -15,9 +15,8 @@ function belongsTo(tab, group) {
 }
 
 // 只在折叠组内工作。旧会话的 expanded 标记也不能授权在展开的组内加载内容。
-export async function quietFeedTab(group, extraId) {
-  const ids = [group.tabId, group.detailId];
-  if (extraId != null) ids.push(extraId);
+export async function quietWorkTab(group, tabId = group.tabId) {
+  const ids = [...new Set([group.tabId, group.detailId, tabId])];
   const [state, ...tabs] = await Promise.all([
     chrome.tabGroups.get(group.groupId),
     ...ids.map((id) => chrome.tabs.get(id))
@@ -26,9 +25,9 @@ export async function quietFeedTab(group, extraId) {
     throw error;
   });
   if (!state?.collapsed || state.shared || state.windowId !== group.windowId) return null;
-  if (!tabs.every((tab) => belongsTo(tab, group) && tab.mutedInfo?.muted)) return null;
-  // 详情页和列表页都可能被浏览器冻结。由运行器决定是否恢复，普通校验不改变可见性。
-  return { ...tabs[0], frozen: tabs.some((tab) => tab.frozen) };
+  if (!tabs.every((tab) => tab && belongsTo(tab, group) && tab.mutedInfo?.muted)) return null;
+  // 两页都要核对归属，但冻结状态只属于正在使用的那一页。
+  return tabs[ids.indexOf(tabId)];
 }
 
 export async function createQuietGroup(windowId) {
@@ -42,7 +41,7 @@ export async function createQuietGroup(windowId) {
     const groupId = await chrome.tabs.group({ tabIds, createProperties: { windowId } });
     const group = { windowId, groupId, tabId: tabIds[0], detailId: tabIds[1] };
     await chrome.tabGroups.update(groupId, { title: "墨川", color: "grey", collapsed: true });
-    if (!(await quietFeedTab(group))) throw new Error("标签组未能折叠或静音");
+    if (!(await quietWorkTab(group))) throw new Error("标签组未能折叠或静音");
     return group;
   } catch (error) {
     await Promise.all(tabIds.map((id) => chrome.tabs.remove(id).catch(() => {})));
@@ -57,12 +56,10 @@ export class QuietTabSetupError extends Error {}
 export async function openQuietTab(group, url) {
   let id, navigating = false;
   try {
-    const feed = await quietFeedTab(group);
-    if (!feed || feed.frozen) throw new Error("后台采集标签组已变更或被冻结");
+    if (!await quietWorkTab(group)) throw new Error("后台采集标签组已变更");
     id = await blankTab(group.windowId);
     await chrome.tabs.group({ groupId: group.groupId, tabIds: [id] });
-    const ready = await quietFeedTab(group, id);
-    if (!ready || ready.frozen) throw new Error("未能将新页面放入可用的后台标签组");
+    if (!await quietWorkTab(group, id)) throw new Error("未能将新页面放入后台标签组");
     navigating = true;
     const tab = await chrome.tabs.update(id, { url, autoDiscardable: true });
     if (!tab) throw new Error("未能打开后台标签页");

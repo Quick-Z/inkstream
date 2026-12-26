@@ -95,4 +95,31 @@
       return true;
     }
   });
+
+  // Chromium 会延后冻结持有 Web Lock 的页面。仅在后台确认本页为当前工作页后持锁。
+  if (document.hidden && navigator.locks) {
+    const port = chrome.runtime.connect({ name: "inkstream:batch-work-page" });
+    let release;
+    const untilDone = new Promise(resolve => { release = resolve; });
+    function finish() {
+      release();
+      window.removeEventListener("pagehide", leave);
+      document.removeEventListener("visibilitychange", onVisible);
+    }
+    function leave() {
+      finish();
+      port.disconnect();
+    }
+    function onVisible() { if (!document.hidden) leave(); }
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      finish();
+    });
+    port.onMessage.addListener(msg => {
+      if (!document.hidden || msg?.hold !== true) return leave();
+      window.addEventListener("pagehide", leave, { once: true });
+      document.addEventListener("visibilitychange", onVisible);
+      navigator.locks.request(port.name, { mode: "shared", ifAvailable: true }, lock => lock && untilDone).catch(leave);
+    });
+  }
 })();

@@ -1,17 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
 import { advanceInstagramFeed } from "../shared/batch-instagram.js";
 import { FEEDS, scrollFeed } from "../shared/feed-scan.js";
 
 let workerId = 0;
 const card = { key: "post", url: "https://www.xiaohongshu.com/explore/post" };
 
-async function openBatch(t, { quiet = false, failCollapse = false, platform = "xhs" } = {}) {
+async function openBatch(t, { quiet = false, failCollapse = false, freezeBlanks = false, platform = "xhs" } = {}) {
   const original = globalThis.chrome;
   t.after(() => { globalThis.chrome = original; });
   t.mock.method(globalThis, "setTimeout", (fn, ms) => { if (ms < 10000) queueMicrotask(fn); });
   const session = {};
   const events = [];
+  const updates = new Set();
   const tabs = new Map();
   const group = { id: 7, windowId: 42, collapsed: false };
   let nextTab = 20;
@@ -22,6 +25,7 @@ async function openBatch(t, { quiet = false, failCollapse = false, platform = "x
       set: async (data) => Object.assign(session, structuredClone(data)),
       remove: async (key) => { delete session[key]; }
     } },
+    runtime: { id: "inkstream-test" },
     windows: {
       async create({ url }) {
         const windowId = nextWindow++;
@@ -39,9 +43,13 @@ async function openBatch(t, { quiet = false, failCollapse = false, platform = "x
         if (failCollapse) throw new Error("不能折叠");
         events.push(["collapse", id, props.collapsed]);
         Object.assign(group, props);
+        if (freezeBlanks && group.collapsed) {
+          for (const tab of tabs.values()) if (tab.groupId === id && tab.url === "about:blank") tab.frozen = true;
+        }
       }
     },
     tabs: {
+      onUpdated: { addListener: fn => updates.add(fn), removeListener: fn => updates.delete(fn) },
       query: async ({ groupId }) => [...tabs.values()].filter((tab) => tab.groupId === groupId),
       async create(props) {
         const tab = { ...props, id: nextTab++, status: "complete" };
@@ -64,8 +72,16 @@ async function openBatch(t, { quiet = false, failCollapse = false, platform = "x
           tab.mutedInfo = { muted: true };
         }
         if (props.active) events.push(["activate", id]);
-        if (props.url) events.push(["navigate", id, props.url]);
+        if (props.url) {
+          events.push(["navigate", id, props.url]);
+          if (freezeBlanks && tab.url === "about:blank") tab.frozen = false;
+        }
         return { ...Object.assign(tab, props) };
+      },
+      async reload(id) {
+        events.push(["reload", id]);
+        tabs.get(id).frozen = false;
+        tabs.get(id).discarded = false;
       },
       async remove(id) {
         tabs.delete(id);
@@ -98,7 +114,8 @@ async function openBatch(t, { quiet = false, failCollapse = false, platform = "x
   await restart();
   const opened = await send("open");
   assert.equal(opened.ok, !failCollapse);
-  return { send, restart, events, tabs, group, opened, draft: (id) => worker.openBatchDraft(id, "https://example.org/draft") };
+  return { send, restart, events, updates, tabs, group, opened, connect: port => worker.connectBatchWorkPage(port),
+    draft: (id) => worker.openBatchDraft(id, "https://example.org/draft") };
 }
 
 test("后台模式先静音折叠再导航，重启后复用两页，详情需要登录时也不抢焦点", async (t) => {
@@ -167,19 +184,133 @@ test("短暂冻结自行解除后继续读取，重启也不展开标签组", as
   assert.ok(events.every(([op]) => !["activate", "show", "open"].includes(op)));
 });
 
-test("冻结持续时停止操作，标签组始终折叠，不另开窗口或同步页", async (t) => {
+test("折叠时两张空白页都被冻结，仍能进入 Instagram 首页并打开同组详情", async t => {
+  const { send, tabs, events } = await openBatch(t, { quiet: true, platform: "instagram", freezeBlanks: true });
+  const post = { key: "demo", url: "https://www.instagram.com/p/demo/" };
+  globalThis.chrome.scripting.executeScript = async ({ target, args }) => args
+    ? [{ result: args.length > 1 ? { ok: true } : 99 }]
+    : [{ result: { cards: target.tabId === 20 && !tabs.get(20).frozen ? [post] : [] } }];
+  assert.ok(tabs.get(21).frozen);
+  assert.deepEqual((await send("scan")).cards, [post]);
+  assert.ok((await send("collect", "current", { url: post.url })).needLogin);
+  assert.ok(!tabs.get(21).frozen);
+  assert.deepEqual(events.filter(([op]) => op === "navigate"), [["navigate", 20, "https://www.instagram.com/"], ["navigate", 21, post.url]]);
+});
+
+test("冻结恢复只重载本轮同站点标签，保留登录跳转，用户已离开站点时终止", async t => {
+  const { tabs, events, send } = await openBatch(t, { quiet: true, platform: "instagram" });
+  const feed = tabs.get(20);
+  feed.url = "https://www.instagram.com/accounts/login/";
+  feed.frozen = true;
+  assert.ok((await send("open", "current", { reuseOnly: true })).ok);
+  assert.deepEqual(events.at(-1), ["reload", 20]);
+  assert.equal(feed.url, "https://www.instagram.com/accounts/login/");
+  assert.equal(feed.frozen, false);
+  feed.url = "https://example.org/";
+  assert.ok((await send("open", "current", { reuseOnly: true })).closed);
+  assert.equal(events.filter(([op]) => op === "reload").length, 1);
+});
+
+test("列表读取期间冻结即返回可恢复的错误，旧脚本的迟到结果不用于新列表", async t => {
+  const { send, updates, tabs } = await openBatch(t, { quiet: true });
+  const reading = Promise.withResolvers(), late = Promise.withResolvers();
+  const exec = globalThis.chrome.scripting.executeScript;
+  globalThis.chrome.scripting.executeScript = () => { reading.resolve(); return late.promise; };
+  const pending = send("scan");
+  await reading.promise;
+  for (const fn of updates) fn(20, { frozen: true }, tabs.get(20));
+  assert.ok((await pending).frozen);
+  assert.equal(updates.size, 0);
+  late.resolve([{ result: { cards: [] } }]);
+  globalThis.chrome.scripting.executeScript = exec;
+  assert.deepEqual((await send("scan")).cards, [card]);
+});
+
+test("后台空白详情页冻结不阻塞列表，反之也能读取详情，两页都冻结仍能准备同步", async t => {
   const { send, tabs, group, events, draft } = await openBatch(t, { quiet: true });
   tabs.get(21).frozen = true;
-  const before = events.length;
-  tabs.set(57, { id: 57, groupId: group.id });
+  assert.deepEqual((await send("scan")).cards, [card]);
+  tabs.get(20).frozen = true;
+  tabs.get(21).frozen = false;
   assert.equal((await send("scan")).frozen, true);
-  tabs.delete(57);
-  for (const action of ["scan", "collect", "sync-group"]) assert.equal((await send(action)).frozen, true);
-  await assert.rejects(draft("current"), /冻结/);
-  assert.equal(group.collapsed, true);
-  assert.equal(events.length, before);
+  assert.equal((await send("collect")).needLogin, true);
+  tabs.get(21).frozen = true;
+  const count = events.length;
+  const result = await send("collect");
+  assert.ok(result.frozen && result.retryable);
+  assert.deepEqual(events.slice(count), [["navigate", 21, card.url]]);
+  tabs.set(57, { id: 57, groupId: group.id });
+  assert.ok((await send("sync-group")).ok);
+  const editor = await draft("current");
+  assert.ok(editor.mutedInfo.muted && !editor.active);
+  assert.deepEqual(events.filter(([op]) => op === "collapse"), [["collapse", 7, true]]);
+  assert.ok(events.every(([op]) => !["open", "show", "activate"].includes(op)));
   await send("close");
-  assert.equal(tabs.size, 0);
+  assert.deepEqual([...tabs.keys()], [57, editor.id]);
+  assert.ok((await send("open", "current", { reuseOnly: true })).closed);
+  assert.equal(tabs.size, 2);
+});
+
+test("只接受原组工作页的顶层连接，换文档和停止时释放旧连接", async t => {
+  const { connect, send, tabs } = await openBatch(t, { quiet: true });
+  async function pagePort(id, frameId = 0, origin = "https://www.xiaohongshu.com") {
+    let closed = false, hold = false, listener;
+    const port = {
+      name: "inkstream:batch-work-page", sender: { tab: { id }, id: "inkstream-test", frameId, origin },
+      onDisconnect: { addListener(fn) { listener = fn; } }, postMessage(msg) { hold = msg.hold; },
+      disconnect() { closed = true; listener?.(); }
+    };
+    await connect(port);
+    return { hold, closed: () => closed };
+  }
+  assert.ok((await pagePort(35)).closed());
+  assert.ok((await pagePort(20, 1)).closed());
+  assert.ok((await pagePort(20, 0, "https://example.org")).closed());
+  assert.ok((await pagePort(21)).closed()); // 尚未用到的空白页
+  const first = await pagePort(20);
+  assert.ok(first.hold);
+  const next = await pagePort(20);
+  assert.ok(first.closed());
+  assert.equal(next.closed(), false);
+  assert.ok((await send("collect")).needLogin);
+  const detail = await pagePort(21);
+  assert.ok(detail.hold);
+  tabs.get(21).groupId = -1;
+  assert.ok((await pagePort(21)).closed());
+  await send("stop");
+  assert.ok(next.closed() && detail.closed());
+  assert.ok((await pagePort(20)).closed());
+});
+
+test("采集文档得到后台确认后才持锁，页面离开、用户切入或后台断开时释放", async t => {
+  const script = readFileSync(new URL("../content/collect-bridge.js", import.meta.url), "utf8");
+  for (const end of ["pagehide", "visibilitychange", "disconnect"]) {
+    const { window: w } = new JSDOM("", { url: "https://www.instagram.com/", runScripts: "outside-only" });
+    t.after(() => w.close());
+    let hidden = true, running = false, grant, disconnect, done;
+    const port = {
+      name: "inkstream:batch-work-page", onMessage: { addListener(fn) { grant = fn; } },
+      onDisconnect: { addListener(fn) { disconnect = fn; } }, disconnect() { disconnect(); }
+    };
+    Object.defineProperty(w.document, "hidden", { get: () => hidden });
+    w.navigator.locks = { async request(name, options, fn) {
+      assert.equal(name, port.name);
+      assert.ok(options.ifAvailable && options.mode === "shared");
+      running = true;
+      await (done = fn({ name }));
+      running = false;
+    } };
+    w.chrome = { runtime: { id: "test", connect: () => port, onMessage: { addListener() {} } } };
+    w.eval(script);
+    assert.equal(running, false);
+    grant({ hold: true });
+    assert.equal(running, true);
+    if (end === "disconnect") disconnect();
+    if (end === "pagehide") w.dispatchEvent(new w.Event(end));
+    if (end === "visibilitychange") { hidden = false; w.document.dispatchEvent(new w.Event(end)); }
+    await done;
+    assert.equal(running, false);
+  }
 });
 
 test("Instagram 推荐不足只在原组翻页刷新，旧版补采消息无法再创建窗口", async (t) => {
