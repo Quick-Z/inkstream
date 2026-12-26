@@ -193,12 +193,51 @@ function scanInstagram(html, url = FEEDS.instagram.homeUrl()) {
   }
 }
 
-const timeline = (nodes) => {
-  const connection = { edges: nodes.map((node) => ({ node })) };
+test("翻页滚动立即到位，不使用可能在失焦时停住的平滑动画", () => {
+  const { window } = new JSDOM("", { runScripts: "outside-only" });
+  try {
+    const calls = [];
+    window.scrollBy = ({ top, behavior }) => calls.push(["window", top, behavior]);
+    const scroll = window.eval(`(${scrollFeed})`);
+    scroll(0.5, 0.5);
+    scroll(1, 1);
+    assert.deepEqual(calls, [
+      ["window", Math.round(window.innerHeight * 0.5), "instant"],
+      ["window", window.innerHeight, "instant"]
+    ]);
+  } finally {
+    window.close();
+  }
+});
+
+const timeline = (nodes, pageInfo) => {
+  const connection = { edges: nodes.map((node) => ({ node })), ...(pageInfo ? { page_info: pageInfo } : {}) };
   const data = { xdt_api__v1__feed__timeline__connection: connection };
   const json = { require: [{ __bbox: { result: { data } } }] };
   return `<script type="application/json">${JSON.stringify(json)}</script>`;
 };
+
+test("Instagram 首页时间线返回下一页游标，空页也保留游标，其他页面不返回", () => {
+  const html = timeline([{ media: { code: "One" } }], { end_cursor: "cursor-1", has_next_page: true });
+  const result = scanInstagram(html);
+  assert.deepEqual(result.cards.map((c) => c.key), ["One"]);
+  assert.equal(result.timelineCursor, "cursor-1");
+  assert.equal(result.timelineHasNext, true);
+
+  const empty = scanInstagram(timeline([], { end_cursor: "", has_next_page: true }));
+  assert.deepEqual(empty.cards, []);
+  assert.equal(empty.timelineCursor, "");
+  assert.equal(empty.timelineHasNext, true);
+  assert.equal(empty.fromTimeline, undefined);
+
+  const last = scanInstagram(timeline([{ media: { code: "Two" } }], { end_cursor: "", has_next_page: false }));
+  assert.equal(last.timelineCursor, "");
+  assert.equal(last.timelineHasNext, false);
+
+  const search = scanInstagram(html, FEEDS.instagram.searchUrl("海边"));
+  assert.equal("timelineCursor" in search, false);
+  assert.equal("timelineHasNext" in search, false);
+});
 
 test("Instagram 后台首页没有帖子链接时只读取时间线作品，保留轮播、Reels、广告和隐藏赞数", () => {
   const reel = { code: "C_1-B", media_type: 2, product_type: "clips", user: { username: "alice" },

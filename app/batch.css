@@ -57,6 +57,7 @@ body.batch-body {
   color: var(--shell-meta);
 }
 #batch-live.is-live { background: var(--info-bg); color: var(--info-ink); }
+#batch-activity { color: var(--info-ink); font-variant-numeric: tabular-nums; }
 .batch-results:has(#batch-filters:not([hidden])) #batch-live.is-hint { display: none; }
 #batch-result-count { display: none; }
 .batch-platforms .inline-plat-list {

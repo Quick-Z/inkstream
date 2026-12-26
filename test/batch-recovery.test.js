@@ -49,11 +49,72 @@ async function run(t, { daily = 1, alsoX = false, instagramDaily = 0, quiet, sto
     } }
   };
   const issues = [];
+  const statuses = [];
   const summary = await new Promise((onEnd) => {
-    task = startRun({ config: { platforms, quiet, instagramAssist }, onEnd, onIssue: (id, reason) => issues.push({ id, reason }) });
+    task = startRun({
+      config: { platforms, quiet, instagramAssist }, onEnd,
+      onIssue: (id, reason) => issues.push({ id, reason }),
+      onStatus: (text) => statuses.push(text)
+    });
   });
-  return { calls, summary, issues, counts: store[DAY_KEY]?.counts ?? {}, log: store[LOG_KEY] ?? [] };
+  return { calls, summary, issues, statuses, counts: store[DAY_KEY]?.counts ?? {}, log: store[LOG_KEY] ?? [] };
 }
+
+const igPost = (key) => ({ key, title: key, url: `https://www.instagram.com/p/${key}/` });
+const igPage = (keys, extra = {}) => ({ ok: true, cards: keys.map(igPost), ...extra });
+
+test("Instagram 首页记下游标后按接口连续翻页，不必重新打开页面", async (t) => {
+  const { calls, counts, statuses } = await run(t, {
+    daily: 0, instagramDaily: 5,
+    open: (_, msg) => ({ ok: true, group: { runId: msg.runId } }),
+    scan: (n) => n === 1
+      ? igPage(["1", "2", "3"], { fromTimeline: true, timelineCursor: "c1", timelineHasNext: true })
+      : igPage(["4", "5"], { fromTimeline: true, apiPaged: true, exhausted: false })
+  });
+  assert.deepEqual(counts, { instagram: 5 });
+  assert.equal(calls.open.length, 1);
+  assert.equal(calls.open[0].quiet, true);
+  assert.deepEqual(calls.scan.map((m) => m.scroll), [false, true]);
+  assert.deepEqual(calls.collect.map((m) => m.url), ["1", "2", "3", "4", "5"].map((k) => `https://www.instagram.com/p/${k}/`));
+  assert.ok(statuses.includes("Instagram：准备采集…"));
+  assert.ok(statuses.includes("Instagram：打开首页推荐…"));
+  assert.ok(statuses.includes("Instagram：读取首页推荐的帖子列表…"));
+  assert.ok(statuses.includes("Instagram：正在采第 1 / 5 条…"));
+  assert.ok(statuses.includes("Instagram：已采 3 / 5 条，稍后继续…"));
+  assert.ok(statuses.includes("Instagram：翻页查找新帖（已看 3 条）…"));
+});
+
+test("Instagram 接口翻完就结束本轮来源，不再反复刷新首页", async (t) => {
+  const { calls, counts, log } = await run(t, {
+    daily: 0, instagramDaily: 10,
+    open: (_, msg) => ({ ok: true, group: { runId: msg.runId } }),
+    scan: (n) => n === 1
+      ? igPage(["1", "2", "3"], { fromTimeline: true, timelineCursor: "c1", timelineHasNext: true })
+      : igPage(["4"], { fromTimeline: true, apiPaged: true, exhausted: true })
+  });
+  assert.equal(calls.open.length, 1);
+  assert.equal(calls.scan.length, 2);
+  assert.equal(calls.collect.length, 4);
+  assert.deepEqual(counts, { instagram: 4 });
+  assert.equal(log[0].status, "partial");
+  assert.match(log[0].reason, /首页推荐已翻完.*本轮已存 4 条.*本轮还差 6 条/);
+});
+
+test("Instagram 接口翻页返回空页时不重载首页，继续读取下一页", async (t) => {
+  const { calls, counts } = await run(t, {
+    daily: 0, instagramDaily: 2,
+    open: (_, msg) => ({ ok: true, group: { runId: msg.runId } }),
+    scan: (n) => n === 1
+      ? igPage(["1"], { fromTimeline: true, timelineCursor: "c1", timelineHasNext: true })
+      : n === 2
+        ? igPage([], { fromTimeline: true, apiPaged: true, exhausted: false })
+        : igPage(["2"], { fromTimeline: true, apiPaged: true, exhausted: true })
+  });
+  assert.equal(calls.open.length, 1);
+  assert.equal(calls.scan.length, 3);
+  assert.deepEqual(calls.scan.map((m) => m.scroll), [false, true, true]);
+  assert.deepEqual(counts, { instagram: 2 });
+});
 
 test("小红书设备超限后继续 Instagram，滚动没有新帖子时补载下一批，跨批次只采一次", async (t) => {
   let batch = 0;

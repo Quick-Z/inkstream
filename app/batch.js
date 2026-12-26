@@ -68,6 +68,7 @@ const els = {
   stats: $("batch-stats"),
   progress: $("batch-progress"),
   live: $("batch-live"),
+  activity: $("batch-activity"),
   issues: $("batch-issues"),
   rows: $("batch-rows"),
   warn: $("batch-warn"),
@@ -877,6 +878,8 @@ function setRunning(on) {
   els.quiet.parentElement.classList.toggle("is-disabled", on);
   els.progress.firstElementChild.classList.toggle("is-live", on);
   els.live.classList.toggle("is-live", on);
+  els.activity.hidden = !on;
+  if (!on) els.activity.textContent = "";
   for (const row of els.rows.children) setRowControls(row, cfg.platforms[row.dataset.id].enabled, on);
 }
 
@@ -885,6 +888,7 @@ function startOrStop() {
     els.start.disabled = true;
     els.startLabel.textContent = "正在停止…";
     els.live.textContent = "正在停下…";
+    els.activity.textContent = "正在停下…";
     run.stop();
     return;
   }
@@ -914,7 +918,11 @@ function startBatch(config, scheduled = false) {
         showView("task-results");
       }
       const prefix = scheduled ? "定时采集 · " : "";
-      els.live.textContent = prefix + "准备中…请保持本页打开。";
+      const report = (text) => {
+        els.live.textContent = prefix + text;
+        els.activity.textContent = prefix + text;
+      };
+      report("准备采集…");
       const task = startRun({
         config,
         onPlatform: setActivePlatform,
@@ -923,7 +931,7 @@ function startBatch(config, scheduled = false) {
           els.startLabel.textContent = "停止同步";
         },
         onIssue: showIssue,
-        onStatus: (t) => (els.live.textContent = `${prefix}${t}（请保持本页打开）`),
+        onStatus: report,
         onEnd: (t) => {
           run = null;
           setActivePlatform(null);

@@ -14,7 +14,7 @@
  */
 import { collectableInfo, collectUrl, indexEntry } from "./collect-core.js";
 import { FEEDS, contentSkipReason, scrollFeed } from "./feed-scan.js";
-import { advanceInstagramFeed } from "./batch-instagram.js";
+import { advanceInstagramFeed, fetchInstagramFeedPage } from "./batch-instagram.js";
 import { createQuietGroup, closeQuietGroup, quietWorkTab, openQuietTab } from "./quiet-tabs.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -26,6 +26,8 @@ const CLOSED = { ok: false, closed: true, error: "采集页已关闭、移出或
 const collecting = new Map();
 const opening = new Map();
 const workTabs = new Map();
+// 每个后台采集轮次在 Instagram 首页上的时间线游标。重载原页或结束本轮时清掉。
+const instagramPages = new Map();
 class FrozenPageError extends Error {
   constructor(page) {
     super(`浏览器暂停了后台${page}。若重新加载后仍无法读取，可关闭「后台采集」使用独立窗口`);
@@ -146,6 +148,7 @@ async function navigate(runId, source, windowId, signal) {
   const keyword = String(source?.keyword || "").trim();
   const feed = FEEDS[platform];
   if (!syncOnly && !feed) return { ok: false, error: `暂不支持「${platform}」` };
+  if (!syncOnly && platform === "instagram") instagramPages.delete(runId);
   const url = syncOnly ? null : keyword ? feed.searchUrl(keyword) : feed.homeUrl();
   let win = await windowFor(runId);
   signal.throwIfAborted();
@@ -219,12 +222,55 @@ async function scanPage(runId, platform, scroll) {
   const win = await windowFor(runId);
   const tab = await readableTab(win);
   if (!tab) return CLOSED;
+  // 页面返回的链接只允许指向当前平台的具体作品。尤其快手搜索在页面主世界读取。
+  const accept = (list) => (Array.isArray(list) ? list : []).filter((card) => {
+    if (!card?.key || typeof card.url !== "string" || !card.url.startsWith("https://")) return false;
+    const info = collectableInfo(card.url);
+    return info.collectable && info.platform.id === platform && feed.idOf(card.url) === card.key;
+  });
+  const instagramHome = platform === "instagram" && tab.url?.split(/[?#]/)[0] === feed.homeUrl();
+  if (scroll && instagramHome) {
+    const state = instagramPages.get(runId);
+    // 首页内嵌时间线给了下一页游标时，直接按游标读取，不依赖后台标签页能否滚动懒加载。
+    if (state && !state.failed) {
+      if (!state.cursor || !state.hasNext) {
+        return {
+          ok: true, cards: [], loginWall: false, verification: false, deviceLimit: false,
+          fromTimeline: true, apiPaged: true, exhausted: true
+        };
+      }
+      let page;
+      try {
+        const results = await runListScript(win, {
+          target: { tabId: win.tabId }, func: fetchInstagramFeedPage, args: [state.cursor], world: "MAIN"
+        });
+        const out = results?.[0]?.result;
+        if (out?.ok === true && Array.isArray(out.cards)) page = out;
+        else state.failed = true;
+      } catch (error) {
+        if (error instanceof FrozenPageError) throw error;
+        state.failed = true;
+      }
+      if (page) {
+        const next = typeof page.cursor === "string" ? page.cursor : "";
+        const hasNext = page.hasNext === true && !!next && next !== state.cursor;
+        state.cursor = hasNext ? next : "";
+        state.hasNext = hasNext;
+        return {
+          ok: true, cards: accept(page.cards), loginWall: false, verification: false,
+          deviceLimit: false, fromTimeline: true, apiPaged: true, exhausted: !hasNext
+        };
+      }
+      // 接口失败时沿用原来的页面滚动；继续失败不再反复请求，等重载首页后重新获取游标。
+      if (!(await readableTab(win))) return CLOSED;
+    }
+  }
   if (scroll) {
-    const instagramHome = win.groupId != null && platform === "instagram" && tab.url?.split(/[?#]/)[0] === feed.homeUrl();
+    const advance = win.groupId != null && instagramHome;
     await runListScript(win, {
       target: { tabId: win.tabId },
-      func: instagramHome ? advanceInstagramFeed : scrollFeed,
-      args: instagramHome ? [] : [0.6, 1.2, feed.cardSelector || ""]
+      func: advance ? advanceInstagramFeed : scrollFeed,
+      args: advance ? [] : [0.6, 1.2, feed.cardSelector || ""]
     });
     await pause(1800, 4000);
     if (!(await readableTab(win))) return CLOSED;
@@ -240,14 +286,13 @@ async function scanPage(runId, platform, scroll) {
     out = await read();
   }
   if (!Array.isArray(out?.cards)) return { ok: false, error: "列表页没有返回扫描结果" };
-  // 页面返回的链接只允许指向当前平台的具体作品。尤其快手搜索在页面主世界读取。
-  const cards = out.cards.filter((card) => {
-    if (!card?.key || typeof card.url !== "string" || !card.url.startsWith("https://")) return false;
-    const info = collectableInfo(card.url);
-    return info.collectable && info.platform.id === platform && feed.idOf(card.url) === card.key;
-  });
+  // 只有重新打开来源后的首屏读取会拿到新的时间线游标；翻页回退时不覆盖已有游标。
+  if (!scroll && platform === "instagram" && ("timelineCursor" in out || "timelineHasNext" in out)) {
+    const cursor = typeof out.timelineCursor === "string" ? out.timelineCursor : "";
+    instagramPages.set(runId, { cursor, hasNext: out.timelineHasNext === true && !!cursor, failed: false });
+  }
   return {
-    ok: true, cards, loginWall: !!out.loginWall, verification: !!out.verification,
+    ok: true, cards: accept(out.cards), loginWall: !!out.loginWall, verification: !!out.verification,
     deviceLimit: platform === "xhs" && !!out.deviceLimit,
     fromTimeline: platform === "instagram" && !!out.fromTimeline
   };
@@ -333,6 +378,7 @@ async function collectOne(runId, platform, url, filters) {
 async function closeWindow(runId) {
   opening.get(runId)?.abort();
   collecting.get(runId)?.abort();
+  instagramPages.delete(runId);
   releaseWorkTabs(runId);
   const win = await windowFor(runId);
   if (!win) return { ok: true };
@@ -377,6 +423,7 @@ export function handleBatchMessage(msg, sendResponse, senderTab) {
     case "inkstream:batch-stop":
       opening.get(runId)?.abort();
       collecting.get(runId)?.abort();
+      instagramPages.delete(runId);
       releaseWorkTabs(runId);
       sendResponse({ ok: true });
       return false;

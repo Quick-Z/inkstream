@@ -981,13 +981,45 @@ test("小红书超时时显示常驻提醒，Instagram 继续，未回包时也�
   assert.match(find("#batch-issues").textContent, /小红书 已跳过.*读取帖子列表超时/);
   assert.equal(find("#batch-issues a").href, "https://www.xiaohongshu.com/explore");
   assert.match(find("#batch-live").textContent, /Instagram.*读取/);
+  assert.equal(find("#batch-activity").hidden, false);
+  assert.match(find("#batch-activity").textContent, /Instagram.*读取/);
+  assert.doesNotMatch(find("#batch-live").textContent, /请保持本页打开/);
+  assert.doesNotMatch(find("#batch-activity").textContent, /请保持本页打开/);
   assert.equal(find(".is-collecting").dataset.id, "instagram");
   find("#batch-start").click();
   await tick();
   assert.equal(find("#batch-start-label").textContent, "开始采集");
   assert.match(find("#batch-live").textContent, /已停止/);
+  assert.equal(find("#batch-activity").hidden, true);
   assert.equal(calls.filter((type) => type === "inkstream:batch-open").length, 2);
   assert.equal(data[LOG_KEY].length, 1);
+});
+
+test("开始采集时左侧进度区和结果区都立即显示简短当前动作", async (t) => {
+  const data = { [CONFIG_KEY]: { platforms: {
+    xhs: { daily: 1, skipCollected: false }, x: { enabled: false }, instagram: { enabled: false }
+  } } };
+  const find = await loadPage(t, data);
+  mockLocks(t);
+  let resolveOpen;
+  globalThis.chrome.runtime = { sendMessage(msg) {
+    if (msg.type === "inkstream:batch-open") return new Promise((resolve) => { resolveOpen = resolve; });
+    if (msg.type === "inkstream:batch-scan") return { ok: true, cards: [] };
+    return { ok: true };
+  } };
+  find("#batch-start").click();
+  assert.equal(find("#batch-activity").hidden, false);
+  assert.equal(find("#batch-live").textContent, "准备采集…");
+  assert.equal(find("#batch-activity").textContent, "准备采集…");
+  await tick();
+  assert.match(find("#batch-live").textContent, /小红书.*打开首页推荐/);
+  assert.equal(find("#batch-activity").textContent, find("#batch-live").textContent);
+  assert.doesNotMatch(find("#batch-live").textContent, /请保持本页打开/);
+  find("#batch-start").click();
+  assert.equal(find("#batch-activity").textContent, "正在停下…");
+  resolveOpen({ ok: true });
+  await tick();
+  assert.equal(find("#batch-activity").hidden, true);
 });
 
 test("另一标签页先前的设置读取延迟返回时，不覆盖本页刚关闭的平台", async (t) => {

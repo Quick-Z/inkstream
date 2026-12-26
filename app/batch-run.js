@@ -338,6 +338,7 @@ export function startRun({
     if (!queued.size || stopped) return;
     onSyncStart();
     const total = queued.size;
+    onStatus(`${interrupted ? "采集中断，" : ""}准备同步 ${total} 条…`);
     let index = 0;
     for (const item of queued.values()) {
       if (stopped) break;
@@ -359,6 +360,7 @@ export function startRun({
     const left = () => rule.perRun - (progress.counts[platform] || 0);
     if (stopped || left() <= 0) return;
     onPlatform(platform);
+    onStatus(`${label}：准备采集…`);
     const have = rule.skipCollected ? await collectedIds(platform) : new Set();
     const filters = platform === "xhs" || platform === "x" ? null : {
       minLikes: rule.minLikes, blockWords: rule.blockWords, media: rule.media
@@ -374,20 +376,21 @@ export function startRun({
       const seen = new Set();
       let idle = 0;
       let openSource = true;
+      let exhausted = false;
       let opened;
       const backgroundHome = quiet && platform === "instagram" && !kw;
       const initialLeft = left();
       const initialFailed = progress.failed;
       let looked = 0;
       const lookLimit = left() * 8 + 30;
-      while (!stopped && left() > 0 && idle < 5 && looked < lookLimit) {
+      while (!stopped && left() > 0 && idle < 5 && looked < lookLimit && !exhausted) {
         if (openSource) {
-          onStatus(opened ? `${label}：在原标签页刷新首页推荐` : `${label}：打开${where}`);
+          onStatus(opened ? `${label}：刷新${where}…` : `${label}：打开${where}…`);
           opened = await request(source, `${label}：打开页面`);
           if (stopped) return;
           if (!opened?.ok) return problem(where, opened?.error || "页面没打开", sourceUrl);
         }
-        onStatus(openSource ? `${label}：读取${where}的帖子列表` : `${label}：翻页查找新帖子，已看 ${seen.size} 条`);
+        onStatus(openSource ? `${label}：读取${where}的帖子列表…` : `${label}：翻页查找新帖（已看 ${seen.size} 条）…`);
         const res = await request({ type: "inkstream:batch-scan", platform, scroll: !openSource }, `${label}：读取列表`, source);
         if (stopped) return;
         if (!res || !res.ok) {
@@ -401,10 +404,11 @@ export function startRun({
           const cause = res.verification ? "平台要求安全验证" : "平台要求登录";
           return problem(where, `${cause}。${loginHint}`, sourceUrl, `${cause}，完成后可重新开始采集。`);
         }
+        if (res.exhausted) exhausted = true;
         const fresh = res.cards.filter((c) => !seen.has(c.key));
         idle = fresh.length ? 0 : idle + 1;
-        // Instagram 后台可能只给首屏。交替翻页和原页刷新，连续五次没有新帖就结束。
-        openSource = !openSource && backgroundHome && seen.size > 0 && !fresh.length;
+        // Instagram 页面上没有可用游标时，交替翻页和原页刷新。接口已给出下一页时继续读取，不重载。
+        openSource = !openSource && backgroundHome && seen.size > 0 && !fresh.length && !res.apiPaged;
         for (const card of fresh) {
           if (stopped || left() <= 0 || looked >= lookLimit) break;
           seen.add(card.key);
@@ -423,13 +427,14 @@ export function startRun({
             onChange();
             continue;
           }
-          onStatus(`${label}：正在采第 ${(progress.counts[platform] || 0) + 1} / ${rule.perRun} 条`);
+          onStatus(`${label}：正在采第 ${(progress.counts[platform] || 0) + 1} / ${rule.perRun} 条…`);
           const got = await request({ type: "inkstream:batch-collect", platform, url: card.url, filters }, `${label}：连接采集页`);
           if (stopped) return;
           if (got?.skipped) {
             await recordProgress(d => d.skipped++);
             await writeLog({ platform, status: "skipped", title: got.title || card.title, url: card.url, reason: got.reason });
             onChange();
+            onStatus(`${label}：已跳过这条，稍后继续…`);
             await wait(3000, 8000);
             continue;
           }
@@ -443,6 +448,7 @@ export function startRun({
               if (!quiet) await send({ type: "inkstream:batch-show" });
               return;
             }
+            onStatus(`${label}：这条没采成，稍后继续…`);
             await wait(3000, 8000);
             continue;
           }
@@ -476,9 +482,10 @@ export function startRun({
           if (sinceRest >= 10) {
             // 每采 10 条歇一会儿，别让平台觉得太频繁
             sinceRest = 0;
-            onStatus(`${label}：歇一会儿再继续`);
+            onStatus(`${label}：已采 ${progress.counts[platform] || 0} / ${rule.perRun} 条，歇一会儿再继续…`);
             await wait(45000, 90000);
           } else {
+            onStatus(`${label}：已采 ${progress.counts[platform] || 0} / ${rule.perRun} 条，稍后继续…`);
             await wait(4000, 12000);
           }
         }
@@ -489,7 +496,7 @@ export function startRun({
         const failed = progress.failed - initialFailed;
         const skipped = seen.size - saved - failed;
         const reason = [
-          looked >= lookLimit ? "已达到本轮浏览上限" : "后台翻页和刷新后没有更多符合条件的新帖",
+          looked >= lookLimit ? "已达到本轮浏览上限" : exhausted ? "首页推荐已翻完" : "后台翻页和刷新后没有更多符合条件的新帖",
           `本轮已存 ${saved} 条`, skipped && `跳过 ${skipped} 条`, failed && `采集失败 ${failed} 条`, `本轮还差 ${left()} 条`
         ].filter(Boolean).join(" · ");
         await writeLog({ platform, status: "partial", title: where, reason });
@@ -498,7 +505,7 @@ export function startRun({
       }
       // 这个来源翻完了还没采够：说清楚为什么，别让人对着「跑完了」猜
       const reason = !seen.size
-        ? "连续翻页仍未读到帖子，请检查登录状态或平台页面"
+        ? (exhausted ? "首页推荐里没有读到帖子，请检查登录状态或平台页面" : "连续翻页仍未读到帖子，请检查登录状态或平台页面")
         : `看了 ${seen.size} 条，能采的都采了（其余被规则跳过或采集失败）`;
       if (!seen.size && !kw) return problem(where, reason, sourceUrl);
       await writeLog({ platform, status: "failed", title: where, reason });

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-import { advanceInstagramFeed } from "../shared/batch-instagram.js";
+import { advanceInstagramFeed, fetchInstagramFeedPage } from "../shared/batch-instagram.js";
 import { FEEDS, scrollFeed } from "../shared/feed-scan.js";
 
 let workerId = 0;
@@ -311,6 +311,95 @@ test("采集文档得到后台确认后才持锁，页面离开、用户切入�
     await done;
     assert.equal(running, false);
   }
+});
+
+test("Instagram 首页用时间线游标读取下一页，末页或游标不前进时标记翻完", async t => {
+  const { send } = await openBatch(t, { quiet: true, platform: "instagram" });
+  const post = (key) => ({ key, url: `https://www.instagram.com/p/${key}/` });
+  const calls = [];
+  let root = 0;
+  globalThis.chrome.scripting.executeScript = async ({ target, func, args, world }) => {
+    calls.push({ tabId: target.tabId, func, args, world });
+    if (func === FEEDS.instagram.scan) {
+      root++;
+      return [{ result: {
+        cards: [post("one")], fromTimeline: true,
+        timelineCursor: "c1", timelineHasNext: true
+      } }];
+    }
+    if (func === fetchInstagramFeedPage) {
+      if (args[0] === "c1") {
+        return [{ result: {
+          ok: true,
+          cards: [post("two"), { key: "bad", url: "https://example.org/x" }],
+          cursor: "c2", hasNext: true
+        } }];
+      }
+      if (args[0] === "c2") {
+        // 游标没有前进，即使接口说还有下一页也应按翻完处理。
+        return [{ result: { ok: true, cards: [post("three")], cursor: "c2", hasNext: true } }];
+      }
+      return [{ result: { ok: true, cards: [], cursor: "", hasNext: false } }];
+    }
+    return [{ result: { ok: true } }];
+  };
+  const first = await send("scan");
+  assert.deepEqual(first.cards, [post("one")]);
+  assert.equal(first.apiPaged, undefined);
+
+  const second = await send("scan", "current", { scroll: true });
+  assert.deepEqual(second.cards, [post("two")]);
+  assert.equal(second.apiPaged, true);
+  assert.equal(second.exhausted, false);
+
+  const third = await send("scan", "current", { scroll: true });
+  assert.deepEqual(third.cards, [post("three")]);
+  assert.equal(third.apiPaged, true);
+  assert.equal(third.exhausted, true);
+
+  const before = calls.length;
+  const fourth = await send("scan", "current", { scroll: true });
+  assert.deepEqual(fourth.cards, []);
+  assert.equal(fourth.apiPaged, true);
+  assert.equal(fourth.exhausted, true);
+  assert.equal(calls.length, before);
+  assert.deepEqual(calls.filter((c) => c.func === fetchInstagramFeedPage).map((c) => [c.args, c.world]), [
+    [["c1"], "MAIN"], [["c2"], "MAIN"]
+  ]);
+  assert.ok(!calls.some((c) => c.func === advanceInstagramFeed || c.func === scrollFeed));
+  assert.equal(root, 1);
+
+  // 重新打开首页后游标重新获取。
+  assert.ok((await send("open")).ok);
+  await send("scan");
+  await send("scan", "current", { scroll: true });
+  assert.deepEqual(calls.filter((c) => c.func === fetchInstagramFeedPage).at(-1).args, ["c1"]);
+});
+
+test("Instagram 时间线接口失败时回退页面滚动，不再反复请求失败接口", async t => {
+  const { send } = await openBatch(t, { quiet: true, platform: "instagram" });
+  const post = (key) => ({ key, url: `https://www.instagram.com/p/${key}/` });
+  const calls = [];
+  globalThis.chrome.scripting.executeScript = async ({ func, args }) => {
+    calls.push({ func, args });
+    if (func === FEEDS.instagram.scan) {
+      return [{ result: {
+        cards: [post("one"), post("two")], fromTimeline: true,
+        timelineCursor: "c1", timelineHasNext: true
+      } }];
+    }
+    if (func === fetchInstagramFeedPage) return [{ result: { ok: false, error: "HTTP 500" } }];
+    return [{ result: { ok: true } }];
+  };
+  await send("scan");
+  const first = await send("scan", "current", { scroll: true });
+  assert.deepEqual(first.cards.map((c) => c.key), ["one", "two"]);
+  assert.equal(first.apiPaged, undefined);
+  assert.deepEqual(calls.slice(1).map((c) => c.func), [fetchInstagramFeedPage, advanceInstagramFeed, FEEDS.instagram.scan]);
+
+  await send("scan", "current", { scroll: true });
+  assert.equal(calls.filter((c) => c.func === fetchInstagramFeedPage).length, 1);
+  assert.deepEqual(calls.slice(-2).map((c) => c.func), [advanceInstagramFeed, FEEDS.instagram.scan]);
 });
 
 test("Instagram 推荐不足只在原组翻页刷新，旧版补采消息无法再创建窗口", async (t) => {

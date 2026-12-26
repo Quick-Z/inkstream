@@ -305,21 +305,31 @@ export function scanInstagramFeed() {
   // 后台首页可能只挂载导航栏，帖子链接要等切到前台才渲染。只取当前首页随页面下发
   // 的时间线顶层作品，不把轮播子图、用户推荐或其他模块里的媒体当作独立帖子。
   let fromTimeline = false;
+  let timelineCursor = "";
+  let timelineHasNext = false;
+  let timelinePage = false;
   if (location.origin === "https://www.instagram.com" && location.pathname === "/" && (document.hidden || !document.defaultView.scrollY)) {
     const field = "xdt_api__v1__feed__timeline__connection";
     for (const script of document.querySelectorAll('script[type="application/json"]')) {
       const json = script.textContent || "";
       if (!json.includes(field)) continue;
-      let edges;
+      let connection;
       try {
         JSON.parse(json, (key, value) => {
-          if (key === field && Array.isArray(value?.edges)) edges = value.edges;
+          if (key === field && Array.isArray(value?.edges)) connection = value;
           return value;
         });
       } catch {
         continue;
       }
-      for (const edge of edges || []) {
+      if (!connection) continue;
+      const page = connection.page_info;
+      if (page) {
+        timelinePage = true;
+        timelineCursor = typeof page.end_cursor === "string" ? page.end_cursor : "";
+        timelineHasNext = page.has_next_page === true;
+      }
+      for (const edge of connection.edges) {
         const node = edge?.node;
         const media = node?.media || node?.explore_story?.media;
         const key = media?.code;
@@ -339,7 +349,11 @@ export function scanInstagramFeed() {
       }
     }
   }
-  return { cards, loginWall: false, ...(fromTimeline ? { fromTimeline: true } : {}) };
+  return {
+    cards, loginWall: false,
+    ...(fromTimeline ? { fromTimeline: true } : {}),
+    ...(timelinePage ? { timelineCursor, timelineHasNext } : {})
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -401,8 +415,8 @@ export function contentSkipReason(card, rule) {
 /** 注入页面：往下翻 [min, max] 屏之间的随机距离 */
 export function scrollFeed(minRatio, maxRatio, cardSelector) {
   const ratio = minRatio + Math.random() * (maxRatio - minRatio);
-  // 后台标签页可能暂停动画帧，平滑滚动会停在原处。
-  const behavior = document.hidden ? "instant" : "smooth";
+  // 窗口失焦或不在前台时，平滑滚动动画会被节流甚至不执行，直接跳到目标位置。
+  const behavior = "instant";
   // 抖音精选、快手搜索等页面滚动的是中间的作品区，window 本身可能固定不动。
   let box = cardSelector && document.querySelector(cardSelector)?.parentElement;
   while (box && box !== document.body && box !== document.documentElement) {
