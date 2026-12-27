@@ -345,6 +345,7 @@ export function openCoverDialog(args = {}) {
 
   const toast = typeof args.toast === "function" ? args.toast : pageToast;
   const canInsert = args.context !== "article" && typeof args.onInsert === "function";
+  const canSetCover = args.context === "article" && typeof args.onSetCover === "function";
   const article = !canInsert;
   const saved = readTemplate();
   const themes = listThemes();
@@ -370,9 +371,9 @@ export function openCoverDialog(args = {}) {
   let closed = false;
   let lastRendered = false;
   let ctl = null;
-  // 图文页才有「图片海报」（上传照片做单图 / 拼图）；长文页只有纯文字，界面和以前完全一样。
-  // 图文页没有默认类型：打开先选「纯文字」还是「图片海报」（mode 为 null 时是选择这一步），每次打开都重新选
-  const photoAllowed = canInsert;
+  // 图片海报既可插入图文，也可保存为长文的独立文章封面。
+  // 支持图片海报时没有默认类型，打开先选「纯文字」还是「图片海报」。
+  const photoAllowed = canInsert || canSetCover;
   let mode = photoAllowed ? null : "text";
   let textNote = "正在排版…";
   let photoNote = "";
@@ -536,7 +537,8 @@ export function openCoverDialog(args = {}) {
       ]
     : [
         { id: "download-cover", label: "下载 3:4", disabled: true, onClick: () => download("cover") },
-        { id: "download-head", label: "下载头图", kind: "primary", disabled: true, onClick: () => download("head") }
+        { id: "download-head", label: "下载头图", disabled: true, onClick: () => download("head") },
+        ...(canSetCover ? [{ id: "set-cover", label: "设为文章封面", kind: "primary", disabled: true, onClick: () => setCover() }] : [])
       ];
   let actionButtons = [];
 
@@ -874,6 +876,33 @@ export function openCoverDialog(args = {}) {
       setBusy(false);
     }
     return false;
+  }
+
+  async function setCover() {
+    if (!canSetCover || busy || !mode) return false;
+    setBusy(true, "正在保存文章封面…");
+    try {
+      const blob = mode === "photo"
+        ? await photo.exportBlob()
+        : (await exportImages()).coverBlob;
+      const dataUrl = await blobToDataUrl(blob);
+      const ok = await args.onSetCover({
+        dataUrl,
+        filename: `${mode === "photo" ? photoFileBase() : fileBase()}-封面.${mode === "photo" ? "jpg" : "png"}`,
+        width: 1080,
+        height: 1440
+      });
+      if (!ok) return false;
+      if (mode === "photo") photo.markExported();
+      else commitIssue(currentTemplate());
+      toast("文章封面已保存", { tone: "success" });
+      return true;
+    } catch (err) {
+      setTextNote("保存封面失败：" + (err && err.message ? err.message : String(err)));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   }
 
   /** 插入成功就关（返回 true）；放不下或失败时留着并说明（返回 false） */

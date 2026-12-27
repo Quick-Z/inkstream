@@ -238,6 +238,80 @@
     return new File([blob], filename, { type: blob.type || "image/png" });
   }
 
+  async function coverFile(payload) {
+    if (!payload.cover?.dataUrl) return null;
+    return dataUrlToFile(payload.cover.dataUrl, payload.cover.filename || "article-cover.png");
+  }
+
+  async function uploadJuejinCover(payload, report) {
+    const file = await coverFile(payload);
+    if (!file) return true;
+    const publish = [...document.querySelectorAll("button")].find((b) => isVisible(b) && /^(发布|发布文章)$/.test((b.innerText || "").trim()));
+    if (publish) safeClick(publish, { allow: /^(发布|发布文章)$/, note: "打开掘金发布设置" });
+    const input = await waitFor(() => document.querySelector('.coverselector_container input[type="file"]'), { timeout: 8000 });
+    if (!input) throw new Error("掘金发布设置里没有找到文章封面上传框");
+    setFiles(input, [file]);
+    await waitFor(() => [...document.querySelectorAll(".coverselector_container img")].some((img) => /^https?:/i.test(img.src)), { timeout: 60000, interval: 400 });
+    report({ stage: "cover" });
+    return true;
+  }
+
+  async function uploadSegmentfaultCover(payload, report) {
+    const file = await coverFile(payload);
+    if (!file) return true;
+    const input = document.querySelector('label.cover-set input[type="file"]');
+    if (!input) throw new Error("思否编辑器没有找到封面上传框");
+    setFiles(input, [file]);
+    await waitFor(() => !!document.querySelector(".cover-del"), { timeout: 60000, interval: 400 });
+    report({ stage: "cover" });
+    return true;
+  }
+
+  async function uploadZhihuCover(payload, report) {
+    const file = await coverFile(payload);
+    if (!file) return true;
+    const open = [...document.querySelectorAll("button")].find((b) => isVisible(b) && (b.innerText || "").trim() === "发布设置");
+    if (open && !document.querySelector("input.UploadPicture-input")) safeClick(open, { allow: /^发布设置$/, note: "打开知乎发布设置" });
+    const input = await waitFor(() => document.querySelector("input.UploadPicture-input"), { timeout: 8000 });
+    if (!input) throw new Error("知乎发布设置里没有找到文章封面上传框");
+    setFiles(input, [file]);
+    await waitFor(() => [...document.querySelectorAll("input.UploadPicture-input")].some((el) => el.files && el.files.length), { timeout: 60000, interval: 400 });
+    report({ stage: "cover" });
+    return true;
+  }
+
+  async function uploadToutiaoCover(payload, report) {
+    const file = await coverFile(payload);
+    if (!file) return true;
+    const add = document.querySelector(".article-cover-add");
+    if (!add) throw new Error("头条号编辑器没有找到封面上传入口");
+    add.click();
+    const input = await waitFor(() => document.querySelector('input[type="file"]:not(#upload-drag-input)'), { timeout: 8000 });
+    if (!input) throw new Error("头条号封面上传框没有出现");
+    setFiles(input, [file]);
+    const confirm = await waitFor(() => [...document.querySelectorAll("button")].find((b) => isVisible(b) && (b.innerText || "").trim() === "确定"), { timeout: 10000 });
+    if (!confirm) throw new Error("头条号封面上传没有出现确认按钮");
+    safeClick(confirm, { allow: /^确定$/, note: "确认头条号封面" });
+    await sleep(800);
+    report({ stage: "cover" });
+    return true;
+  }
+
+  async function uploadCto51Cover(payload, report) {
+    const file = await coverFile(payload);
+    if (!file) return true;
+    const publish = [...document.querySelectorAll("button")].find((b) => isVisible(b) && (b.innerText || "").trim() === "发布文章");
+    if (publish) safeClick(publish, { allow: /^发布文章$/, note: "打开 51CTO 发布设置" });
+    const input = await waitFor(() => document.querySelector('.editor-dialog__wrapper input.upload_input'), { timeout: 10000 });
+    if (!input) throw new Error("51CTO 发布设置里没有找到封面上传框");
+    const single = document.querySelector('.editor-dialog__wrapper input.img_type[value="1"]');
+    if (single && !single.checked) single.click();
+    setFiles(input, [file]);
+    await waitFor(() => document.querySelector('.editor-dialog__wrapper .upload-img img, .editor-dialog__wrapper .img-upload img'), { timeout: 60000, interval: 500 });
+    report({ stage: "cover" });
+    return true;
+  }
+
   /**
    * 思否专用：贴图前先把大图缩小。
    *
@@ -755,6 +829,7 @@
       titleEl.blur();
       report({ stage: "title" });
     }
+    await uploadSegmentfaultCover(payload, report);
     const cm = await waitFor(() => document.querySelector(".CodeMirror")?.CodeMirror, { timeout: 15000 });
     if (!cm) return { ok: false, error: "思否编辑器没有加载出来" };
 
@@ -2693,6 +2768,7 @@
       // 以前是「看一眼有没有这个框」，没有就直接跳过，于是出现「正文有了、标题空着」
       let titleOk = await writeTitleInput(TITLE_SEL, wantTitle);
       if (titleOk) report({ stage: "title" });
+      await uploadJuejinCover(payload, report);
       const pasteTarget = () => document.querySelector(".CodeMirror textarea");
 
       const { urls } = await uploadImagesViaMarkdown({
@@ -3142,6 +3218,7 @@
         if (restoreUploadExt) restoreUploadExt();
       }
 
+      await uploadCto51Cover(payload, report);
       // 平台会自动存草稿，等它把最后一次改动存上去
       await sleep(2000);
       return await finishWithAutoPublish("cto51", {
@@ -3171,7 +3248,8 @@
         },
         payload
       );
-      res.message = res.message + "；知乎会自动存草稿";
+      await uploadZhihuCover(payload, report);
+      res.message = res.message + (payload.cover ? "，文章封面已上传" : "") + "；知乎会自动存草稿";
       res.detail.saved = true;
       return await finishWithAutoPublish("zhihu", res, payload, report);
     },
@@ -3192,7 +3270,8 @@
         },
         payload
       );
-      res.message = res.message + "；头条号会自动存草稿";
+      await uploadToutiaoCover(payload, report);
+      res.message = res.message + (payload.cover ? "，文章封面已上传" : "") + "；头条号会自动存草稿";
       res.detail.saved = true;
       return await finishWithAutoPublish("toutiao", res, payload, report);
     },

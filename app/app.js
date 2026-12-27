@@ -2070,7 +2070,7 @@ const OVERWRITE_WARN_MS = 15000;
 /* ---------------- 清理后的空白状态 ---------------- */
 
 function hasDraft() {
-  return !!(state.title.trim() || state.markdown.trim() || state.images.length);
+  return !!(state.title.trim() || state.markdown.trim() || state.images.length || state.meta?.cover);
 }
 
 /** 清空后第一次输入才建文稿，避免清理完又立刻冒出一篇空白稿 */
@@ -2283,6 +2283,14 @@ function openArticleCover() {
       mod.openCoverDialog({
         context: "article",
         title: state.title.trim(),
+        images: state.images,
+        onSetCover: async (cover) => {
+          state.meta = { ...state.meta, cover: cover?.dataUrl || "" };
+          autosave(true);
+          await flushIfDirty();
+          toast("文章封面已保存", { tone: "success" });
+          return true;
+        },
         toast
       })
     )
@@ -2470,12 +2478,16 @@ async function buildPayload(ids = null, { confirm = false, automatic = false } =
     filename: img.filename,
     dataUrl: img.dataUrl
   }));
+  const cover = typeof state.meta?.cover === "string" && /^data:image\//i.test(state.meta.cover)
+    ? { filename: "article-cover.png", dataUrl: state.meta.cover }
+    : null;
   const payload = {
     title: titleOr(title, "article"),
     theme,
     // 图片只带 id 和文件名，二进制统一放在 images 里，避免消息体翻倍
     segments: slimSegments(built.segments),
     images,
+    cover,
     // 只有掘金、思否、CSDN、博客园用 payload.markdown：墨川私有语法（++下划线++ 等）先降成标准写法（P0-3 / R16）
     markdown: pipelineApi.portableMarkdown(built.resolvedMarkdown)
   };
