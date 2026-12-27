@@ -5,13 +5,14 @@
  *   { token, docId, platforms, createdAt, group, quiet }
  * 再打开 editor.html / photo.html?doc=<id>&autopush=<token>。编辑器打开这一篇后：
  *   1. 核对 token 和文稿 id，对不上或超过 10 分钟就不理（普通打开编辑器不会触发）；
- *   2. 把不弹窗就推不了的平台先挑出来跳过：没登录、标题超长、Reddit 没填社区；
+ *   2. 把不弹窗就推不了的平台先挑出来跳过：没登录、Reddit 没填社区；
  *   3. 照常走编辑器的排版、开头结尾和平台变体，是否直接发布由后台核对；
  *   4. 结果写回 session，批量采集页据此记一笔，再关掉这个标签页。
+ *
+ * 标题超过平台上限时不跳过平台：适配器会按各自上限截掉后半截再写入。
  */
 import { probePushLogins } from "../shared/account-probe.js";
 import { openQuietTab } from "../shared/quiet-tabs.js";
-import { titleOverLimit } from "./push-title-check.js";
 import { redditSubreddit } from "./push-options.js";
 
 export const AUTOPUSH_KEY = "inkstream:batch-autopush";
@@ -41,11 +42,11 @@ async function takeTicket(docId) {
 }
 
 /**
- * @param {{kind: "article"|"photo", docId: string, title: string, platforms: {id: string, name: string}[], blocked?: (id: string) => string, run: (ids: string[], batchToken: string) => Promise<object>}} opts
+ * @param {{kind: "article"|"photo", docId: string, platforms: {id: string, name: string}[], blocked?: (id: string) => string, run: (ids: string[], batchToken: string) => Promise<object>}} opts
  *   platforms：这个编辑器能推的平台；blocked：这篇此刻不能推到某平台的原因（比如观猹长文门槛），能推返回空串；
  *   run：编辑器自己的 runPush({ only, auto })
  */
-export async function maybeAutoPush({ kind, docId, title, platforms, blocked = () => "", run }) {
+export async function maybeAutoPush({ kind, docId, platforms, blocked = () => "", run }) {
   const ticket = await takeTicket(docId).catch(() => null);
   if (!ticket) return;
   if (ticket.quiet !== false && !ticket.group?.runId) {
@@ -70,10 +71,6 @@ export async function maybeAutoPush({ kind, docId, title, platforms, blocked = (
   if (ids.includes("reddit") && !redditSubreddit()) {
     ids = ids.filter((id) => id !== "reddit");
     skipped.push({ id: "reddit", reason: "Reddit 还没填社区名" });
-  }
-  for (const o of titleOverLimit(ids, title, docId)) {
-    ids = ids.filter((id) => id !== o.id);
-    skipped.push({ id: o.id, reason: `标题超过 ${o.limit} 字` });
   }
   try {
     const openTab = ticket.group ? (url) => openQuietTab(ticket.group, url) : undefined;
