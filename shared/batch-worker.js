@@ -15,7 +15,7 @@
 import { collectableInfo, collectUrl, indexEntry } from "./collect-core.js";
 import { FEEDS, contentSkipReason, scrollFeed } from "./feed-scan.js";
 import { advanceInstagramFeed, fetchInstagramFeedPage } from "./batch-instagram.js";
-import { createQuietGroup, closeQuietGroup, quietWorkTab, openQuietTab } from "./quiet-tabs.js";
+import { createQuietGroup, closeQuietGroup, quietWorkTab, openQuietTab, retryTabEdit } from "./quiet-tabs.js";
 import { normalizeAIKeywords } from "./batch-config.js";
 import { batchTopicSkipReason } from "./batch-ai.js";
 
@@ -45,11 +45,11 @@ async function navigateWorkTab(win, tab, url, reuseOnly) {
     workTabs.get(tab.id)?.port?.disconnect();
     workTabs.set(tab.id, { group: win, origin, port: null });
     if (reuseOnly) {
-      await chrome.tabs.reload(tab.id);
+      await retryTabEdit(() => chrome.tabs.reload(tab.id));
       return true;
     }
   }
-  return !!await chrome.tabs.update(tab.id, { url });
+  return !!await retryTabEdit(() => chrome.tabs.update(tab.id, { url }));
 }
 
 export async function connectBatchWorkPage(port) {

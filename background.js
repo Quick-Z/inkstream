@@ -22,7 +22,7 @@ import { agentStopJob } from "./shared/agent-tasks.js";
 import { connectBatchWorkPage, handleBatchMessage, openBatchDraft } from "./shared/batch-worker.js";
 import { initBatchSchedule } from "./shared/batch-schedule.js";
 import { LIVE_KEY, normalizeConfig } from "./shared/batch-config.js";
-import { openQuietTab, QuietTabSetupError } from "./shared/quiet-tabs.js";
+import { openQuietTab, QuietTabSetupError, retryTabEdit } from "./shared/quiet-tabs.js";
 import { initOperationsSchedule } from "./shared/operations-schedule.js";
 import { resolveBatchTarget } from "./shared/batch-sync.js";
 import { acquireMediaReferer, releaseMediaReferer, clearMediaReferer } from "./shared/media-referer.js";
@@ -642,7 +642,7 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
     delete payload.batchRunId;
   }
   /* @end-dev-only */
-  if (!tab) tab = await chrome.tabs.create({ url: platform.start, active: true });
+  if (!tab) tab = await retryTabEdit(() => chrome.tabs.create({ url: platform.start, active: true }));
   // 自动发布要靠页面里的按钮走完最后一步：把窗口也带到前台，避免后台标签页被节流 / 按钮不响应
   if (payload.autoPublish && tab.windowId != null /* @dev-only */ && !payload.batch /* @end-dev-only */) {
     chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
@@ -715,7 +715,7 @@ async function pushSteps(platformId, payload, onInfo, ctl) {
       if (!target || (platformId === "smzdm" && (attempts !== 1 || !isSmzdmEditor(target)))) {
         return withClicks({ ok: false, error: "页面要求跳转到不认识的地址，墨川没有跟随" });
       }
-      await chrome.tabs.update(tab.id, { url: target });
+      await retryTabEdit(() => chrome.tabs.update(tab.id, { url: target }));
       await waitForTabComplete(tab.id, 60000);
       continue;
     }
@@ -1725,11 +1725,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return true;
       }
       if (msg.method === "tabsCreate") {
-        chrome.tabs.create(msg.props || {}).then((value) => sendResponse({ ok: true, value }), fail);
+        retryTabEdit(() => chrome.tabs.create(msg.props || {})).then((value) => sendResponse({ ok: true, value }), fail);
         return true;
       }
       if (msg.method === "tabsRemove") {
-        chrome.tabs.remove(msg.id).then(() => sendResponse({ ok: true, value: true }), fail);
+        retryTabEdit(() => chrome.tabs.remove(msg.id)).then(() => sendResponse({ ok: true, value: true }), fail);
         return true;
       }
       if (msg.method === "tabsOpenQuiet") {
