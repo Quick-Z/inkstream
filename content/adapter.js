@@ -14,7 +14,7 @@
   // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
   const SRC_BRIDGE = "inkstream-run";
   const SRC_PAGE = "inkstream-result";
-  const ADAPTER_VERSION = 37;
+  const ADAPTER_VERSION = 38;
   const PROBE_EVENT = "inkstream:adapter-probe";
   const ARM_EVENT = "inkstream:adapter-arm";
 
@@ -247,7 +247,7 @@
     const file = await coverFile(payload);
     if (!file) return true;
     const publish = [...document.querySelectorAll("button")].find((b) => isVisible(b) && /^(发布|发布文章)$/.test((b.innerText || "").trim()));
-    if (publish) safeClick(publish, { allow: /^(发布|发布文章)$/, note: "打开掘金发布设置" });
+    if (publish) safeClick(publish, { allow: /^(发布|发布文章)$/, deny: null, note: "打开掘金发布设置" });
     const input = await waitFor(() => document.querySelector('.coverselector_container input[type="file"]'), { timeout: 8000 });
     if (!input) throw new Error("掘金发布设置里没有找到文章封面上传框");
     setFiles(input, [file]);
@@ -301,7 +301,7 @@
     const file = await coverFile(payload);
     if (!file) return true;
     const publish = [...document.querySelectorAll("button")].find((b) => isVisible(b) && (b.innerText || "").trim() === "发布文章");
-    if (publish) safeClick(publish, { allow: /^发布文章$/, note: "打开 51CTO 发布设置" });
+    if (publish) safeClick(publish, { allow: /^发布文章$/, deny: null, note: "打开 51CTO 发布设置" });
     const input = await waitFor(() => document.querySelector('.editor-dialog__wrapper input.upload_input'), { timeout: 10000 });
     if (!input) throw new Error("51CTO 发布设置里没有找到封面上传框");
     const single = document.querySelector('.editor-dialog__wrapper input.img_type[value="1"]');
@@ -465,6 +465,429 @@
 
   /* ---------------- 自动发布 ---------------- */
 
+  // 平台发布弹窗里的必填项（分类 / 标签 / 摘要 / 封面）没填就点不了发布。
+  // 墨川只从标题和正文里找关键词，挑平台已有的选项，不去猜用户没写的内容。
+  const TAG_HINT_RULES = [
+    ["Docker", /\bdocker\b/i],
+    ["Kubernetes", /\b(kubernetes|k8s)\b/i],
+    ["Redis", /\bredis\b/i],
+    ["MySQL", /\bmysql\b/i],
+    ["PostgreSQL", /\bpostgres(?:ql)?\b/i],
+    ["MongoDB", /\bmongo(?:db)?\b/i],
+    ["Nginx", /\bnginx\b/i],
+    ["Linux", /\blinux\b/i],
+    ["NAS", /\bNAS\b|群晖|飞牛|fnOS/i],
+    ["Python", /\bpython\b/i],
+    ["Java", /\bjava\b/i],
+    ["Golang", /\b(golang|go\s*lang)\b/i],
+    ["Rust", /\brust\b/i],
+    ["JavaScript", /\bjavascript\b/i],
+    ["TypeScript", /\btypescript\b/i],
+    ["React", /\breact\b/i],
+    ["Vue", /\bvue(?:\.js)?\b/i],
+    ["Node.js", /\bnode(?:\.js)?\b/i],
+    ["前端", /前端/],
+    ["后端", /后端/],
+    ["人工智能", /人工智能|大模型|\bLLM\b|AIGC|\bAgent\b/i],
+    ["云原生", /云原生|容器|\bk8s\b/i],
+    ["微服务", /微服务/],
+    ["数据库", /数据库/],
+    ["运维", /运维|部署/],
+    ["网络安全", /网络安全|安全防护|渗透测试/],
+    ["算法", /算法/],
+    ["面试", /面试/],
+    ["Git", /\bgit\b|github/i],
+    ["设计模式", /设计模式/]
+  ];
+
+  const JUJIN_CATEGORY_RULES = [
+    ["AI 编程", /\b(cursor|windsurf|copilot|claude\s*code|codex|vibe\s*coding|mcp)\b|ai\s*编程|AI\s*写代码/i],
+    ["阅读", /读书笔记|书评|读后感|阅读/],
+    ["代码人生", /代码人生|程序员|面试|职业|成长|复盘|副业|转行|学习方法|团队管理/],
+    ["开发工具", /开发工具|效率工具|\b(git|github|vscode|idea|vim|neovim|cli|terminal)\b|插件|命令行|自动化|工作流/],
+    ["人工智能", /人工智能|大模型|\b(LLM|GPT|OpenAI|Agent|AIGC|RAG|PyTorch|TensorFlow|Transformer)\b|机器学习|深度学习|神经网络|提示词/i],
+    ["前端", /前端|javascript|typescript|\b(React|Vue|Angular|Svelte|Next\.?js|Nuxt|Vite|Webpack|CSS|HTML|Tailwind|Sass|Less)\b|小程序|浏览器/i],
+    ["客户端", /客户端|\b(iOS|Android|Swift|Kotlin|Flutter|Objective-C|React\s*Native|Uni-app)\b|鸿蒙|HarmonyOS|macOS|Windows|桌面端/i],
+    ["后端", /后端|服务端|\b(Java|Spring|Golang|Python|Django|Flask|FastAPI|PHP|Rust|MySQL|Redis|Postgres|MongoDB|Kafka|RabbitMQ|Nginx|Linux|Docker|Kubernetes|K8s|DevOps|API|gRPC|Node\.?js)\b|数据库|微服务|分布式|服务器|部署/i]
+  ];
+
+  const CTO51_CATEGORY_RULES = [
+    ["云计算", /云计算|云原生|云平台|云服务|\b(Docker|Kubernetes|K8s|OpenStack|NAS|fnOS)\b|容器|虚拟机|群晖|飞牛/i],
+    ["人工智能", /人工智能|大模型|\b(AIGC|LLM|GPT|Agent|RAG|PyTorch|TensorFlow)\b|机器学习|深度学习/i],
+    ["AIGC", /\b(AIGC|GPT|LLM)\b|文生图|AI\s*绘画/i],
+    ["前端开发", /前端|\b(JavaScript|TypeScript|React|Vue|Angular|CSS|HTML|Next\.?js)\b|小程序/i],
+    ["数据库", /数据库|\b(MySQL|PostgreSQL|MongoDB|SQL|Oracle)\b|Redis/i],
+    ["移动开发", /移动开发|\b(iOS|Android|Flutter|Kotlin|Swift)\b|鸿蒙|HarmonyOS|小程序/i],
+    ["网络安全", /网络安全|信息安全|渗透测试|漏洞|加密/],
+    ["运维", /运维|\b(Linux|Nginx|监控|日志)\b|服务器/],
+    ["大数据", /大数据|\b(Hadoop|Spark|Flink)\b|数据分析/],
+    ["软件测试", /软件测试|自动化测试|单元测试|\b(Selenium|Jest|Pytest)\b/i],
+    ["后端开发", /后端|服务端|\b(Java|Spring|Golang|Python|Django|Flask|FastAPI|PHP|Rust|API|gRPC|Node\.?js)\b|微服务|分布式/i],
+    ["软件研发", /架构|设计模式|重构|软件工程|算法|数据结构/],
+    ["代码人生", /程序员|面试|职业|成长|读书/]
+  ];
+
+  function countHits(text, re) {
+    if (!text) return 0;
+    const flags = re.flags.includes("g") ? re.flags : re.flags + "g";
+    return (text.match(new RegExp(re.source, flags)) || []).length;
+  }
+
+  function techKeywords(payload) {
+    const title = String(payload?.title || "");
+    const body = [
+      payload?.markdown || "",
+      ...(Array.isArray(payload?.segments) ? payload.segments.map((seg) => seg?.text || "") : [])
+    ].join(" ");
+    const found = [];
+    for (const [name, re] of TAG_HINT_RULES) {
+      const titleHits = countHits(title, re);
+      const bodyHits = countHits(body, re);
+      if (!titleHits && !bodyHits) continue;
+      found.push({ name, score: titleHits * 4 + Math.min(bodyHits, 8) });
+    }
+    found.sort((a, b) => b.score - a.score);
+    const provided = Array.isArray(payload?.tags) ? payload.tags.map((t) => String(t).trim()).filter(Boolean) : [];
+    return [...new Set([...provided, ...found.map((f) => f.name), "开发工具", "编程"])];
+  }
+
+  /** 按标题+正文对各分类做关键词打分，选分最高的平台已有选项 */
+  function chooseByRules(options, rules, fallback, payload) {
+    const list = (options || []).filter(Boolean);
+    if (!list.length) return "";
+    const title = String(payload?.title || "");
+    const body = [
+      payload?.markdown || "",
+      ...(Array.isArray(payload?.segments) ? payload.segments.map((seg) => seg?.text || "") : [])
+    ].join(" ");
+    let best = null;
+    for (const item of list) {
+      const rule = rules.find(([label]) => label === item);
+      if (!rule) continue;
+      const score = countHits(title, rule[1]) * 4 + Math.min(countHits(body, rule[1]), 10);
+      if (!score) continue;
+      if (!best || score > best.score) best = { item, score };
+    }
+    if (best) return best.item;
+    if (fallback && list.includes(fallback)) return fallback;
+    return list[0];
+  }
+
+  function markdownExcerpt(markdown, max = 96) {
+    const text = String(markdown || "")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/`[^`]*`/g, " ")
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/^\s*(?:#{1,6}\s+|>\s*|[-+*]\s+|\d+[.)]\s+)/gm, "")
+      .replace(/[*_~|#>]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!text) return "";
+    if (text.length <= max) return text;
+    return text.slice(0, max).trim();
+  }
+
+  /* ---------------- 掘金：发布设置面板 ---------------- */
+
+  function juejinPanelEl() {
+    return [...document.querySelectorAll(".publish-popup .panel")].find(isVisible) || null;
+  }
+
+  async function openJuejinPanel() {
+    let panel = juejinPanelEl();
+    if (panel) return panel;
+    const open = [...document.querySelectorAll("button")].find((b) => isVisible(b) && /^发布$/.test((b.innerText || "").trim()));
+    if (!open) return null;
+    safeClick(open, { allow: /^发布$/, deny: null, note: "打开掘金发布设置" });
+    panel = await waitFor(juejinPanelEl, { timeout: 10000 });
+    return panel;
+  }
+
+  async function juejinTryTag(panel, keyword) {
+    const box = panel.querySelector(".tag-input");
+    const input = box?.querySelector("input.byte-select__input");
+    if (!box || !input) return false;
+    const count = () => box.querySelectorAll(".byte-select__tag").length;
+    const before = count();
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    const put = (value) => {
+      if (setter) setter.call(input, value);
+      else input.value = value;
+      const ev = typeof InputEvent === "function"
+        ? new InputEvent("input", { bubbles: true, inputType: value ? "insertText" : "deleteContentBackward", data: value })
+        : new Event("input", { bubbles: true });
+      input.dispatchEvent(ev);
+    };
+    input.click();
+    await sleep(120);
+    put("");
+    await sleep(120);
+    put(keyword);
+    await sleep(900);
+    const dd = [...document.querySelectorAll(".byte-select-dropdown")].find(isVisible);
+    if (!dd) return false;
+    const selected = new Set([...box.querySelectorAll(".byte-select__tag")].map((el) => (el.innerText || "").trim().toLowerCase()));
+    const options = [...dd.querySelectorAll("li.byte-select-option")]
+      .map((el) => ({ el, label: (el.innerText || "").trim() }))
+      .filter((o) => o.label && !selected.has(o.label.toLowerCase()));
+    const want = String(keyword).trim().toLowerCase();
+    const pick = options.find((o) => o.label.toLowerCase() === want) || options.find((o) => o.label.toLowerCase().includes(want)) || options[0];
+    if (!pick) return false;
+    pick.el.click();
+    await sleep(500);
+    return count() > before;
+  }
+
+  async function prepareJuejinPublish(payload) {
+    const panel = await openJuejinPanel();
+    if (!panel) return { ok: false, error: "掘金发布设置没有打开" };
+    const cats = [...panel.querySelectorAll(".category-list .item")];
+    if (cats.length && !cats.some((el) => /(^|\s)active(\s|$)/.test(el.className || ""))) {
+      const chosen = chooseByRules(cats.map((el) => (el.innerText || "").trim()), JUJIN_CATEGORY_RULES, "开发工具", payload);
+      const hit = cats.find((el) => (el.innerText || "").trim() === chosen) || cats[0];
+      hit.click();
+      await sleep(200);
+    }
+    const tagBox = panel.querySelector(".tag-input");
+    if (tagBox && !tagBox.querySelector(".byte-select__tag")) {
+      for (const kw of techKeywords(payload)) {
+        if (await juejinTryTag(panel, kw)) break;
+      }
+    }
+    const summary = panel.querySelector(".summary-box textarea");
+    if (summary && !String(summary.value || "").trim()) {
+      const excerpt = markdownExcerpt(payload?.markdown, 96);
+      if (excerpt) {
+        setNativeValue(summary, excerpt);
+        await sleep(300);
+      }
+    }
+    if (cats.length && !panel.querySelector(".category-list .item.active")) {
+      return { ok: false, error: "掘金发布设置里没能自动选中分类" };
+    }
+    if (tagBox && !tagBox.querySelector(".byte-select__tag")) {
+      return { ok: false, error: "掘金发布设置里没能自动添加标签" };
+    }
+    if (summary && summary.maxLength > 0 && !String(summary.value || "").trim()) {
+      return { ok: false, error: "掘金发布设置里没能自动填写摘要" };
+    }
+    return { ok: true };
+  }
+
+  /* ---------------- CSDN：发布弹窗 ---------------- */
+
+  function csdnModalEl() {
+    return [...document.querySelectorAll(".modal__publish-article")].find(isVisible) || null;
+  }
+
+  async function csdnTryCustomTag(modal, keyword) {
+    const input = modal.querySelector(".mark_selection_box input.el-input__inner");
+    if (!input) return false;
+    const count = () => modal.querySelectorAll(".mark_selection_box_el_tag").length;
+    const before = count();
+    input.focus({ preventScroll: true });
+    setNativeValue(input, keyword);
+    await sleep(700);
+    const opts = [...modal.querySelectorAll(".el-autocomplete-suggestion li")].filter(isVisible);
+    if (opts.length) {
+      opts[0].click();
+      await sleep(400);
+    }
+    if (count() > before) return true;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
+    await sleep(500);
+    return count() > before;
+  }
+
+  async function prepareCsdnPublish(payload) {
+    let modal = csdnModalEl();
+    if (!modal) {
+      const open = [...document.querySelectorAll("button, span, a")].find(
+        (el) => isVisible(el) && (el.innerText || "").trim() === "发布文章" && !el.closest(".modal__publish-article")
+      );
+      if (!open) return { ok: false, error: "没找到 CSDN「发布文章」按钮" };
+      safeClick(open, { allow: /^发布文章$/, deny: null, note: "打开 CSDN 发布设置" });
+      modal = await waitFor(csdnModalEl, { timeout: 12000 });
+      if (!modal) return { ok: false, error: "CSDN 发布设置没有打开" };
+    }
+    if (!modal.querySelector(".mark_selection_box_el_tag")) {
+      const addBtn = [...modal.querySelectorAll("button")].find((b) => /添加文章标签/.test(b.innerText || "") && isVisible(b));
+      if (addBtn) {
+        addBtn.click();
+        await waitFor(() => !!modal.querySelector(".mark_selection_box"), { timeout: 6000 });
+        await sleep(300);
+      }
+      let added = false;
+      const suggested = [...modal.querySelectorAll(".mark_add_tag_right .el-tag")]
+        .map((el) => ({ el, label: (el.innerText || "").trim() }))
+        .filter((t) => t.label);
+      const hints = techKeywords(payload).map((k) => k.toLowerCase());
+      let pick = null;
+      for (const hint of hints) {
+        pick = suggested.find((t) => t.label.toLowerCase() === hint) || suggested.find((t) => t.label.toLowerCase().includes(hint) || hint.includes(t.label.toLowerCase()));
+        if (pick) break;
+      }
+      if (!pick) pick = suggested[0] || null;
+      if (pick) {
+        pick.el.click();
+        await sleep(400);
+        added = !!modal.querySelector(".mark_selection_box_el_tag");
+      }
+      if (!added) {
+        for (const kw of techKeywords(payload)) {
+          if (await csdnTryCustomTag(modal, kw)) { added = true; break; }
+        }
+      }
+      if (!added) return { ok: false, error: "CSDN 发布设置里没能自动添加文章标签" };
+      const box = modal.querySelector(".mark_selection_box");
+      const closeBox = box?.querySelector(".modal__close-button");
+      if (box && isVisible(box) && closeBox) {
+        closeBox.click();
+        await sleep(200);
+      }
+    }
+    return { ok: true };
+  }
+
+  /* ---------------- 51CTO：基础信息弹窗 ---------------- */
+
+  function cto51DialogEl() {
+    return [...document.querySelectorAll(".editor-dialog__wrapper")].find((el) => isVisible(el) && /基础信息/.test(el.innerText || "")) || null;
+  }
+
+  async function cto51TryAddTag(dlg, keyword) {
+    const input = dlg.querySelector("#tag-input");
+    if (!input) return false;
+    const count = () => dlg.querySelectorAll(".add_tag .has-list span").length;
+    const before = count();
+    input.focus({ preventScroll: true });
+    setNativeValue(input, String(keyword).slice(0, 20));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
+    await sleep(500);
+    return count() > before;
+  }
+
+  async function prepareCto51Publish(payload) {
+    let dlg = cto51DialogEl();
+    if (!dlg) {
+      const open = [...document.querySelectorAll("button")].find((b) => isVisible(b) && (b.innerText || "").trim() === "发布文章");
+      if (!open) return { ok: false, error: "没找到 51CTO「发布文章」按钮" };
+      safeClick(open, { allow: /^发布文章$/, deny: null, note: "打开 51CTO 发布设置" });
+      dlg = await waitFor(cto51DialogEl, { timeout: 12000 });
+      if (!dlg) return { ok: false, error: "51CTO 发布设置没有打开" };
+    }
+    // 51CTO 会按正文自动推荐分类和标签；等它算完，没算出来再兜底
+    await waitFor(
+      () => dlg.querySelector(".types_content .select_item_check") || dlg.querySelector(".add_tag .has-list span"),
+      { timeout: 4000, interval: 300 }
+    ).catch(() => null);
+    const catSel = ".types_content .select_item";
+    const catItems = [...dlg.querySelectorAll(catSel)];
+    if (catItems.length) {
+      const current = catItems.find((el) => el.classList.contains("select_item_check"));
+      const chosen = chooseByRules(catItems.map((el) => (el.innerText || "").trim()), CTO51_CATEGORY_RULES, "后端开发", payload);
+      const hit = catItems.find((el) => (el.innerText || "").trim() === chosen) || catItems[0];
+      if (hit && hit !== current) {
+        hit.click();
+        await sleep(250);
+      }
+    }
+    if (!dlg.querySelector(".add_tag .has-list span")) {
+      for (const kw of techKeywords(payload)) {
+        if (await cto51TryAddTag(dlg, kw)) break;
+      }
+    }
+    if (!dlg.querySelector(`${catSel}.select_item_check`)) {
+      return { ok: false, error: "51CTO 发布设置里没能自动选中文章分类" };
+    }
+    if (!dlg.querySelector(".add_tag .has-list span")) {
+      return { ok: false, error: "51CTO 发布设置里没能自动添加标签" };
+    }
+    return { ok: true };
+  }
+
+  /* ---------------- 什么值得买：发布设置 ---------------- */
+
+  async function prepareSmzdmPublish(payload, report) {
+    const setting = document.querySelector(".publish-setting");
+    if (!setting) return { ok: false, error: "没找到什么值得买发布设置" };
+    const covered = () => !!setting.querySelector(".my-cover .image-url img, .my-cover .form-imgs img");
+    if (!covered()) {
+      report({ stage: "cover" });
+      let file = await coverFile(payload);
+      if (!file && payload?.images?.[0]?.dataUrl) {
+        file = await dataUrlToFile(payload.images[0].dataUrl, payload.images[0].filename || "cover.png");
+      }
+      if (!file) {
+        return { ok: false, needsInfo: true, error: "什么值得买要求设置封面图，这篇文章没有封面也没有正文图片，墨川没法自动补" };
+      }
+      const add = setting.querySelector(".my-cover .img-upload-btn") || setting.querySelector(".img-upload-btn");
+      if (!add) return { ok: false, error: "没找到什么值得买「添加封面图」入口" };
+      add.click();
+      const input = await waitFor(
+        () => [...document.querySelectorAll('.pic-container input[type="file"][name="file"], .pic-container input[type="file"]')].find(isVisible),
+        { timeout: 8000 }
+      );
+      if (!input) return { ok: false, error: "什么值得买的封面上传框没有出现" };
+      const beforeCount = document.querySelectorAll(".pic-container .pic-item").length;
+      setFiles(input, [file]);
+      const item = await waitFor(
+        () => {
+          const items = [...document.querySelectorAll(".pic-container .pic-item")];
+          return items.length > beforeCount ? items[items.length - 1] : null;
+        },
+        { timeout: 60000, interval: 400 }
+      );
+      if (!item) return { ok: false, error: "封面图上传超时，请稍后重试" };
+      await waitFor(
+        () => {
+          const img = item.querySelector("img");
+          return img && img.complete && img.naturalWidth > 0;
+        },
+        { timeout: 15000, interval: 300 }
+      ).catch(() => null);
+      // 上传完成前点「设为封面图」可能没反应；没弹出裁剪框就再点一次
+      let crop = null;
+      for (let i = 0; i < 10 && !crop; i += 1) {
+        const setBtn = item.querySelector(".upload-cover") || [...item.querySelectorAll("*")].find((el) => (el.innerText || "").trim() === "设为封面图");
+        if (!setBtn) break;
+        setBtn.click();
+        crop = await waitFor(() => [...document.querySelectorAll(".cover-crop-dialog")].find(isVisible), { timeout: 1500, interval: 200 });
+      }
+      if (!crop) return { ok: false, error: "封面图裁剪弹窗没有出现" };
+      const confirm = [...crop.querySelectorAll("button")].find((b) => (b.innerText || "").trim() === "确认");
+      if (!confirm) return { ok: false, error: "封面图裁剪弹窗里没有「确认」按钮" };
+      // 裁剪组件初始化要一点时间，弹窗刚出现就点「确认」会被忽略；等图片就绪后再点，没生效再补点
+      await waitFor(
+        () => {
+          const img = crop.querySelector(".cropper-container img, .cropper-canvas img");
+          return img && img.complete && img.naturalWidth > 0;
+        },
+        { timeout: 15000, interval: 300 }
+      ).catch(() => null);
+      await sleep(700);
+      let done = null;
+      for (let i = 0; i < 4 && !done; i += 1) {
+        if ([...document.querySelectorAll(".cover-crop-dialog")].some(isVisible)) confirm.click();
+        done = await waitFor(covered, { timeout: 3000, interval: 300 });
+      }
+      if (!done) return { ok: false, error: "封面图没有设置成功，请稍后重试" };
+    }
+    // 创作声明默认选中「暂不表态」；万一没选中，替用户补上这个默认项
+    for (const group of setting.querySelectorAll('.creative-statement [role="radiogroup"], .creative-statement .el-radio-group')) {
+      const radios = [...group.querySelectorAll('input[type="radio"]')];
+      if (radios.length && !radios.some((r) => r.checked)) {
+        const fallback = radios.find((r) => r.value === "暂不表态") || radios[radios.length - 1];
+        fallback.click();
+        await sleep(150);
+      }
+    }
+    return { ok: true };
+  }
+
   /**
    * 每个平台的发布按钮和成功信号。只有在设置里单独打开了这个平台、
    * 并且本次载荷 autoPublish === true 时才会走这里。
@@ -473,9 +896,10 @@
     juejin: {
       name: "稀土掘金",
       editor: /\/editor\//,
-      primary: /^(发布|发布文章)$/,
-      confirm: /^(发布|发布文章|确认发布|确定发布)$/,
-      successText: /发布成功|已发布|审核中/
+      primary: /^确定并发布$/,
+      confirm: /$^/,
+      successText: /发布成功|已发布|审核中/,
+      beforePublish: (payload) => prepareJuejinPublish(payload)
     },
     segmentfault: {
       name: "思否",
@@ -492,9 +916,11 @@
     csdn: {
       name: "CSDN",
       editor: /editor\.csdn\.net/,
-      primary: /^(发布文章|发布)$/,
-      confirm: /^(发布文章|发布|确定|确认)$/,
-      successText: /发布成功|已发布|审核中/
+      preferDialog: true,
+      primary: /^发布文章$/,
+      confirm: /$^/,
+      successText: /发布成功|已发布|审核中/,
+      beforePublish: (payload) => prepareCsdnPublish(payload)
     },
     cnblogs: {
       name: "博客园",
@@ -506,9 +932,11 @@
     cto51: {
       name: "51CTO",
       editor: /blogger\/publish/,
-      primary: /^(发布|发布文章)$/,
-      confirm: /^(发布|发布文章|确定|确认)$/,
-      successText: /发布成功|已发布|审核中/
+      preferDialog: true,
+      primary: /^发布$/,
+      confirm: /$^/,
+      successText: /发布成功|已发布|审核中/,
+      beforePublish: (payload) => prepareCto51Publish(payload)
     },
     zhihu: {
       name: "知乎",
@@ -528,9 +956,10 @@
     smzdm: {
       name: "什么值得买",
       editor: /\/edit\//,
-      primary: /^(发布|发布文章)$/,
-      confirm: /^(发布|确定|确认)$/,
-      successText: /发布成功|已发布|审核中/
+      primary: /^发布$/,
+      confirm: /$^/,
+      successText: /提交成功|发布成功|已发布|审核中/,
+      beforePublish: (payload, report) => prepareSmzdmPublish(payload, report)
     },
     xhs_article: {
       name: "小红书写长文",
@@ -594,7 +1023,7 @@
   function visiblePublishDialogs() {
     return deepAll(
       document,
-      '[role="dialog"], faceplate-modal, rpl-modal, .modal, .ant-modal, .byte-modal, .el-dialog, .weui-desktop-dialog'
+      '[role="dialog"], faceplate-modal, rpl-modal, .modal, .ant-modal, .byte-modal, .el-dialog, .editor-dialog__wrapper, .weui-desktop-dialog'
     ).filter(isVisible);
   }
 
@@ -677,7 +1106,7 @@
    * 平台如果还要补分类 / 标签 / 封面，确认按钮通常是 disabled，这里不会硬点，
    * 而是返回失败，让结果页提示用户手动完成。
    */
-  async function publishAfterFill(platformId, report = sendProgress) {
+  async function publishAfterFill(platformId, payload, report = sendProgress) {
     const cfg = PUBLISH_CONFIG[platformId];
     if (!cfg) return { ok: false, error: "这个平台还不支持自动发布" };
     report({ stage: "publish" });
@@ -696,6 +1125,15 @@
       }
     }, 6000);
     try {
+      if (typeof cfg.beforePublish === "function") {
+        let prep = null;
+        try {
+          prep = await cfg.beforePublish(payload, report);
+        } catch (e) {
+          prep = { ok: false, error: e?.message || "自动发布前的准备失败" };
+        }
+        if (prep && prep.ok === false) return prep;
+      }
       const primary = await waitFor(
         () =>
           findPublishButton(cfg.primary, {
@@ -761,7 +1199,7 @@
   async function finishWithAutoPublish(platformId, res, payload, report) {
     if (!res || !res.ok || !payload || payload.autoPublish !== true) return res;
     if (!PUBLISH_CONFIG[platformId]) return res;
-    const pub = await publishAfterFill(platformId, report);
+    const pub = await publishAfterFill(platformId, payload, report);
     if (pub.ok) {
       return {
         ...res,
@@ -3174,6 +3612,15 @@
       );
       if (titleEl) {
         await fillTitle(titleEl, sliceChars(payload.title, 100));
+        // 51CTO 的标题框是受控输入，后台标签页里 el.focus()/blur() 不一定真的触发失焦，
+        // 平台校验会以为标题还是空的。补派一次 blur，让它的模型记住刚写的标题。
+        try {
+          titleEl.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
+          titleEl.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+        } catch (e) {
+          /* ignore */
+        }
+        await sleep(200);
         report({ stage: "title" });
       }
 

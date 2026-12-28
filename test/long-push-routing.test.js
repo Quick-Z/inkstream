@@ -94,7 +94,7 @@ test("知乎图片卡片明确失败时，长文适配器不再等待整分钟",
   const result = await resultPromise;
   assert.equal(result.ok, true);
   assert.match(result.detail.warning, /图片上传失败|图片没传上去/);
-  assert.equal(result.adapterVersion, 37);
+  assert.equal(result.adapterVersion, 38);
 });
 
 test("什么值得买投稿入口：只创建一次草稿并返回新稿编辑地址", async t => {
@@ -126,5 +126,5 @@ test("什么值得买投稿入口：只创建一次草稿并返回新稿编辑�
   const result = await resultPromise;
   assert.equal(clicked, 1);
   assert.equal(result.navigate, "https://post.smzdm.com/edit/abc123");
-  assert.equal(result.adapterVersion, 37);
+  assert.equal(result.adapterVersion, 38);
 });
