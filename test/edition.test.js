@@ -91,7 +91,7 @@ test("定时采集只在开发者版注册，商店版去掉闹钟和专用模�
     assert.ok(STORE_FORBIDDEN.includes(word));
   }
   const src = fs.readFileSync(path.join(ROOT, "background.js"), "utf8");
-  assert.match(src, /initBatchSchedule\(\)/);
+  assert.match(src, /initBatchSchedule\(/);
   assert.doesNotMatch(stripDevOnly(src), /batch-schedule|initBatchSchedule/);
 });
 

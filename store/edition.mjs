@@ -100,6 +100,7 @@ export const STORE_DROP_FILES = [
   "shared/batch-schedule.js",
   "shared/batch-sync.js",
   "shared/batch-instagram.js",
+  "shared/batch-host.js",
   "shared/quiet-tabs.js",
   "app/home-art/batch.svg",
   "app/batch.html",
@@ -107,6 +108,7 @@ export const STORE_DROP_FILES = [
   "app/batch.css",
   "app/batch-run.js",
   "app/batch-autopush.js",
+  "app/batch-host.js",
   // 运营
   "app/home-art/operations.svg",
   "app/operations.html",

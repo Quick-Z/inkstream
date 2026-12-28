@@ -11,6 +11,30 @@ export function syncTargets(rule, kind) {
     : { targets: rule.pushArticle, publish: rule.publishArticle };
 }
 
+/**
+ * 一条素材要同步哪些类型、哪些目标。
+ * 有图片的帖子同时按图文目标同步（图片图文），并把图片带进勾选的长文目标
+ * （公众号、知乎等长文平台支持图文混排，不能因为帖子带图就漏掉公众号）。
+ * 同一平台同时出现在图文和长文目标里时只按图文同步一次。
+ */
+export function recordSyncTargets(rule, hasImages) {
+  const photo = hasImages ? [...new Set(rule.pushPhoto || [])] : [];
+  const inPhoto = new Set(photo);
+  const article = [...new Set(rule.pushArticle || [])].filter((id) => !inPhoto.has(id));
+  const out = [];
+  if (photo.length) {
+    out.push({ kind: "photo", targets: photo, publish: (rule.publishPhoto || []).filter((id) => inPhoto.has(id)) });
+  }
+  if (article.length) {
+    out.push({
+      kind: "article",
+      targets: article,
+      publish: (rule.publishArticle || []).filter((id) => article.includes(id))
+    });
+  }
+  return out;
+}
+
 // 编辑器只能交回委托编号，不能通过 payload 或平台变体把草稿升级为公开发布。
 export async function resolveBatchTarget(token, doc, id) {
   const ticket = (await chrome.storage.session.get(BATCH_SYNC_KEY))[BATCH_SYNC_KEY];
@@ -72,6 +96,36 @@ export function syncReceipt(targets, platforms, skipped = []) {
     published: !!published.length, pushed: !!drafts.length, waiting: attention, pushFailed: !!errors.length,
     uncertain: !!uncertain.length, needsInfo: !!needsInfo.length, stopped: !!stopped.length, notStarted: !!notStarted.length
   };
+}
+
+/** 同一条素材可能同时同步到图文和长文目标，把两段回执合并成一行采集结果。 */
+export function mergeSyncReceipts(receipts) {
+  const list = (Array.isArray(receipts) ? receipts : []).filter(Boolean);
+  if (!list.length) return { status: "skipped", destinations: [], reason: "" };
+  if (list.length === 1) return list[0];
+  const published = list.some((r) => r.published);
+  const pushed = list.some((r) => r.pushed);
+  const waiting = list.some((r) => r.waiting);
+  const pushFailed = list.some((r) => r.pushFailed);
+  const uncertain = list.some((r) => r.uncertain);
+  const needsInfo = list.some((r) => r.needsInfo);
+  const stopped = list.some((r) => r.stopped);
+  const notStarted = list.some((r) => r.notStarted);
+  const destinations = list.flatMap((r) => (Array.isArray(r.destinations) ? r.destinations : []));
+  const reasons = list.map((r) => String(r.reason || "")).filter(Boolean);
+  const reason = [...new Set(reasons.join("；").split("；").filter(Boolean))].join("；");
+  const attention = waiting || uncertain || needsInfo;
+  const progress = published || pushed || waiting || uncertain || needsInfo || stopped || notStarted;
+  const status = pushFailed
+    ? (progress ? "sync-partial" : "push-failed")
+    : attention
+      ? "waiting"
+      : stopped || notStarted || !progress
+        ? "skipped"
+        : published && pushed
+          ? "synced"
+          : published ? "published" : "pushed";
+  return { status, destinations, reason, published, pushed, waiting: attention, pushFailed, uncertain, needsInfo, stopped, notStarted };
 }
 
 // 老版本只保存一段中文说明。仅识别回执开头的完整成功段，不能从失败提示或当前配置推断去向。

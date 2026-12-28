@@ -5,7 +5,7 @@ import { accountById } from "../shared/accounts.js";
 import { PLATFORMS } from "../shared/platforms.js";
 import { platformName } from "../shared/job.js";
 /* @dev-only */
-import { BATCH_LOCK, CONFIG_KEY, DAY_KEY, lastRunProgress, loadConfig, loadDay } from "../shared/batch-config.js";
+import { CONFIG_KEY, DAY_KEY, LIVE_KEY, lastRunProgress, loadConfig, loadDay } from "../shared/batch-config.js";
 import { effectiveRule, operationConfig, words, fold } from "./operations-rules.js";
 import { OPERATIONS_JOB, operationsActive } from "../shared/operations-schedule.js";
 import { platformIcon } from "../shared/brand-icons.js";
@@ -26,11 +26,11 @@ export function taskTotals(config, counts) {
   return { done, target };
 }
 
-// 只有控制页持有这把锁时才在运行。进度快照、排队的定时任务和遗留工作页都不能证明还在采集。
+// 后台隐藏页面把当前是否在运行写进 LIVE_KEY；批量页关掉以后这里的「采集中」仍会保留。
 async function batchRunning() {
   try {
-    const locks = await globalThis.navigator?.locks?.query?.();
-    return locks?.held.some(lock => lock.name === BATCH_LOCK) ?? false;
+    const got = await globalThis.chrome?.storage?.local?.get?.(LIVE_KEY);
+    return !!(got && got[LIVE_KEY] && got[LIVE_KEY].running);
   } catch { return false; }
 }
 
@@ -53,7 +53,7 @@ function mountTasks(host, tasks) {
       if (seq !== revision || !batch.isConnected) return;
       const last = lastRunProgress(config.platforms, day);
       const { done, target } = taskTotals(config, last.counts);
-      // 最后一次进度写入通常早于释放锁。只在运行时复查，关闭或异常退出控制页也能恢复「上次采集」。
+      // 运行器在隐藏后台页面里；只在运行时复查，浏览器被关掉或扩展重载后恢复「上次采集」。
       window.clearTimeout(batchRefreshTimer);
       if (running && !document.hidden) batchRefreshTimer = window.setTimeout(refreshBatch, 2000);
       if (target) {
@@ -89,7 +89,7 @@ function mountTasks(host, tasks) {
     refreshOperations();
   }
   globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
-    if (area === "local" && (changes[CONFIG_KEY] || changes[DAY_KEY])) refreshBatch();
+    if (area === "local" && (changes[CONFIG_KEY] || changes[DAY_KEY] || changes[LIVE_KEY])) refreshBatch();
     if (area === "local" && changes[OPERATIONS_JOB]) refreshOperations();
   });
   window.addEventListener("storage", e => {

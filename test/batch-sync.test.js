@@ -124,7 +124,8 @@ function memoryDb(docs) {
 }
 
 async function run(t, { syncWhen = "end", stop, fail, missing, skipTargets, video = false, quiet = false,
-  draft = false, interrupt, prepareGroup, photo = false, failWrite, loseGroup, loseNavigation, sameSource = false } = {}) {
+  draft = false, interrupt, prepareGroup, photo = false, failWrite, loseGroup, loseNavigation, sameSource = false,
+  pushPhoto = ["xhs"], pushArticle = ["zhihu"], publishArticle } = {}) {
   const original = { chrome: globalThis.chrome, indexedDB: globalThis.indexedDB, BroadcastChannel: globalThis.BroadcastChannel };
   // 单页用例没有其他编辑器，避免创建跨标签页常驻的图文通知通道。
   globalThis.BroadcastChannel = undefined;
@@ -137,7 +138,7 @@ async function run(t, { syncWhen = "end", stop, fail, missing, skipTargets, vide
   });
   const events = [], session = {}, docs = {}, messages = [], statuses = [], issues = [];
   const rule = { enabled: true, daily: 1, skipCollected: false, after: "push", syncWhen,
-    pushArticle: ["zhihu"], publishArticle: draft ? [] : ["zhihu"], pushPhoto: ["xhs"] };
+    pushArticle, publishArticle: draft ? [] : (publishArticle ?? pushArticle), pushPhoto };
   const config = { quiet, platforms: { xhs: rule, x: rule, instagram: { daily: 0 } } };
   if (sameSource) {
     config.platforms.xhs = { ...rule, daily: 2 };
@@ -269,7 +270,7 @@ for (const [at, flag] of [["open", "stopped"], ["scan", "closed"], ["collect", "
   });
 }
 
-test("后台标签组丢失后只为同步建立新的静音组，图文仍按图文目标处理", async t => {
+test("后台标签组丢失后只为同步建立新的静音组，图文目标同步图文、长文目标也同步带图长文", async t => {
   const { events, day, log, messages, docs } = await run(t, {
     draft: true, quiet: true, photo: true, interrupt: { at: "scan", response: { ok: false, closed: true } },
     prepareGroup: ({ runId, newGroup }) => newGroup(runId)
@@ -281,14 +282,18 @@ test("后台标签组丢失后只为同步建立新的静音组，图文仍按�
   assert.equal(day.lastRun.batchId, open.runId);
   assert.deepEqual(log.map(row => [row.status, row.batchId]), [["failed", open.runId], ["pushed", open.runId]]);
   assert.ok(log.every(row => !row.pending));
-  assert.deepEqual(events, ["collect xhs", "sync xhs"]);
+  assert.deepEqual(events, ["collect xhs", "sync xhs", "sync xhs"]);
   assert.equal(day.pushed, 1);
-  assert.match(log.find(row => row.recordId === "xhs").reason, /已存草稿到小红书/);
-  assert.equal(log.find(row => row.recordId === "xhs").inLibrary, true);
-  assert.deepEqual(log.find(row => row.recordId === "xhs").destinations, [{id: "xhs", outcome: "draft"}]);
+  const row = log.find(row => row.recordId === "xhs");
+  assert.match(row.reason, /已存草稿到小红书/);
+  assert.match(row.reason, /已存草稿到知乎/);
+  assert.equal(row.inLibrary, true);
+  assert.deepEqual(row.destinations, [{ id: "xhs", outcome: "draft" }, { id: "zhihu", outcome: "draft" }]);
   assert.equal(log.find(row => row.platform === "x").inLibrary, undefined);
   assert.equal(docs["photo-index"].length, 1);
-  assert.equal(docs["article-index"], undefined);
+  assert.equal(docs["article-index"].length, 1);
+  const article = docs["article:" + docs["article-index"][0].id];
+  assert.match(article.markdown, /inkstream-img:pic/);
   assert.equal(messages.at(-1).runId, group.runId);
 });
 
@@ -453,13 +458,15 @@ test("委托送达后丢失回执，结果单列待核实，不重复启动或�
 
 test("逐条同步先推送再采下一条，图文和长文的正文不附加来源", async (t) => {
   const { events, docs } = await run(t, { syncWhen: "each", photo: true });
-  assert.deepEqual(events, ["collect xhs", "sync xhs", "collect x", "sync x"]);
+  assert.deepEqual(events, ["collect xhs", "sync xhs", "sync xhs", "collect x", "sync x"]);
   const photo = docs["photo:" + docs["photo-index"][0].id];
-  const article = docs["article:" + docs["article-index"][0].id];
+  const xArticle = docs["article:" + docs["article-index"][0].id];
+  const xhsArticle = docs["article:" + docs["article-index"][1].id];
   assert.equal(photo.body, docs["collect:xhs"].text);
-  assert.equal(article.markdown, docs["collect:x"].markdown);
+  assert.equal(xArticle.markdown, docs["collect:x"].markdown);
+  assert.match(xhsArticle.markdown, /^正文/);
   assert.deepEqual(photo.source, { id: "xhs", platform: "xhs", url: "https://example.org/xhs", author: "原作者" });
-  assert.deepEqual(article.source, { id: "x", platform: "x", url: "https://example.org/x", author: "原作者" });
+  assert.deepEqual(xArticle.source, { id: "x", platform: "x", url: "https://example.org/x", author: "原作者" });
 });
 
 for (const syncWhen of ["each", "end"]) {
@@ -491,4 +498,24 @@ test("同步时停止只取消当前委托，剩余文稿不再发送", async (t
   assert.deepEqual(events.filter((e) => !e.startsWith("cancel")), ["collect xhs", "collect x", "sync xhs"]);
   assert.ok(events.some((e) => e.startsWith("cancel ")));
   assert.match(message, /已停止/);
+});
+
+test("带图片的帖子没有选图文目标时，图片随长文一起同步到公众号", async (t) => {
+  const { events, docs, day, log } = await run(t, {
+    photo: true, pushPhoto: [], pushArticle: ["wechat"], publishArticle: []
+  });
+  assert.ok(events.includes("sync xhs"));
+  const entry = docs["article-index"].find((it) => it.title === "xhs");
+  assert.ok(entry, "带图帖子应转成公众号长文");
+  const article = docs["article:" + entry.id];
+  assert.match(article.markdown, /inkstream-img:pic/);
+  const images = docs["article-images:" + entry.id];
+  assert.equal(images.length, 1);
+  assert.equal(images[0].id, "pic");
+  assert.match(images[0].dataUrl, /^data:image\/png;base64,/);
+  const row = log.find((it) => it.recordId === "xhs");
+  assert.equal(row.status, "pushed");
+  assert.match(row.reason, /已存草稿到微信公众号/);
+  assert.deepEqual(row.destinations, [{ id: "wechat", outcome: "draft" }]);
+  assert.equal(day.pushed, 2);
 });

@@ -17,10 +17,9 @@ import {
   ARTICLE_TARGET_LIST,
   PHOTO_TARGET_LIST,
   TARGET_NAMES,
-  BATCH_LOCK,
   CONFIG_KEY,
   DAY_KEY,
-  TRIGGER_KEY,
+  LIVE_KEY,
   LOG_KEY,
   defaultPlatformConfig,
   loadConfig,
@@ -32,8 +31,7 @@ import {
   lastRunProgress,
   loadLog,
   loadLastBatchId,
-  clearLog,
-  startRun
+  clearLog
 } from "./batch-run.js";
 
 const STATUS = {
@@ -91,7 +89,8 @@ let refreshTargets;
 let configRevision = 0;
 let displayedDay;
 let run = null;
-let releaseLock = null;
+let live = null;
+let starting = false;
 let filter = "all";
 let destinationFilter = "";
 let roundFilter = "";
@@ -279,14 +278,14 @@ async function renderSummary(configChanged = false) {
   if (!run) {
     els.state.textContent = complete ? "已完成" : !target ? "待配置" : current.targets ? "未采满" : "未运行";
     els.hint.hidden = cfg.schedule.enabled && !!target;
-    els.hint.textContent = target ? "采集时请保持本页打开，可以切换到其他标签页。" : "请先开启至少一个采集平台。";
+    els.hint.textContent = target ? "采集在浏览器后台运行，关闭本页不会停止；只要浏览器还开着就会继续。" : "请先开启至少一个采集平台。";
     els.start.disabled = !target;
     els.startLabel.textContent = complete ? "再采一次" : "开始采集";
     // 可用时按钮本身说明当前操作，避免阶段切换后仍悬着上一个阶段的提示。
     if (els.start.disabled) els.start.dataset.tip = "请先开启采集平台";
     else delete els.start.dataset.tip;
     if (!target) els.live.textContent = els.hint.textContent;
-    else if (configChanged) els.live.textContent = idleHint;
+    else if (configChanged && !live?.endedAt) els.live.textContent = idleHint;
     els.live.classList.toggle("is-hint", els.live.textContent === idleHint);
     renderEmptyHint();
   }
@@ -884,6 +883,7 @@ function openOptions(id) {
 // 本轮异常独立于结果筛选和滚动位置。切到后续平台后仍能看到跳过原因。
 function showIssue(id, reason, kind) {
   const platform = FEEDS[id];
+  if (!platform) return;
   const row = el("div");
   const ai = kind === "ai";
   const link = el("a", "", ai ? "AI 配置" : "打开平台");
@@ -911,97 +911,128 @@ function setRunning(on) {
   for (const row of els.rows.children) setRowControls(row, cfg.platforms[row.dataset.id].enabled, on);
 }
 
-function startOrStop() {
+function liveText(state) {
+  const prefix = state?.scheduled ? "定时采集 · " : "";
+  return prefix + (state?.status || "");
+}
+
+function renderLiveIssues(state) {
+  els.issues.replaceChildren();
+  for (const issue of state?.issues || []) showIssue(issue.id, issue.reason, issue.kind);
+}
+
+function applyLiveState(state) {
+  live = state || null;
+  if (!state) return;
+  const text = liveText(state);
+  renderLiveIssues(state);
+  if (state.running) {
+    const attached = run && run.batchId === state.batchId;
+    if (!attached) {
+      run = { batchId: state.batchId, config: state.config || cfg, progress: state.progress || null };
+    } else if (state.config) {
+      run.config = state.config;
+    }
+    setRunning(true);
+    els.state.textContent = state.phase === "sync" ? "同步中" : "运行中";
+    els.startLabel.textContent = state.phase === "sync" ? "停止同步" : "停止采集";
+    setActivePlatform(state.platform || null);
+    els.live.classList.remove("is-hint");
+    els.live.textContent = text;
+    els.activity.textContent = text;
+    if (!attached) renderSummary();
+    return;
+  }
+  const hadRun = !!run;
+  if (run) {
+    run = null;
+    setActivePlatform(null);
+    setRunning(false);
+  }
+  els.live.classList.toggle("is-hint", !text);
+  els.live.textContent = text;
+  els.activity.textContent = "";
+  renderSummary().then(() => { if (!run && text) els.live.textContent = text; });
+  if (hadRun || state.endedAt) reloadLog();
+}
+
+async function startOrStop() {
+  if (starting) return;
   if (run) {
     els.start.disabled = true;
     els.startLabel.textContent = "正在停止…";
     els.live.textContent = "正在停下…";
     els.activity.textContent = "正在停下…";
-    run.stop();
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "inkstream:batch-stop" });
+      if (!res?.ok) {
+        els.start.disabled = false;
+        renderSummary();
+        els.live.textContent = res?.error || "后台采集没有响应";
+      }
+    } catch (e) {
+      els.start.disabled = false;
+      renderSummary();
+      els.live.textContent = String((e && e.message) || e);
+    }
     return;
   }
   startBatch(cfg);
 }
 
-function startBatch(config, scheduled = false) {
-  if (run) return;
-  // 同一时间只许一个批量采集页在跑（开了两个标签页时另一个点不动）
-  navigator.locks.request(BATCH_LOCK, { ifAvailable: true }, (lock) => {
-    if (!lock) {
-      if (!scheduled) showView("task-results");
-      els.live.classList.remove("is-hint");
-      els.live.textContent = scheduled ? "其他页面正在采集，已跳过本次定时采集。" : "另一个批量采集页正在跑，先到那边停下";
-      return undefined;
-    }
-    return new Promise((resolve) => {
-      releaseLock = resolve;
-      els.issues.replaceChildren();
-      els.live.classList.remove("is-hint");
-      setRunning(true);
-      if (!scheduled) {
-        filter = "all";
-        destinationFilter = "";
-        roundFilter = "";
-        $("task-results").scrollTop = els.log.scrollTop = 0;
-        showView("task-results");
-      }
-      const prefix = scheduled ? "定时采集 · " : "";
-      const report = (text) => {
-        els.live.textContent = prefix + text;
-        els.activity.textContent = prefix + text;
-      };
-      report("准备采集…");
-      const task = startRun({
-        config,
-        onPlatform: setActivePlatform,
-        onSyncStart: () => {
-          els.state.textContent = "同步中";
-          els.startLabel.textContent = "停止同步";
-        },
-        onIssue: showIssue,
-        onStatus: report,
-        onEnd: (t) => {
-          run = null;
-          setActivePlatform(null);
-          setRunning(false);
-          els.live.textContent = prefix + t;
-          renderSummary();
-          reloadLog();
-          if (releaseLock) releaseLock();
-          releaseLock = null;
-        }
-      });
-      run = { config, ...task };
-      renderSummary();
-      reloadLog();
+async function startBatch(config, scheduled = false) {
+  if (run || starting) return;
+  starting = true;
+  // 同一时间只允许一个后台采集任务；由后台运行器统一加锁，两个页面同时点也只会启动一次。
+  els.issues.replaceChildren();
+  setRunning(true);
+  els.live.classList.remove("is-hint");
+  els.live.textContent = (scheduled ? "定时采集 · " : "") + "准备采集…";
+  els.activity.textContent = (scheduled ? "定时采集 · " : "") + "准备采集…";
+  els.start.disabled = true;
+  els.startLabel.textContent = "正在开始…";
+  if (!scheduled) {
+    filter = "all";
+    destinationFilter = "";
+    roundFilter = "";
+    $("task-results").scrollTop = els.log.scrollTop = 0;
+    showView("task-results");
+  }
+  let res;
+  try {
+    const tab = await chrome.tabs.getCurrent?.();
+    res = await chrome.runtime.sendMessage({
+      type: "inkstream:batch-start",
+      config: normalizeConfig(config),
+      scheduled,
+      windowId: tab?.windowId
     });
-  });
+  } catch (e) {
+    res = { ok: false, error: String((e && e.message) || e) };
+  }
+  starting = false;
+  if (!res?.ok) {
+    const got = await chrome.storage.local.get(LIVE_KEY).catch(() => ({}));
+    if (res?.running && got?.[LIVE_KEY]?.running) {
+      applyLiveState(got[LIVE_KEY]);
+      return;
+    }
+    setRunning(false);
+    renderSummary();
+    els.live.textContent = res?.running ? "已有采集任务在运行，请先等它结束或停止它" : (res?.error || "后台采集没有启动");
+    els.activity.textContent = "";
+    return;
+  }
+  const got = await chrome.storage.local.get(LIVE_KEY).catch(() => ({}));
+  const state = got?.[LIVE_KEY];
+  if (state && (!res.batchId || state.batchId === res.batchId)) applyLiveState(state);
+  else {
+    applyLiveState({
+      batchId: res.batchId || "", running: true, phase: "collect", platform: "",
+      status: "准备采集…", issues: [], scheduled, config: normalizeConfig(config), startedAt: Date.now()
+    });
+  }
 }
-
-// 已打开的控制页通过存储事件接单，新打开的页面在初始化后补读。两者可能同时发生。
-let lastTrigger;
-async function checkScheduledRun() {
-  const { session } = chrome.storage;
-  const trigger = (await session.get(TRIGGER_KEY))[TRIGGER_KEY];
-  if (!trigger || (await chrome.tabs.getCurrent())?.id !== trigger.tabId || lastTrigger === trigger.sentAt) return;
-  lastTrigger = trigger.sentAt;
-  await session.remove(TRIGGER_KEY);
-  const age = Date.now() - trigger.sentAt;
-  if (run || age < 0 || age > 60000) return;
-  const config = await loadConfig();
-  if (!config.schedule.enabled || config.schedule.time !== trigger.time || !hasEnabledPlatforms(config)) return;
-  startBatch(config, true);
-}
-
-window.addEventListener("beforeunload", (e) => {
-  if (!run) return;
-  e.preventDefault();
-  e.returnValue = "";
-});
-window.addEventListener("pagehide", () => {
-  if (run?.config.quiet) run.close();
-  else run?.stop();
-});
 
 /* ---------------- 启动 ---------------- */
 
@@ -1084,7 +1115,6 @@ async function init() {
   });
   // 运行中以存储变更为准，跳过已采过的帖子只更新数量，不重复重绘整个结果列表。
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "session" && changes[TRIGGER_KEY]?.newValue) checkScheduledRun();
     if (area !== "local") return;
     if (changes[AUTO_PUBLISH_KEY]) {
       publishMap = changes[AUTO_PUBLISH_KEY].newValue || {};
@@ -1092,11 +1122,16 @@ async function init() {
       renderSummary();
     }
     if (changes[CONFIG_KEY]) reloadConfig();
-    else if (changes[DAY_KEY]) renderSummary();
+    if (changes[LIVE_KEY]) applyLiveState(changes[LIVE_KEY].newValue);
     const day = changes[DAY_KEY];
+    if (day) {
+      if (run && day.newValue?.lastRun?.batchId === run.batchId) run.progress = day.newValue.lastRun;
+      renderSummary();
+    }
     if (changes[LOG_KEY] || (!run && day?.newValue?.lastRun?.batchId !== day?.oldValue?.lastRun?.batchId)) reloadLog();
   });
-  if (chrome.storage.session) await checkScheduledRun();
+  const savedLive = (await chrome.storage.local.get(LIVE_KEY).catch(() => ({})))?.[LIVE_KEY];
+  if (savedLive) applyLiveState(savedLive);
 }
 
 init();

@@ -21,6 +21,8 @@ import { initAgentLink } from "./shared/agent-link.js";
 import { agentStopJob } from "./shared/agent-tasks.js";
 import { connectBatchWorkPage, handleBatchMessage, openBatchDraft } from "./shared/batch-worker.js";
 import { initBatchSchedule } from "./shared/batch-schedule.js";
+import { LIVE_KEY, normalizeConfig } from "./shared/batch-config.js";
+import { openQuietTab, QuietTabSetupError } from "./shared/quiet-tabs.js";
 import { initOperationsSchedule } from "./shared/operations-schedule.js";
 import { resolveBatchTarget } from "./shared/batch-sync.js";
 import { acquireMediaReferer, releaseMediaReferer, clearMediaReferer } from "./shared/media-referer.js";
@@ -1293,7 +1295,7 @@ async function ensureOffscreen() {
       .createDocument({
         url: OFFSCREEN_PATH,
         reasons: ["BLOBS", "LOCAL_STORAGE"],
-        justification: "生成下载地址，并为已开启的 AI 筛选和评论读取本机配置"
+        justification: "生成下载地址、读取 AI 配置，并在隐藏页面继续后台批量采集和同步"
       })
       .catch(() => {
         /* 已经存在时创建会报错，下面继续 ping */
@@ -1705,6 +1707,61 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     cancelJob("已停止批量同步", msg.token).then(sendResponse, () => sendResponse({ ok: false }));
     return true;
   }
+  if (msg.type === "inkstream:batch-host-rpc") {
+    if (sender.tab || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL("app/offscreen.html")) return false;
+    const area = msg.area === "session" ? "session" : "local";
+    const fail = (e) => sendResponse({ ok: false, error: String((e && e.message) || e) });
+    try {
+      if (msg.method === "storageGet") {
+        chrome.storage[area].get(msg.keys).then((value) => sendResponse({ ok: true, value }), fail);
+        return true;
+      }
+      if (msg.method === "storageSet") {
+        chrome.storage[area].set(msg.values || {}).then(() => sendResponse({ ok: true, value: true }), fail);
+        return true;
+      }
+      if (msg.method === "storageRemove") {
+        chrome.storage[area].remove(msg.keys).then(() => sendResponse({ ok: true, value: true }), fail);
+        return true;
+      }
+      if (msg.method === "tabsCreate") {
+        chrome.tabs.create(msg.props || {}).then((value) => sendResponse({ ok: true, value }), fail);
+        return true;
+      }
+      if (msg.method === "tabsRemove") {
+        chrome.tabs.remove(msg.id).then(() => sendResponse({ ok: true, value: true }), fail);
+        return true;
+      }
+      if (msg.method === "tabsOpenQuiet") {
+        const url = String(msg.url || "");
+        if (!url.startsWith(chrome.runtime.getURL("app/"))) {
+          fail(new Error("只允许在后台标签组打开墨川页面"));
+          return false;
+        }
+        openQuietTab(msg.group, url).then(
+          (value) => sendResponse({ ok: true, value }),
+          (e) => sendResponse({ ok: false, setup: e instanceof QuietTabSetupError, error: String((e && e.message) || e) })
+        );
+        return true;
+      }
+      sendResponse({ ok: false, error: "不认识的批量采集请求" });
+      return false;
+    } catch (e) {
+      fail(e);
+      return false;
+    }
+  }
+  if (msg.type === "inkstream:batch-start") {
+    if (sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL("app/batch.html")) return false;
+    startBatchHost(msg.config, { scheduled: msg.scheduled === true })
+      .then((res) => sendResponse(res), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  }
+  if (msg.type === "inkstream:batch-stop") {
+    if (sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL("app/batch.html")) return false;
+    stopBatchHost().then((res) => sendResponse(res), (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  }
   if (String(msg.type).startsWith("inkstream:batch-")) return handleBatchMessage(msg, sendResponse, sender.tab, loadBackgroundAIConfig);
   /* @end-dev-only */
 
@@ -1821,9 +1878,36 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 /* @dev-only */
+// 批量采集跑在隐藏的 offscreen 页面里：批量页只是观察窗口，关掉页面或定时触发都不会打断运行。
+async function batchHostRequest(method, payload = {}) {
+  if (!(await ensureOffscreen())) throw new Error("无法启动后台采集，请重新打开浏览器");
+  const res = await chrome.runtime.sendMessage({ type: "inkstream:batch-host", method, ...payload });
+  if (!res) throw new Error("后台采集没有响应");
+  return res;
+}
+async function startBatchHost(config, { scheduled = false } = {}) {
+  return batchHostRequest("start", { config: normalizeConfig(config), scheduled });
+}
+async function stopBatchHost() {
+  return batchHostRequest("stop");
+}
+// 浏览器重启或扩展重载时 offscreen 里的运行器已经不存在，清掉遗留的「运行中」状态。
+async function clearStaleBatchLive() {
+  const got = await chrome.storage.local.get(LIVE_KEY);
+  const live = got && got[LIVE_KEY];
+  if (!live || !live.running) return;
+  await chrome.storage.local.set({
+    [LIVE_KEY]: {
+      ...live, running: false, phase: "done", platform: "",
+      status: "上次采集已中断（浏览器已关闭或扩展已重载）", endedAt: Date.now()
+    }
+  });
+}
+chrome.runtime.onStartup.addListener(() => { clearStaleBatchLive().catch(() => {}); });
+chrome.runtime.onInstalled.addListener(() => { clearStaleBatchLive().catch(() => {}); });
 // SW 被回收后重新起来时也把检查更新的闹钟补上（Chrome 只有重装才会清掉，但补一次不亏）
 ensureUpdateAlarm();
-initBatchSchedule();
+initBatchSchedule(startBatchHost);
 chrome.runtime.onConnect?.addListener(connectBatchWorkPage);
 const operationsSchedule = initOperationsSchedule(undefined, loadBackgroundAIConfig);
 /* @end-dev-only */

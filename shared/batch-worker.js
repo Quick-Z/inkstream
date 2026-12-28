@@ -131,11 +131,23 @@ async function waitTabLoaded(win, signal, tabId = win.tabId) {
   return { ok: false, timedOut: true, error: "列表页加载超过 15 秒，请检查网络或平台页面" };
 }
 
+async function pickWindowId() {
+  try {
+    const windows = await chrome.windows.getAll({ windowTypes: ["normal"] });
+    const regular = (windows || []).filter((win) => !win.incognito && Number.isInteger(win.id) && win.id >= 0);
+    return (regular.find((win) => win.focused) || regular[0])?.id;
+  } catch {
+    return undefined;
+  }
+}
+
 async function openPage(runId, source, windowId) {
   const controller = new AbortController();
   opening.set(runId, controller);
   try {
-    return await navigate(runId, source, windowId, controller.signal);
+    // 批量运行器在隐藏的后台页面里时没有发送者标签页，改用当前普通浏览器窗口建折叠组。
+    const targetWindow = Number.isInteger(windowId) && windowId >= 0 ? windowId : await pickWindowId();
+    return await navigate(runId, source, targetWindow, controller.signal);
   } finally {
     if (opening.get(runId) === controller) opening.delete(runId);
     if (controller.signal.aborted) await closeWindow(runId);

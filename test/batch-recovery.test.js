@@ -388,3 +388,23 @@ test("单帖只在后台明确尚未开始时重试，最终只记一次成功",
   assert.deepEqual(counts, { xhs: 1 });
   assert.deepEqual(log.map((row) => row.status), ["saved"]);
 });
+
+test("关键词搜索中途断连会在原关键词上重新打开并继续，不跳过整个平台", async (t) => {
+  const { calls, counts, issues, log, summary } = await run(t, {
+    daily: 2, keywords: ["海边"],
+    scan(n) {
+      if (n === 1) return cards("a");
+      if (n <= 4) throw new Error("后台连接断开");
+      return cards("a", "b");
+    }
+  });
+  assert.deepEqual(counts, { xhs: 2 });
+  assert.equal(summary, "本次已采够");
+  assert.equal(calls.open.length, 2);
+  assert.deepEqual(calls.open.map((m) => m.keyword), ["海边", "海边"]);
+  assert.notEqual(calls.open[0].runId, calls.open[1].runId);
+  assert.equal(calls.scan.length, 5);
+  assert.ok(!issues.some((it) => /连接中断/.test(it.reason)));
+  assert.ok(log.filter((it) => it.status === "saved").length === 2);
+  assert.ok(log.every((it) => it.status !== "failed"));
+});

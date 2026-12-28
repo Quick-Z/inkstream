@@ -1,11 +1,13 @@
 /** 批量采集页和后台定时任务共用的设置、单次进度、当天统计和结果记录（开发者版）。 */
 import { FEEDS } from "./feed-scan.js";
 import { isAutoPublishPlatform } from "./auto-publish.js";
+import { batchHost } from "./batch-host.js";
 
 export const CONFIG_KEY = "inkstream:batch-config";
 export const DAY_KEY = "inkstream:batch-day";
 export const TRIGGER_KEY = "inkstream:batch-trigger";
 export const LOG_KEY = "inkstream:batch-log";
+export const LIVE_KEY = "inkstream:batch-live";
 export const BATCH_LOCK = "inkstream-batch";
 const LOG_MAX = 300;
 
@@ -123,13 +125,13 @@ export function normalizeConfig(raw) {
 }
 
 export async function loadConfig() {
-  const got = await chrome.storage.local.get(CONFIG_KEY).catch(() => ({}));
+  const got = await batchHost().storage.local.get(CONFIG_KEY).catch(() => ({}));
   return normalizeConfig(got[CONFIG_KEY]);
 }
 
 export async function saveConfig(cfg) {
   const clean = normalizeConfig(cfg);
-  await chrome.storage.local.set({ [CONFIG_KEY]: clean });
+  await batchHost().storage.local.set({ [CONFIG_KEY]: clean });
   return clean;
 }
 
@@ -145,7 +147,7 @@ export function emptyCounts() {
 }
 
 async function savedDay() {
-  const got = await chrome.storage.local.get(DAY_KEY).catch(() => ({}));
+  const got = await batchHost().storage.local.get(DAY_KEY).catch(() => ({}));
   return got[DAY_KEY];
 }
 
@@ -176,18 +178,18 @@ export function lastRunProgress(platforms, day) {
   return last?.counts && BATCH_PLATFORMS.every(id => last.targets?.[id] === targets[id]) ? last : emptyCounts();
 }
 
-// 定时任务即使无法打开控制页，也能把跳过原因留在同一份采集结果里。
+// 定时任务即使没能启动后台运行器，也能把跳过原因留在同一份采集结果里。
 export async function loadLog() {
-  const got = await chrome.storage.local.get(LOG_KEY).catch(() => ({}));
+  const got = await batchHost().storage.local.get(LOG_KEY).catch(() => ({}));
   return Array.isArray(got[LOG_KEY]) ? got[LOG_KEY] : [];
 }
 
 export async function addLog(entry) {
   const log = await loadLog();
   log.unshift({ at: Date.now(), ...entry });
-  await chrome.storage.local.set({ [LOG_KEY]: log.slice(0, LOG_MAX) });
+  await batchHost().storage.local.set({ [LOG_KEY]: log.slice(0, LOG_MAX) });
 }
 
 export async function clearLog() {
-  await chrome.storage.local.remove(LOG_KEY);
+  await batchHost().storage.local.remove(LOG_KEY);
 }

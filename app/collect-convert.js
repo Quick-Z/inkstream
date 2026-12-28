@@ -72,9 +72,16 @@ export async function createArticleFromRecord(record, images) {
   for (const img of images || []) {
     const dataUrl = await assetDataUrl(img);
     if (!dataUrl) continue;
-    mdImages.push({ id: img.id, filename: img.filename, path: img.filename, dataUrl });
+    mdImages.push({ id: img.id, filename: img.filename, path: img.filename, dataUrl, srcUrl: img.srcUrl || "" });
   }
-  return saveArticle(record.title, record.markdown || "", [sourceOf(record)], mdImages);
+  // 采集结果里的图片通常已经以 inkstream-img:<id> 写进正文；个别平台只给了图片附件，
+  // 这里把没出现在正文里的图片补到末尾，避免同步到公众号等长文平台时只剩文字。
+  let markdown = String(record.markdown || "");
+  const missing = mdImages.filter((img) => !markdown.includes(`inkstream-img:${img.id}`) &&
+    !(img.filename && markdown.includes(img.filename)) &&
+    !(img.srcUrl && markdown.includes(img.srcUrl)));
+  if (missing.length) markdown = [markdown, ...missing.map((img) => `![](inkstream-img:${img.id})`)].filter(Boolean).join("\n\n");
+  return saveArticle(record.title, markdown, [sourceOf(record)], mdImages);
 }
 
 // 采集来的文字按字面量写入，避免把原帖中的 Markdown 片段变成可加载的图片或伪造来源。
