@@ -350,6 +350,80 @@ test("批量页逐条保存，另一个窗口的素材库实时插入并保留�
   });
 });
 
+const AI_TEST_CONFIG = { baseUrl: "https://ai.example.test/v1", apiKey: "test-key", model: "test-model" };
+const aiEndpoint = "https://ai.example.test/v1/chat/completions";
+const aiSources = { xhs: { enabled: false }, x: { enabled: false }, instagram: { enabled: false } };
+
+test("首页 AI 对每条详情按任一关键词筛选，命中后才下载入库，搜索仍用平台结果", async (t) => {
+  docs.clear();
+  t.after(() => docs.clear());
+  const pinterest = [100, 101, 102, 103].map(id => `<a href="/pin/${id}/"><img alt="缩略图"></a>`).join("");
+  const threads = '<article><a href="/@demo/post/Abc_9"><time>今天</time></a><span dir="auto">旅行</span></article>';
+  const details = {
+    100: { title: "抽奖", text: "送一个动画手办" },
+    101: { title: "周末安排", text: "在家烤面包" },
+    102: { title: "新番周边", text: "这套手办还原了经典动画角色" },
+    103: { title: "港片放映", text: "花样年华重映" },
+    Abc_9: { title: "旅行笔记", text: "海边步道", videos: [] }
+  };
+  for (const id of [100, 101, 102, 103]) {
+    Object.assign(details[id], { author: "未发给 AI 的作者", images: [{ url: `https://media.example.test/${id}.png` }], videos: [] });
+  }
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, { body }) => {
+    if (url !== aiEndpoint) {
+      requests.push(url);
+      return new Response("image", { headers: { "content-type": "image/png" } });
+    }
+    const [system, user] = JSON.parse(body).messages;
+    assert.match(system.content, /任意一个/);
+    const input = JSON.parse(user.content);
+    assert.deepEqual(Object.keys(input).sort(), ["keywords", "text", "title"]);
+    assert.deepEqual(input.keywords, ["二次元", "梁朝伟"]);
+    requests.push(input.text);
+    return Response.json({ choices: [{ message: { content: input.text === "在家烤面包" ? '{"match":false}' : '```json\n{"match":true}\n```' } }] });
+  });
+
+  const { day, log, events } = await runBatch(t, { pinterest, threads }, {
+    platforms: { ...aiSources,
+      pinterest: { enabled: true, perRun: 2, aiKeywords: "二次元、梁朝伟", blockWords: ["抽奖"] },
+      threads: { enabled: true, perRun: 1, keywords: ["旅行"], aiKeywords: ["二次元"] }
+    },
+    details, loadAI: async () => AI_TEST_CONFIG
+  });
+  assert.deepEqual(requests, ["在家烤面包", "这套手办还原了经典动画角色", "https://media.example.test/102.png", "花样年华重映", "https://media.example.test/103.png"]);
+  assert.deepEqual(day.counts, { pinterest: 2, threads: 1 });
+  assert.equal(day.skipped, 2);
+  assert.deepEqual(log.filter(row => row.status === "skipped").map(row => row.reason), ["AI 判断与关键词均不相关", "标题含屏蔽词「抽奖」"]);
+  assert.deepEqual(docs.get(INDEX_KEY).map(row => row.title), ["旅行笔记", "港片放映", "新番周边"]);
+  assert.deepEqual(events.filter(([op]) => op === "open").map(([, url]) => url), [
+    "https://www.pinterest.com/", "https://www.threads.com/search?q=%E6%97%85%E8%A1%8C"
+  ]);
+});
+
+test("AI 接口失败时停止该来源，保留失败原因并继续其他平台", async (t) => {
+  t.after(() => docs.clear());
+  const pinterest = [100, 101].map(id => `<a href="/pin/${id}/"><img alt="缩略图"></a>`).join("");
+  const threads = '<article><a href="/@demo/post/Abc_9"><time>今天</time></a><span dir="auto">旅行</span></article>';
+  const fetch = t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(url, aiEndpoint);
+    return Response.json({ error: { message: "返回体中的敏感内容" } }, { status: 429 });
+  });
+  const { events, day, log } = await runBatch(t, { pinterest, threads }, {
+    platforms: { ...aiSources,
+      pinterest: { enabled: true, perRun: 2, aiKeywords: ["梁朝伟"] },
+      threads: { enabled: true, perRun: 1 }
+    },
+    details: { 100: { title: "港片放映", text: "花样年华重映", videos: [] }, 101: { title: "另一条" } },
+    loadAI: async () => AI_TEST_CONFIG
+  });
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(events.filter(([op]) => op === "collect").length, 2);
+  assert.deepEqual(day.counts, { threads: 1 });
+  assert.equal(day.failed, 1);
+  assert.equal(log.find(row => row.platform === "pinterest").reason, "AI 筛选请求失败，请检查接口、模型和额度");
+});
+
 test("跨页勾选可反复搜索、切平台和全选，刷新只清理已离库的编号", async (t) => {
   t.after(() => docs.clear());
   const make = (id, title, platform = "xhs") => ({ id, title, platform, kind: "article", collectedAt: 1, markdown: title });

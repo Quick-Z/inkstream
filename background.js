@@ -1293,7 +1293,7 @@ async function ensureOffscreen() {
       .createDocument({
         url: OFFSCREEN_PATH,
         reasons: ["BLOBS", "LOCAL_STORAGE"],
-        justification: "生成下载地址，并为已开启的运营评论读取本机 AI 配置"
+        justification: "生成下载地址，并为已开启的 AI 筛选和评论读取本机配置"
       })
       .catch(() => {
         /* 已经存在时创建会报错，下面继续 ping */
@@ -1312,6 +1312,11 @@ async function ensureOffscreen() {
     await sleep(150);
   }
   return false;
+}
+
+async function loadBackgroundAIConfig() {
+  if (!(await ensureOffscreen())) throw new Error("无法读取 AI 配置，请重新打开浏览器");
+  return chrome.runtime.sendMessage({ type: "inkstream:operations-ai-config" });
 }
 
 /** zip Blob 通过 BroadcastChannel 交给 offscreen（结构化克隆，几 MB / 几十 MB 都不走字符串） */
@@ -1700,7 +1705,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     cancelJob("已停止批量同步", msg.token).then(sendResponse, () => sendResponse({ ok: false }));
     return true;
   }
-  if (String(msg.type).startsWith("inkstream:batch-")) return handleBatchMessage(msg, sendResponse, sender.tab);
+  if (String(msg.type).startsWith("inkstream:batch-")) return handleBatchMessage(msg, sendResponse, sender.tab, loadBackgroundAIConfig);
   /* @end-dev-only */
 
   if (msg.type === "inkstream:collect-start") {
@@ -1820,10 +1825,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 ensureUpdateAlarm();
 initBatchSchedule();
 chrome.runtime.onConnect?.addListener(connectBatchWorkPage);
-const operationsSchedule = initOperationsSchedule(undefined, async () => {
-  if (!(await ensureOffscreen())) throw new Error("无法读取 AI 配置，请重新打开浏览器");
-  return chrome.runtime.sendMessage({ type: "inkstream:operations-ai-config" });
-});
+const operationsSchedule = initOperationsSchedule(undefined, loadBackgroundAIConfig);
 /* @end-dev-only */
 
 // service worker 被回收后重新启动时，把没跑完的任务接着跑

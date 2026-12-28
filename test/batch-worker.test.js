@@ -8,7 +8,7 @@ import { FEEDS, scrollFeed } from "../shared/feed-scan.js";
 let workerId = 0;
 const card = { key: "post", url: "https://www.xiaohongshu.com/explore/post" };
 
-async function openBatch(t, { quiet = false, failCollapse = false, freezeBlanks = false, platform = "xhs" } = {}) {
+async function openBatch(t, { quiet = false, failCollapse = false, freezeBlanks = false, platform = "xhs", loadAI } = {}) {
   const original = globalThis.chrome;
   t.after(() => { globalThis.chrome = original; });
   t.mock.method(globalThis, "setTimeout", (fn, ms) => { if (ms < 10000) queueMicrotask(fn); });
@@ -108,7 +108,7 @@ async function openBatch(t, { quiet = false, failCollapse = false, freezeBlanks 
   function send(action, runId = "current", extra = {}) {
     const msg = { type: `inkstream:batch-${action}`, runId, platform, quiet, url: card.url, ...extra };
     return new Promise((resolve) => {
-      if (!worker.handleBatchMessage(msg, resolve, { windowId: 42 })) resolve(undefined);
+      if (!worker.handleBatchMessage(msg, resolve, { windowId: 42 }, loadAI)) resolve(undefined);
     });
   }
   await restart();
@@ -143,6 +143,31 @@ test("后台模式先静音折叠再导航，重启后复用两页，详情需�
   assert.deepEqual([...tabs.keys()], [tab.id]);
   await assert.rejects(draft("current"), /已结束/);
   assert.ok(events.every(([op]) => !["open", "show", "close", "activate"].includes(op)));
+});
+
+test("停止批量采集会中断 AI 请求，迟到的匹配结果不再下载媒体", async (t) => {
+  const { send } = await openBatch(t, {
+    quiet: true,
+    loadAI: async () => ({ baseUrl: "https://ai.example.test/v1", apiKey: "test-key", model: "test-model" })
+  });
+  globalThis.chrome.tabs.sendMessage = async (_, message) => message.type === "inkstream:collect-ping" ? { ok: true, bridge: 4 } : {
+    ok: true, platform: "xhs", url: card.url, title: "画展", text: "作品展览", images: [{ url: "https://media.example.test/image.png" }]
+  };
+  const started = Promise.withResolvers();
+  const late = Promise.withResolvers();
+  const fetch = t.mock.method(globalThis, "fetch", (url, { signal }) => {
+    assert.equal(url, "https://ai.example.test/v1/chat/completions");
+    started.resolve(signal);
+    return late.promise;
+  });
+  const pending = send("collect", "current", { aiKeywords: ["二次元"] });
+  const signal = await Promise.race([started.promise, pending]);
+  assert.ok(signal instanceof AbortSignal);
+  await send("stop");
+  assert.ok(signal.aborted);
+  late.resolve(Response.json({ choices: [{ message: { content: '{"match":true}' } }] }));
+  assert.equal((await pending).stopped, true);
+  assert.equal(fetch.mock.callCount(), 1);
 });
 
 test("整轮同步复用现有标签组，超时清理后只建新的静音空白组", async (t) => {

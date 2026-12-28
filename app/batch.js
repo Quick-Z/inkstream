@@ -11,6 +11,7 @@ import { bindViews } from "./task-views.js";
 import { openModal } from "./push-dialog.js";
 import { attachMenuKeys } from "./menu-keys.js";
 import { confirmDialog, toast } from "./delete-undo.js";
+import { AI_CONFIG_KEY, isAIConfigured, loadAIConfig, validateAIConfig } from "./ai-config.js";
 import {
   BATCH_PLATFORMS,
   ARTICLE_TARGET_LIST,
@@ -221,7 +222,7 @@ async function renderSummary(configChanged = false) {
   let done = 0, target = 0;
   for (const row of els.rows.children) {
     const id = row.dataset.id;
-    const { enabled, perRun, keywords, after, syncWhen, publishPhoto, publishArticle } = platforms[id];
+    const { enabled, perRun, keywords, aiKeywords, after, syncWhen, publishPhoto, publishArticle } = platforms[id];
     const count = current.counts[id] || 0;
     if (enabled) {
       done += Math.min(perRun, count);
@@ -236,7 +237,9 @@ async function renderSummary(configChanged = false) {
     progress.classList.toggle("is-complete", enabled && count >= perRun);
     progress.querySelector(".batch-amount").textContent = `${count} / ${perRun}`;
     setProgress(progress.querySelector(".ink-bar"), count, perRun);
-    const source = keywords.length ? `关键词：${keywords.join("、")}` : "首页推荐";
+    let source = "首页推荐";
+    if (keywords.length) source = `关键词：${keywords.join("、")}`;
+    else if (aiKeywords.length) source += ` · AI 筛选 ${aiKeywords.join("、")}`;
     const desc = row.querySelector(".inline-plat-desc");
     desc.textContent = enabled ? source : "已关闭";
     const tag = row.querySelector(".tag");
@@ -717,10 +720,14 @@ function openOptions(id) {
   const form = $("batch-options").content.firstElementChild.cloneNode(true);
   const field = (name) => form.querySelector("#" + name);
   const keywords = field("f-keywords");
+  const aiFilter = field("f-ai-filter");
+  const aiKeywords = field("f-ai-keywords");
+  const aiSetup = field("f-ai-setup");
   const push = field("f-push");
   field("source-note").textContent = SOURCE_NOTES[id] || "";
   field("source-note").hidden = !SOURCE_NOTES[id];
   keywords.value = c.keywords.join("\n");
+  aiKeywords.value = c.aiKeywords.join("、");
   field("f-block").value = c.blockWords.join("\n");
   field("f-skip-ads").checked = c.skipAds;
   field("f-skip-collected").checked = c.skipCollected;
@@ -740,13 +747,29 @@ function openOptions(id) {
     });
   }
   keywords.hidden = !c.keywords.length;
+  aiFilter.hidden = !keywords.hidden;
   segment("source", keywords.hidden ? "home" : "search", (value) => {
     keywords.hidden = value === "home";
+    aiFilter.hidden = !keywords.hidden;
     if (keywords.hidden) {
       keywords.value = "";
       update(id, { keywords: [] });
     } else keywords.focus();
   });
+  function refreshAI(event) {
+    if (event?.key && event.key !== AI_CONFIG_KEY) return;
+    const config = loadAIConfig();
+    const ready = isAIConfigured(config) && !validateAIConfig(config);
+    aiSetup.hidden = ready;
+    aiKeywords.disabled = !ready && !aiKeywords.value.trim();
+  }
+  field("f-ai-settings").onclick = () => openAppPage("settings.html", { hash: "ai" });
+  aiKeywords.onchange = () => {
+    update(id, { aiKeywords: aiKeywords.value });
+    refreshAI();
+  };
+  refreshAI();
+  window.addEventListener("storage", refreshAI);
   push.hidden = c.after !== "push";
   segment("after", c.after, (after) => {
     push.hidden = after !== "push";
@@ -845,7 +868,11 @@ function openOptions(id) {
     title: `${FEEDS[id].label} 采集设置`,
     size: "m",
     className: "batch-options",
-    onClose: () => { menu.close(); refreshTargets = null; },
+    onClose: () => {
+      menu.close();
+      window.removeEventListener("storage", refreshAI);
+      refreshTargets = null;
+    },
     body: form,
     footNote: run ? "修改自动保存，下次采集时生效" : "修改自动保存",
     buttons: [{ id: "done", label: "完成", kind: "primary" }]
@@ -855,11 +882,12 @@ function openOptions(id) {
 /* ---------------- 开始 / 停止 ---------------- */
 
 // 本轮异常独立于结果筛选和滚动位置。切到后续平台后仍能看到跳过原因。
-function showIssue(id, reason) {
+function showIssue(id, reason, kind) {
   const platform = FEEDS[id];
   const row = el("div");
-  const link = el("a", "", "打开平台");
-  link.href = platform.homeUrl();
+  const ai = kind === "ai";
+  const link = el("a", "", ai ? "AI 配置" : "打开平台");
+  link.href = ai ? "settings.html#ai" : platform.homeUrl();
   link.target = "_blank";
   link.rel = "noreferrer";
   row.append(el("strong", "", `${platform.label} 已跳过`), el("span", "", reason), link);

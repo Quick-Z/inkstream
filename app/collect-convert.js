@@ -37,15 +37,6 @@ function notifySync() {
   }
 }
 
-/** 「来源：小红书 @作者 https://…」；没有链接返回空串 */
-export function creditLine(record) {
-  const url = String((record && record.url) || "").trim();
-  if (!/^https?:\/\//i.test(url)) return "";
-  const p = record.platform && PLATFORMS[record.platform];
-  const who = [p ? p.label : "", record.author ? "@" + String(record.author).trim() : ""].filter(Boolean).join(" ");
-  return `来源：${who ? who + " " : ""}${url}`;
-}
-
 function sourceOf(record) {
   return { id: record.id, platform: record.platform, url: safeHttpUrl(record.url), author: record.author };
 }
@@ -74,20 +65,16 @@ async function saveArticle(title, markdown, sources, images = []) {
 /**
  * @param {object} record 素材
  * @param {Array} images 素材的图片
- * @param {{credit?: boolean}} [opts] credit：正文末尾带上来源
  * @returns {Promise<string>} 新长文的 id
  */
-export async function createArticleFromRecord(record, images, opts = {}) {
+export async function createArticleFromRecord(record, images) {
   const mdImages = [];
   for (const img of images || []) {
     const dataUrl = await assetDataUrl(img);
     if (!dataUrl) continue;
     mdImages.push({ id: img.id, filename: img.filename, path: img.filename, dataUrl });
   }
-  let markdown = record.markdown || "";
-  const credit = opts.credit ? creditLine(record) : "";
-  if (credit) markdown = `${markdown.trimEnd()}\n\n---\n\n> ${credit}\n`;
-  return saveArticle(record.title, markdown, [sourceOf(record)], mdImages);
+  return saveArticle(record.title, record.markdown || "", [sourceOf(record)], mdImages);
 }
 
 // 采集来的文字按字面量写入，避免把原帖中的 Markdown 片段变成可加载的图片或伪造来源。
@@ -126,7 +113,7 @@ export async function createOutlineFromRecords(ids, title) {
 /**
  * @returns {Promise<{id: string, dropped: number}>} dropped：超过图文上限没放进去的张数
  */
-export async function createPhotoFromRecord(record, images, opts = {}) {
+export async function createPhotoFromRecord(record, images) {
   const now = Date.now();
   const id = "p" + now.toString(36) + Math.random().toString(36).slice(2, 6);
   const list = images || [];
@@ -136,13 +123,10 @@ export async function createPhotoFromRecord(record, images, opts = {}) {
     if (!dataUrl) continue;
     picked.push({ id: img.id, filename: img.filename, dataUrl, width: img.width, height: img.height });
   }
-  let body = record.text || "";
-  const credit = opts.credit ? creditLine(record) : "";
-  if (credit) body = `${body.trimEnd()}\n\n${credit}`;
   await saveDoc(
     {
       title: record.title,
-      body,
+      body: record.text || "",
       updatedAt: now,
       source: sourceOf(record),
       convertedAt: now

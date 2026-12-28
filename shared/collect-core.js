@@ -1019,7 +1019,9 @@ export async function collectUrl(url, options = {}) {
     }
 
     // 批量采集：缩略图上看不到的配文、赞数等，到单帖页才能筛。先筛再下载和入库。
-    const reason = options.skipBeforeDownload?.(res);
+    if (shouldStop() || signal?.aborted) throw new Error("已停止");
+    const reason = await options.skipBeforeDownload?.(res);
+    if (shouldStop() || signal?.aborted) throw new Error("已停止");
     if (reason) return { ok: false, skipped: true, reason, title: res.title };
 
     refererHeld = true;

@@ -6,6 +6,7 @@ import { FEEDS } from "../shared/feed-scan.js";
 import { mountFields } from "../app/form-fields.js";
 import { CONFIG_KEY, DAY_KEY, LOG_KEY, TRIGGER_KEY, normalizeConfig, runTargets, today } from "../app/batch-run.js";
 import { AUTO_PUBLISH_KEY } from "../shared/auto-publish.js";
+import { AI_CONFIG_KEY } from "../app/ai-config.js";
 
 const html = readFileSync(new URL("../app/batch.html", import.meta.url), "utf8");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -56,7 +57,7 @@ async function loadPage(t, data, { session = {}, sendMessage } = {}) {
   } };
   chrome.tabs = { getCurrent: async () => ({ id: 42 }) };
   chrome.runtime = { sendMessage };
-  const globals = { window, document: window.document, Node: window.Node, chrome };
+  const globals = { window, document: window.document, localStorage: window.localStorage, Node: window.Node, chrome };
   const previous = Object.fromEntries(Object.keys(globals).map((key) => [key, globalThis[key]]));
   Object.assign(globalThis, globals);
   t.after(() => {
@@ -315,6 +316,50 @@ test("八个平台的图标和名称在新标签页打开首页，关闭采集�
   }
   assert.ok(find('[data-id="xhs"]').classList.contains("is-paused"));
   assert.equal(find('[data-id="instagram"] .batch-platform-link').href, "https://www.instagram.com/");
+});
+
+test("首页 AI 筛选按平台保存多个词，切到搜索时隐藏，清除 AI 配置后仍可清空关键词", async (t) => {
+  const data = {};
+  const find = await loadPage(t, data);
+  const { window } = globalThis;
+  const open = (id) => find(`[data-id="${id}"] .batch-gear`).click();
+  const close = () => find('.modal-actions button[data-id="done"]').click();
+  const change = (selector, value) => {
+    const input = find(selector);
+    input.value = value;
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+  };
+  const configChanged = () => window.dispatchEvent(new window.StorageEvent("storage", { key: AI_CONFIG_KEY }));
+  open("instagram");
+  assert.ok(find("#f-ai-keywords").disabled);
+  assert.equal(find("#f-ai-setup").hidden, false);
+  window.localStorage.setItem(AI_CONFIG_KEY, JSON.stringify({ apiKey: "test-key" }));
+  configChanged();
+  assert.equal(find("#f-ai-keywords").disabled, false);
+  assert.ok(find("#f-ai-setup").hidden);
+  change("#f-ai-keywords", "二次元、 梁朝伟，二次元\n Wong Kar-wai");
+  const rule = () => data[CONFIG_KEY].platforms.instagram;
+  assert.deepEqual(rule().aiKeywords, ["二次元", "梁朝伟", "Wong Kar-wai"]);
+  assert.deepEqual(rule().keywords, []);
+  assert.deepEqual(data[CONFIG_KEY].platforms.xhs.aiKeywords, []);
+  find('button[name="source"][value="search"]').click();
+  assert.ok(find("#f-ai-filter").hidden);
+  change("#f-keywords", "旅行");
+  close();
+  await tick();
+  open("instagram");
+  assert.ok(find("#f-ai-filter").hidden);
+  assert.equal(find("#f-keywords").value, "旅行");
+  find('button[name="source"][value="home"]').click();
+  assert.equal(find("#f-ai-filter").hidden, false);
+  assert.equal(find("#f-ai-keywords").value, "二次元、梁朝伟、Wong Kar-wai");
+  window.localStorage.removeItem(AI_CONFIG_KEY);
+  configChanged();
+  assert.equal(find("#f-ai-keywords").disabled, false);
+  change("#f-ai-keywords", "");
+  assert.deepEqual(rule().aiKeywords, []);
+  assert.ok(find("#f-ai-keywords").disabled);
+  close();
 });
 
 test("同步到平台可选整轮或逐条，图文和长文分别确认直接发布，取消勾选后恢复草稿", async (t) => {

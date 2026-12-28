@@ -181,6 +181,15 @@
           <label>标题屏蔽词
             <textarea id="f-block" class="input" rows="2" placeholder="每行一个词，标题中含有任一词就跳过"></textarea>
           </label>
+          <div id="f-ai-filter" class="batch-ai-filter" hidden>
+            <label>AI 关键词筛选
+              <textarea id="f-ai-keywords" class="input" rows="2" placeholder="二次元、梁朝伟" aria-describedby="f-ai-note"></textarea>
+            </label>
+            <p id="f-ai-note" class="batch-note">支持顿号、逗号或换行。与任意一个词相关即可，留空关闭。运行时会将关键词、帖子标题和正文节选发给已配置的 AI 服务。</p>
+            <p id="f-ai-setup" class="batch-note" hidden>
+              请先<button id="f-ai-settings" class="link-btn" type="button">配置 AI</button>再使用筛选。
+            </p>
+          </div>
         </div>
 
         <div class="batch-group">
@@ -214,7 +223,7 @@
               <button class="menu-item" type="button" role="menuitemradio" value="draft">存草稿</button>
               <button class="menu-item danger" type="button" role="menuitemradio" value="publish">直接发布</button>
             </div>
-            <p class="batch-note">纯文字转为长文，图文和长文附原作者与原链接。视频只存素材库。</p>
+            <p class="batch-note">纯文字转为长文，视频只存素材库。</p>
             <p class="batch-note">默认存草稿，没有草稿箱时停在发布前。直接发布需在<button id="f-publish-settings" class="link-btn" type="button">设置 → 自动发布</button>中开启对应平台。</p>
             <p id="f-publish-warning" class="batch-note" role="status" hidden></p>
           </div>

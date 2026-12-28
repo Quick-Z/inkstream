@@ -212,10 +212,13 @@ async function run(t, { syncWhen = "end", stop, fail, missing, skipTargets, vide
         if (type === "inkstream:batch-scan") return { ok: true, cards: [{ title: platform, key: platform, url: "https://example.org/" + platform }] };
         if (type === "inkstream:batch-collect") {
           events.push("collect " + platform);
-          const record = { id: platform, platform, title: platform, markdown: "正文", videoCount: video ? 1 : 0 };
+          const record = {
+            id: platform, platform, title: platform, url: msg.url, author: "原作者",
+            markdown: "正文\n\n[参考资料](https://example.net/reference)", videoCount: video ? 1 : 0
+          };
           if (photo && platform === "xhs") {
             record.imageCount = 1;
-            record.text = "配文";
+            record.text = "配文 https://example.net/reference";
             docs["collect-images:" + platform] = [{ id: "pic", dataUrl: "data:image/png;base64,AA==" }];
           }
           docs["collect:" + platform] = record;
@@ -448,9 +451,15 @@ test("委托送达后丢失回执，结果单列待核实，不重复启动或�
   assert.equal(events.filter(e => e === "sync xhs").length, 1);
 });
 
-test("逐条同步先推送再采下一条", async (t) => {
-  const { events } = await run(t, { syncWhen: "each" });
+test("逐条同步先推送再采下一条，图文和长文的正文不附加来源", async (t) => {
+  const { events, docs } = await run(t, { syncWhen: "each", photo: true });
   assert.deepEqual(events, ["collect xhs", "sync xhs", "collect x", "sync x"]);
+  const photo = docs["photo:" + docs["photo-index"][0].id];
+  const article = docs["article:" + docs["article-index"][0].id];
+  assert.equal(photo.body, docs["collect:xhs"].text);
+  assert.equal(article.markdown, docs["collect:x"].markdown);
+  assert.deepEqual(photo.source, { id: "xhs", platform: "xhs", url: "https://example.org/xhs", author: "原作者" });
+  assert.deepEqual(article.source, { id: "x", platform: "x", url: "https://example.org/x", author: "原作者" });
 });
 
 for (const syncWhen of ["each", "end"]) {

@@ -5,7 +5,7 @@ import { FEEDS } from "../shared/feed-scan.js";
 import { platformOf } from "../shared/platforms.js";
 
 // 由批量页驱动后台开窗、扫描、切到前台或收尾。只替换 Chrome API 和下载入库这一步。
-export async function runBatch(t, html, { keywords = [], details = {}, platforms, restartOnScan = false } = {}) {
+export async function runBatch(t, html, { keywords = [], details = {}, platforms, restartOnScan = false, loadAI } = {}) {
   let handle = handleBatchMessage;
   const rules = platforms ?? {
     xhs: { daily: 0 },
@@ -84,7 +84,7 @@ export async function runBatch(t, html, { keywords = [], details = {}, platforms
         events.push(["collect", msg.url]);
         if (!details[FEEDS[msg.platform].idOf(msg.url)]) return { ok: true, record: { title: "测试视频" } };
       }
-      return new Promise((resolve) => handle(msg, resolve));
+      return new Promise((resolve) => handle(msg, resolve, undefined, loadAI));
     } }
   };
   const summary = await new Promise((resolve) => startRun({ onEnd: resolve }));

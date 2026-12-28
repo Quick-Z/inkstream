@@ -5,7 +5,7 @@
  * 每个平台：
  *   独立开关，关闭时保留每次条数（默认 10，填 0 也会关闭）。每次开始独立计数。
  *   从哪采：没填关键词就刷首页推荐，填了就轮流按关键词搜
- *   怎么筛：跳过广告、跳过已采过的、最少点赞数、只要图文 / 视频、标题含屏蔽词就跳过
+ *   怎么筛：跳过广告、跳过已采过的、点赞数、内容类型、标题屏蔽词，首页还可用 AI 筛选主题
  *   入库后按来源规则逐条或在整轮结束后同步，按目标分别存草稿或发布。
  * 只读页面、只用现有采集引擎：不点赞、不评论、不关注、不私信。
  */
@@ -72,7 +72,7 @@ export function startRun({
   let stopped = false;
   const cancel = new AbortController();
   async function send(msg) {
-    const limit = REQUEST_LIMITS[msg.type];
+    const limit = msg.aiKeywords?.length ? [150000, "读取帖子、AI 筛选或下载媒体"] : REQUEST_LIMITS[msg.type];
     if (limit && stopped) return { stopped: true };
     const [ms, stage] = limit || [4000, "后台清理"];
     let timer, interrupt;
@@ -194,8 +194,8 @@ export function startRun({
     if (item.doc && item.doc.kind !== kind) throw new Error("素材类型已变化，未同步");
     if (!item.doc) {
       const id = photo
-        ? (await createPhotoFromRecord(record, images, { credit: true })).id
-        : await createArticleFromRecord(record, images, { credit: true });
+        ? (await createPhotoFromRecord(record, images)).id
+        : await createArticleFromRecord(record, images);
       item.doc = { id, kind };
     }
     const docId = item.doc.id;
@@ -365,6 +365,7 @@ export function startRun({
     const filters = platform === "xhs" || platform === "x" ? null : {
       minLikes: rule.minLikes, blockWords: rule.blockWords, media: rule.media
     };
+    const aiKeywords = rule.keywords.length ? [] : rule.aiKeywords;
     const sources = rule.keywords.length ? [...rule.keywords].sort(() => Math.random() - 0.5) : [""];
     let sinceRest = 0;
 
@@ -427,8 +428,11 @@ export function startRun({
             onChange();
             continue;
           }
-          onStatus(`${label}：正在采第 ${(progress.counts[platform] || 0) + 1} / ${rule.perRun} 条…`);
-          const got = await request({ type: "inkstream:batch-collect", platform, url: card.url, filters }, `${label}：连接采集页`);
+          const count = progress.counts[platform] || 0;
+          onStatus(aiKeywords.length ? `${label}：AI 筛选首页帖子 · 已采 ${count} / ${rule.perRun} 条…`
+            : `${label}：正在采第 ${count + 1} / ${rule.perRun} 条…`);
+          const got = await request({ type: "inkstream:batch-collect", platform, url: card.url, filters,
+            ...(aiKeywords.length ? { aiKeywords } : {}) }, `${label}：连接采集页`);
           if (stopped) return;
           if (got?.skipped) {
             await recordProgress(d => d.skipped++);
@@ -443,6 +447,10 @@ export function startRun({
             const reason = got?.needLogin ? `帖子需要登录或验证。${loginHint}` : got?.error || "采集失败";
             await writeLog({ platform, status: "failed", title: card.title, url: card.url, reason });
             onChange();
+            if (got?.aiFailed) {
+              onIssue(platform, reason, "ai");
+              return;
+            }
             if (got && got.needLogin) {
               onIssue(platform, "帖子需要登录或验证，完成后可重新开始采集。");
               if (!quiet) await send({ type: "inkstream:batch-show" });

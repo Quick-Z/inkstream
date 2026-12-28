@@ -53,6 +53,8 @@ test("商店版去掉批量采集和专用图标，保留 Instagram 发布", () 
   assert.ok(STORE_FORBIDDEN.includes("scanInstagramFeed"));
   assert.ok(STORE_DROP_FILES.includes("shared/quiet-tabs.js"));
   assert.ok(STORE_DROP_FILES.includes("shared/batch-instagram.js"));
+  assert.ok(STORE_DROP_FILES.includes("shared/batch-ai.js"));
+  assert.ok(STORE_FORBIDDEN.includes("AI 关键词筛选"));
   assert.ok(STORE_FORBIDDEN.includes("advanceInstagramFeed"));
   assert.ok(STORE_FORBIDDEN.includes("chrome.tabGroups"));
   for (const name of ["Facebook", "Pinterest", "Threads", "Douyin", "Kuaishou"]) {

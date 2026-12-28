@@ -47,6 +47,7 @@ export function defaultPlatformConfig(id = "xhs") {
     enabled: DEFAULT_ENABLED.includes(id),
     perRun: 10,
     keywords: [],
+    aiKeywords: [],
     skipAds: true,
     skipCollected: true,
     minLikes: 0,
@@ -66,6 +67,11 @@ const list = (v) =>
     .map((s) => String(s).trim())
     .filter(Boolean)
     .slice(0, 50);
+
+export function normalizeAIKeywords(value) {
+  const input = Array.isArray(value) ? value.filter(term => typeof term === "string") : typeof value === "string" ? value : [];
+  return [...new Set(list(input).map(term => term.slice(0, 100)))];
+}
 
 export function normalizeSchedule(schedule) {
   const time = schedule?.time;
@@ -98,6 +104,7 @@ export function normalizeConfig(raw) {
       enabled: (typeof c.enabled === "boolean" ? c.enabled : d.enabled) && perRun !== 0,
       perRun: Number.isInteger(perRun) && perRun >= 0 ? perRun : d.perRun,
       keywords: list(c.keywords),
+      aiKeywords: normalizeAIKeywords(c.aiKeywords),
       skipAds: c.skipAds !== false,
       skipCollected: c.skipCollected !== false,
       minLikes: Number.isInteger(minLikes) && minLikes >= 0 ? minLikes : 0,

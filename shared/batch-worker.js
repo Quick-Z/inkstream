@@ -16,6 +16,8 @@ import { collectableInfo, collectUrl, indexEntry } from "./collect-core.js";
 import { FEEDS, contentSkipReason, scrollFeed } from "./feed-scan.js";
 import { advanceInstagramFeed, fetchInstagramFeedPage } from "./batch-instagram.js";
 import { createQuietGroup, closeQuietGroup, quietWorkTab, openQuietTab } from "./quiet-tabs.js";
+import { normalizeAIKeywords } from "./batch-config.js";
+import { batchTopicSkipReason } from "./batch-ai.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pause = (min, max) => sleep(min + Math.random() * (max - min));
@@ -309,10 +311,13 @@ function notifyCollected(record) {
   }
 }
 
-async function collectOne(runId, platform, url, filters) {
+async function collectOne(runId, { platform, url: rawUrl, filters, aiKeywords }, loadAI) {
+  const url = String(rawUrl || "");
+  const topics = normalizeAIKeywords(aiKeywords);
   const mine = new AbortController();
   collecting.set(runId, mine);
   let started = false;
+  let aiFailed = false;
   try {
     const win = await windowFor(runId);
     const tab = await workTab(win, win?.detailId ?? win?.tabId);
@@ -331,21 +336,29 @@ async function collectOne(runId, platform, url, filters) {
       windowId: win.windowId,
       preparedTab,
       signal: mine.signal,
-      skipBeforeDownload(post) {
-        if (!filters) return "";
+      async skipBeforeDownload(post) {
+        if (!filters && !topics.length) return "";
         if (platform && (post.platform !== platform || (post.url && FEEDS[platform].idOf(post.url) !== FEEDS[platform].idOf(url)))) {
           throw new Error("详情页与列表中的作品不一致，未保存");
         }
-        return contentSkipReason({
+        const reason = filters ? contentSkipReason({
           title: post.title,
           likes: post.extras?.likes ?? -1,
           media: post.videos?.length || post.kind === "video" ? "video" : post.images?.length ? "image" : "text"
-        }, filters);
+        }, filters) : "";
+        if (reason || !topics.length) return reason;
+        try {
+          return await batchTopicSkipReason({ post, keywords: topics, loadAI, signal: mine.signal });
+        } catch (error) {
+          aiFailed = true;
+          throw error;
+        }
       },
       shouldStop: () => mine.signal.aborted
     });
     if (res?.ok && res.record?.id) notifyCollected(res.record);
     if (mine.signal.aborted) return { ok: false, stopped: true, error: "已停止" };
+    if (aiFailed) return { ok: false, aiFailed: true, error: res.error };
     if (res?.skipped) return res;
     if (res && res.ok) {
       const r = res.record || {};
@@ -399,7 +412,7 @@ async function showLoginWindow(runId) {
 }
 
 /** background.js 的 onMessage 里调用；不是批量采集的消息返回 false */
-export function handleBatchMessage(msg, sendResponse, senderTab) {
+export function handleBatchMessage(msg, sendResponse, senderTab, loadAI) {
   const runId = msg.runId || "";
   const reply = (p) => p.then(sendResponse, (error) => sendResponse({
     ok: false, frozen: error instanceof FrozenPageError, error: String(error?.message || error)
@@ -418,7 +431,7 @@ export function handleBatchMessage(msg, sendResponse, senderTab) {
       reply(scanPage(runId, String(msg.platform || ""), !!msg.scroll));
       return true;
     case "inkstream:batch-collect":
-      reply(collectOne(runId, msg.platform, String(msg.url || ""), msg.filters));
+      reply(collectOne(runId, msg, loadAI));
       return true;
     case "inkstream:batch-stop":
       opening.get(runId)?.abort();

@@ -435,6 +435,11 @@ a.batch-log-title:is(:hover, :focus-visible) {
 .batch-form label textarea {
   margin-top: 8px;
 }
+.batch-ai-filter {
+  display: grid;
+  gap: 6px;
+}
+.batch-ai-filter .batch-note { margin: 0; }
 .batch-checks label {
   display: inline-flex;
   align-items: center;
