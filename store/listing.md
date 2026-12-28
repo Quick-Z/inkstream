@@ -1,6 +1,6 @@
-# 墨川 inkstream — Chrome 和 Edge 商店 2.0.0 上架素材
+# 墨川 inkstream — Chrome 和 Edge 商店提交资料
 
-> 本文用于 Chrome 和 Edge 的商店版 2.0.0 提审。Chrome 商店版 1.8.5 及更早版本和 Edge 商店版 2.0.0 之前的版本没有采集和素材库。
+> 本文用于 Chrome 和 Edge 的商店版更新提审。Chrome 商店版 1.8.5 及更早版本和 Edge 商店版 2.0.0 之前的版本没有采集和素材库。
 > 本版提供单篇采集、本地素材库、编辑和用户确认的推送。没有批量自动采集、关键词点赞、采集后自动推送、Agent 连接、YouTube 采集、页面媒体 ZIP 下载或扩展自行检查更新。按平台开启的「自动发布」只在用户发起推送后生效。
 > 打包和提交规则见 `docs/打包规范.md`。改动功能时同步更新本文件、`store/privacy.html` 和根目录 `index.html`。
 
@@ -11,8 +11,8 @@
 | 字段 | 值 |
 | --- | --- |
 | 名称 | 墨川（以商店包 `manifest.json` 的 `name` 为准） |
-| 提交版本 | 2.0.0 |
-| 上传文件 | `store/build/inkstream-2.0.0-store.zip` |
+| 提交版本 | 2.3.2 |
+| 上传文件 | `store/build/inkstream-2.3.2-store.zip` |
 | 分类 | 工作流程与规划 |
 | 语言 | 中文（简体） |
 | Chrome 商店详情页 | https://chromewebstore.google.com/detail/cfiagbmajecaaojiainmeillihnnpddc |
@@ -52,7 +52,7 @@
 
 在素材库点「转成长文」或「转成图文」，可以接着编辑。保存了视频的素材也能带到视频页。转入编辑器后不会自动推送。
 
-· 长文支持 Markdown、所见即所得编辑、导入 Word（.docx）和切换排版主题。
+· 长文支持 Markdown、所见即所得编辑、导入 Word（.docx）、设置文章封面和切换排版主题。
 · 图文可以拖动图片排序、做封面、预览卡片。视频可以选本地文件，填写标题和简介。
 · 可以为不同类型的稿子设置固定开头和结尾，也可以按平台调整标题。
 
