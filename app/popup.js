@@ -231,7 +231,7 @@ function paint() {
   paintPrimary();
 }
 
-/** 卡片只有一行信息：平台图标 + 标题 */
+/** 当前页的图标和标题。 */
 function paintCard() {
   const id = info && info.platform ? info.platform.id : "";
   els.curIcon.innerHTML = platformIcon(id, 16) || PAGE_ICON;
@@ -239,12 +239,13 @@ function paintCard() {
 }
 
 function paintPrimary() {
+  els.btnCollect.dataset.tip = "";
   // 粘贴链接那条在跑：同一时间只能跑一个采集，「采集本页」只置灰、不改字（UI-44），进度画在粘贴框下面
   if (urlView === "running") {
     els.btnCollect.disabled = true;
     els.btnCollect.textContent = "采集本页";
     els.progress.classList.add("hidden");
-    setHint("下面的链接还在采，读完再采本页。");
+    setHint("");
     return;
   }
 
@@ -252,7 +253,7 @@ function paintPrimary() {
     els.btnCollect.disabled = true;
     els.btnCollect.textContent = COLLECTING_LABEL;
     setProgress(topBar(), job && job.ratio, (job && job.label) || "处理中");
-    setHint("弹窗可以关，采集会继续在后台跑。");
+    setHint("");
     return;
   }
 
@@ -275,8 +276,10 @@ function paintPrimary() {
 
   els.btnCollect.textContent = "采集本页";
   els.btnCollect.disabled = !(info && info.collectable && tab && tab.url);
-  els.btnCollect.title = !info?.platform && tab?.url ? "此页面暂不支持采集，可在下方粘贴帖子链接" : "";
-  setHint(idleHint());
+  if (els.btnCollect.disabled) {
+    els.btnCollect.dataset.tip = idleHint() || "此页面暂不支持采集，可在下方粘贴帖子链接";
+  }
+  setHint("");
 }
 
 function summaryOf(j) {
@@ -286,11 +289,11 @@ function summaryOf(j) {
   return `已存到素材库${bits.length ? ` · ${bits.join(" · ")}` : ""}${j.updated ? "（更新了原来那条）" : ""}`;
 }
 
-/** 没在跑、也没跑完时，只在不方便采的情况下说一句话 */
+/** 置灰原因收在按钮的悬停提示里。 */
 function idleHint() {
   if (!tab) return "没拿到当前页面。";
   if (/^chrome-extension:/.test(tab.url || "")) return "当前是墨川的页面，把帖子链接粘在下面。";
-  // 已支持站点给出具体的页面类型提示，其他站点只在按钮上提示。
+  // 已支持站点给出具体的页面类型提示。
   if (!(info && info.collectable)) return notCollectableReason(tab.url, info);
   return "";
 }
@@ -553,8 +556,11 @@ function renderEntries() {
       ${tasks.length ? group(tasks, "任务工具", "pop-tasks") : ""}
       ${group(content, "内容工作区", "pop-content")}
     </div>
-    <nav class="pop-links" aria-label="计划与记录">${HOME_VIEWS.map(view =>
-      `<a href="${view.href}" data-view="${view.key}" target="_blank">${view.label}</a>`).join("")}</nav>`;
+    <nav class="pop-links" aria-label="计划与记录">${HOME_VIEWS.map(view => `
+      <a href="${view.href}" data-view="${view.key}" target="_blank">
+        <img src="home-art/${view.key}.svg" width="24" height="21" alt="" />
+        <span>${view.label}</span>
+      </a>`).join("")}</nav>`;
   box.addEventListener("click", (ev) => {
     const a = ev.target.closest("a");
     if (!a || !plainClick(ev)) return;
