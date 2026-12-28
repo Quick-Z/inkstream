@@ -38,6 +38,22 @@ test("Instagram 轮播按顺序保留配文和每张图片", async () => {
   assert.deepEqual(Array.from(res.images, (img) => img.url), ["https://example.com/first.jpg", "https://example.com/second.jpg"]);
 });
 
+test("Instagram 后台页图片还没解码时，从 srcset 读取图片，不保存成纯文字帖子", async () => {
+  const res = await collectPage("https://www.instagram.com/p/Lazy_3/",
+    `<article><h1>Osaka Vibes</h1><img alt="作品" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" srcset="https://cdninstagram.com/small.jpg 640w, https://cdninstagram.com/large.jpg 1080w"></article>`);
+  assert.ok(res.ok, res.error);
+  assert.equal(res.title, "Osaka Vibes");
+  assert.equal(res.images.length, 1);
+  assert.equal(res.images[0].url, "https://cdninstagram.com/large.jpg");
+});
+
+test("Instagram 正文区没有读到图片时用页面 og:image 补全", async () => {
+  const res = await collectPage("https://www.instagram.com/p/Meta_4/",
+    `<meta property="og:title" content="Instagram 用户 demo: &quot;放課後&quot;"><meta property="og:image" content="https://cdninstagram.com/og.jpg"><article><h1>放課後</h1></article>`);
+  assert.ok(res.ok, res.error);
+  assert.deepEqual(Array.from(res.images, (img) => img.url), ["https://cdninstagram.com/og.jpg"]);
+});
+
 test("打开 Instagram 单帖后跳到登录页，不把登录页描述当成素材", async () => {
   const res = await collectPage("https://www.instagram.com/accounts/login/?next=%2Fp%2Fdemo%2F",
     '<meta property="og:title" content="Instagram"><meta name="description" content="Log in to Instagram">',

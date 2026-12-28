@@ -220,7 +220,11 @@ async function run(t, { syncWhen = "end", stop, fail, missing, skipTargets, vide
           if (photo && platform === "xhs") {
             record.imageCount = 1;
             record.text = "配文 https://example.net/reference";
-            docs["collect-images:" + platform] = [{ id: "pic", dataUrl: "data:image/png;base64,AA==" }];
+            record.markdown = "正文\n\n![](https://media.example.test/pic.png)";
+            docs["collect-images:" + platform] = [{
+              id: "pic", filename: "pic.png", srcUrl: "https://media.example.test/pic.png",
+              dataUrl: "data:image/png;base64,AA=="
+            }];
           }
           docs["collect:" + platform] = record;
           return { ok: true, record, recordId: platform };
@@ -509,6 +513,7 @@ test("带图片的帖子没有选图文目标时，图片随长文一起同步�
   assert.ok(entry, "带图帖子应转成公众号长文");
   const article = docs["article:" + entry.id];
   assert.match(article.markdown, /inkstream-img:pic/);
+  assert.doesNotMatch(article.markdown, /https:\/\/media\.example\.test\/pic\.png/);
   const images = docs["article-images:" + entry.id];
   assert.equal(images.length, 1);
   assert.equal(images[0].id, "pic");

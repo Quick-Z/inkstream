@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeConfig, skipReason, defaultPlatformConfig, today, BATCH_PLATFORMS } from "../app/batch-run.js";
+import { normalizeConfig, skipReason, defaultPlatformConfig, today, BATCH_PLATFORMS, incompleteMediaRecord } from "../app/batch-run.js";
 import { JSDOM } from "jsdom";
 import { FEEDS, scanXhsFeed, scanXFeed, scrollFeed } from "../shared/feed-scan.js";
 import { collectableInfo } from "../shared/collect-core.js";
@@ -363,4 +363,12 @@ test("Instagram 区分首页登录表单、登录重定向、验证页和空搜�
   assert.deepEqual(scanInstagram("", "https://www.instagram.com/accounts/login/?next=%2F"), wall);
   assert.deepEqual(scanInstagram("", "https://www.instagram.com/challenge/"), wall);
   assert.deepEqual(scanInstagram("<main></main>", FEEDS.instagram.searchUrl("no matches")), { cards: [], loginWall: false });
+});
+
+test("旧版缺图的 Instagram 贴子不算已采过，下一轮会重新采集；其他平台纯文字记录不受影响", () => {
+  assert.equal(incompleteMediaRecord({ platform: "instagram", kind: "post", imageCount: 0, videoCount: 0 }), true);
+  assert.equal(incompleteMediaRecord({ platform: "instagram", kind: "gallery", imageCount: 0, videoCount: 0 }), true);
+  assert.equal(incompleteMediaRecord({ platform: "instagram", kind: "post", imageCount: 1, videoCount: 0 }), false);
+  assert.equal(incompleteMediaRecord({ platform: "x", kind: "post", imageCount: 0, videoCount: 0 }), false);
+  assert.equal(incompleteMediaRecord({ platform: "xhs", kind: "gallery", imageCount: 0, videoCount: 0 }), true);
 });

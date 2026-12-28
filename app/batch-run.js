@@ -49,12 +49,22 @@ const REQUEST_LIMITS = {
   "inkstream:get-job": [15000, "查询推送进度"]
 };
 
+// 旧版采集器在图片没读到时也可能存下只有配文的 Instagram 帖子；这种不完整记录不计入「已采过」，
+// 下一轮可以重新采集补上图片。
+export function incompleteMediaRecord(it) {
+  if (!it) return false;
+  if (it.kind === "gallery" && !it.imageCount) return true;
+  if (it.platform === "instagram" && (it.kind === "post" || it.kind === "gallery") && !it.imageCount && !it.videoCount) return true;
+  return false;
+}
+
 async function collectedIds(platform) {
   const feed = FEEDS[platform];
   const ids = new Set();
   const index = await readCollectIndex().catch(() => []);
   for (const it of index) {
     if (!it || (it.platform && it.platform !== platform)) continue;
+    if (incompleteMediaRecord(it)) continue;
     const id = feed.idOf(it.url);
     if (id) ids.add(id);
   }
@@ -324,7 +334,9 @@ export function startRun({
       return { status: "saved", reason: "视频仅存入素材库" };
     }
     const hasImages = !!images?.length;
-    if (record.imageCount && !hasImages) throw new Error("图文缺少图片，未同步");
+    const expectsImages = !!record.imageCount || record.kind === "gallery" ||
+      (record.platform === "instagram" && record.kind !== "video");
+    if (expectsImages && !hasImages) throw new Error("图文缺少图片，未同步");
     const plans = recordSyncTargets(rule, hasImages);
     if (!plans.length) return { status: "saved", reason: "未选择对应的同步平台" };
     item.docs ||= {};

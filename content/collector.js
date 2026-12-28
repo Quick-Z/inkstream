@@ -817,11 +817,32 @@
 
     const images = [];
     const seen = new Set();
+    // 后台标签页里图片可能还没解码/懒加载：src 是 data 占位，真实地址在 srcset 里。
+    const igImgUrl = (img) => {
+      const width = Number(img.naturalWidth) || 0;
+      for (const raw of [img.currentSrc, img.getAttribute("src"), img.getAttribute("data-src"), img.getAttribute("data-original")]) {
+        const url = igBest(raw);
+        if (url && !isJunkImage(url, width)) return url;
+      }
+      const srcset = img.getAttribute("srcset") || img.getAttribute("data-srcset") || "";
+      let best = "", bestScore = -1;
+      for (const part of srcset.split(/,\s*(?=https?:|\/\/)/)) {
+        const [raw, desc = ""] = part.trim().split(/\s+/);
+        const url = igBest(raw);
+        if (!url) continue;
+        const m = /(\d+(?:\.\d+)?)(w|x)\b/i.exec(desc);
+        const score = m ? Number(m[1]) * (m[2].toLowerCase() === "x" ? 1000 : 1) : 0;
+        if (score > bestScore) {
+          best = url;
+          bestScore = score;
+        }
+      }
+      return best && !isJunkImage(best, width) ? best : "";
+    };
     const grab = () => {
       $$("img", art).forEach((img) => {
-        const url = igBest(img.currentSrc || img.getAttribute("src"));
-        if (!url || isJunkImage(url, img.naturalWidth)) return;
-        if (url.startsWith("data:")) return;
+        const url = igImgUrl(img);
+        if (!url) return;
         const key = url.split("?")[0];
         if (seen.has(key)) return;
         seen.add(key);
@@ -829,6 +850,18 @@
       });
     };
     grab();
+
+    // 页面可能先出现空壳 article，图片/内嵌 JSON 稍后才就绪；没有媒体时再等一会儿，
+    // 避免只把配文存成一条没有图片的“帖子”。
+    if (!images.length && !$("video", art)) {
+      const later = await waitFor(() => {
+        const json = igFromPostJson(code);
+        if (json && (json.videos.length || /!\[[^\]]*\]\(https?:/.test(json.markdown))) return json;
+        grab();
+        return images.length || $("video", art) || meta("og:image") ? true : null;
+      }, 6000, 300);
+      if (later && typeof later === "object" && later.markdown) return later;
+    }
 
     // 多图：点「下一张」把每一张都读一遍，最多 10 次
     for (let i = 0; i < 10; i += 1) {
@@ -840,6 +873,12 @@
     }
 
     const caption = textOf("h1", art) || meta("og:description");
+    const videoEl = $("video", art);
+    if (!images.length && !videoEl) {
+      if (meta("og:image")) return igFromMeta();
+      if ($('a[href*="/accounts/login"]')) return { loggedOut: true };
+      throw new Error("没有读到这条 Instagram 帖子的图片或视频");
+    }
     const authorLink = $('header a[href^="/"]', art);
     const author = authorLink ? authorLink.getAttribute("href").replace(/\//g, "") : "";
     const timeEl = $("time", art);
@@ -847,9 +886,9 @@
     const markdown = cleanMarkdown([escapeLeadingHash(caption), imagesMd].filter(Boolean).join("\n\n"));
 
     const videos = [];
-    const videoEl = $("video", art);
-    const perf = performance
-      .getEntriesByType("resource")
+    const perf = (typeof performance !== "undefined" && typeof performance.getEntriesByType === "function"
+      ? performance.getEntriesByType("resource")
+      : [])
       .map((e) => e.name)
       .filter((n) => /\.mp4(\?|$)/i.test(n) && /cdninstagram|fbcdn/i.test(n));
     if (videoEl || perf.length) {
@@ -933,8 +972,9 @@
 
     const videos = [];
     const videoEl = $("video", art);
-    const perf = performance
-      .getEntriesByType("resource")
+    const perf = (typeof performance !== "undefined" && typeof performance.getEntriesByType === "function"
+      ? performance.getEntriesByType("resource")
+      : [])
       .map((e) => e.name)
       .filter((n) => /\.mp4(\?|$)/i.test(n) && /video\.twimg\.com/i.test(n));
     if (videoEl || perf.length) {

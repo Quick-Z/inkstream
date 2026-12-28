@@ -3793,9 +3793,32 @@
         await sleep(400);
       }
 
-      // 图片：交给公众号自己的上传器，一次把文件塞进去
+      // 图片：交给公众号自己的上传器，一次把文件塞进去。
+      // 选好文件后列表项会立刻出现，但缩略图的 background-image 先是占位地址 undefined，
+      // 必须等它换成公众号图床的 https 地址，否则保存的草稿会没有图片。
+      const itemThumbUrl = (item) => {
+        const thumb = item.querySelector(".image-selector__bottom-list-item") || item;
+        const extract = (value) => {
+          const m = String(value || "").match(/url\(\s*["']?([^"')]+)["']?\s*\)/i);
+          return m ? m[1] : "";
+        };
+        let style = thumb.getAttribute("style") || "";
+        let url = extract(style);
+        if (!url) {
+          try {
+            url = extract(getComputedStyle(thumb).backgroundImage);
+          } catch {
+            url = "";
+          }
+        }
+        if (!/^https?:\/\//i.test(url)) return "";
+        if (/\/cgi-bin\/undefined(?:\?|$)/i.test(url)) return "";
+        if (/^https?:\/\/mp\.weixin\.qq\.com\/?(?:\?|$)/i.test(url)) return "";
+        return url;
+      };
       const countUploaded = () =>
-        document.querySelectorAll(".image-selector__bottom-list .weui-desktop-drag-list__item").length;
+        [...document.querySelectorAll(".image-selector__bottom-list .weui-desktop-drag-list__item")]
+          .filter((item) => itemThumbUrl(item)).length;
 
       if (images.length && countUploaded() < images.length) {
         const input =
@@ -3807,6 +3830,7 @@
         setFiles(input, files);
         const done = await waitFor(() => countUploaded() >= images.length, { timeout: 240000, interval: 800 });
         if (!done) throw new Error(`图片上传超时：只传上去 ${countUploaded()} / ${images.length} 张`);
+        report({ stage: "image", current: images.length, total: images.length });
       }
       report({ stage: "image", current: images.length, total: images.length });
       await sleep(1200);
