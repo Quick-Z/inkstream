@@ -1,0 +1,121 @@
+/* 墨川 — 图文编辑器：AI 文生图 / 图生图 */
+
+.block-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.photo-ai-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ai-image-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ai-image-label {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--sub);
+}
+
+.ai-image-prompt {
+  width: 100%;
+  min-height: 96px;
+  box-sizing: border-box;
+  resize: vertical;
+  line-height: 1.65;
+}
+
+.ai-image-size {
+  max-width: 280px;
+}
+
+.ai-image-refs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 8px;
+  max-height: 188px;
+  overflow-y: auto;
+  padding: 2px;
+  overscroll-behavior: contain;
+}
+
+.ai-ref {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.ai-ref:hover {
+  border-color: var(--hairline-strong);
+}
+
+.ai-ref:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ai-ref[aria-checked="true"] {
+  border-color: var(--accent);
+}
+
+.ai-ref img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ai-ref-index {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.56);
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.ai-image-status {
+  min-height: 18px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+
+.ai-image-status.is-err {
+  color: var(--danger-ink, var(--danger));
+}
+
+.ai-image-status.is-ok {
+  color: var(--ok-ink);
+}
+
+.ai-image-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--meta);
+}
+
+@media (max-width: 760px) {
+  .photo-body .ai-image-btn {
+    padding: 0 10px;
+    font-size: var(--fs-xs);
+  }
+}

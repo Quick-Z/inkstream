@@ -467,6 +467,50 @@
             </div>
 
             <p class="settings-note">只有你主动用 AI 时才会发请求：提升写作 / 续写发选中的文字或光标前后文；标题旁的 AI 起标题发正文节选（最多约 1800 字）和优化时的原标题；推送前的短标题只发原标题、不发正文。墨川自己没有服务器，不中转也不保存请求内容。API Key 存在本机，导出备份时不会带上；换浏览器、清理浏览器数据或卸载扩展后需要重新填。接口地址第一次保存或获取模型列表时，浏览器会问一次是否允许访问。</p>
+
+            <section class="image-ai-section" aria-labelledby="image-ai-title">
+              <h2 id="image-ai-title" class="image-ai-title">图片生成 AI</h2>
+              <p class="settings-desc">图文编辑器里的「文生图」「图生图」使用这里的配置，和上面的写作 AI 分开保存。支持 OpenAI Images API（<code>/images/generations</code>、<code>/images/edits</code>）及兼容接口；文生图发送提示词，图生图还会发送选中的参考图。</p>
+              <div id="image-ai-form" class="ai-form">
+                <div class="ai-field">
+                  <label class="ai-field-label" for="image-ai-provider">服务商</label>
+                  <select id="image-ai-provider" class="te-input" aria-describedby="image-ai-hint"></select>
+                  <p id="image-ai-hint" class="ai-endpoint"></p>
+                </div>
+
+                <label class="ai-field">
+                  <span class="ai-field-label">
+                    API Key
+                    <span class="ai-field-hint">只存在这台电脑的浏览器里</span>
+                  </span>
+                  <span class="ai-key-row">
+                    <input id="image-ai-key" class="te-input" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" />
+                    <button id="image-ai-toggle-key" class="btn tiny" type="button" aria-label="显示 API Key">显示</button>
+                  </span>
+                </label>
+
+                <div class="ai-row">
+                  <label class="ai-field">
+                    <span class="ai-field-label">接口地址</span>
+                    <input id="image-ai-base" class="te-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1" />
+                  </label>
+                  <label class="ai-field">
+                    <span class="ai-field-label">模型</span>
+                    <input id="image-ai-model" class="te-input" type="text" autocomplete="off" spellcheck="false" placeholder="例如 gpt-image-1" />
+                  </label>
+                </div>
+
+                <p id="image-ai-endpoint" class="ai-endpoint"></p>
+
+                <div class="ai-actions">
+                  <button id="image-ai-test" class="btn" type="button">测试连接</button>
+                  <button id="image-ai-save" class="btn primary" type="button">保存</button>
+                  <button id="image-ai-clear" class="btn tiny ai-clear" type="button">清除配置</button>
+                </div>
+                <p id="image-ai-status" class="ai-status" role="status" aria-live="polite"></p>
+              </div>
+              <p class="settings-note">只有你在图文里点「文生图」「图生图」时才会请求这个接口，墨川不中转也不保存提示词和生成结果。API Key 存在本机，导出备份时不会带上；第一次保存或测试时浏览器会问一次是否允许访问该接口地址。</p>
+            </section>
           </div>
         </section>
 

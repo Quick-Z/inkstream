@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="platform-rewrite.css" />
     <link rel="stylesheet" href="progress.css" />
     <link rel="stylesheet" href="photo-plus.css" />
+    <link rel="stylesheet" href="photo-ai.css" />
     <link rel="stylesheet" href="translate.css" />
     <link rel="stylesheet" href="versions.css" />
     <link rel="stylesheet" href="content-plan.css" />
@@ -137,6 +138,14 @@
                 <div class="block-title">图片与顺序<span id="image-count" class="counter" title="图文最多 18 张图">0 / 18</span></div>
                 <div class="block-actions">
                   <button id="btn-clear-images" class="link-btn hidden" aria-label="清空图片">清空</button>
+                  <button id="btn-ai-text-image" class="btn ai-image-btn" type="button" title="输入提示词，用 AI 生成图片">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 11.7 8.3a2 2 0 0 0 1.2 1.2l4.8 1.7-4.8 1.7a2 2 0 0 0-1.2 1.2L10 18.9l-1.7-4.8a2 2 0 0 0-1.2-1.2L2.3 11.2l4.8-1.7a2 2 0 0 0 1.2-1.2Z"/><path d="M19 3v4M21 5h-4"/></svg>
+                    <span>文生图</span>
+                  </button>
+                  <button id="btn-ai-image-image" class="btn ai-image-btn" type="button" title="选一张图作为参考，用 AI 生成新图">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.2-4.2a1.5 1.5 0 0 0-2.1 0L7 18.5"/><path d="M18.5 2.5v4M20.5 4.5h-4"/></svg>
+                    <span>图生图</span>
+                  </button>
                   <button id="btn-add-image" class="btn" type="button" aria-describedby="image-hint">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
                     加图片

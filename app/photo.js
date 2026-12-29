@@ -27,6 +27,7 @@ import { createPushPanel } from "./push-panel.js";
 import { initTitleAI } from "./title-ai.js";
 import { initTitleClear } from "./title-clear.js";
 import { initTranslate } from "./translate.js";
+import { initPhotoAI } from "./photo-ai.js";
 import { renderSourceBar, normalizeSource } from "./source-bar.js";
 import { ENTRY_ICONS, TRASH_ICON } from "./entries.js";
 import { ICON } from "./icons.js";
@@ -174,6 +175,8 @@ async function init() {
     "image-limit-details",
     "image-hint",
     "btn-add-image",
+    "btn-ai-text-image",
+    "btn-ai-image-image",
     "btn-cover",
     "btn-clear-images",
     "btn-download",
@@ -751,6 +754,43 @@ async function addFiles(fileList) {
   else toast(`已加入 ${prepared.length} 张图`);
 }
 
+function dataUrlToFile(dataUrl, filename) {
+  const raw = String(dataUrl || "");
+  const comma = raw.indexOf(",");
+  if (!/^data:image\//i.test(raw) || comma < 0) throw new Error("图片数据无效");
+  const meta = raw.slice(0, comma);
+  const mime = (meta.match(/^data:([^;]+)/i) || [])[1] || "image/png";
+  const bin = atob(raw.slice(comma + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  const name = String(filename || "image.png").replace(/[\\/:*?"<>|]/g, "_");
+  return new File([bytes], name, { type: mime });
+}
+
+/** AI 生成的图片：追加到当前图文末尾，复用图片压缩、保存、渲染和计数 */
+async function addGeneratedImage({ dataUrl, filename } = {}) {
+  if (!dataUrl || state.images.length >= LIMIT.images) return 0;
+  let file;
+  try {
+    file = dataUrlToFile(dataUrl, filename || "AI 生成.png");
+  } catch (e) {
+    return 0;
+  }
+  let prepared;
+  try {
+    prepared = await prepareImage(file, state.images.length);
+  } catch (e) {
+    return 0;
+  }
+  state.images.push(prepared);
+  imagesDirty = true;
+  renderGrid();
+  renderPreview();
+  updateCounts();
+  autosave(true);
+  return state.images.length;
+}
+
 /** 系列封面「插入为第一张」：复用图片列表的保存 / 渲染 / 计数逻辑 */
 async function insertCoverImage(img) {
   if (!img || !img.dataUrl) return false;
@@ -1164,6 +1204,14 @@ function bindEvents() {
       }
     },
     toast
+  });
+  initPhotoAI({
+    textButton: els.btnAiTextImage,
+    imageButton: els.btnAiImageImage,
+    getImages: () => state.images,
+    addImage: addGeneratedImage,
+    toast,
+    maxImages: LIMIT.images
   });
   els.btnPush.addEventListener("click", () => pushPanel().open());
   // 推送面板的打开 / 关闭 / 全选 / 停止 / 悬浮按钮都收在 app/push-panel.js（P1-10）

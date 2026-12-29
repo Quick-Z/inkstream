@@ -358,3 +358,20 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------------- 图片生成 AI ---------------- */
+
+.image-ai-section {
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--hairline);
+}
+.image-ai-title {
+  margin: 0 0 8px;
+  font: 700 var(--fs-lg, 18px)/1.4 var(--serif);
+  letter-spacing: 0.6px;
+  color: var(--shell-ink);
+}
+.image-ai-section .settings-desc {
+  margin-bottom: 16px;
+}
