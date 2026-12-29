@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>AI 选题 · 墨川</title>
+    <link rel="stylesheet" href="ui.css" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="topics.css" />
+    <link rel="stylesheet" href="dark.css" media="(prefers-color-scheme: dark)" blocking="render" />
+    <script src="appearance.js"></script>
+  </head>
+  <body class="topics">
+    <header class="topbar">
+      <div class="brand">
+        <a class="brand-link" href="index.html"><span class="brand-mark">墨川</span></a>
+        AI 选题
+      </div>
+      <div class="top-actions">
+        <a class="btn" href="settings.html#ai">AI 配置</a>
+        <a class="btn" href="index.html">返回首页</a>
+      </div>
+    </header>
+    <main>
+      <form method="dialog" autocomplete="off">
+        <h1>下一篇写什么？</h1>
+        <label>
+          推荐依据
+          <select name="mode" class="input">
+            <option value="C">根据发布记录</option>
+            <option value="B">搜索近期热点</option>
+            <option value="D">搜索热点并结合发布记录</option>
+            <option value="A">仅方向 · 实验基线</option>
+            <option value="experiment">实验 · 四组对照</option>
+          </select>
+        </label>
+        <label>
+          创作方向
+          <input name="direction" class="input" maxlength="100" placeholder="按发布记录推荐时可留空" />
+        </label>
+        <label id="use-performance">
+          <input type="checkbox" name="performance" />
+          向写作 AI 提供相对表现
+        </label>
+        <div id="search" hidden>
+          <label>
+            公开来源
+            <select name="provider" class="input">
+              <option value="hn">Hacker News · 建议英文关键词</option>
+              <option value="news">Tavily · 新闻（需日期）</option>
+            </select>
+          </label>
+          <label hidden id="news-key">
+            Tavily API Key
+            <input name="searchKey" type="password" autocomplete="off" class="input" placeholder="仅本页使用，不保存" />
+          </label>
+          <label id="trend-control">
+            <input name="trend" type="checkbox" />
+            比较前 5 个讨论的分时评论量
+          </label>
+        </div>
+        <div class="topic-limits">
+          <label id="time-window">
+            检索时间
+            <select name="hours" class="input">
+              <option value="24">近 24 小时</option>
+              <option value="72" selected>近 3 天</option>
+              <option value="168">近 7 天</option>
+            </select>
+          </label>
+          <label>
+            最多推荐
+            <select class="input" name="limit">
+              <option value="1">1 条</option>
+              <option value="2">2 条</option>
+              <option value="3" selected>3 条</option>
+              <option value="5">5 条</option>
+            </select>
+          </label>
+        </div>
+        <details id="experiment-plan" hidden>
+          <summary>预登记盲测条件 · 仅留在本页</summary>
+          <label>
+            样本范围
+            <input class="input" name="sample" placeholder="如，5 名独立创作者" maxlength="100" />
+          </label>
+          <label>
+            停止条件
+            <input class="input" name="stopRule" placeholder="如，20 对有效评审" maxlength="100" />
+          </label>
+          <label>
+            最小有意义差异（百分点）
+            <input class="input" type="number" min="0" max="100" name="minimum" />
+          </label>
+        </details>
+        <p id="scope"></p>
+        <button class="btn primary" type="submit">开始推荐</button>
+        <button class="btn" type="button" id="stop" hidden>停止</button>
+        <button class="btn" type="button" id="recall" hidden>重放上一轮实验</button>
+      </form>
+      <section aria-label="选题提案">
+        <p role="status"></p>
+        <div id="intro">
+          <img src="home-art/plan.svg" alt="" width="144" height="120" />
+          <h2>从写过的作品，找到下一个问题</h2>
+          <p>你在「内容计划」里记录的发布复盘，是寻找续篇角度的依据。没有复盘也可以选「搜索近期热点」。</p>
+          <a class="btn" href="index.html#reviews">查看发布复盘</a>
+        </div>
+        <output></output>
+      </section>
+    </main>
+    <script type="module" src="topics-page.js"></script>
+  </body>
+</html>

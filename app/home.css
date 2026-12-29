@@ -503,3 +503,11 @@ body.home-body {
   outline-offset: var(--focus-offset);
   border-radius: var(--r-xs);
 }
+
+.topic-entry { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; text-decoration:none; color:var(--shell-ink); }
+.topic-entry span { color:var(--shell-meta); font-size:var(--fs-sm); }
+.topic-entry:hover { background:var(--selected-bg); }
+@media (max-width:820px) {
+  .home-side .topic-entry { flex:none; font-size:var(--fs-base); padding:4px 8px 4px 0; border-right:1px solid var(--line); }
+  .topic-entry span { display:none; }
+}

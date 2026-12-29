@@ -1,0 +1,124 @@
+{
+  "note": "实测 HN 搜索 + 虚构复盘 + 四次模型响应。只重放无敏感信息的字段。模型回复仅为候选，不能当作用户评价或事实。",
+  "cutoff": "2026-12-29T09:32:52.000Z",
+  "direction": "SQLite",
+  "limit": 1,
+  "hits": [
+    {
+      "objectID": "51092995",
+      "title": "SQLite with synchronous=NORMAL, without losing data",
+      "url": "https://obeli.sk/blog/group-fsync/",
+      "created_at": "2026-12-28T19:41:19Z"
+    },
+    {
+      "objectID": "51061453",
+      "title": "Sharing SQLite databases with others on dbshare.town (Datasette Advent Day 24)",
+      "url": "https://simonwillison.net/2026/Dec/24/dbshare-town/",
+      "created_at": "2026-12-26T14:33:06Z"
+    }
+  ],
+  "published": [
+    "给离线笔记做 SQLite 备份与恢复",
+    "我用 SQLite 写了一个本地开支账本",
+    "如何测试浏览器扩展的离线同步"
+  ],
+  "arms": [
+    {
+      "arm": "A",
+      "ms": 2794,
+      "tokens": [
+        300,
+        153
+      ],
+      "reply": {
+        "ideas": [
+          {
+            "title": "SQLite 的 WAL 模式在并发写入下，读延迟与写吞吐的权衡能否被量化？",
+            "reader": "正在为本地应用选择 SQLite 日志模式的开发者",
+            "angle": "验证计划：在同一数据集上对比 WAL 与回滚日志模式的读写混合负载，分别记录读延迟分布、写吞吐和检查点行为，留出结论待实测。",
+            "format": "基准测试方案",
+            "verify": "待实测：不同并发读写下两种模式的读延迟分位数、写吞吐变化及检查点触发频率。",
+            "sources": [],
+            "history": [],
+            "delta": "不依赖旧作，新增可复现的 WAL 与回滚日志对比验证框架。"
+          }
+        ]
+      }
+    },
+    {
+      "arm": "B",
+      "ms": 3705,
+      "tokens": [
+        349,
+        197
+      ],
+      "reply": {
+        "ideas": [
+          {
+            "title": "SQLite 的 synchronous=NORMAL 在哪些写入与断电组合下仍能保住数据？",
+            "reader": "在本地或边缘设备上使用 SQLite、希望兼顾写入性能与数据安全的开发者",
+            "angle": "围绕 SQLite 的 synchronous=NORMAL 做验证计划：按事务提交、检查点、回滚日志或 WAL 模式、断电与进程崩溃等条件分组，记录数据是否可恢复、是否出现损坏或丢失，并留出结论。",
+            "format": "验证计划",
+            "verify": "在不同日志模式与写入负载下模拟断电和进程崩溃，检查提交事务的持久性、数据库完整性以及 NORMAL 与更严格同步级别之间的差异。",
+            "sources": [
+              "S1"
+            ],
+            "history": [],
+            "delta": "旧作中没有 SQLite 相关作品；本提案新增以可复现实验计划检验 synchronous=NORMAL 数据安全性，而不是直接断言其不会丢数据。"
+          }
+        ]
+      }
+    },
+    {
+      "arm": "C",
+      "ms": 2904,
+      "tokens": [
+        380,
+        182
+      ],
+      "reply": {
+        "ideas": [
+          {
+            "title": "SQLite 备份文件能否在恢复后保持离线笔记的完整性？",
+            "reader": "维护离线笔记应用的开发者",
+            "angle": "围绕 SQLite 备份与恢复设计验证计划：构造包含附件引用、删除记录和并发写入的笔记库，分别执行备份与恢复，检查数据一致性、外键约束和恢复后的可写性，结论留待实测。",
+            "format": "验证计划",
+            "verify": "备份期间并发写入是否导致遗漏或损坏；恢复后笔记正文、附件引用和删除状态是否一致；外键与完整性检查是否通过；恢复后的数据库能否继续正常写入。",
+            "sources": [],
+            "history": [
+              "H1"
+            ],
+            "delta": "旧作侧重备份与恢复流程，本提案新增可复现的完整性验证场景，并明确并发写入、附件引用和恢复后可写性等检查项。"
+          }
+        ]
+      }
+    },
+    {
+      "arm": "D",
+      "ms": 2629,
+      "tokens": [
+        429,
+        205
+      ],
+      "reply": {
+        "ideas": [
+          {
+            "title": "SQLite 的 synchronous=NORMAL 在断电与崩溃场景下到底能保住多少数据？",
+            "reader": "在离线笔记或本地账本中使用 SQLite、正在权衡写入性能与持久性的开发者",
+            "angle": "围绕 synchronous=NORMAL 的持久性边界设计验证计划：区分正常关闭、进程崩溃、操作系统崩溃与断电等场景，比较不同 journal 模式下的可恢复性，并留出结论。",
+            "format": "验证计划文章",
+            "verify": "在受控测试环境中分别模拟进程崩溃、系统崩溃与断电，记录事务提交后数据的可见性与丢失范围；对比 NORMAL 与 FULL 在相同负载下的表现，并说明测试条件与局限。",
+            "sources": [
+              "S1"
+            ],
+            "history": [
+              "H1",
+              "H2"
+            ],
+            "delta": "旧作分别讨论离线笔记备份恢复与本地账本实现，本提案聚焦写入持久性参数的可验证边界，补充性能与数据安全之间的取舍依据。"
+          }
+        ]
+      }
+    }
+  ]
+}
