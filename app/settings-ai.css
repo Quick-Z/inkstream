@@ -359,19 +359,22 @@
   }
 }
 
-/* ---------------- 图片生成 AI ---------------- */
+/* ---------------- 写作 AI / 图片生成 AI 切换 ---------------- */
 
-.image-ai-section {
-  margin-top: 26px;
-  padding-top: 22px;
-  border-top: 1px solid var(--hairline);
+.ai-tabs {
+  width: fit-content;
+  max-width: 100%;
+  margin: 4px 0 18px;
 }
-.image-ai-title {
-  margin: 0 0 8px;
-  font: 700 var(--fs-lg, 18px)/1.4 var(--serif);
-  letter-spacing: 0.6px;
-  color: var(--shell-ink);
+
+.ai-tab-pane {
+  display: block;
 }
-.image-ai-section .settings-desc {
+
+.ai-tab-pane[hidden] {
+  display: none !important;
+}
+
+.ai-tab-pane .settings-desc {
   margin-bottom: 16px;
 }

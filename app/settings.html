@@ -377,6 +377,12 @@
         <section id="ai" class="settings-pane hidden" data-pane="ai">
           <div class="card settings-card">
             <h1 class="settings-h1">AI 配置</h1>
+            <div class="seg ai-tabs" role="tablist" aria-label="AI 配置类型">
+              <button type="button" role="tab" id="ai-tab-writing" data-ai-tab="writing" aria-controls="ai-pane-writing" aria-selected="true">写作 AI</button>
+              <button type="button" role="tab" id="ai-tab-image" data-ai-tab="image" aria-controls="ai-pane-image" aria-selected="false">图片生成 AI</button>
+            </div>
+
+            <div id="ai-pane-writing" class="ai-tab-pane" role="tabpanel" aria-labelledby="ai-tab-writing" data-ai-pane="writing">
             <p class="settings-desc">长文编辑器里的「提升写作」「续写」、标题旁的「AI 起标题」，以及推送前的「AI 拟短标题」会用到这里的配置。选一个服务商，填上 API Key，保存后就能用；也可以选「自定义」填中转站、Ollama 或自建网关：OpenAI 兼容的 <code>/chat/completions</code> 和 Anthropic Messages 的 <code>/messages</code> 都支持。</p>
             <!-- @dev-only --><p class="settings-note">运营中的「评论」也使用这里的 AI 服务。需在运营页单独开启，开始任务后会自动生成并公开发表评论。</p><!-- @end-dev-only -->
 
@@ -467,10 +473,10 @@
             </div>
 
             <p class="settings-note">只有你主动用 AI 时才会发请求：提升写作 / 续写发选中的文字或光标前后文；标题旁的 AI 起标题发正文节选（最多约 1800 字）和优化时的原标题；推送前的短标题只发原标题、不发正文。墨川自己没有服务器，不中转也不保存请求内容。API Key 存在本机，导出备份时不会带上；换浏览器、清理浏览器数据或卸载扩展后需要重新填。接口地址第一次保存或获取模型列表时，浏览器会问一次是否允许访问。</p>
+            </div>
 
-            <section class="image-ai-section" aria-labelledby="image-ai-title">
-              <h2 id="image-ai-title" class="image-ai-title">图片生成 AI</h2>
-              <p class="settings-desc">图文编辑器里的「文生图」「图生图」使用这里的配置，和上面的写作 AI 分开保存。支持 OpenAI Images API（<code>/images/generations</code>、<code>/images/edits</code>）及兼容接口；文生图发送提示词，图生图还会发送选中的参考图。</p>
+            <div id="ai-pane-image" class="ai-tab-pane" role="tabpanel" aria-labelledby="ai-tab-image" data-ai-pane="image" hidden>
+              <p class="settings-desc">图文编辑器里的「文生图」「图生图」使用这里的配置，和「写作 AI」分开保存。支持 OpenAI Images API（<code>/images/generations</code>、<code>/images/edits</code>）及兼容接口；文生图发送提示词，图生图还会发送选中的参考图。</p>
               <div id="image-ai-form" class="ai-form">
                 <div class="ai-field">
                   <label class="ai-field-label" for="image-ai-provider">服务商</label>
@@ -510,7 +516,7 @@
                 <p id="image-ai-status" class="ai-status" role="status" aria-live="polite"></p>
               </div>
               <p class="settings-note">只有你在图文里点「文生图」「图生图」时才会请求这个接口，墨川不中转也不保存提示词和生成结果。API Key 存在本机，导出备份时不会带上；第一次保存或测试时浏览器会问一次是否允许访问该接口地址。</p>
-            </section>
+            </div>
           </div>
         </section>
 

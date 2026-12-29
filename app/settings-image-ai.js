@@ -20,6 +20,54 @@ import {
 import { requestOriginPermission } from "./ai-config.js";
 import { confirmDialog, toast } from "./delete-undo.js";
 
+const AI_TAB_KEY = "inkstream:ai-tab";
+
+/** AI 配置页的「写作 AI / 图片生成 AI」切换，只展开当前那一块 */
+export function mountAITabs() {
+  const tabs = [...document.querySelectorAll("[data-ai-tab]")];
+  const panes = [...document.querySelectorAll("[data-ai-pane]")];
+  if (!tabs.length || !panes.length) return;
+  function show(id, { persist = true, focus = false } = {}) {
+    if (!tabs.some((tab) => tab.dataset.aiTab === id)) id = "writing";
+    for (const tab of tabs) {
+      const on = tab.dataset.aiTab === id;
+      tab.classList.toggle("active", on);
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      if (on && focus) tab.focus();
+    }
+    for (const pane of panes) pane.hidden = pane.dataset.aiPane !== id;
+    if (persist) {
+      try {
+        localStorage.setItem(AI_TAB_KEY, id);
+      } catch (e) {
+        /* 存不上不影响切换 */
+      }
+    }
+  }
+  tabs.forEach((tab, idx) => {
+    tab.addEventListener("click", () => show(tab.dataset.aiTab));
+    tab.addEventListener("keydown", (event) => {
+      const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (!step && event.key !== "Home" && event.key !== "End") return;
+      event.preventDefault();
+      const next = event.key === "Home"
+        ? tabs[0]
+        : event.key === "End"
+          ? tabs[tabs.length - 1]
+          : tabs[(idx + step + tabs.length) % tabs.length];
+      show(next.dataset.aiTab, { focus: true });
+    });
+  });
+  let saved = "writing";
+  try {
+    saved = localStorage.getItem(AI_TAB_KEY) || "writing";
+  } catch (e) {
+    saved = "writing";
+  }
+  show(saved, { persist: false });
+}
+
 export function mountImageAI() {
   const form = document.getElementById("image-ai-form");
   if (!form) return;
