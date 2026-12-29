@@ -10,9 +10,9 @@ const cards = (...keys) => ({
 
 // 只模拟扩展消息和本地存储，重试、去重、计数都走真实运行器。
 async function run(t, { daily = 1, alsoX = false, instagramDaily = 0, quiet, stopOnWait = false, open, scan, collect, close,
-  keywords = ["旅行"], instagramAssist, instagramKeywords = [] } = {}) {
+  keywords = ["旅行"], instagramAssist, instagramKeywords = [], media } = {}) {
   const platforms = {
-    xhs: { daily, keywords, skipCollected: false },
+    xhs: { daily, keywords, skipCollected: false, ...(media ? { media } : {}) },
     x: { daily: 1, enabled: alsoX, skipCollected: false },
     instagram: { enabled: instagramDaily > 0, daily: instagramDaily, skipCollected: false, keywords: instagramKeywords }
   };
@@ -407,4 +407,19 @@ test("关键词搜索中途断连会在原关键词上重新打开并继续，�
   assert.ok(!issues.some((it) => /连接中断/.test(it.reason)));
   assert.ok(log.filter((it) => it.status === "saved").length === 2);
   assert.ok(log.every((it) => it.status !== "failed"));
+});
+
+test("跳过的视频把列表封面写进结果，供批量页显示视频封面", async (t) => {
+  const { log, counts } = await run(t, {
+    keywords: [], media: "image",
+    scan: () => ({ ok: true, cards: [{
+      key: "reel1", title: "视频帖子", url: "https://www.instagram.com/reel/reel1/",
+      media: "video", cover: "https://cdninstagram.com/reel1.jpg"
+    }] })
+  });
+  assert.deepEqual(counts, {});
+  const row = log.find((it) => it.status === "skipped" && it.title === "视频帖子");
+  assert.equal(row.reason, "是视频");
+  assert.equal(row.cover, "https://cdninstagram.com/reel1.jpg");
+  assert.equal(row.video, true);
 });

@@ -842,6 +842,20 @@ test("同一品牌的长文和图文可从图标角标、气泡和读屏名称�
   assert.doesNotMatch(find("#task-results").textContent, /公众号|小红书/);
 });
 
+test("跳过的视频结果用列表封面显示缩略图", async (t) => {
+  const find = await loadPage(t, { [LOG_KEY]: [{
+    platform: "instagram", status: "skipped", title: "视频帖子",
+    url: "https://www.instagram.com/reel/video1/", reason: "是视频",
+    video: true, cover: "https://cdninstagram.com/video1.jpg", at: Date.now()
+  }] });
+  await tick();
+  const img = find(".batch-thumb > img");
+  assert.equal(img?.src, "https://cdninstagram.com/video1.jpg");
+  assert.equal(img?.alt, "视频封面");
+  assert.equal(img?.referrerPolicy, "no-referrer");
+  assert.ok(find(".batch-thumb.has-cover.is-video"));
+});
+
 test("批量页筛选结果包含推送失败，清空前确认，不影响单次进度和当日累计", async (t) => {
   const data = {
     [DAY_KEY]: { date: today(), counts: { x: 3 }, lastRun: { counts: { x: 1 }, targets: runTargets(normalizeConfig().platforms) } },

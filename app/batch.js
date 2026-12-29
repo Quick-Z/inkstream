@@ -514,7 +514,15 @@ async function loadPreview(item) {
     });
     record = (await legacyIndex).get(postKey(item));
   }
-  if (!record) return null;
+  if (!record) {
+    // 跳过的视频 / 帖子还没入库：列表扫描时记下的缩略图地址也能在结果里当封面预览。
+    let remote = "";
+    try {
+      const u = new URL(String(item.cover || ""));
+      if (u.protocol === "https:") remote = u.href;
+    } catch { /* 没有可用的远程封面 */ }
+    return remote ? { id: "", src: remote, video: item.video === true, remote: true } : null;
+  }
   const video = record.videoCount > 0 || record.kind === "video";
   let src = record.cover;
   if (!src && video) {
@@ -558,6 +566,7 @@ function showPreview(node) {
     const img = el("img");
     img.alt = preview.video ? "视频封面" : "首图";
     img.decoding = "async";
+    if (preview.remote) img.referrerPolicy = "no-referrer";
     img.onerror = () => {
       img.remove();
       node.classList.remove("has-cover", "is-video");
@@ -619,7 +628,7 @@ function renderLog() {
     badge.dataset.tip = platform ? `来自${platform.label}` : "批量采集";
     badge.setAttribute("aria-label", badge.dataset.tip);
     thumb.appendChild(badge);
-    if ((it.recordId || it.url) && inLibrary) {
+    if ((it.recordId || it.url) && (inLibrary || it.cover)) {
       thumb.item = it;
       if (previewObserver && !previews.has(it.recordId || postKey(it))) previewObserver.observe(thumb);
       else showPreview(thumb);

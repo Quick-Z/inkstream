@@ -250,6 +250,47 @@ export function scanInstagramFeed() {
     }
     return -1;
   };
+  // 列表缩略图：跳过头像，src 是 data 占位时从 srcset 里取最大的一张。
+  const coverOf = (card) => {
+    const imgs = [...card.querySelectorAll("img")].filter((img) =>
+      !img.closest("header") && !/profile picture|头像/i.test(img.getAttribute("alt") || ""));
+    for (const img of imgs) {
+      for (const raw of [img.currentSrc, img.getAttribute("src")]) {
+        if (/^https:\/\//i.test(raw || "")) return raw;
+      }
+      const srcset = img.getAttribute("srcset") || img.getAttribute("data-srcset") || "";
+      let best = "", score = -1;
+      for (const part of srcset.split(/,\s*(?=https?:|\/\/)/)) {
+        const [raw, desc = ""] = part.trim().split(/\s+/);
+        if (!/^https?:\/\//i.test(raw || "")) continue;
+        const m = /(\d+(?:\.\d+)?)(w|x)\b/i.exec(desc);
+        const s = m ? Number(m[1]) * (m[2].toLowerCase() === "x" ? 1000 : 1) : 0;
+        if (s > score) {
+          best = raw;
+          score = s;
+        }
+      }
+      if (best) return best;
+    }
+    return "";
+  };
+  const coverOfMedia = (media) => {
+    const slides = Array.isArray(media?.carousel_media) && media.carousel_media.length ? media.carousel_media : [media];
+    for (const slide of slides) {
+      const list = slide?.image_versions2?.candidates || [];
+      let best = "", score = -1;
+      for (const c of list) {
+        if (!c || !/^https?:\/\//i.test(c.url || "")) continue;
+        const s = (Number(c.width) || 0) * (Number(c.height) || 0);
+        if (s > score) {
+          best = c.url;
+          score = s;
+        }
+      }
+      if (best) return best;
+    }
+    return "";
+  };
   const titleOf = (card, author) => {
     const caption = text(card.querySelector('h1, [data-testid="post-caption"], [data-testid="caption"]'));
     if (caption) return caption;
@@ -287,6 +328,7 @@ export function scanInstagramFeed() {
       if (likes < 0) likes = Math.max(likesOf(label), likesOf(t, likedBy));
       if (likes < 0 && heartRe.test(label)) likes = heartCount(el, card);
     }
+    const cover = coverOf(card);
     cards.push({
       key,
       url: `https://www.instagram.com/${kind}/${key}/`,
@@ -295,7 +337,8 @@ export function scanInstagramFeed() {
       ad: !!adLabel,
       adLabel,
       likes,
-      media: video ? "video" : "image"
+      media: video ? "video" : "image",
+      ...(cover ? { cover } : {})
     });
   }
   const loginWall = !cards.length && !!document.querySelector('a[href*="/accounts/login"]') &&
@@ -338,11 +381,13 @@ export function scanInstagramFeed() {
         const caption = typeof media.caption?.text === "string" ? media.caption.text.trim() : "";
         const ad = !!(node.ad || node.ad4ad_in_webfeed || media.is_ad || media.is_paid_partnership);
         const video = media.media_type === 2 || media.product_type === "clips";
+        const cover = coverOfMedia(media);
         cards.push({
           key, url: `https://www.instagram.com/p/${key}/`,
           title: (caption || author || key).slice(0, 120), author, ad, adLabel: ad ? "赞助内容" : "",
           likes: !media.like_and_view_counts_disabled && Number.isInteger(media.like_count) ? media.like_count : -1,
-          media: video ? "video" : "image"
+          media: video ? "video" : "image",
+          ...(cover ? { cover } : {})
         });
         seen.add(key);
         fromTimeline = true;

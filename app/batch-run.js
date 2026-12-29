@@ -539,7 +539,13 @@ export function startRun({
               if (why) {
                 // 「已采过」太常见，只计数不记一行
                 await recordProgress(d => d.skipped++);
-                if (why !== "已采过") await writeLog({ platform, status: "skipped", title: card.title, url: card.url, reason: why });
+                if (why !== "已采过") {
+                  await writeLog({
+                    platform, status: "skipped", title: card.title, url: card.url, reason: why,
+                    ...(card.cover ? { cover: card.cover } : {}),
+                    ...(card.media === "video" ? { video: true } : {})
+                  });
+                }
                 onChange();
                 continue;
               }
@@ -551,7 +557,11 @@ export function startRun({
               if (stopped) return;
               if (got?.skipped) {
                 await recordProgress(d => d.skipped++);
-                await writeLog({ platform, status: "skipped", title: got.title || card.title, url: card.url, reason: got.reason });
+                await writeLog({
+                  platform, status: "skipped", title: got.title || card.title, url: card.url, reason: got.reason,
+                  ...(card.cover ? { cover: card.cover } : {}),
+                  ...(card.media === "video" ? { video: true } : {})
+                });
                 onChange();
                 onStatus(`${label}：已跳过这条，稍后继续…`);
                 await wait(3000, 8000);

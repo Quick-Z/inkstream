@@ -372,3 +372,25 @@ test("旧版缺图的 Instagram 贴子不算已采过，下一轮会重新采集
   assert.equal(incompleteMediaRecord({ platform: "x", kind: "post", imageCount: 0, videoCount: 0 }), false);
   assert.equal(incompleteMediaRecord({ platform: "xhs", kind: "gallery", imageCount: 0, videoCount: 0 }), true);
 });
+
+test("Instagram 列表扫描带上视频封面，跳过的视频也能显示缩略图", () => {
+  const { cards } = scanInstagram(`<main>
+    <article><a href="/reel/Video_1/"><img alt="视频" srcset="https://cdninstagram.com/small.jpg 640w, https://cdninstagram.com/big.jpg 1080w"></a><span>视频</span></article>
+    <article><a href="/p/Photo_1/"><img alt="照片" src="https://cdninstagram.com/photo.jpg"></a></article>
+  </main>`);
+  assert.equal(cards[0].media, "video");
+  assert.equal(cards[0].cover, "https://cdninstagram.com/big.jpg");
+  assert.equal(cards[1].media, "image");
+  assert.equal(cards[1].cover, "https://cdninstagram.com/photo.jpg");
+
+  const data = timeline([{ media: {
+    code: "Reel_2", media_type: 2, user: { username: "demo" }, caption: { text: "海边" },
+    image_versions2: { candidates: [
+      { url: "https://cdninstagram.com/s.jpg", width: 640, height: 640 },
+      { url: "https://cdninstagram.com/l.jpg", width: 1080, height: 1080 }
+    ] }
+  } }]);
+  const { cards: timelineCards } = scanInstagram(data);
+  assert.equal(timelineCards[0].media, "video");
+  assert.equal(timelineCards[0].cover, "https://cdninstagram.com/l.jpg");
+});
