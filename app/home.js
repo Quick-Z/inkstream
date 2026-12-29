@@ -337,29 +337,22 @@ async function renderRecent(opts = {}) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 四步上手（UI-90）                                                    */
+/* 新手先开始工作，不要求先固定扩展、检测账号。 */
 /* ------------------------------------------------------------------ */
 
 /**
- * localStorage "inkstream:onboarding" = { started, dismissed, marks: { pin?, login? } }
- *   started：第一次在「什么都还没有」的首页上出现的时间。老用户一打开就有内容，不会出现这张卡；
- *            新用户写了第一篇以后卡片还在（第 3 步打上勾），直到四步都完成或手动关掉。
- *   marks：识别不到的步骤，点过就算完成（固定到工具栏、检测平台登录）。
+ * 只给空库新用户显示；沿用旧版的 started 和 dismissed，不重置已关闭的引导。
  */
 const ONBOARD_KEY = "inkstream:onboarding";
-/** settings-accounts.js 的账号名缓存：读到过任何一个平台的账号名，就算检测过登录 */
-const ACCOUNT_NAMES_KEY = "inkstream:account-names:v1";
 
 const CHECK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`;
 
 function readOnboard() {
   try {
     const raw = JSON.parse(localStorage.getItem(ONBOARD_KEY) || "null");
-    // 第一个 marks 是默认值，第二个故意覆盖它（拷一份 raw.marks），不是重复键
-    // eslint-disable-next-line no-dupe-keys
-    return raw && typeof raw === "object" ? { marks: {}, ...raw, marks: { ...(raw.marks || {}) } } : { marks: {} };
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   } catch (e) {
-    return { marks: {} };
+    return {};
   }
 }
 
@@ -368,32 +361,6 @@ function writeOnboard(st) {
     localStorage.setItem(ONBOARD_KEY, JSON.stringify(st));
   } catch (e) {
     /* 存不下就只在这一次显示 */
-  }
-}
-
-function markStep(key) {
-  const st = readOnboard();
-  st.marks[key] = Date.now();
-  writeOnboard(st);
-}
-
-/** 墨川是不是已经固定在工具栏上（Chrome 91+ 才有这个接口；拿不到返回 null） */
-async function pinnedToToolbar() {
-  try {
-    if (typeof chrome === "undefined" || !chrome.action || typeof chrome.action.getUserSettings !== "function") return null;
-    const s = await chrome.action.getUserSettings();
-    return s && typeof s.isOnToolbar === "boolean" ? s.isOnToolbar : null;
-  } catch (e) {
-    return null;
-  }
-}
-
-function checkedLogin() {
-  try {
-    const cache = JSON.parse(localStorage.getItem(ACCOUNT_NAMES_KEY) || "{}");
-    return !!cache && Object.values(cache).some((e) => e && e.name);
-  } catch (e) {
-    return false;
   }
 }
 
@@ -418,61 +385,55 @@ async function paintOnboarding(rows, seq) {
     writeOnboard(st);
   }
 
-  const [pinned, pushes] = await Promise.all([pinnedToToolbar(), loadPushHistory().catch(() => [])]);
+  const pushes = await loadPushHistory().catch(() => []);
   if (seq !== recentRevision || readOnboard().dismissed) return;
+  const latest = rows.find(row => row.source === "local");
   const done = {
-    pin: pinned === true || !!st.marks.pin,
-    login: !!st.marks.login || checkedLogin(),
     first: rows.length > 0,
+    edit: !!latest,
     push: pushes.some(job => job.platforms?.some(p => platformOutcome(p) === "done"))
   };
   const count = Object.values(done).filter(Boolean).length;
-  if (count === 4) {
-    // 四步都走完了：以后不再出现
+  const total = Object.keys(done).length;
+  if (count === total) {
     st.dismissed = true;
     writeOnboard(st);
     box.hidden = true;
     return;
   }
 
-  let pinDesc = "点击浏览器右上角的扩展图标，再点「墨川」旁的图钉。";
-  /* @dev-only */ pinDesc = "在浏览器的扩展菜单中固定「墨川」，方便在帖子页一键采集。"; /* @end-dev-only */
+  const taskActions = [];
+  /* @dev-only */ taskActions.push({ label: "批量采集", href: "batch.html" }); /* @end-dev-only */
   let firstDesc = "可以直接写作，也可以把帖子链接贴进素材库，再转成文稿。";
   /* @dev-only */
-  firstDesc = "可以写一篇长文、编排图文，或先采集一条素材。";
+  firstDesc = "按关键词批量收集选题，粘贴一条帖子链接，或直接新建文稿。";
   /* @end-dev-only */
   const firstStep = {
     key: "first",
-    title: "创作或采集第一篇",
+    title: "采集第一条素材，或直接创作",
     desc: firstDesc,
     actions: [
-      { label: "写长文", href: "editor.html?new=1" },
-      { label: "发图文", href: "photo.html?new=1" },
-      { label: "采一条", href: "collect.html" }
+      ...taskActions,
+      { label: "采集链接", href: "collect.html" },
+      { label: "新建长文", href: "editor.html?new=1" },
+      { label: "新建图文", href: "photo.html?new=1" }
     ]
   };
   const steps = [
-    {
-      key: "pin",
-      title: "把墨川固定到工具栏",
-      desc: pinDesc,
-      // 浏览器能告诉我们固定了没有时自动打勾；读不到（老版本 Chrome）或还没生效时，让用户自己点一下
-      actions: [{ label: "固定好了", mark: "pin" }]
-    },
-    {
-      key: "login",
-      title: "检测平台登录",
-      desc: "看看哪些平台已在浏览器登录，推送草稿时会用到这些账号。",
-      actions: [{ label: "去检测", settings: "accounts", mark: "login" }]
-    },
     firstStep,
+    {
+      key: "edit",
+      title: "编辑第一篇文稿",
+      desc: "在素材库选择「转成长文」或「转成图文」，也可以从空白稿开始。输入后会自动保存在本机。",
+      actions: [{ label: "打开素材库", href: "collect.html" }, { label: "新建长文", href: "editor.html?new=1" }]
+    },
     {
       key: "push",
       title: "推到草稿箱",
-      desc: "在编辑器中点「推送」并选择平台，默认只存草稿或停在发布前。",
+      desc: "登录目标平台，在编辑器中点「推送」，核对各平台的发布方式。默认只存草稿或停在发布前。",
       actions: [
-        rows.some((r) => r.source === "local")
-          ? { label: "打开最近一篇", href: rows.find((r) => r.source === "local").href }
+        latest
+          ? { label: "打开最近一篇", href: latest.href }
           : { label: "打开长文", href: "editor.html" }
       ]
     }
@@ -488,8 +449,8 @@ async function paintOnboarding(rows, seq) {
   h2.textContent = "上手指南";
   const note = document.createElement("span");
   note.className = "onboard-note";
-  note.textContent = `${count} / 4`;
-  note.setAttribute("aria-label", `已完成 ${count} 步，共 4 步`);
+  note.textContent = `${count} / ${total}`;
+  note.setAttribute("aria-label", `已完成 ${count} 步，共 ${total} 步`);
   const close = document.createElement("button");
   close.type = "button";
   close.dataset.focus = "close";
@@ -550,26 +511,11 @@ async function paintOnboarding(rows, seq) {
     acts.className = "onboard-acts";
     if (!done[step.key]) {
       step.actions.forEach((act) => {
-        let node;
-        if (act.href) {
-          // 和首页卡片一样在本标签里跳转
-          node = document.createElement("a");
-          node.href = act.href;
-        } else {
-          node = document.createElement("button");
-          node.type = "button";
-        }
+        const node = document.createElement("a");
+        node.href = act.href;
         node.className = "btn tiny";
         node.dataset.focus = step.key + "-" + acts.childElementCount;
         node.textContent = act.label;
-        node.addEventListener("click", () => {
-          if (act.mark) {
-            markStep(act.mark);
-            openStep = undefined;
-          }
-          if (act.settings) openAppPage("settings.html", { hash: act.settings });
-          if (act.mark) renderRecent({ posts: false });
-        });
         acts.appendChild(node);
       });
     }

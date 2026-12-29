@@ -50,9 +50,12 @@ test("首页和弹窗的入口使用同一组插画，运营与批量采集只�
   assert.match(platforms.parentElement.textContent, /2 个平台 · 2 个关键词/);
   assert.match(home.querySelector('[data-entry="batch"] .task-detail').textContent, /每次采集 30 条/);
   const steps = home.querySelectorAll(".onboard-toggle");
-  assert.equal(steps[1].getAttribute("aria-expanded"), "true");
+  assert.equal(steps.length, 3);
+  assert.equal(steps[0].getAttribute("aria-expanded"), "true");
+  assert.deepEqual([...home.querySelectorAll('#step-first a')].map(a => a.getAttribute('href')),
+    ["batch.html", "collect.html", "editor.html?new=1", "photo.html?new=1"]);
   steps[2].click();
-  assert.equal(steps[1].nextElementSibling.hidden, true);
+  assert.equal(steps[0].nextElementSibling.hidden, true);
   assert.equal(steps[2].nextElementSibling.hidden, false);
   assert.equal(home.querySelectorAll('.onboard-toggle[aria-expanded="true"]').length, 1);
   // 经过记录页内的子标签后，返回入口仍指向之前看的日期。
@@ -81,6 +84,7 @@ test("首页和弹窗的入口使用同一组插画，运营与批量采集只�
   assert.deepEqual(keys(home, "#home-tasks a"), ["batch", "operations"]);
   assert.deepEqual(keys(home, "#entries a"), ["collect", "long", "photo", "video"]);
   const pages = (selector) => [...home.querySelectorAll(selector)].map((item) => item.getAttribute("href"));
+  assert.ok(home.querySelector('.topbar .top-actions .quick-launch'));
   assert.deepEqual([...home.querySelector(".brand-switch-menu").children].map((item) =>
     item.getAttribute("role") === "separator" ? "|" : item.dataset.page
   ), ["index.html", "|", ...pages("#home-tasks a"), "|", ...pages("#entries a"), "|", "index.html#plan", "index.html#history"]);

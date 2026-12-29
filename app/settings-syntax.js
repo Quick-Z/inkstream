@@ -195,6 +195,7 @@ export const KEYS = [
   { group: "paste", keys: [k("⌘V")], when: "选中文字后", what: "剪贴板里是单个网址时，把选中的文字变成链接，文字本身不变" },
   { group: "paste", keys: [k("⌘V")], when: "表格单元格里", what: "从 Excel / Numbers 复制的单元格从当前格开始按位置填入，行不够自动加行" },
   { group: "paste", keys: [k("⌘C"), t("/"), k("⌘X")], when: "编辑区", what: "复制 / 剪切出去的纯文本是 Markdown，粘到公众号后台带主题样式；在两篇文稿之间复制，图片一起带过去" },
+  { group: "find", keys: [k("⌘⇧K")], when: "任意工作页", what: "搜索本地文稿、素材和功能" },
   { group: "find", keys: [k("⌘F")], when: "编辑区或标题框", what: "在正文里查找，所有匹配一起高亮" },
   { group: "find", keys: [k("⌘⌥F")], win: [k("Ctrl+H")], when: "编辑区或标题框", what: "查找并替换；「全部替换」只算一步撤销" },
   { group: "find", keys: [k("回车"), t("/"), k("⇧回车")], when: "查找框里", what: "下一个 / 上一个" },

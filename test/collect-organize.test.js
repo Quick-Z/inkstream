@@ -503,7 +503,25 @@ test("素材库在没有 Chrome API 时可全程本地整理、转稿、合成�
       assert.equal(readLibrary().groups[0].ids.has("a"), retained);
       assert.equal(!!readConverted().a, retained);
       assert.equal(docs.has("collect:a"), retained);
-      assert.ok(docs.has(`article:${docId}`));
+        assert.ok(docs.has(`article:${docId}`));
     }
+  });
+
+  await t.test("删除最后一条后回到输入框，最近删除仍能恢复素材", async () => {
+    for (const id of ids()) {
+      const del = $(`[data-id="${id}"] [data-del]`);
+      del.focus();
+      del.click();
+      await tick();
+      window.dispatchEvent(new window.Event("pagehide"));
+    }
+    assert.ok($("#shelf-layout[hidden]"));
+    assert.equal(document.activeElement, $("#url-input"));
+    $(".collect-main > #shelf-trash:not([hidden])").click();
+    await tick();
+    $('[data-restore="b"]').click();
+    await tick();
+    assert.ok($("#shelf-layout:not([hidden]) #shelf-trash"));
+    assert.equal($(".shelf-item.active").dataset.id, "b");
   });
 });

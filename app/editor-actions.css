@@ -63,6 +63,44 @@
 .sidebar-head #btn-upload:hover { background: var(--tint-2); color: var(--shell-ink); }
 .sidebar-head .upload-menu { top: calc(100% - 4px); right: 8px; width: calc(100% - 16px); }
 
+/* 长文：标题文字与正文共用起点，编辑模式留出块手柄的位置。 */
+#workspace .editor-card { --writing-inset: max(30px, (100% - 820px) / 2); }
+#workspace.mode-rich .editor-card { --writing-inset: max(56px, (100% - 820px) / 2); }
+#workspace .editor-card .toolbar { padding-left: calc(var(--writing-inset) - 12px); }
+#workspace .doc-title::placeholder { font-size: 17px; font-weight: 500; }
+#workspace #md-input { padding-top: 18px; }
+#writing-start { position: relative; flex: none; height: 0; z-index: 2; }
+body.ink-focus #writing-start { display: none; }
+.writing-actions {
+  position: absolute;
+  top: 62px;
+  left: calc(var(--writing-inset) - 7px);
+  right: 18px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+  color: var(--sub);
+  font-size: 13px;
+}
+.writing-actions button {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 7px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.writing-actions button:hover, .writing-actions [aria-expanded="true"] { background: var(--tint-2); color: var(--ink); }
+#writing-ai-help { flex-basis: 100%; max-width: 360px; padding-left: 7px; line-height: 1.7; pointer-events: auto; }
+#writing-ai-help button { color: var(--accent); margin-left: -7px; margin-right: 10px; }
+
 @media (max-width: 1080px) {
   .workspace.no-sidebar { grid-template-columns: minmax(0, 1fr); }
 }

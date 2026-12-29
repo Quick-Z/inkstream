@@ -1,5 +1,39 @@
 /* 墨川 — 推送面板里的分平台选项（push-options.js） */
 
+#push-modal :is(.platform-item, .pp-groups, .pp-more, .platform-desc)[hidden] { display: none; }
+#push-modal .platform-info { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#push-modal .platform-status:empty { display: none; }
+#push-modal .platform-list { gap: 4px; }
+#push-modal .platform-item { padding-block: 8px; }
+.pp-groups, .pp-line, .pp-chip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.pp-groups { padding: 0 8px 10px; }
+.pp-chip { gap: 0; flex-wrap: nowrap; max-width: 100%; background: var(--tint-1); border-radius: 8px; }
+.pp-chip .pp-apply { overflow-wrap: anywhere; min-width: 0; padding-left: 9px; color: var(--ink-soft); }
+.pp-line { min-height: 30px; }
+.pp-line .pp-mode {
+  font: 500 var(--fs-sm)/1.6 var(--sans);
+  border-radius: 5px;
+  margin: 0;
+  padding: 1px 6px;
+}
+.pp-mode:not(.po-auto-publish) { color: var(--sub); background: var(--tint-1); }
+.pp-mode.pp-manual { color: var(--warn-ink); background: var(--warn-bg); }
+.pp-line .pp-pin, .pp-chip .pp-delete { width: 28px; font-size: 17px; color: var(--meta); text-decoration: none; }
+.pp-line .pp-pin { margin-left: auto; }
+.pp-pin[aria-pressed="true"] { color: var(--warn-ink); }
+.pp-line .link-btn, .pp-groups .link-btn { min-height: 28px; }
+.pp-more { text-align: center; border-top: 1px solid var(--hairline); padding-top: 6px; }
+.pp-more .pp-toggle { width: 100%; min-height: 32px; }
+.pp-input { width: 100%; padding: 9px 12px; border: 1px solid var(--hairline); border-radius: 8px; color: var(--ink-soft); background: var(--tint-1); }
+.pp-groups .link-btn:disabled { opacity: .55; cursor: default; }
+#push-modal .pp-line ~ .platform-desc:not([hidden]) { line-height: 1.6; margin-bottom: 5px; }
+#push-modal .pp-line ~ .po-extra { margin-top: 3px; gap: 4px; }
+
 .platform-item.po-has-extra {
   align-items: flex-start;
 }

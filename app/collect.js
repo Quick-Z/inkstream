@@ -94,6 +94,7 @@ const LOGIN_URL = {
 
 /** 沿用原有窄屏偏好，收起列表对应详情视图。 */
 const LIST_COLLAPSED_KEY = "inkstream:collect-list-collapsed";
+const SHELF_FORMAT_KEY = "inkstream:collect-format";
 let showView;
 let closeGrab;
 
@@ -146,7 +147,7 @@ async function init() {
   [
     "grab", "grab-open", "grab-import", "collect-media", "url-input", "btn-collect", "grab-note", "grab-status",
     "grab-bar", "grab-bar-fill", "grab-label", "grab-cancel", "grab-dismiss",
-    "shelf", "shelf-filter", "shelf-views", "detail", "toast", "btn-settings",
+    "shelf", "shelf-layout", "shelf-intro", "shelf-format", "shelf-filter", "shelf-views", "detail", "toast", "btn-settings",
     "shelf-kind", "shelf-usage", "shelf-group", "shelf-favorite", "shelf-result", "shelf-manage", "shelf-select",
     "shelf-batch", "shelf-selected", "shelf-keep-visible", "shelf-check-all", "shelf-batch-scope",
     "batch-favorite", "batch-groups", "batch-compose",
@@ -168,9 +169,6 @@ async function init() {
   });
 
   els.grabOpen.addEventListener("click", () => openGrab());
-  els.detail.addEventListener("click", (e) => {
-    if (e.target.closest("[data-open-grab]")) openGrab();
-  });
   els.grabImport.addEventListener("click", () => openAppPage("settings.html", { hash: "backup" }));
   els.btnCollect.addEventListener("click", () => start());
   els.urlInput.addEventListener("keydown", (e) => {
@@ -196,7 +194,7 @@ async function init() {
   els.grabCancel.addEventListener("click", cancelCollect);
   els.grabDismiss.addEventListener("click", () => {
     hideStatus();
-    (closeGrab ? els.urlInput : els.grabOpen).focus();
+    (els.grab.hidden ? els.grabOpen : els.urlInput).focus();
   });
 
   globalThis.chrome?.runtime?.onMessage?.addListener?.((msg) => {
@@ -267,9 +265,12 @@ async function loadList(wanted) {
       revealRow(wanted);
       await openDetail(wanted);
     }
-    if (state.currentId !== wanted) showDetailEmpty("未找到这条素材", "请检查最近删除，或从列表选择其他素材。");
+    if (state.currentId !== wanted) {
+      showDetailEmpty("未找到这条素材", "请检查最近删除，或从列表选择其他素材。");
+      if (!state.items.length) toast("未找到这条素材，请检查最近删除");
+    }
     showView("detail");
-  } else if (!state.items.length) showView("detail");
+  } else if (!state.items.length) return;
   else if (!state.currentId) await openDetail(state.items[0].id);
   else await openDetail(state.currentId, { scroll: false });
 }
@@ -281,7 +282,10 @@ async function loadList(wanted) {
 // 复用同一套输入、授权与进度控件。关掉弹窗仍能在素材库查看进度、取消后台任务。
 function openGrab(focus = els.urlInput) {
   if (closeGrab) return;
-  const home = els.grab.parentElement;
+  if (!state.items.length) {
+    (state.busy ? els.grabCancel : focus).focus();
+    return;
+  }
   els.grab.hidden = false;
   els.grab.append(els.grabStatus);
   openModal({
@@ -290,9 +294,9 @@ function openGrab(focus = els.urlInput) {
     onOpen: ({ close }) => { closeGrab = close; },
     onClose: () => {
       closeGrab = null;
-      els.grab.hidden = true;
+      els.grab.hidden = !!state.items.length;
       els.collectMedia.checked = false;
-      home.prepend(els.grab, els.grabStatus);
+      els.shelfIntro.after(els.grab, els.grabStatus);
     }
   });
 }
@@ -302,6 +306,7 @@ function renderGrab() {
   if (state.busy) return; // 采集中：按钮由 paintBusy 管
   const raw = els.urlInput.value.trim();
   const issue = raw ? pasteIssue(raw) : "";
+  els.urlInput.setAttribute("aria-invalid", String(!!issue));
   els.btnCollect.disabled = !raw || !!issue;
   els.btnCollect.title = raw ? issue : "先把帖子的链接粘进来";
   setGrabNote(issue);
@@ -371,7 +376,7 @@ async function cancelCollect() {
   state.requested = false;
   paintBusy(false);
   setStatus(STOPPED_TEXT, ratio || 0, "stopped");
-  (closeGrab ? els.urlInput : els.grabOpen).focus();
+  (els.grab.hidden ? els.grabOpen : els.urlInput).focus();
 }
 
 function onJob(job, { silent = false, restore = false } = {}) {
@@ -1206,7 +1211,7 @@ function setSelecting(enabled) {
   els.shelfSelect.title = enabled ? "退出多选（Esc）" : "多选素材";
   els.shelfBatch.hidden = !enabled;
   els.shelf.classList.toggle("is-selecting", enabled);
-  renderShelf();
+  if (state.items.length) renderShelf();
 }
 
 // 全选只影响已展开的行。批量操作从完整索引取已选素材，顺序与列表一致。
@@ -1542,6 +1547,7 @@ if (syncChannel) {
     resetShelfFilters();
     resetShelfPage();
     setSelecting(false);
+    renderShelf();
     renderTrashEntry();
     showDetailEmpty("素材库已清空", "贴一个链接，或者从别的平台再采一条。");
     refreshUsage(true);
@@ -1755,6 +1761,28 @@ function paintLastViewed() {
 }
 
 function renderShelf(added = null, shown = null) {
+  const empty = !state.items.length;
+  if (els.shelfLayout.hidden !== empty || els.shelfIntro.hidden === empty) {
+    const editing = els.grab.contains(document.activeElement);
+    els.shelfLayout.hidden = els.grabOpen.hidden = empty;
+    els.shelfIntro.hidden = !empty;
+    if (!closeGrab) els.grab.hidden = !empty;
+    if (empty) {
+      closeFilterMenu();
+      els.shelfLayout.before(els.shelfTrash);
+      resetShelfFilters();
+      resetShelfPage();
+      els.shelf.replaceChildren();
+      if (state.selecting) setSelecting(false);
+    } else {
+      els.shelf.after(els.shelfTrash);
+      if (!closeGrab) {
+        els.collectMedia.checked = false;
+        if (editing) els.grabOpen.focus();
+      }
+    }
+  }
+  if (empty) return;
   renderFilters();
   const rows = visibleRows();
   if (shown?.size && rows.length > shelfLimit()) {
@@ -1766,12 +1794,12 @@ function renderShelf(added = null, shown = null) {
   if (added && rows[0] !== added && state.items.length > 1) return;
 
   if (!rows.length) {
-    const emptyText = !state.items.length ? "还没有素材" : hasShelfQuery() ? "没有匹配的素材" : "没有符合筛选条件的素材";
+    const emptyText = hasShelfQuery() ? "没有匹配的素材" : "没有符合筛选条件的素材";
     const filtered = state.filter !== "all" || Object.values(state.filters).some(Boolean);
-    const label = filtered ? "清除筛选" : hasShelfQuery() ? "清除搜索" : "采集链接";
+    const label = filtered ? "清除筛选" : "清除搜索";
     els.shelf.innerHTML = `<li class="shelf-empty"><span>${emptyText}</span>
       <span class="shelf-empty-last" hidden>详情中保留了上次查看的素材</span>
-      <button type="button" class="btn tiny" data-empty-action="${filtered || hasShelfQuery() ? "clear" : "grab"}">${label}</button></li>`;
+      <button type="button" class="btn tiny" data-empty-action="clear">${label}</button></li>`;
     paintLastViewed();
     return;
   }
@@ -1840,7 +1868,6 @@ function shelfItemHtml(it) {
 function onShelfClick(e) {
   const action = e.target.closest("[data-empty-action]")?.dataset.emptyAction;
   if (action) {
-    if (action === "grab") return openGrab();
     resetShelfFilters();
     filtersChanged();
     document.getElementById("shelf-search").focus({ preventScroll: true });
@@ -2078,6 +2105,7 @@ function clearStaleTarget(currentId) {
 
 /** 把焦点放到列表里当前那一行（a11y.js 给每行 tabindex=0） */
 function focusActiveRow() {
+  if (!state.items.length) return els.urlInput.focus();
   if (window.matchMedia?.("(max-width: 820px)").matches && !els.detail.classList.contains("view-inactive")) {
     els.shelfViews.querySelector('[aria-controls="detail"]').focus({ preventScroll: true });
     return;
@@ -2094,6 +2122,35 @@ function focusActiveRow() {
 /* ------------------------------------------------------------------ */
 
 function bindShelfViews() {
+  function setFormat(format) {
+    for (const option of els.shelfFormat.children) option.setAttribute("aria-pressed", String(option.dataset.format === format));
+    els.shelfLayout.classList.toggle("is-grid", format === "grid");
+  }
+  try {
+    if (localStorage.getItem(SHELF_FORMAT_KEY) === "grid") setFormat("grid");
+  } catch { /* 隐私模式下使用默认列表 */ }
+  els.shelfFormat.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-format]");
+    if (!button || button.getAttribute("aria-pressed") === "true") return;
+    const shelf = els.shelf;
+    const top = shelf.getBoundingClientRect().top;
+    const anchor = shelf.scrollTop && [...shelf.children].find((row) => row.getBoundingClientRect().bottom > top);
+    setFormat(button.dataset.format);
+    try { localStorage.setItem(SHELF_FORMAT_KEY, button.dataset.format); } catch { /* 仅本次生效 */ }
+    if (anchor) shelf.scrollTop += anchor.getBoundingClientRect().top - shelf.getBoundingClientRect().top;
+  });
+  // 网格方向键按实际列数移动；回车、空格及列表导航仍交给 a11y.js。
+  els.shelf.addEventListener("keydown", (event) => {
+    if (!els.shelfLayout.classList.contains("is-grid") || !event.target.matches(".shelf-item") ||
+        event.altKey || event.ctrlKey || event.metaKey || !event.key.startsWith("Arrow")) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const columns = window.getComputedStyle(els.shelf).gridTemplateColumns.split(" ").length;
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key];
+    const rows = els.shelf.children;
+    const target = rows[Array.prototype.indexOf.call(rows, event.target) + step];
+    if (target?.matches(".shelf-item")) target.focus();
+  }, true);
   showView = bindViews(els.shelfViews);
   try {
     if (localStorage.getItem(LIST_COLLAPSED_KEY) === "1") showView("detail");

@@ -318,6 +318,25 @@ function el(tag, cls, text) {
   return node;
 }
 
+export function videoDelivery(id) {
+  if (id === "instagram_video") return "手动确认";
+  return ["douyin_video", "bilibili_video"].includes(id) ? "暂存或手动确认" : "存草稿";
+}
+
+export function paintDeliveryTag(row, mode) {
+  const name = row.querySelector(".platform-name");
+  if (!name) return;
+  let tag = row.querySelector(".pp-mode");
+  if (!tag) {
+    tag = el("span", "pp-mode");
+    tag.id = `pp-mode-${row.dataset.id}`;
+    name.after(tag);
+  }
+  tag.textContent = mode === "直接发布" ? "直接发布 · 公开" : mode || "读取中…";
+  tag.classList.toggle("po-auto-publish", mode === "直接发布");
+  tag.classList.toggle("pp-manual", !!mode?.includes("手动确认"));
+}
+
 /**
  * @param {object} ctx
  * @param {HTMLElement} ctx.listEl         推送面板的 #platform-list
@@ -456,6 +475,7 @@ export function createPushOptions(ctx) {
     list.querySelectorAll(".platform-item[data-id]").forEach((li) => {
       const id = li.dataset.id;
       const mode = delivery(id);
+      paintDeliveryTag(li, mode);
       const desc = li.querySelector(".platform-desc");
       if (desc) {
         desc.dataset.defaultDesc ??= desc.textContent;

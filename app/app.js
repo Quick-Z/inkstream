@@ -65,6 +65,7 @@ import { initBlockMenu, closeBlockMenu } from "./block-menu.js";
 import { initAIWriter, isAIPreviewActive, cancelAIPreview } from "./ai-writer.js";
 import { initTitleAI } from "./title-ai.js";
 import { initTitleClear } from "./title-clear.js";
+import { initWritingStart } from "./writing-start.js";
 import { initTranslate } from "./translate.js";
 // P1-1 块选择态 / P1-3 浮条「转换成」下拉
 import { initBlockSelect, blockSelectMouseDown, resetBlockSelection, openBlockSelectionMenu } from "./block-select.js";
@@ -253,9 +254,14 @@ async function init() {
     beforeOpen: () => { closeThemeMenu(); closeMoreMenu(); closeUploadMenu(); }
   });
   initEditorEnhancements();
+  syncWritingStart = initWritingStart(els, {
+    isRich,
+    busy: () => slash.open || isAIPreviewActive(),
+    edit: () => setMode("rich", { focus: false }),
+    settings: () => openAppPage("settings.html", { hash: "ai" })
+  });
   pushPanel().restore().catch(() => {});
-  // UI-35：从工具栏弹窗「写长文」（?new=1）进来，光标直接放进标题框
-  if (fresh) els.titleInput.focus();
+  if (fresh || !hasDraft()) els.titleInput.focus();
   /* @dev-only */
   maybeAutoPush({
     kind: "article",
@@ -329,9 +335,14 @@ function updateModeSwitch() {
   });
 }
 
+let syncWritingStart;
+
 export function renderEditorSurface() {
   if (isRich()) renderRich();
-  else els.mdInput.value = state.markdown;
+  else {
+    els.mdInput.value = state.markdown;
+    syncWritingStart?.();
+  }
 }
 
 export function renderRich() {
@@ -406,6 +417,7 @@ function updateEmptyState() {
       el.removeAttribute("data-ph");
     }
   });
+  syncWritingStart?.();
 }
 
 function scrollRatioOf(el) {
@@ -1437,6 +1449,7 @@ function renderSidebar() {
 
 let renderTimer = null;
 export function scheduleRender() {
+  if (!isRich()) syncWritingStart?.();
   clearTimeout(renderTimer);
   renderTimer = setTimeout(render, 120);
 }

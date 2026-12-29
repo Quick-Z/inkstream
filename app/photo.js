@@ -53,7 +53,9 @@ import { openAppPage } from "./nav.js";
 import { platformKey, isModKey, isMac } from "./keys.js";
 import { platformLimitsHtml, photoLimitSummary } from "./photo-docs.js";
 import { readPlatformEdits } from "../shared/platform-edits.js";
-import { untitledLabel, escapeHtmlText as escapeHtml } from "../shared/text.js";
+import { untitledLabel } from "../shared/text.js";
+import { initPhotoPreview } from "./photo-preview.js";
+import { pickLibraryImages } from "./photo-library.js";
 import {
   movePhotoToTrash,
   restorePhotoFromTrash,
@@ -77,11 +79,7 @@ try {
   syncChannel = null;
 }
 
-/** 小红书和公众号贴图的标题上限都是 20 字（2026-12 实测贴图标题框 n/20）；正文 1000 字；小红书 18 张图 */
 const LIMIT = {
-  title: 20,
-  xhsTitle: 20,
-  body: 1000,
   images: 18,
   maxEdge: 1600
 };
@@ -167,6 +165,7 @@ async function init() {
     "title-count",
     "body-count",
     "title-note",
+    "title-rules",
     "image-grid",
     "image-count",
     "image-limits",
@@ -175,6 +174,7 @@ async function init() {
     "image-limit-details",
     "image-hint",
     "btn-add-image",
+    "btn-library-image",
     "btn-ai-text-image",
     "btn-ai-image-image",
     "btn-cover",
@@ -214,6 +214,12 @@ async function init() {
   });
 
   els.previewScroll = document.querySelector(".preview-scroll");
+  const paintPreview = initPhotoPreview(els, PLATFORMS);
+  renderPreview = () => paintPreview(state);
+  els.previewSub.addEventListener("change", () => {
+    renderPreview();
+    els.previewScroll.scrollTop = 0;
+  });
 
   if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((msg) => {
@@ -266,6 +272,7 @@ async function init() {
   // 超过 30 天的先彻底删掉，再跑 recoverPhotoIndex（回收站里的图文不能被「找回」）
   await purgeExpiredPhotoTrash().catch(() => 0);
   await bootstrap();
+  if (!hasPhotoDraft() && document.activeElement === document.body) els.titleInput.focus();
   initEditorActions({
     entry: "photo",
     readDraft: () => state.currentId || hasPhotoDraft() ? {
@@ -721,6 +728,7 @@ async function prepareImage(file, index) {
 }
 
 async function addFiles(fileList) {
+  const epoch = clearEpoch;
   const files = [...(fileList || [])].filter((f) => (f.type || "").startsWith("image/"));
   if (!files.length) {
     toast("没有可用的图片");
@@ -740,18 +748,21 @@ async function addFiles(fileList) {
       /* 单张失败就跳过 */
     }
   }
+  if (epoch !== clearEpoch) return;
+  const available = LIMIT.images - state.images.length;
+  if (available <= 0) return toast(`最多 ${LIMIT.images} 张图`);
   if (!prepared.length) {
     toast("这些图片读不出来", { tone: "error" });
     return;
   }
-  state.images.push(...prepared);
+  const added = prepared.slice(0, available);
+  state.images.push(...added);
   imagesDirty = true;
   renderGrid();
   renderPreview();
   updateCounts();
   autosave(true);
-  if (files.length > room) toast(`只收下前 ${room} 张，最多 ${LIMIT.images} 张`);
-  else toast(`已加入 ${prepared.length} 张图`);
+  toast(`已加入 ${added.length} 张图` + (files.length > added.length ? `，${files.length - added.length} 张未加入` : ""));
 }
 
 function dataUrlToFile(dataUrl, filename) {
@@ -930,15 +941,9 @@ function renderGrid() {
     grid.appendChild(tile);
   });
 
-  if (state.images.length < LIMIT.images) {
-    const add = document.createElement("button");
-    add.type = "button";
-    add.className = "image-add";
-    add.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M12 9.5v5"/><path d="M9.5 12h5"/></svg><span>添加图片</span><span>拖进来或粘贴</span>`;
-    add.addEventListener("click", () => els.imageInput.click());
-    grid.appendChild(add);
-  }
-
+  els.imageHint.parentElement.classList.toggle("is-empty", !state.images.length);
+  els.imageHint.textContent = state.images.length ? "首图为封面，拖动或用前移、后移调整顺序" : "也可拖入或粘贴图片，首图作为封面";
+  els.btnLibraryImage.disabled = state.images.length >= LIMIT.images;
   els.btnClearImages.classList.toggle("hidden", !state.images.length);
   els.btnAddImage.disabled = state.images.length >= LIMIT.images;
   els.imageCount.textContent = `${state.images.length} / ${LIMIT.images}`;
@@ -1051,53 +1056,10 @@ function bindGridDrag() {
 /* 预览与计数                                                          */
 /* ------------------------------------------------------------------ */
 
-function renderPreview() {
-  const cover = state.images[0];
-  els.noteCover.innerHTML = "";
-  if (cover) {
-    const img = document.createElement("img");
-    img.src = cover.dataUrl;
-    img.alt = "";
-    els.noteCover.appendChild(img);
-    if (state.images.length > 1) {
-      const badge = document.createElement("span");
-      badge.className = "note-cover-count";
-      badge.textContent = `1/${state.images.length}`;
-      els.noteCover.appendChild(badge);
-    }
-  } else {
-    const empty = document.createElement("span");
-    empty.className = "note-cover-empty";
-    empty.textContent = "还没有图片";
-    els.noteCover.appendChild(empty);
-  }
-
-  els.noteTitle.textContent = state.title.trim();
-  const body = state.body.trim();
-  els.noteText.innerHTML = body
-    ? // UI-10：类名用 note-tag，别和全站的 .tag 小签撞名
-      escapeHtml(body).replace(/#([^\s#]+)/g, '<span class="note-tag">#$1</span>')
-    : "";
-  els.noteText.classList.toggle("hidden", !body);
-
-  if (els.previewNote) {
-    const len = [...body].length;
-    els.previewNote.textContent = len > LIMIT.body ? `超出 ${len - LIMIT.body} 字` : "";
-  }
-}
+let renderPreview;
 
 function updateCounts() {
-  // UI-76：标题超 20 字、正文超 1000 字都是「推的时候截掉、仍能推」→ 一律琥珀（.over）；
-  // 小红书和公众号贴图的标题上限都是 20 字，所以只留一档
-  const titleLen = [...state.title].length;
-  els.titleCount.textContent = `${titleLen} / ${LIMIT.xhsTitle}`;
-  els.titleCount.classList.toggle("over", titleLen > LIMIT.xhsTitle);
-  updateTitleNote(titleLen);
-
   const bodyLen = [...state.body].length;
-  els.bodyCount.textContent = `${bodyLen} / ${LIMIT.body}`;
-  els.bodyCount.classList.toggle("over", bodyLen > LIMIT.body);
-  els.bodyCount.title = bodyLen > LIMIT.body ? "部分平台会截断，推送前可单独调整配文" : "";
 
   els.statImages.textContent = `${state.images.length} 张图`;
   els.statChars.textContent = `${bodyLen} 字`;
@@ -1105,17 +1067,6 @@ function updateCounts() {
   const meta = els.saveState && els.saveState.closest(".doc-meta");
   if (meta) meta.classList.toggle("is-empty", !state.currentId && !hasPhotoDraft());
   updateDocTitle();
-}
-
-/* 标题提示：超出 20 字上限时说明会被截断——仍能推，所以是琥珀色（UI-76） */
-function updateTitleNote(len) {
-  if (!els.titleNote) return;
-  if (len > LIMIT.title) {
-    els.titleNote.textContent = `标题超出 ${LIMIT.title} 字上限（小红书、公众号贴图都是），推送时会截断。`;
-  } else {
-    els.titleNote.textContent = `小红书和公众号贴图最多 ${LIMIT.title} 字，Reddit 最多 300 字。掘金沸点、Instagram、X 和 Facebook 会把标题放在正文第一行。`;
-  }
-  els.titleNote.classList.toggle("is-over", len > LIMIT.title);
 }
 
 /**
@@ -1159,6 +1110,17 @@ function bindEvents() {
   });
 
   els.btnAddImage.addEventListener("click", () => els.imageInput.click());
+  els.btnLibraryImage.addEventListener("click", async () => {
+    const epoch = clearEpoch;
+    const assets = await pickLibraryImages(LIMIT.images - state.images.length);
+    if (!assets.length || epoch !== clearEpoch) return;
+    try {
+      await addFiles(assets.map(({ blob, filename, dataUrl }) => blob?.type?.startsWith("image/")
+        ? new File([blob], filename || "image", { type: blob.type }) : dataUrlToFile(dataUrl, filename)));
+    } catch {
+      toast("素材图片读取失败，请重新选择", { tone: "error" });
+    }
+  });
   els.btnCover.addEventListener("click", () => {
     import("./cover.js")
       .then((mod) =>
@@ -1248,7 +1210,6 @@ function bindEvents() {
 
   window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", (e) => {
-    if (e.target.closest && e.target.closest(".image-grid")) return; // 排序由网格自己处理
     e.preventDefault();
     if (modalOpen()) return;
     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);

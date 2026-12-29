@@ -553,7 +553,7 @@ function renderEntries() {
     </div>`;
   box.innerHTML = `
     <div class="pop-shortcuts">
-      ${tasks.length ? group(tasks, "任务工具", "pop-tasks") : ""}
+      ${tasks.length ? group(tasks, "自动化", "pop-tasks") : ""}
       ${group(content, "内容工作区", "pop-content")}
     </div>
     <nav class="pop-links" aria-label="计划与记录">${HOME_VIEWS.map(view => `

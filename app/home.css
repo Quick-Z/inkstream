@@ -383,7 +383,7 @@ body.home-body {
 .is-done .onboard-toggle b { color: var(--shell-meta); }
 .onboard-text { padding: 0 6px 16px 33px; font-size: var(--fs-base); line-height: 1.6; color: var(--shell-meta); }
 .onboard-acts:not(:empty) { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
-.onboard-acts .btn { height: 28px; font-size: var(--fs-sm); }
+.onboard-acts .btn { height: 32px; font-size: var(--fs-base); }
 .onboard-acts .btn:first-child { background: var(--tint-2); border-color: var(--shell-edge); color: var(--shell-ink); font-weight: 500; }
 .onboard-acts .btn:first-child:hover { border-color: currentColor; }
 .onboard-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -396,9 +396,9 @@ body.home-body {
   .entry-note { font-size: var(--fs-sm); }
   .home-tool { flex-direction: column; gap: 4px; text-align: center; padding: 6px; }
   .tool-icon { width: 40px; height: 35px; }
-  .home-content:not(.is-primary) .tool-text span { display: none; }
+  .tool-text span { font-size: var(--fs-sm); }
   .home-side-card { padding-inline: 14px; }
-  .task-detail { font-size: var(--fs-xs); }
+  .task-detail { font-size: var(--fs-sm); }
   .entry-plat { display:none; }
   .task-detail:has(.task-track) { width: 60%; }
 }

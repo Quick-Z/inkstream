@@ -149,7 +149,9 @@ export function mountShelfSearch(shelfEl, onChange) {
   input.spellcheck = false;
   input.setAttribute("aria-label", "搜索素材（标题或作者）");
   wrap.appendChild(input);
-  shelfEl.parentNode.insertBefore(wrap, document.getElementById("shelf-tools") || shelfEl);
+  const browse = document.getElementById("shelf-browse");
+  if (browse) browse.prepend(wrap);
+  else shelfEl.before(wrap);
 
   input.addEventListener("input", () => {
     clearTimeout(shelfSearchTimer);

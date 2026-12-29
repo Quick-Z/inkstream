@@ -215,55 +215,64 @@
   cursor: default;
 }
 
-.image-add {
-  aspect-ratio: 3 / 4;
-  border-radius: var(--r-md);
-  border: 1px dashed var(--hairline-strong);
-  background: rgba(55, 53, 47, 0.02);
+.photo-add-row {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.photo-add-row .block-hint { margin: 0; }
+.photo-add-row.is-empty {
   justify-content: center;
-  gap: 6px;
-  color: var(--meta);
-  font-family: var(--sans);
-  font-size: 11.5px;
-  cursor: pointer;
-  transition: border-color 0.16s var(--ease), color 0.16s var(--ease), background 0.16s var(--ease);
-}
-.image-add svg {
-  width: 20px;
-  height: 20px;
-  opacity: 0.7;
-}
-.image-add span {
-  font-size: var(--fs-xs);
-  opacity: 0.8;
-}
-.image-add:is(:hover, :focus-visible) {
-  border-color: var(--selected-line);
-  color: var(--shell-ink);
-  background: var(--tint-1);
-}
-
-/* 空稿给一个完整的拖放区域。第一张图片加入后恢复原来的 3:4 排序网格。 */
-.image-add:only-child {
-  grid-column: 1 / -1;
-  min-height: 164px;
-  aspect-ratio: auto;
-  border-color: color-mix(in srgb, var(--ok) 26%, var(--shell-edge));
+  margin-bottom: 0;
+  padding: 16px 8px;
+  border: 1px dashed color-mix(in srgb, var(--ok) 32%, var(--shell-edge));
+  border-radius: var(--r-md);
   background: color-mix(in srgb, var(--ok) 3%, var(--surface));
 }
-.image-add:only-child::before {
+.photo-add-row.is-empty::before {
   content: "";
-  width: 72px;
-  height: 62px;
+  width: 100%;
+  height: 48px;
   background: url("home-art/photo.svg") center / contain no-repeat;
 }
-.image-add:only-child svg { display: none; }
-.image-add:only-child span { font-size: var(--fs-sm); opacity: 1; color: var(--shell-meta); }
-.image-add:only-child span:first-of-type { font-size: var(--fs-md); font-weight: 600; color: var(--shell-ink); }
-.image-add:only-child:hover { background: var(--ok-bg); border-color: var(--ok); }
+.photo-add-row.is-empty .block-hint { width: 100%; text-align: center; }
+.photo-body .preview-head .sel { width: 122px; flex: 0 0 122px; }
+.photo-library .sel:not([hidden]) { display: block; width: 100%; }
+.photo-library { min-width: 0; }
+.photo-body .preview-head .sel-trigger { height: 30px; font-size: var(--fs-sm); }
+.photo-library [role=status] { margin: 10px 0; color: var(--shell-meta); }
+.photo-library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+  gap: 8px;
+  max-height: 46vh;
+  overflow: auto;
+}
+.photo-library-grid button {
+  position: relative;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  aspect-ratio: 1;
+  cursor: pointer;
+}
+.photo-library-grid img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo-library-grid button[aria-pressed=true] { border-color: var(--accent); }
+.photo-library-grid button[aria-pressed=true]::after {
+  content: "✓";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  line-height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+}
+.photo-library-grid button:disabled { opacity: .5; cursor: default; }
 
 /* ---------------- 标题与正文 ---------------- */
 
@@ -274,6 +283,7 @@
 }
 .field-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
@@ -284,10 +294,10 @@
   font-weight: 600;
   color: var(--shell-ink);
 }
-/* UI-76：标题超 20 / 64、正文超 1000 都是「推的时候截掉、仍能推」→ 一律琥珀；
-   红色只留给推不出去的情况。.danger 是 photo.js 的类名（超得更多），这里只加粗不变红 */
+/* 按当前预览平台的规则提示截断，原稿内容不变。 */
 .field-count {
-  font-size: 11px;
+  margin-left: auto;
+  font-size: var(--fs-sm);
   color: var(--meta);
   font-variant-numeric: tabular-nums;
 }
@@ -347,14 +357,11 @@
 }
 .field-note {
   margin: 7px 0 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--meta);
   line-height: 1.6;
 }
-/* 标题超出平台上限：推送时截断、仍能推 → 琥珀（UI-76；以前是 JS 写死的 --danger / --warn 行内色） */
-.field-note.is-over {
-  color: var(--warn-ink);
-}
+#title-rules { font-size: var(--fs-sm); }
 
 /* ---------------- 各平台张数上限条（UI-98） ---------------- */
 /* 外观来自 card-split.css 的 .split-platforms / .split-limit（拆成卡片同一条）；这里只改间距。
@@ -376,6 +383,11 @@
 /* ---------------- 预览 ---------------- */
 
 .note {
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+  --ink: #242421;
+  --faint: #716f69;
   width: 100%;
   max-width: 316px;
   margin: 0 auto;
@@ -407,6 +419,9 @@
   letter-spacing: 0.4px;
 }
 .note-cover-count {
+  border: 0;
+  cursor: pointer;
+  min-height: 26px;
   position: absolute;
   right: 8px;
   bottom: 8px;
@@ -414,15 +429,33 @@
   border-radius: 999px;
   background: rgba(20, 20, 18, 0.52);
   color: #fff;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.4px;
   font-variant-numeric: tabular-nums;
 }
 .note-body {
   padding: 14px 14px 6px;
-  max-height: 260px;
-  overflow-y: auto;
 }
+#preview-note { max-width: 316px; margin: 0 auto 10px; color: var(--warn-ink); font-size: var(--fs-sm); }
+#preview-note:empty, .note-cover[hidden] { display: none; }
+.note:not([data-platform=xhs]) .note-meta { order: -2; padding: 12px 14px; }
+.note:not([data-platform=xhs]) .note-like { display: none; }
+.note:is([data-platform=wechat_photo], [data-platform=instagram]) .note-cover { aspect-ratio: 1; }
+.note[data-platform=wechat_photo] .note-title { font-family: var(--serif); font-size: 17px; }
+.note:is([data-platform=x], [data-platform=facebook], [data-platform=juejin_pin], [data-platform=watcha]) .note-cover {
+  order: 1;
+  margin: 10px;
+  border-radius: 8px;
+  aspect-ratio: 16 / 9;
+}
+.note .note-cover.note-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  aspect-ratio: auto;
+}
+.note .note-grid:has(img:nth-child(2):last-child), .note[data-platform=x] .note-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.note-grid img { position: static; aspect-ratio: 1; height: auto; }
 .note-title {
   margin: 0 0 8px;
   font-size: 15px;

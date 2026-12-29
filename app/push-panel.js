@@ -31,7 +31,8 @@ import { openPushHistory, renderLastPush } from "./push-history-ui.js";
 import { loadPushHistory, unverifiedTargets } from "../shared/push-history.js";
 import { renderPushResult, platformStatusView, platformReviewLink } from "./push-result.js";
 import { checkTitlesBeforePush } from "./push-title-check.js";
-import { redditSubreddit } from "./push-options.js";
+import { redditSubreddit, videoDelivery, paintDeliveryTag } from "./push-options.js";
+import { createPlatformPicker } from "./push-platforms.js";
 import { LOGIN_EVENT, pushSummaryText } from "./push-login.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { paintActionBadge } from "../shared/update-check.js";
@@ -85,6 +86,7 @@ export function createPushPanel(cfg) {
   const { els } = cfg;
   const kind = cfg.page === "photo" ? "photo" : cfg.page === "video" ? "video" : "article";
   const pageIds = () => cfg.platforms.map((p) => p.id);
+  const delivery = cfg.getDelivery || (kind === "video" ? videoDelivery : null);
 
   let mode = "start"; // start | running | foreign | retry | again
   let current = null; // 本篇的任务（最近一次 update 的）
@@ -126,6 +128,9 @@ export function createPushPanel(cfg) {
     openPushHistory({ docId: docId(), videoId: videoId() });
   });
   const head = modal ? modal.querySelector(".platform-head") : null;
+  const picker = head && els.platformList && cfg.setSelected && createPlatformPicker(
+    cfg, kind, selectableIds, applySelection, () => current ? mineOf(current).map(p => p.id) : []
+  );
   if (head) {
     const toggle = head.querySelector("#btn-toggle-all");
     const group = el("div", "push-head-actions");
@@ -157,18 +162,18 @@ export function createPushPanel(cfg) {
 
   function paintDelivery() {
     const summary = els.pushSummary;
-    if (!cfg.getDelivery || !summary || state.running || mode === "running" || mode === "foreign") return;
+    if (!delivery || !summary || state.running || mode === "running" || mode === "foreign") return;
     const ids = mode === "retry" ? retryIds : cfg.getSelected();
     const publicIds = publishScope(ids);
     if (mode === "start") {
       const { text, warn } = pushSummaryText(ids);
       const counts = new Map();
       for (const id of ids) {
-        const action = cfg.getDelivery(id);
+        const action = delivery(id);
         if (action && action !== "直接发布") counts.set(action, (counts.get(action) || 0) + 1);
       }
       summary.classList.toggle("is-warn", warn);
-      summary.textContent = ids.some(id => !cfg.getDelivery(id)) ? "正在读取推送方式…" : !ids.length ? text
+      summary.textContent = ids.some(id => !delivery(id)) ? "正在读取推送方式…" : !ids.length ? text
         : [...counts].map(([action, n]) => `${n} 个${action}`).join(" · ");
       if (warn) summary.append(el("div", "push-login-summary", text));
     } else {
@@ -191,7 +196,7 @@ export function createPushPanel(cfg) {
     }
     summary.append(line);
   }
-  if (cfg.getDelivery && els.pushSummary) {
+  if (delivery && els.pushSummary) {
     els.pushSummary.setAttribute("role", "status");
     document.addEventListener(LOGIN_EVENT, paintDelivery);
   }
@@ -429,6 +434,7 @@ export function createPushPanel(cfg) {
     if (typeof cfg.renderPlatformList === "function") cfg.renderPlatformList();
     showUnselected = false;
     if (dialog) dialog.classList.remove("show-unselected");
+    picker?.open();
     els.pushModal.classList.remove("hidden");
     paintTitleHint();
     if (state.job && isJobFresh(state.job)) {
@@ -456,12 +462,16 @@ export function createPushPanel(cfg) {
     const ids = selectableIds();
     if (!ids.length) return;
     const allOn = ids.every((id) => cfg.getSelected().includes(id));
-    ids.forEach((id) => {
-      if (typeof cfg.setSelected === "function") cfg.setSelected(id, !allOn);
-    });
+    applySelection(allOn ? [] : ids);
+  }
+
+  function applySelection(selected) {
+    if (state.running) return;
+    selectableIds().forEach(id => cfg.setSelected?.(id, selected.includes(id)));
     if (typeof cfg.persistSelection === "function") cfg.persistSelection();
     if (typeof cfg.renderPlatformList === "function") cfg.renderPlatformList();
-    toggleAllLabel();
+    if (current) render(current);
+    else refreshSelection();
   }
 
   function paintTitleHint() {
@@ -525,6 +535,7 @@ export function createPushPanel(cfg) {
       setStatus(p.id, view.cls, view.text, view.detail);
     });
     paintRunningFilter(job, running);
+    picker?.layout();
 
     // 结果区：点击回执 / 失败诊断 / 没登录的一组 / 成功平台的待办
     renderPushResult(job, {
@@ -1057,6 +1068,7 @@ export function createPushPanel(cfg) {
   function labelRows() {
     if (!els.platformList) return;
     els.platformList.querySelectorAll(".platform-item[data-id]").forEach((li) => {
+      if (kind === "video") paintDeliveryTag(li, videoDelivery(li.dataset.id));
       const cb = li.querySelector('input[type="checkbox"]');
       if (!cb || cb.hasAttribute("aria-label")) return;
       const name = (li.querySelector(".platform-name") || {}).textContent || platformName(li.dataset.id);
@@ -1064,7 +1076,7 @@ export function createPushPanel(cfg) {
       const st = li.querySelector('[data-role="status"]');
       if (st) {
         if (!st.id) st.id = `push-status-${li.dataset.id}`;
-        cb.setAttribute("aria-describedby", st.id);
+        cb.setAttribute("aria-describedby", [li.querySelector(".pp-mode")?.id, st.id].filter(Boolean).join(" "));
       }
     });
   }
@@ -1072,7 +1084,7 @@ export function createPushPanel(cfg) {
   function focusFirst() {
     if (!modalOpen() || !dialog) return;
     if (dialog.contains(document.activeElement) && document.activeElement !== dialog) return;
-    const first = els.platformList && els.platformList.querySelector('input[type="checkbox"]:not([disabled])');
+    const first = els.platformList && els.platformList.querySelector('.platform-item:not([hidden]) input[type="checkbox"]:not([disabled])');
     const target = first || els.btnStartPush;
     if (target) {
       try {
@@ -1173,6 +1185,7 @@ export function createPushPanel(cfg) {
   function refreshSelection() {
     const selected = cfg.getSelected();
     const count = selected.length;
+    if (modalOpen()) picker?.layout();
     paintTitleHint();
     toggleAllLabel();
     if (state.running || mode === "running") {
@@ -1184,6 +1197,14 @@ export function createPushPanel(cfg) {
       if (els.btnStartPush) {
         const publishing = publishScope(selected).length;
         els.btnStartPush.textContent = publishing ? (publishing === count ? "确认发布" : "推送并发布") : "开始推送";
+        if (picker && count && delivery) {
+          const actions = selected.map(delivery);
+          if (actions.includes(null)) els.btnStartPush.textContent = "读取推送方式…";
+          else if (publishing) els.btnStartPush.textContent += ` · ${publishing} 个公开`;
+          else if (actions.every(action => action === "存草稿")) els.btnStartPush.textContent = `保存 ${count} 份草稿`;
+          else if (actions.every(action => action === "手动确认")) els.btnStartPush.textContent = `填入 ${count} 个平台待确认`;
+          else els.btnStartPush.textContent = `推送 ${count} 个 · 可能需确认`;
+        }
         els.btnStartPush.disabled = count === 0 || !!cfg.getDelivery && selected.some(id => !cfg.getDelivery(id));
       }
       return;

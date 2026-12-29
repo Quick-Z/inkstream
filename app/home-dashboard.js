@@ -121,10 +121,16 @@ export function mountHomeDashboard() {
   return counts => {
     const labels = {
       collect: counts.posts ? `${counts.posts} 条素材` : "采集与整理",
-      long: counts.articles ? `${counts.articles} 篇文稿` : "写长文",
-      photo: counts.photos ? `${counts.photos} 篇图文` : "编排图文",
+      long: counts.articles ? "继续写作" : "新建长文",
+      photo: counts.photos ? "继续编辑" : "新建图文",
       video: counts.videos ? "1 份草稿" : "选择视频"
     };
-    for (const item of box.children) item.querySelector(".tool-text span").textContent = labels[item.dataset.entry];
+    for (const item of box.children) {
+      const key = item.dataset.entry;
+      const entry = content.find(entry => entry.key === key);
+      const label = labels[key];
+      item.querySelector(".tool-text span").textContent = label;
+      item.setAttribute("aria-label", `${entry.label} · ${label}`);
+    }
   };
 }

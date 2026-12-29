@@ -10,6 +10,7 @@ import { ICON } from "./icons.js";
 import { entryGroups, homeView, HOME_VIEWS } from "./entries.js";
 import { openAppPage } from "./nav.js";
 import { attachMenuKeys } from "./menu-keys.js";
+import { mountQuickSearch } from "./quick-search.js";
 
 const CHECK_ICON =
   '<svg class="menu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.6 4.4 4.4L19 7.4"/></svg>';
@@ -66,6 +67,14 @@ function init() {
   const check = el("span", "menu-check-wrap");
   check.innerHTML = CHECK_ICON;
 
+  function navigate(page) {
+    if (page.key === current()) return;
+    if (page.href.startsWith("index.html")) {
+      if (atHome) window.location.hash = page.key;
+      else return openAppPage("index.html", { hash: page.key });
+    } else return openAppPage(page.href);
+  }
+
   PAGES.forEach((page) => {
     if (!page) {
       const divider = el("div", "menu-sep");
@@ -97,13 +106,7 @@ function init() {
         sync();
       }
     }
-    item.addEventListener("click", () => {
-      if (page.key === current()) return;
-      if (page.href.startsWith("index.html")) {
-        if (atHome) window.location.hash = page.key;
-        else openAppPage("index.html", { hash: page.key }).catch(() => {});
-      } else openAppPage(page.href, { reuse: true }).catch(() => {});
-    });
+    item.addEventListener("click", () => navigate(page)?.catch(() => {}));
     menu.appendChild(item);
   });
 
@@ -128,6 +131,7 @@ function init() {
     menu.style.left = `${Math.round(Math.max(12, Math.min(r.left, window.innerWidth - width - 12)))}px`;
     menu.style.top = `${Math.round(r.bottom + 8)}px`;
   });
+  mountQuickSearch({ pages: PAGES.filter(Boolean), here, navigate });
 }
 
 /** 顶栏的页面和主题菜单共用键盘操作。另一侧的按钮获得焦点时，先收起当前菜单。 */

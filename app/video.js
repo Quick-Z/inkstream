@@ -12,6 +12,7 @@ import { platformKey } from "./keys.js";
 import { isJobFresh } from "../shared/job.js";
 import { startPushJob } from "../shared/push-client.js";
 import { createPushPanel } from "./push-panel.js";
+import { videoDelivery } from "./push-options.js";
 import { modalOpen } from "./push-dialog.js";
 import { initEditorActions } from "./editor-actions.js";
 import { platformIcon } from "../shared/brand-icons.js";
@@ -644,7 +645,7 @@ function updateSummary() {
       continue;
     }
     const plan = savedPlan(videoSource(), id, wrapFor(wrapCfg, "video", id));
-    const mode = id === "instagram_video" ? "手动确认" : ["douyin_video", "bilibili_video"].includes(id) ? "暂存或手动确认" : "存草稿";
+    const mode = videoDelivery(id);
     platformControl(host, { id, name, getSource: videoSource, plan, onChange: updateSummary, mode });
   }
   renderIssueCount(els.platformList);

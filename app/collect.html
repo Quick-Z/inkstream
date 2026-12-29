@@ -22,7 +22,7 @@
         <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">素材库</button>
       </div>
       <div class="top-actions">
-        <button id="grab-open" class="btn primary view-action" type="button" aria-haspopup="dialog" aria-controls="grab">
+        <button id="grab-open" class="btn primary view-action" type="button" aria-haspopup="dialog" aria-controls="grab" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
           <span>采集链接</span>
         </button>
@@ -31,12 +31,17 @@
     </header>
 
     <main class="collect-main">
+      <section id="shelf-intro" aria-labelledby="intro-title" hidden>
+        <img src="home-art/collect.svg" width="104" height="90" alt="" />
+        <h1 id="intro-title">采集第一条素材</h1>
+        <p id="intro-hint">也可以在帖子页面点击浏览器工具栏里的墨川采集。</p>
+      </section>
       <section id="grab" class="grab" hidden>
         <div class="grab-box">
           <span class="grab-ico" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M13.5 10.5a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1-1"/></svg>
           </span>
-          <input id="url-input" type="text" spellcheck="false" placeholder="粘贴帖子地址，或整段分享文案" autocomplete="off" aria-label="帖子链接" aria-describedby="grab-note" />
+          <input id="url-input" type="text" spellcheck="false" placeholder="粘贴链接或分享文案" autocomplete="off" aria-label="帖子链接或分享文案" aria-describedby="grab-note" />
           <button id="btn-collect" type="button" class="btn primary" disabled title="先把帖子的链接粘进来">采集</button>
         </div>
         <label class="collect-option" data-store-only hidden title="默认只存可见文字和来源。勾选后按需请求网站权限，受限或过大的媒体会跳过。">
@@ -61,9 +66,9 @@
         <button id="grab-dismiss" class="grab-cancel" type="button" hidden>收起</button>
       </div>
 
-      <section class="shelf view-layout">
+      <section id="shelf-layout" class="shelf view-layout" hidden>
         <div id="shelf-views" class="seg view-switch" role="group" aria-label="素材库视图">
-          <button type="button" aria-pressed="true" aria-controls="shelf-list">列表</button>
+          <button type="button" aria-pressed="true" aria-controls="shelf-list">浏览</button>
           <button type="button" aria-pressed="false" aria-controls="detail">详情</button>
         </div>
         <aside id="shelf-list" class="shelf-list" aria-label="素材列表">
@@ -72,6 +77,12 @@
             <div id="shelf-filter" class="filter-row"></div>
             <button type="button" id="shelf-manage" class="shelf-control" aria-haspopup="dialog">管理合集</button>
             <button type="button" id="shelf-select" class="shelf-control" aria-pressed="false" aria-controls="shelf-batch shelf">多选</button>
+          </div>
+          <div id="shelf-browse">
+            <div id="shelf-format" role="group" aria-label="素材排列方式">
+              <button type="button" data-format="list" aria-label="列表" title="列表" aria-controls="shelf" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h1m3 0h10M3 10h1m3 0h10M3 15h1m3 0h10"/></svg></button>
+              <button type="button" data-format="grid" aria-label="图片网格" title="图片网格" aria-controls="shelf" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z"/></svg></button>
+            </div>
           </div>
           <div id="shelf-tools" class="shelf-tools" role="group" aria-label="筛选素材">
             <button id="shelf-favorite" class="shelf-control" type="button" aria-pressed="false" title="只看已收藏的素材">只看收藏</button>
@@ -98,14 +109,7 @@
           <ul id="shelf" class="shelf-items"></ul>
           <button id="shelf-trash" class="shelf-trash" type="button" hidden>最近删除<span id="shelf-trash-count" class="shelf-trash-count"></span></button>
         </aside>
-        <article id="detail" class="detail view-inactive" aria-label="素材详情">
-          <div class="detail-empty pane-empty">
-            <img src="home-art/collect.svg" width="104" height="90" alt="" />
-            <p>采集第一条素材</p>
-            <span>粘贴帖子链接或分享文案，也可以用浏览器工具栏里的墨川采集当前页。</span>
-            <button class="btn primary" type="button" aria-haspopup="dialog" data-open-grab>采集链接</button>
-          </div>
-        </article>
+        <article id="detail" class="detail view-inactive" aria-label="素材详情"></article>
       </section>
     </main>
 
