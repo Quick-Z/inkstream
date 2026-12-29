@@ -157,6 +157,7 @@ async function init() {
     "upload-menu",
     "btn-download",
     "btn-cover",
+    "btn-ai-cover",
     "btn-split-cards",
     "btn-translate",
     "btn-push",
@@ -1830,6 +1831,7 @@ function bindEvents() {
 
   els.btnDownload.addEventListener("click", downloadArticle);
   els.btnCover.addEventListener("click", openArticleCover);
+  els.btnAiCover.addEventListener("click", openArticleAiCover);
   els.btnSplitCards.addEventListener("click", openSplitCards);
   // 翻译：走接口（app/translate.js + app/translate-api.js），不在本机跑模型
   initTranslate({
@@ -2295,6 +2297,29 @@ function openArticleCover() {
       })
     )
     .catch((err) => toast("封面面板没能打开：" + (err && err.message ? err.message : String(err)), { tone: "error" }));
+}
+
+/** 长文：用图片生成 AI 生成文章封面（按文章内容或自己写提示词） */
+function openArticleAiCover() {
+  if (isRich()) state.markdown = serializeRich();
+  import("./article-ai-cover.js")
+    .then((mod) =>
+      mod.openArticleAiCover({
+        getDoc: () => ({
+          title: state.title.trim(),
+          markdown: isRich() ? (serializeRich() || state.markdown) : (els.mdInput?.value ?? state.markdown)
+        }),
+        onSetCover: async (cover) => {
+          state.meta = { ...state.meta, cover: cover?.dataUrl || "" };
+          autosave(true);
+          await flushIfDirty();
+          toast("文章封面已保存", { tone: "success" });
+          return true;
+        },
+        toast
+      })
+    )
+    .catch((err) => toast("AI 封面面板没能打开：" + (err && err.message ? err.message : String(err)), { tone: "error" }));
 }
 
 function openSplitCards() {

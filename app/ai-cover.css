@@ -1,0 +1,127 @@
+/* 墨川 — 长文「AI 生成封面」弹窗 */
+
+.ai-cover-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ai-cover-modes {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.ai-cover-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ai-cover-panel[hidden] {
+  display: none !important;
+}
+
+.ai-cover-label {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--sub);
+}
+
+.ai-cover-styles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ai-cover-style {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  text-align: left;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease), background 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+
+.ai-cover-style strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ai-cover-style span {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--meta);
+}
+
+.ai-cover-style:hover {
+  border-color: var(--hairline-strong);
+  background: var(--tint-1, rgba(55, 53, 47, 0.04));
+}
+
+.ai-cover-style:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ai-cover-style[aria-checked="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.ai-cover-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--meta);
+  overflow-wrap: anywhere;
+}
+
+.ai-image-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-cover-prompt {
+  width: 100%;
+  min-height: 112px;
+  box-sizing: border-box;
+  resize: vertical;
+  line-height: 1.65;
+}
+
+.ai-image-status {
+  min-height: 18px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+
+.ai-image-status.is-err {
+  color: var(--danger-ink, var(--danger));
+}
+
+.ai-image-status.is-ok {
+  color: var(--ok-ink);
+}
+
+.ai-image-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--meta);
+}
+
+@media (max-width: 560px) {
+  .ai-cover-styles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
