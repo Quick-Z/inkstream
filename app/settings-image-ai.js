@@ -48,11 +48,27 @@ export function mountImageAI() {
 
   function updateEndpoint() {
     const base = baseInput.value.trim();
-    if (endpointEl) {
-      endpointEl.textContent = base
-        ? `文生图：${imageGenerationEndpoint(base)} · 图生图：${imageEditEndpoint(base)}`
-        : "接口地址一般写到 /v1；填好后这里会显示实际请求的地址";
+    if (!endpointEl) return;
+    if (!base) {
+      endpointEl.className = "ai-endpoint";
+      endpointEl.textContent = "接口地址一般写到 /v1；填好后这里会显示实际请求的地址";
+      return;
     }
+    endpointEl.className = "ai-endpoints";
+    const rows = [
+      ["文生图", imageGenerationEndpoint(base)],
+      ["图生图", imageEditEndpoint(base)]
+    ].map(([label, url]) => {
+      const row = document.createElement("span");
+      row.className = "ai-endpoint-row";
+      const name = document.createElement("b");
+      name.textContent = label;
+      const code = document.createElement("code");
+      code.textContent = url;
+      row.append(name, code);
+      return row;
+    });
+    endpointEl.replaceChildren(...rows);
   }
 
   function setHint(preset) {
