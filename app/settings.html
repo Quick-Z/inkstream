@@ -379,9 +379,9 @@
           <div class="ai-cards">
           <div class="card settings-card ai-card" aria-labelledby="ai-writing-title">
             <h2 id="ai-writing-title" class="ai-card-title">写作 AI</h2>
-            <p class="ai-card-sub">提升写作 · 续写 · 起标题 · 拟短标题</p>
-            <p class="settings-desc">长文编辑器里的「提升写作」「续写」、标题旁的「AI 起标题」，以及推送前的「AI 拟短标题」会用到这里的配置。选一个服务商，填上 API Key，保存后就能用；也可以选「自定义」填中转站、Ollama 或自建网关：OpenAI 兼容的 <code>/chat/completions</code> 和 Anthropic Messages 的 <code>/messages</code> 都支持。</p>
-            <!-- @dev-only --><p class="settings-note">运营中的「评论」也使用这里的 AI 服务。需在运营页单独开启，开始任务后会自动生成并公开发表评论。</p><!-- @end-dev-only -->
+            <ul class="ai-tags" aria-label="使用位置">
+              <li>提升写作</li><li>续写</li><li>AI 起标题</li><li>拟短标题</li>
+            </ul>
 
             <div class="ai-form">
               <div class="ai-field">
@@ -469,13 +469,15 @@
               <p id="ai-status" class="ai-status" role="status" aria-live="polite"></p>
             </div>
 
-            <p class="settings-note">只有你主动用 AI 时才会发请求：提升写作 / 续写发选中的文字或光标前后文；标题旁的 AI 起标题发正文节选（最多约 1800 字）和优化时的原标题；推送前的短标题只发原标题、不发正文。墨川自己没有服务器，不中转也不保存请求内容。API Key 存在本机，导出备份时不会带上；换浏览器、清理浏览器数据或卸载扩展后需要重新填。接口地址第一次保存或获取模型列表时，浏览器会问一次是否允许访问。</p>
+            <!-- @dev-only --><p class="settings-note ai-card-extra">运营中的「评论」也使用这里的 AI。</p><!-- @end-dev-only -->
+            <p class="settings-note ai-card-foot">API Key 只存在本机，不进备份。</p>
           </div>
 
           <div class="card settings-card ai-card" aria-labelledby="ai-image-title">
             <h2 id="ai-image-title" class="ai-card-title">图片生成 AI</h2>
-            <p class="ai-card-sub">文生图 · 图生图</p>
-            <p class="settings-desc">图文编辑器里的「文生图」「图生图」使用这里的配置，和「写作 AI」分开保存。支持 OpenAI Images API（<code>/images/generations</code>、<code>/images/edits</code>）及兼容接口；文生图发送提示词，图生图还会发送选中的参考图。</p>
+            <ul class="ai-tags" aria-label="使用位置">
+              <li>文生图</li><li>图生图</li><li>生成后追加到当前图文</li>
+            </ul>
               <div id="image-ai-form" class="ai-form">
                 <div class="ai-field">
                   <label class="ai-field-label" for="image-ai-provider">服务商</label>
@@ -514,7 +516,7 @@
                 </div>
                 <p id="image-ai-status" class="ai-status" role="status" aria-live="polite"></p>
               </div>
-            <p class="settings-note">只有你在图文里点「文生图」「图生图」时才会请求这个接口，墨川不中转也不保存提示词和生成结果。API Key 存在本机，导出备份时不会带上；第一次保存或测试时浏览器会问一次是否允许访问该接口地址。</p>
+            <p class="settings-note ai-card-foot">API Key 只存在本机，不进备份。</p>
           </div>
           </div>
         </section>

@@ -370,15 +370,19 @@
 
 .ai-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
-  align-items: start;
-  max-width: 1020px;
+  align-items: stretch;
+  width: 100%;
+  max-width: none;
   padding-bottom: 8px;
 }
 
 .ai-card {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  height: 100%;
   overflow: visible;
 }
 
@@ -386,15 +390,36 @@
   margin-bottom: 0;
 }
 
-.ai-card .settings-desc {
-  margin-bottom: 14px;
-  font-size: var(--fs-sm, 14px);
-  line-height: 1.7;
+.ai-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-tags li {
+  padding: 2px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--tint-1, rgba(55, 53, 47, 0.05));
+  color: var(--sub);
+  font-size: 11.5px;
+  line-height: 1.55;
 }
 
 .ai-card .settings-note {
-  margin-top: 16px;
   margin-bottom: 0;
+}
+
+.ai-card .ai-card-extra {
+  margin-top: 14px;
+}
+
+.ai-card .ai-card-foot {
+  margin-top: auto;
+  padding-top: 16px;
 }
 
 .ai-card-title {
@@ -404,15 +429,8 @@
   color: var(--shell-ink);
 }
 
-.ai-card-sub {
-  margin: 4px 0 14px;
-  font-size: var(--fs-xs, 12px);
-  color: var(--meta);
-}
-
 @media (max-width: 1000px) {
   .ai-cards {
     grid-template-columns: minmax(0, 1fr);
-    max-width: 640px;
   }
 }
