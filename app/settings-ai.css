@@ -359,22 +359,60 @@
   }
 }
 
-/* ---------------- 写作 AI / 图片生成 AI 切换 ---------------- */
+/* ---------------- 写作 AI / 图片生成 AI：两张小卡片 ---------------- */
 
-.ai-tabs {
-  width: fit-content;
-  max-width: 100%;
-  margin: 4px 0 18px;
+#ai.settings-pane {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
-.ai-tab-pane {
-  display: block;
+.ai-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+  align-items: start;
+  max-width: 1020px;
+  padding-bottom: 8px;
 }
 
-.ai-tab-pane[hidden] {
-  display: none !important;
+.ai-card {
+  min-width: 0;
+  overflow: visible;
 }
 
-.ai-tab-pane .settings-desc {
-  margin-bottom: 16px;
+.ai-card .ai-form {
+  margin-bottom: 0;
+}
+
+.ai-card .settings-desc {
+  margin-bottom: 14px;
+  font-size: var(--fs-sm, 14px);
+  line-height: 1.7;
+}
+
+.ai-card .settings-note {
+  margin-top: 16px;
+  margin-bottom: 0;
+}
+
+.ai-card-title {
+  margin: 0;
+  font: 700 var(--fs-lg, 18px)/1.35 var(--serif);
+  letter-spacing: 0.5px;
+  color: var(--shell-ink);
+}
+
+.ai-card-sub {
+  margin: 4px 0 14px;
+  font-size: var(--fs-xs, 12px);
+  color: var(--meta);
+}
+
+@media (max-width: 1000px) {
+  .ai-cards {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 640px;
+  }
 }

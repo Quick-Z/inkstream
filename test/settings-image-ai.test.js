@@ -4,7 +4,7 @@ import { setupDom } from "./helpers/dom.js";
 
 setupDom();
 const config = await import("../app/image-ai-config.js");
-const { mountImageAI, mountAITabs } = await import("../app/settings-image-ai.js");
+const { mountImageAI } = await import("../app/settings-image-ai.js");
 
 test("设置页图片生成 AI：预设选项、切换服务商只替换没改过的地址和模型", async () => {
   config.clearImageAIConfig();
@@ -38,27 +38,12 @@ test("设置页图片生成 AI：预设选项、切换服务商只替换没改�
   assert.match(document.getElementById("image-ai-endpoint").textContent, /\/images\/edits/);
 });
 
-test("AI 配置页用标签页切换写作 AI 和图片生成 AI，只展开当前一块", () => {
-  localStorage.removeItem("inkstream:ai-tab");
-  document.body.innerHTML = `
-    <div class="ai-tabs">
-      <button type="button" role="tab" data-ai-tab="writing" aria-selected="true">写作 AI</button>
-      <button type="button" role="tab" data-ai-tab="image" aria-selected="false">图片生成 AI</button>
-    </div>
-    <div data-ai-pane="writing">写作表单</div>
-    <div data-ai-pane="image" hidden>图片表单</div>`;
-  mountAITabs();
-  const tabs = [...document.querySelectorAll("[data-ai-tab]")];
-  const panes = [...document.querySelectorAll("[data-ai-pane]")];
-  assert.equal(panes[0].hidden, false);
-  assert.equal(panes[1].hidden, true);
-  tabs[1].click();
-  assert.equal(panes[0].hidden, true);
-  assert.equal(panes[1].hidden, false);
-  assert.equal(tabs[1].getAttribute("aria-selected"), "true");
-  assert.equal(localStorage.getItem("inkstream:ai-tab"), "image");
-  tabs[1].dispatchEvent(new document.defaultView.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
-  assert.equal(panes[0].hidden, false);
-  assert.equal(document.activeElement, tabs[0]);
-  localStorage.removeItem("inkstream:ai-tab");
+test("设置页 AI 配置使用两张并排的小卡片，不再把两套表单堆成一页", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(new URL("../app/settings.html", import.meta.url), "utf8");
+  assert.match(html, /class="ai-cards"/);
+  assert.equal((html.match(/class="card settings-card ai-card"/g) || []).length, 2);
+  assert.match(html, /id="ai-writing-title"[^>]*>写作 AI</);
+  assert.match(html, /id="ai-image-title"[^>]*>图片生成 AI</);
+  assert.doesNotMatch(html, /data-ai-tab|ai-tab-pane/);
 });

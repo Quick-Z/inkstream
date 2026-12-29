@@ -18,7 +18,7 @@ import {
 } from "./themes.js";
 import { mountAccounts } from "./settings-accounts.js";
 import { mountAI } from "./settings-ai.js";
-import { mountImageAI, mountAITabs } from "./settings-image-ai.js";
+import { mountImageAI } from "./settings-image-ai.js";
 import { mountCleanup, onCleanupShown } from "./settings-cleanup.js";
 import { onSyntaxShown } from "./settings-syntax.js";
 import { mountBackup, onBackupShown } from "./settings-backup.js";
@@ -704,7 +704,6 @@ mountBodyWrap();
 revealStoreOnly();
 /* @dev-only */ mountAgent(); /* @end-dev-only */
 mountAI();
-mountAITabs();
 mountImageAI();
 mountCleanup();
 mountBackup();
