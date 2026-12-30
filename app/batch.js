@@ -363,6 +363,9 @@ function receiptNotes(text, destinations) {
 function renderDestinations({ item, state, destinations }) {
   const { notes, extra } = receiptNotes(receiptDetail(item.reason, destinations), destinations);
   const places = el("div", "batch-places");
+  if (Number.isInteger(item.imageCount)) {
+    places.append(el("span", "batch-detail-text", item.imageCount ? `采集 ${item.imageCount} 张图` : "采集无图"));
+  }
   const groups = new Map();
   for (const { id, outcome } of destinations) {
     const note = notes.get(id) || "";

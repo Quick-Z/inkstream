@@ -323,7 +323,7 @@ function notifyCollected(record) {
   }
 }
 
-async function collectOne(runId, { platform, url: rawUrl, filters, aiKeywords, aiExclude }, loadAI) {
+async function collectOne(runId, { platform, url: rawUrl, filters, aiKeywords, aiExclude, minImages, imagesOnly }, loadAI) {
   const url = String(rawUrl || "");
   const topics = normalizeAIKeywords(aiKeywords);
   const exclude = normalizeAIKeywords(aiExclude);
@@ -346,6 +346,8 @@ async function collectOne(runId, { platform, url: rawUrl, filters, aiKeywords, a
     }
     mine.signal.throwIfAborted();
     const res = await collectUrl(url, {
+      imagesOnly: imagesOnly === true || filters?.media === "image",
+      requiredImages: Number.isSafeInteger(minImages) && minImages > 0 ? minImages : 0,
       windowId: win.windowId,
       preparedTab,
       signal: mine.signal,

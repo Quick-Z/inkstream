@@ -123,6 +123,18 @@ test("Facebook 单帖按目标编号读图文，忽略推荐视频、预加载�
   assert.deepEqual(Array.from(result.images, (img) => img.url), ["https://img.fbcdn.net/target.jpg"]);
 });
 
+test("Facebook 搜索页和单帖都识别非链接懒加载多图，不计头像和评论", async () => {
+  const html = `<main><article><a href="/alice/posts/123"><time>今天</time></a>
+    <h3><img src="https://scontent.fbcdn.net/account.jpg"></h3><div data-ad-preview="message">图集</div>
+    <img width="600" src="https://scontent.fbcdn.net/a.jpg">
+    <img width="600" data-src="https://scontent.fbcdn.net/b.jpg" src="data:image/gif;base64,AA==">
+    <article><img width="600" src="https://scontent.fbcdn.net/comment.jpg"></article></article></main>`;
+  const { cards } = scan(html);
+  const post = await collectPage("https://www.facebook.com/alice/posts/123", html);
+  assert.equal(cards[0].imageCount, 2);
+  assert.deepEqual(Array.from(post.images, img => img.url), ["https://scontent.fbcdn.net/a.jpg", "https://scontent.fbcdn.net/b.jpg"]);
+});
+
 test("Facebook 单帖识别同编号的视频地址，跳回登录或其他帖子不入库", async () => {
   const target = "https://www.facebook.com/watch/?v=888";
   const result = await collectPage("https://www.facebook.com/reel/888/",

@@ -145,7 +145,8 @@ export async function fetchInstagramFeedPage(cursor) {
       ad,
       adLabel: ad ? "赞助内容" : "",
       likes: !media.like_and_view_counts_disabled && Number.isInteger(media.like_count) ? media.like_count : -1,
-      media: video ? "video" : "image"
+      media: video ? "video" : "image",
+      ...(media.carousel_media?.length ? { imageCount: media.carousel_media.length } : {})
     });
     seen.add(key);
   }

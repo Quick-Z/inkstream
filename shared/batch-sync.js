@@ -36,7 +36,7 @@ export function recordSyncTargets(rule, hasImages) {
 }
 
 // 编辑器只能交回委托编号，不能通过 payload 或平台变体把草稿升级为公开发布。
-export async function resolveBatchTarget(token, doc, id) {
+export async function resolveBatchTarget(token, doc, id, payload) {
   const ticket = (await chrome.storage.session.get(BATCH_SYNC_KEY))[BATCH_SYNC_KEY];
   if (!token || ticket?.token !== token || !doc?.id || ticket.docId !== doc.id || ticket.kind !== doc.kind ||
       !["article", "photo"].includes(doc.kind) || !Array.isArray(ticket.targets) || !ticket.targets.includes(id) ||
@@ -45,6 +45,15 @@ export async function resolveBatchTarget(token, doc, id) {
   }
   // 缺少组信息的后台委托不能落入普通推送的前台开页路径。
   if (ticket.quiet !== false && !ticket.group?.runId) throw new Error("后台标签组已失效，未同步");
+  if (payload && ticket.imageIds?.length && id !== "reddit") {
+    const available = new Set((payload.images || []).filter(img => img.dataUrl).map(img => img.id));
+    const ids = doc.kind === "photo" ? [...available] : (payload.segments || [])
+      .filter(seg => seg.type === "image" && available.has(seg.image?.id)).map(seg => seg.image.id);
+    const actual = [...new Set(ids)];
+    if (actual.length !== ticket.imageIds.length || actual.some((key, i) => key !== ticket.imageIds[i])) {
+      throw new Error(`图片缺失或顺序不符：推送稿 ${actual.length}/${ticket.imageIds.length} 张，请检查平台上限和文稿图片，未同步`);
+    }
+  }
   let autoPublish = false;
   if (Array.isArray(ticket.publish) && ticket.publish.includes(id)) {
     const [config, map] = await Promise.all([loadConfig(), loadAutoPublishMap()]);

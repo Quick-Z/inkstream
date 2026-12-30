@@ -262,7 +262,7 @@ export function startRun({
     const docId = item.docs[kind].id;
     cancel.signal.throwIfAborted();
     const token = crypto.randomUUID();
-    const ticket = { token, docId, createdAt: Date.now(), group, quiet };
+    const ticket = { token, docId, createdAt: Date.now(), group, quiet, imageIds: (images || []).map(img => img.id) };
     activeToken = token;
     let tab, finished = false, awaitingReceipt = false;
     try {
@@ -338,6 +338,7 @@ export function startRun({
     const expectsImages = !!record.imageCount || record.kind === "gallery" ||
       (record.platform === "instagram" && record.kind !== "video");
     if (expectsImages && !hasImages) throw new Error("图文缺少图片，未同步");
+    if (record.imageCount && images.length !== record.imageCount) throw new Error(`素材图片不完整：${images.length}/${record.imageCount} 张，未同步`);
     const plans = recordSyncTargets(rule, hasImages);
     if (!plans.length) return { status: "saved", reason: "未选择对应的同步平台" };
     item.docs ||= {};
@@ -554,6 +555,8 @@ export function startRun({
               onStatus(aiKeywords.length || rule.aiExclude.length ? `${label}：AI 筛选帖子 · 已采 ${count} / ${rule.perRun} 条…`
                 : `${label}：正在采第 ${count + 1} / ${rule.perRun} 条…`);
               const got = await request({ type: "inkstream:batch-collect", platform, url: card.url, filters,
+                ...(preview.media === "image" ? { minImages: card.imageCount || 1 } : {}),
+                ...(rule.media === "image" ? { imagesOnly: true } : {}),
                 ...(rule.aiExclude.length ? { aiExclude: rule.aiExclude } : {}),
                 ...(aiKeywords.length ? { aiKeywords } : {}) }, `${label}：连接采集页`);
               if (stopped) return;
@@ -591,6 +594,7 @@ export function startRun({
               const title = (got.record && got.record.title) || card.title;
               // 结果只记素材编号，缩略图读本地素材库，不把图片重复写入整份日志。
               const saved = { platform, title, url: card.url, recordId: got.recordId, inLibrary: true };
+              if (!got.record?.videoCount && Number.isInteger(got.record?.imageCount)) saved.imageCount = got.record.imageCount;
               const plans = recordSyncTargets(rule, !!got.record?.imageCount);
               let reason = "";
               if (rule.after === "push") {

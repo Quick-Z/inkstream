@@ -13,12 +13,13 @@
 
 import { saveDoc } from "./store.js";
 import { upsertPhotoEntry, notifyPhotoChange } from "./photo-index.js";
+import { PHOTO_CLIP_LIMITS } from "./photo-clip.js";
 
 const PHOTO_PREFIX = "photo:";
 const IMAGES_PREFIX = "photo-images:";
 
-/** 与 photo.js 的 LIMIT.images 一致（小红书 18 张） */
-export const PHOTO_IMAGE_LIMIT = 18;
+/** 文稿容量按支持图片最多的平台设置，各平台仍独立检查。 */
+export const PHOTO_IMAGE_LIMIT = PHOTO_CLIP_LIMITS.wechat_photo.images;
 
 /** 各平台一篇最多带几张图：拆成卡片的上限条、图文编辑区的上限条（UI-98）共用这一份 */
 export const PLATFORM_IMAGE_LIMITS = Object.freeze([

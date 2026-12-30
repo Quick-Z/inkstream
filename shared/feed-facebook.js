@@ -78,13 +78,15 @@ export function scanFacebookFeed(lookupUrl = null) {
     const own = (el) => el.closest(article) === art && !el.closest("blockquote");
     const first = (sel) => [...card.querySelectorAll(sel)].find(own);
     const author = text(first('h2 a, h3 a, h4 a, strong a, [role="heading"] a, [data-ad-rendering-role="profile_name"]'));
-    const image = [...card.querySelectorAll("img")].find((img) => {
+    const pictures = [...card.querySelectorAll("img")].filter((img) => {
       if (!own(img) || img.closest('h2, h3, h4, [role="heading"]') || /avatar|profile picture|头像|頭像/i.test(img.alt)) return false;
       const width = Number(img.getAttribute("width")) || img.naturalWidth;
       if (width && width < 120) return false;
       return img.closest('a[href*="/photo"], [data-imgperflogname]') ||
         (!img.closest("a") && (width >= 120 || /^https:\/\/scontent[\w.-]*\.fbcdn\.net\//i.test(img.src)));
     });
+    const image = pictures[0];
+    const imageCount = new Set(pictures.map(img => img.closest('a[href*="/photo"]')?.href || img.currentSrc || img.src).filter(Boolean)).size;
     const video = media === "video" || first('video, [aria-label="Play video" i], [aria-label="播放视频"], [aria-label="播放影片"]');
     const body = first(message) || [...card.querySelectorAll('div[dir="auto"], p')].find((el) => {
       if (!own(el) || el.closest('a, button, [role="button"], header') || el.querySelector(article)) return false;
@@ -106,6 +108,7 @@ export function scanFacebookFeed(lookupUrl = null) {
     cards.push({
       key, url, title: title.slice(0, 120), author: author.slice(0, 60),
       ad: !!adLabel, adLabel, likes,
+      ...(imageCount > 1 ? { imageCount } : {}),
       media: video ? "video" : media || (image ? "image" : "text")
     });
   }

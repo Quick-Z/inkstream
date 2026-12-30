@@ -66,11 +66,13 @@ export function scanThreadsFeed() {
     }
     const video = own('video, [aria-label="Video" i], [aria-label="Play video" i], [aria-label="播放视频"], [aria-label="播放影片"]').length ||
       own("svg title").some((el) => /^(?:Play(?: video)?|Video|播放(?:视频|影片)?|视频|影片)$/i.test(text(el)));
-    const image = own("img").find((img) => {
+    const pictures = own("img").filter((img) => {
       const path = img.closest("a[href]")?.pathname || "";
       return !/^\/@[\w.]+\/?$/.test(path) && !/profile picture|avatar|头像|頭像|大頭貼/i.test(img.alt) &&
         !(img.width && img.width < 50);
     });
+    const image = pictures[0];
+    const imageCount = new Set(pictures.map(img => img.currentSrc || img.src || img.dataset.src).filter(Boolean)).size;
     const body = caption ||
       own('span[dir="auto"], p').find((el) => {
         if (el.closest('time, button, [role="button"], a, header') || el.querySelector("time")) return false;
@@ -88,6 +90,7 @@ export function scanThreadsFeed() {
       ad: !!adLabel,
       adLabel,
       likes,
+      ...(imageCount > 1 ? { imageCount } : {}),
       media: video ? "video" : image ? "image" : incomplete ? "" : "text"
     });
   }

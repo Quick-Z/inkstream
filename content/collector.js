@@ -8,7 +8,7 @@
  * 不写任何东西回页面，不点关注、不点赞；只有 Instagram 多图会点「下一张」把图翻完。
  */
 (() => {
-  const VERSION = 15;
+  const VERSION = 17;
   const MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024;
   // S5 / S6：版本号和 teardown 不再挂在 window 上（页面可写、可零成本识别），也不再替换全局 postMessage。
   // 改成私有探测事件：已有实例在捕获阶段回 { version, teardown } 并拦下事件。
@@ -622,7 +622,7 @@
         text: body,
         markdown,
         videos: video.url ? [{ url: video.url, kind: "video", poster: video.poster, title }] : [],
-        extras: { ipLocation: note.ipLocation || "" }
+        extras: { ipLocation: note.ipLocation || "", expectedImages: note.imageList?.length || 0 }
       };
     }
 
@@ -683,31 +683,30 @@
     const scripts = $$('script[type="application/json"]').filter((s) => /image_versions2/.test(s.textContent || ""));
     if (!scripts.length) return null;
 
-    let hit = null;
-    const visit = (node, depth) => {
-      if (hit || !node || typeof node !== "object" || depth > 80) return;
-      if (Array.isArray(node)) {
-        node.forEach((v) => visit(v, depth + 1));
-        return;
-      }
-      if (node.image_versions2 && Array.isArray(node.image_versions2.candidates)) {
-        if (node.code === code || node.shortcode === code) {
-          hit = node;
-          return;
-        }
-      }
-      Object.keys(node).forEach((k) => visit(node[k], depth + 1));
-    };
+    return bestPostMedia(scripts, code, true);
+  }
 
-    for (const s of scripts) {
-      try {
-        visit(JSON.parse(s.textContent || ""), 0);
-      } catch (e) {
-        /* 不是纯 JSON 的脚本跳过 */
-      }
-      if (hit) break;
+  // 搜索跳入详情时，同一编号可能先出现纯文字摘要或封面，后出现完整轮播。
+  function bestPostMedia(scripts, code, instagram = false) {
+    let best = null, caption = null, score = -1;
+    for (const script of scripts) {
+      const raw = script.textContent || "";
+      if (!raw.includes(code)) continue;
+      let root;
+      try { root = JSON.parse(raw); } catch { continue; }
+      deepFind(root, node => {
+        if (node.code !== code && !(instagram && node.shortcode === code)) return false;
+        if (!instagram && !node.user) return false;
+        if (node.caption?.text) caption ||= node.caption;
+        const slides = node.carousel_media?.length ? node.carousel_media : [node];
+        const count = slides.filter(m => m?.image_versions2?.candidates?.some(c => c?.url) || m?.video_versions?.some(v => v?.url)).length;
+        if (!count && (instagram || !("caption" in node))) return false;
+        const rank = count * 4 + (node.carousel_media?.length ? 2 : 0) + (node.caption?.text ? 1 : 0);
+        if (rank > score) { best = node; score = rank; }
+        return false;
+      }, 80);
     }
-    return hit;
+    return best && !best.caption?.text && caption ? { ...best, caption } : best;
   }
 
   function igFromPostJson(code) {
@@ -753,7 +752,8 @@
       text: caption,
       markdown,
       videos,
-      extras: { likes: !media.like_and_view_counts_disabled && Number.isInteger(media.like_count) ? media.like_count : -1 },
+      extras: { likes: !media.like_and_view_counts_disabled && Number.isInteger(media.like_count) ? media.like_count : -1,
+        expectedImages: Math.max(slides.length, Number(media.carousel_media_count) || 0) },
       loggedOut: false
     };
   }
@@ -863,8 +863,8 @@
       if (later && typeof later === "object" && later.markdown) return later;
     }
 
-    // 多图：点「下一张」把每一张都读一遍，最多 10 次
-    for (let i = 0; i < 10; i += 1) {
+    // Instagram 轮播最多 20 张，首张已读取。
+    for (let i = 0; i < 19; i += 1) {
       const next = $$("button", art).find((b) => /^(Next|下一步|下一张|Ver seguinte)$/i.test(b.getAttribute("aria-label") || ""));
       if (!next) break;
       next.click();
@@ -1095,10 +1095,13 @@
 
     const images = [];
     const seen = new Set();
-    own(post, 'a[href*="/photo"] img, [data-imgperflogname] img, img[data-imgperflogname]').forEach((img) => {
-      const url = abs(img.currentSrc || img.getAttribute("src"));
-      if (!url || isJunkImage(url, img.naturalWidth)) return;
-      if (!/fbcdn/i.test(hostOf(url))) return;
+    own(post, 'img').forEach((img) => {
+      if (img.closest('h2, h3, h4, header, [role="heading"]') || /avatar|profile picture|头像|頭像/i.test(img.alt)) return;
+      const url = imageSrc(img);
+      const width = Number(img.getAttribute("width")) || img.naturalWidth;
+      if (!url || isJunkImage(url, width) || !/(^|\.)fbcdn\.net$/i.test(hostOf(url))) return;
+      if (!img.closest('a[href*="/photo"], [data-imgperflogname]') &&
+          (img.closest('a, button, [role="button"]') || !(width >= 120 || /^scontent[\w.-]*\.fbcdn\.net$/i.test(hostOf(url))))) return;
       const key = url.split("?")[0];
       if (seen.has(key)) return;
       seen.add(key);
@@ -3311,19 +3314,26 @@
     return arr[0] ? dyUrl(arr[0].url) : "";
   }
 
+  // 详情 JSON 有时只有配文。只接受明确指向目标帖 /media 的图片，不能整页抓推荐和头像。
+  function threadsMediaImages(code) {
+    const images = new Map();
+    for (const link of $$('a[href*="/media"]')) {
+      if (thCode(link.href) !== code || !/\/media\/?$/.test(link.pathname) || link.closest("aside, blockquote")) continue;
+      for (const img of $$("img", link)) {
+        const url = imageSrc(img);
+        if (!/(^|\.)(fbcdn\.net|cdninstagram\.com)$/i.test(hostOf(url)) || isJunkImage(url, img.naturalWidth)) continue;
+        images.set(url.split("?")[0], { url });
+      }
+    }
+    return [...images.values()];
+  }
+
   async function collectThreads(url) {
     const code = thCode(url);
     const loginPage = () => /^\/(?:login|accounts\/login|challenge|checkpoint)(?:\/|$)/.test(location.pathname) ||
       !!$('input[type="password"], [role="dialog"] a[href*="/login"]');
     const atPost = () => code && thCode(location.href) === code;
-    const find = () => {
-      for (const root of jsonScripts('script[type="application/json"][data-sjs], script[type="application/json"]')) {
-        const hit = deepFind(root, (o) => o.code === code && o.user &&
-          ("caption" in o || o.image_versions2 || o.video_versions || o.carousel_media), 40);
-        if (hit) return hit;
-      }
-      return null;
-    };
+    const find = () => bestPostMedia($$('script[type="application/json"]'), code);
     const post = await waitFor(() => loginPage() || !atPost() || find(), 15000);
     if (loginPage()) return { loggedOut: true };
     if (!atPost()) throw new Error("没有打开目标 Threads 帖子，可能已删除或不可见");
@@ -3338,6 +3348,10 @@
         if (v) videos.push({ url: v, kind: "video", poster: img });
         else if (img) images.push({ url: img, w: m.original_width, h: m.original_height });
       }
+      if (!videos.length) {
+        const visible = threadsMediaImages(code);
+        if (visible.length > images.length) images.splice(0, images.length, ...visible);
+      }
       const user = post.user || {};
       return {
         kind: videos.length ? "video" : images.length ? "gallery" : "article",
@@ -3349,7 +3363,8 @@
         text,
         markdown: cleanMarkdown([escapeLeadingHash(text), imagesToMarkdown(images)].filter(Boolean).join("\n\n")),
         videos,
-        extras: { likes: !post.like_and_view_counts_disabled && Number.isInteger(post.like_count) ? post.like_count : -1 }
+        extras: { likes: !post.like_and_view_counts_disabled && Number.isInteger(post.like_count) ? post.like_count : -1,
+          expectedImages: Math.max(post.carousel_media?.length || 0, Number(post.carousel_media_count) || 0, post.image_versions2 ? 1 : 0) }
       };
     }
     // 找不到目标帖的 JSON 时，只有能确认属于这条帖子的分享摘要才可用。

@@ -107,6 +107,15 @@ test("Threads 单帖按编号读出目标内容，隐藏赞数和未返回赞数
   }
 });
 
+test("Threads 只有配文摘要时，按原帖编号补齐媒体链接里的图，不取推荐帖", async () => {
+  const url = "https://www.threads.com/@alice/post/Demo";
+  const data = { user: { username: "alice" }, code: "Demo", caption: { text: "海边" } };
+  const res = await collectPage(url, `<script type="application/json">${JSON.stringify(data)}</script>
+    <a href="/@alice/post/Demo/media"><img src="https://scontent.fbcdn.net/a.jpg"><img data-src="https://scontent.fbcdn.net/b.jpg"></a>
+    <a href="/@alice/post/Other/media"><img src="https://scontent.fbcdn.net/other.jpg"></a>`);
+  assert.deepEqual(Array.from(res.images, img => img.url), ["https://scontent.fbcdn.net/a.jpg", "https://scontent.fbcdn.net/b.jpg"]);
+});
+
 test("Threads 单帖失效时不能采到登录文案、其他帖子或首页推荐", async () => {
   const target = "https://www.threads.com/@alice/post/Demo";
   const html = '<meta property="og:description" content="Threads">';

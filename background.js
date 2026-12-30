@@ -44,8 +44,8 @@ const UPDATE_ALARM = "inkstream-update-check";
 /* @end-dev-only */
 // 推送结果角标到 isJobFresh 过期（30 分钟）时自己撤掉，不用等下一次检查更新
 const BADGE_ALARM = "inkstream-badge-expire";
-// 3：bridge ↔ 适配器改成带一次性密钥的通道（S1），和 content/bridge.js 的 PROTOCOL 一致
-const PROTOCOL = 3;
+// 4：与旧版主世界适配器隔离，和 content/bridge.js 的 PROTOCOL 一致。
+const PROTOCOL = 4;
 
 const tabProtocols = new Map();
 
@@ -505,7 +505,7 @@ async function runJob() {
         delete per.publishScope;
         /* @dev-only */
         if (payload.batch === true) {
-          Object.assign(per, await resolveBatchTarget(payload.batchToken, current.doc, p.id));
+          Object.assign(per, await resolveBatchTarget(payload.batchToken, current.doc, p.id, per));
           delete per.batchToken;
           if (!live()) break;
         }
@@ -823,6 +823,9 @@ async function sendToTabWithRetry(tabId, message, ctl = null) {
       await miss();
       await sleep(700);
       continue;
+    }
+    if (message.platformId === "wechat_photo" && !(keys.version >= 40)) {
+      return { ok: false, error: "公众号贴图页面脚本版本过旧，为避免漏图已停止。请重新加载墨川并刷新页面。" };
     }
     // 多图长文分段等待回执。接收端消失只能在第一次发送时重试，不能把查询失败当成稿件没送到。
     const ticket = ["zhihu", "segmentfault", "smzdm"].includes(message.platformId) ? crypto.randomUUID() : null;

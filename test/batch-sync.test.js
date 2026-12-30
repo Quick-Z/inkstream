@@ -28,6 +28,24 @@ test("旧版逐条推草稿不升级为直接发布，发布目标限于同一�
   assert.deepEqual(rules.instagram.publishArticle, []);
 });
 
+test("公众号长文和贴图逐张核对原帖：拦截纯文字、少图、重复替换和乱序", async t => {
+  const original = globalThis.chrome;
+  t.after(() => { globalThis.chrome = original; });
+  const ids = Array.from({ length: 20 }, (_, i) => `pic${i}`);
+  for (const [kind, target] of [["article", "wechat"], ["photo", "wechat_photo"]]) {
+    const ticket = { kind, token: "test", docId: "doc", quiet: false, targets: [target], createdAt: Date.now(), imageIds: ids };
+    globalThis.chrome = { storage: { session: storage({ [BATCH_SYNC_KEY]: ticket }) } };
+    const check = order => resolveBatchTarget("test", { id: "doc", kind }, target, {
+      images: (kind === "article" ? ids : order).map(id => ({ id, dataUrl: "data:image/png;base64,AA==" })),
+      segments: order.map(id => ({ type: "image", image: { id } }))
+    });
+    assert.ok((await check(ids)).batch);
+    for (const order of [[], ids.slice(0, 18), [...ids.slice(0, 19), ids[0]], [...ids].reverse()]) {
+      await assert.rejects(check(order), /图片缺失或顺序不符/);
+    }
+  }
+});
+
 test("后台按本篇委托、当前来源规则和平台开关决定发布，停止后拒绝迟到的编辑器", async (t) => {
   const original = globalThis.chrome;
   t.after(() => { globalThis.chrome = original; });

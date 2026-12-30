@@ -62,23 +62,23 @@ function fixture(t) {
     const payload = { kind: "video", autoPublish: true, videoFile: new w.File(["test"], "原文件名.mp4", { type: "video/mp4" }),
       title: "海岸散步", body: "第一段\n\n<海风> & 🌊", ...options };
     w.postMessage = data => {
-      if (data.source === "inkstream-progress") {
+      if (data.source === "inkstream-progress-v4") {
         progress.push(data.info);
         if (data.info.stage === "video" && data.info.ratio > 0) {
           state.merged = true;
           root.querySelector(".file-item-content-status").innerHTML = '<span class="success">上传完成</span>';
         }
       }
-      if (data.source === "inkstream-result") {
+      if (data.source === "inkstream-result-v4") {
         const res = data.result;
         const p = { id, status: res.ok ? "done" : "error", ...receiptFields(res) };
         resolve({ res, p, outcome: platformOutcome(p) });
       }
     };
     w.eval(adapter);
-    w.dispatchEvent(new w.CustomEvent("inkstream:adapter-arm", { detail: { req: key, reply: key } }));
+    w.dispatchEvent(new w.CustomEvent("inkstream:adapter-arm-v4", { detail: { req: key, reply: key } }));
     w.dispatchEvent(new w.MessageEvent("message", { source: w, origin: w.location.origin,
-      data: { source: "inkstream-run", id: "test", platformId: id, key, payload } }));
+      data: { source: "inkstream-run-v4", id: "test", platformId: id, key, payload } }));
   });
   return { doc, root, input, clicks, progress, state, run };
 }

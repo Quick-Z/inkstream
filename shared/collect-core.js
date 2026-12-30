@@ -183,7 +183,7 @@ async function resolveTab(url, tabId, info, windowId = null) {
 /* 页面脚本                                                            */
 /* ------------------------------------------------------------------ */
 
-const COLLECTOR_VERSION = 15; // 与 content/collector.js 里的 VERSION 保持一致
+const COLLECTOR_VERSION = 17; // 与 content/collector.js 里的 VERSION 保持一致
 // content/collect-bridge.js 的 BRIDGE_PROTOCOL：4 起请求 / 回包都带一次性密钥（S5）
 const BRIDGE_PROTOCOL = 4;
 
@@ -624,7 +624,7 @@ async function makeCover(source) {
   }
 }
 
-async function downloadImages(list, platform, onProgress, shouldStop, signal = null) {
+async function downloadImages(list, platform, onProgress, shouldStop, signal = null, retry = false) {
   const seen = new Set();
   const queue = (list || [])
     .map((img) => ({ url: img.url, alt: img.alt || "" }))
@@ -644,7 +644,13 @@ async function downloadImages(list, platform, onProgress, shouldStop, signal = n
       ratio: 0.3 + 0.6 * ((i + 1) / Math.max(1, picked.length))
     });
     try {
-      const hit = await fetchBinary(mediaCandidates(picked[i].url, platform), { signal });
+      const candidates = mediaCandidates(picked[i].url, platform);
+      const hit = await fetchBinary(candidates, { signal }).catch(async error => {
+        if (!retry || error.aborted || error.tooLarge || error.stalled) throw error;
+        await sleep(500);
+        signal?.throwIfAborted();
+        return fetchBinary(candidates, { signal });
+      });
       out.push(await toImageAsset(hit, picked[i].url, picked[i].alt, i + 1));
     } catch (e) {
       if (e && e.aborted) throw e;
@@ -938,7 +944,8 @@ async function enrichX(res) {
     });
 
     const text = String(j.text || "").replace(/\s*https:\/\/t\.co\/\w+\s*$/, "").trim();
-    if (!text) return null;
+    // 补充接口可能只有配文，不能覆盖详情页上更完整的媒体。
+    if (!text || images.length < (res.images?.length || 0) || videos.length < (res.videos?.length || 0)) return null;
 
     return {
       ...res,
@@ -1012,6 +1019,21 @@ export async function collectUrl(url, options = {}) {
       !/^https?:\/\/(?:pin\.it|v\.(?:douyin|kuaishou)\.com|(?:www\.)?kuaishou\.com\/f)\//i.test(url);
     const readUrl = checkPost || canReadFromTab(ready.url, url, info) ? url : ready.url || url;
     let res = await readPage(tab.id, readUrl);
+    /* @dev-only */
+    // 搜索跳入详情后，摘要、首图可能先于轮播数据到达。筛选、下载之前只补读一次。
+    const requiredImages = options.requiredImages == null ? null : Math.max(options.requiredImages,
+      res?.extras?.expectedImages || 0, res?.kind === "gallery" || res?.platform === "instagram" ? 1 : 0);
+    if (res?.ok && requiredImages != null && !res.videos?.length && res.kind !== "video" &&
+        (res.images?.length || 0) < Math.max(requiredImages, options.imagesOnly ? 1 : 0)) {
+      await sleep(1200);
+      if (shouldStop() || signal?.aborted) throw new Error("已停止");
+      const later = await readPage(tab.id, readUrl);
+      if (later?.ok && later.platform === res.platform && later.url === res.url &&
+          (later.images?.length || 0) > (res.images?.length || 0)) {
+        res = later;
+      }
+    }
+    /* @end-dev-only */
     if (!res || !res.ok) {
       const error = new Error((res && res.error) || "没读到内容");
       error.needLogin = !!(res && res.needLogin);
@@ -1030,6 +1052,12 @@ export async function collectUrl(url, options = {}) {
       const full = await enrichX(res);
       if (full) res = full;
     }
+    /* @dev-only */
+    // 列表可能只有文字摘要。等单帖补读、X 补全之后再执行「只要图文」，不能退回纯文字长文。
+    if (options.imagesOnly && (res.kind === "video" || res.videos?.length || (!res.images?.length && !requiredImages))) {
+      return { ok: false, skipped: true, reason: res.kind === "video" || res.videos?.length ? "是视频" : "只要图文：未读到图片，未同步", title: res.title };
+    }
+    /* @end-dev-only */
 
     const platform = res.platform && PLATFORMS[res.platform] ? res.platform : info.platform ? info.platform.id : "generic";
     if (shouldStop() || (signal && signal.aborted)) throw new Error("已停止");
@@ -1060,7 +1088,15 @@ export async function collectUrl(url, options = {}) {
     }
     /* @end-dev-only */
 
-    const images = await downloadImages(res.images || [], platform, onProgress, shouldStop, signal);
+    const images = await downloadImages(res.images || [], platform, onProgress, shouldStop, signal, options.requiredImages != null);
+    /* @dev-only */
+    // 批量同步不能把部分下载成功的帖子入库并标成「已采过」。单篇仍允许保留部分素材。
+    if (requiredImages != null && !res.videos?.length && res.kind !== "video") {
+      const expected = Math.max(requiredImages, res.kind === "gallery" ? 1 : 0,
+        res.extras?.expectedImages || 0, new Set((res.images || []).map(img => img.url)).size);
+      if (images.length < expected) throw new Error(`图片不完整：仅取得 ${images.length}/${expected} 张，未入库、未同步，请重新采集`);
+    }
+    /* @end-dev-only */
     const posters = [];
     if (options.skipBeforeSave) {
       // 只临时读取图片和封面。判定通过再下载视频，复用同一份已审核的封面。

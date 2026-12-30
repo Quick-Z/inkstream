@@ -659,7 +659,7 @@ function paintDetailTools() {
  * UI-40：转好的文稿在新标签页打开，素材库留在原地（列表位置、筛选、搜索都不丢）
  * @param {"article"|"photo"} kind
  * @param {string} id
- * @param {Record<string, any>} [extra]  例如 { trimmed: 12 }（C3：图文页据此提示只放进了前 18 张）
+ * @param {Record<string, any>} [extra]  例如 { trimmed: 12 }（C3：图文页据此提示超限张数）
  */
 function openConvertedDoc(kind, id, extra = {}) {
   return openAppPage(kind === "photo" ? "photo.html" : "editor.html", {

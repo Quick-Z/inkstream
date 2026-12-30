@@ -31,13 +31,13 @@ async function worker(t, respond, initial = {}) {
         if (type === "inkstream:job" && job.status !== "running") finished.resolve(job);
       }
     },
-    scripting: { executeScript: async () => [{ result: { ok: true, version: 35 } }] },
+    scripting: { executeScript: async () => [{ result: { ok: true, version: 40 } }] },
     tabs: {
       onRemoved: noop,
       onUpdated: { ...noop, addListener(fn) { queueMicrotask(() => fn(tabId, { status: "complete" })); } },
       async create() {
         tabId++;
-        page({ type: "inkstream:hello", protocol: 3 });
+        page({ type: "inkstream:hello", protocol: 4 });
         return { id: tabId };
       },
       get: async () => ({ status: "loading" }),
@@ -121,6 +121,16 @@ test("后台丢回执不重发，启动消息去重，部分重试保留待核�
   await w.read();
   assert.equal(w.messages.length, 5);
   assert.equal(w.messages.at(-1).platformId, "x");
+});
+
+test("公众号贴图：旧适配器即使响应上膛，也不能接收稿件或生成成功回执", async t => {
+  const w = await worker(t, () => assert.fail("旧页面不应收到推送"));
+  globalThis.chrome.scripting.executeScript = async () => [{ result: { ok: true, version: 38 } }];
+  await w.start(["wechat_photo"], "stale-photo");
+  const { platforms: [platform] } = await w.finished;
+  assert.equal(platformOutcome(platform), "error");
+  assert.match(platform.message, /版本过旧/);
+  assert.equal(w.messages.length, 0);
 });
 
 test("后台收到明确未执行才重试，页面超时只记一次，旧版 saved=false 不落成功草稿", async (t) => {

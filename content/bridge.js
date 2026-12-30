@@ -15,11 +15,11 @@
     }
   };
 
-  // S1：协议 3。来源字符串换新名字，旧版适配器收不到；请求带后台给的一次性 req 密钥，
+  // S1：协议 4。来源字符串换新名字，旧版适配器收不到；请求带后台给的一次性 req 密钥，
   // 回包必须带同一轮的 reply 密钥才算数（密钥由后台经 executeScript 直接交给主世界，不走 postMessage）
-  const SRC_BRIDGE = "inkstream-run";
-  const SRC_PAGE = "inkstream-result";
-  const PROTOCOL = 3;
+  const SRC_BRIDGE = "inkstream-run-v4";
+  const SRC_PAGE = "inkstream-result-v4";
+  const PROTOCOL = 4;
   // id -> { done, reply, platformId, timer, touch }
   const pending = new Map();
   let seq = 0;
@@ -90,7 +90,7 @@
   window.addEventListener("message", (ev) => {
     if (ev.source !== window || ev.origin !== location.origin) return;
     const data = ev.data;
-    if (!data || data.source !== "inkstream-progress" || typeof data.id !== "string") return;
+    if (!data || data.source !== "inkstream-progress-v4" || typeof data.id !== "string") return;
     const entry = pending.get(data.id);
     if (!entry) return;
     // 有进度就续命（见 entry.touch 的注释）
@@ -107,7 +107,7 @@
   /** 叫停主世界里的适配器。ids 为空时叫停当前那一轮（SW 重启后 pending 已对不上） */
   function postAbort(ids, reason) {
     try {
-      window.postMessage({ source: "inkstream-abort", ids, reason: String(reason || "") }, "*");
+      window.postMessage({ source: "inkstream-abort-v4", ids, reason: String(reason || "") }, "*");
     } catch (e) {
       /* ignore */
     }

@@ -48,7 +48,7 @@ export function isFromContentScript(sender) {
 /* 主世界一次性密钥                                                    */
 /* ------------------------------------------------------------------ */
 
-export const ADAPTER_ARM_EVENT = "inkstream:adapter-arm";
+export const ADAPTER_ARM_EVENT = "inkstream:adapter-arm-v4";
 export const COLLECTOR_ARM_EVENT = "inkstream:collector-arm";
 export const COLLECTOR_PROBE_EVENT = "inkstream:collector-probe";
 

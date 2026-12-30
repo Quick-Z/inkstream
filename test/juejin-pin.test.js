@@ -100,14 +100,14 @@ function fixture(t) {
   w.console.log = () => {};
   const run = (opts = {}) => new Promise((resolve) => {
     w.postMessage = (data) => {
-      if (data.source === "inkstream-result") resolve(data.result);
+      if (data.source === "inkstream-result-v4") resolve(data.result);
     };
     w.eval(adapter);
     const key = "test-inkstream-pin-key";
-    w.dispatchEvent(new w.CustomEvent("inkstream:adapter-arm", { detail: { req: key, reply: key } }));
+    w.dispatchEvent(new w.CustomEvent("inkstream:adapter-arm-v4", { detail: { req: key, reply: key } }));
     w.dispatchEvent(new w.MessageEvent("message", {
       source: w, origin: w.location.origin,
-      data: { source: "inkstream-run", id: "test", key, platformId: pin,
+      data: { source: "inkstream-run-v4", id: "test", key, platformId: pin,
         payload: { kind: "photo", title: "标题", body: "正文\n\n<例> & 🌲", images: images.slice(0, 2), ...opts } }
     }));
   });

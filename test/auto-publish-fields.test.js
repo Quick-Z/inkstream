@@ -38,15 +38,15 @@ function installWindow(t, html, url) {
 function run(w, platformId, payload) {
   return new Promise((resolve) => {
     w.postMessage = (data) => {
-      if (data?.source === "inkstream-result") resolve(data.result);
+      if (data?.source === "inkstream-result-v4") resolve(data.result);
     };
     w.eval(adapter);
     const key = "auto-publish-fields-test-key";
-    w.dispatchEvent(new w.CustomEvent("inkstream:adapter-arm", { detail: { req: key, reply: key } }));
+    w.dispatchEvent(new w.CustomEvent("inkstream:adapter-arm-v4", { detail: { req: key, reply: key } }));
     w.dispatchEvent(new w.MessageEvent("message", {
       source: w,
       origin: w.location.origin,
-      data: { source: "inkstream-run", id: "local", key, platformId, payload }
+      data: { source: "inkstream-run-v4", id: "local", key, platformId, payload }
     }));
   });
 }

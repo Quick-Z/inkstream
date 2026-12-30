@@ -51,7 +51,7 @@ import { initSidebarDrawer } from "./sidebar-drawer.js";
 import { initEditorActions, syncEditorDocument } from "./editor-actions.js";
 import { openAppPage } from "./nav.js";
 import { platformKey, isModKey, isMac } from "./keys.js";
-import { platformLimitsHtml, photoLimitSummary } from "./photo-docs.js";
+import { platformLimitsHtml, photoLimitSummary, PHOTO_IMAGE_LIMIT } from "./photo-docs.js";
 import { readPlatformEdits } from "../shared/platform-edits.js";
 import { untitledLabel } from "../shared/text.js";
 import { initPhotoPreview } from "./photo-preview.js";
@@ -80,7 +80,7 @@ try {
 }
 
 const LIMIT = {
-  images: 18,
+  images: PHOTO_IMAGE_LIMIT,
   maxEdge: 1600
 };
 
@@ -296,7 +296,7 @@ async function init() {
 }
 
 /**
- * C3 / UI-96：采集库转图文超过 18 张时会带 ?trimmed=<没放进来的张数> 跳过来。
+ * C3 / UI-96：采集库转图文超过上限时会带 ?trimmed=<没放进来的张数> 跳过来。
  * 提示放在这里（采集库那边一跳转 toast 就被吞了），只提示一次：读完就从地址栏去掉，刷新不再弹。
  */
 function noticeTrimmed() {

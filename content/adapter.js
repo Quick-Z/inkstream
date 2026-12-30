@@ -10,13 +10,13 @@
  *    什么值得买的「发布新文章」只打开编辑器。显式开启自动发布后，发布按钮另走 publishClick。
  */
 (() => {
-  // S1：bridge ↔ 适配器通道（协议 3）。来源字符串换了新名字：同一页面里残留的旧版实例收不到新请求，
-  // 不会和新实例抢着跑。每一轮请求都要带后台事先「上膛」的一次性密钥（见 ARM_EVENT），回包也带密钥。
-  const SRC_BRIDGE = "inkstream-run";
-  const SRC_PAGE = "inkstream-result";
-  const ADAPTER_VERSION = 38;
-  const PROBE_EVENT = "inkstream:adapter-probe";
-  const ARM_EVENT = "inkstream:adapter-arm";
+  // 商店版和开发版共用网页主世界。旧版会拦截探测和上膛事件，且会对不属于自己的请求回复 unarmed。
+  // 协议 4 必须隔离整条通道，包括取消和进度。同步更新 bridge.js、msg-guard.js 和后台。
+  const SRC_BRIDGE = "inkstream-run-v4";
+  const SRC_PAGE = "inkstream-result-v4";
+  const ADAPTER_VERSION = 40;
+  const PROBE_EVENT = "inkstream:adapter-probe-v4";
+  const ARM_EVENT = "inkstream:adapter-arm-v4";
 
   // S6：幂等不再靠 window 上可写的「已加载」标记（页面能抢先写、能零成本识别）。
   // 改成私有探测事件：已有实例在捕获阶段回版本号并拦下事件，之后挂上的页面监听收不到
@@ -85,7 +85,7 @@
     if (!currentJobId) return;
     try {
       postToWindow(
-        { source: "inkstream-progress", id: currentJobId, platformId: currentPlatform, info },
+        { source: "inkstream-progress-v4", id: currentJobId, platformId: currentPlatform, info },
         "*"
       );
     } catch (e) {
@@ -97,7 +97,7 @@
   // 置位后 sleep / waitFor 立刻抛错让流程停下，safeClick 一律不点；每次新任务开始时清掉
   let aborted = false;
   let abortReason = "";
-  const SRC_ABORT = "inkstream-abort";
+  const SRC_ABORT = "inkstream-abort-v4";
   function abortError() {
     const e = new Error(`已停止（${abortReason || "任务已取消"}）：墨川已停手，之后不会再点任何按钮`);
     e.inkstreamAborted = true;
@@ -1887,9 +1887,9 @@
       [...body.querySelectorAll("img")].filter((i) => /^https?:/i.test(i.getAttribute("src") || "")).length;
     for (let attempt = 1; attempt <= 2; attempt++) {
       const before = count();
-      await pasteImage(body, image, { timeout: 90000 });
+      const url = await pasteImage(body, image, { timeout: 90000, scope: body });
       await waitDomQuiet(body, { quiet: 900, timeout: 20000 });
-      if (await waitFor(() => count() > before, { timeout: 12000, interval: 300 })) return;
+      if (await waitFor(() => count() > before, { timeout: 12000, interval: 300 })) return url;
       LOG("图片没插进正文，再试一次", image.filename, attempt);
     }
     throw new Error("图片没能插进正文：" + (image.filename || ""));
@@ -3099,6 +3099,15 @@
       const segs = payload.segments || [];
       const htmlSegs = segs.filter((s) => s.type === "html");
       const imgSegs = segs.filter((s) => s.type === "image");
+      const uploaded = [];
+      const verifyImages = () => {
+        if (!uploaded.length) return;
+        const urls = [...(getBody()?.querySelectorAll("img") || [])].map(img => img.getAttribute("src"));
+        const actual = urls.filter(url => uploaded.includes(url));
+        if (actual.length !== uploaded.length || actual.some((url, i) => url !== uploaded[i])) {
+          throw new Error(`公众号正文图片缺失或顺序变化：核对到 ${actual.length}/${uploaded.length} 张`);
+        }
+      };
       const totalSegs = segs.length || 1;
       let htmlIdx = 0;
       let imgCount = 0;
@@ -3122,13 +3131,14 @@
           await waitDomQuiet(body, { quiet: 500, timeout: 8000 });
         } else if (seg.type === "image") {
           reportSeg("image", imgCount, imgSegs.length);
-          await pasteImageVerified(body, getImg(seg), seg);
+          uploaded.push(await pasteImageVerified(body, getImg(seg), seg));
           imgCount += 1;
           reportSeg("image", imgCount, imgSegs.length);
         }
         doneSegs += 1;
       }
 
+      verifyImages();
       // 保存为草稿：#js_submit 的文案必须是「保存…」且不含发布类字样，否则宁可不点
       const saveBtn = document.querySelector("#js_submit");
       let saved = false;
@@ -3171,6 +3181,7 @@
         saveBlocked = true;
       }
 
+      if (saved) verifyImages();
       if (failed.length) {
         // 草稿照样存下来，但必须如实报错：以前这里会假装成功，用户以为推完了
         return {
@@ -3811,28 +3822,32 @@
             url = "";
           }
         }
-        if (!/^https?:\/\//i.test(url)) return "";
-        if (/\/cgi-bin\/undefined(?:\?|$)/i.test(url)) return "";
-        if (/^https?:\/\/mp\.weixin\.qq\.com\/?(?:\?|$)/i.test(url)) return "";
+        // 列表占位图、微信后台的静态图标都不是已上传的素材。
+        if (!/^https:\/\/(?:[\w-]+\.)*qpic\.cn\/[^/?#]+\//i.test(url)) return "";
         return url;
       };
-      const countUploaded = () =>
+      const photoUrls = () =>
         [...document.querySelectorAll(".image-selector__bottom-list .weui-desktop-drag-list__item")]
-          .filter((item) => itemThumbUrl(item)).length;
+          .map(itemThumbUrl).filter(Boolean);
 
-      if (images.length && countUploaded() < images.length) {
-        const input =
-          document.querySelector(".image-selector .webuploader-container input[type=file]") ||
-          document.querySelector(".image-selector input[type=file]");
-        if (!input) throw new Error("没找到贴图的图片上传入口，页面可能改版了");
-        report({ stage: "image", current: 0, total: images.length });
-        const files = await dataUrlsToFiles(images);
-        setFiles(input, files);
-        const done = await waitFor(() => countUploaded() >= images.length, { timeout: 240000, interval: 800 });
-        if (!done) throw new Error(`图片上传超时：只传上去 ${countUploaded()} / ${images.length} 张`);
-        report({ stage: "image", current: images.length, total: images.length });
+      if (!images.length) throw new Error("公众号贴图缺少图片，未保存");
+      if (document.querySelector(".image-selector__bottom-list .weui-desktop-drag-list__item")) {
+        throw new Error("贴图编辑器已有图片，无法确认属于本篇，未保存");
       }
-      report({ stage: "image", current: images.length, total: images.length });
+      const input = await waitFor(() => document.querySelector(".image-selector .webuploader-container input[type=file]") ||
+        document.querySelector(".image-selector input[type=file]"), { timeout: 15000 });
+      if (!input) throw new Error("没找到贴图的图片上传入口，页面可能改版了");
+      report({ stage: "image", current: 0, total: images.length });
+      setFiles(input, await dataUrlsToFiles(images));
+      let completed = 0;
+      const done = await waitFor(() => {
+        const n = photoUrls().length;
+        if (n !== completed) report({ stage: "image", current: n, total: images.length });
+        completed = n;
+        return n >= images.length;
+      }, { timeout: 240000, interval: 800 });
+      if (!done) throw new Error(`图片上传超时：只传上去 ${photoUrls().length} / ${images.length} 张`);
+      const uploaded = photoUrls();
       await sleep(1200);
 
       // 描述（1000 字以内）
@@ -3853,6 +3868,13 @@
         await sleep(700);
       }
 
+      const verifyPhotos = () => {
+        const urls = photoUrls();
+        if (urls.length !== images.length || urls.some((url, i) => url !== uploaded[i])) {
+          throw new Error(`公众号贴图数量或顺序变化：${urls.length}/${images.length} 张`);
+        }
+      };
+      verifyPhotos();
       // 保存为草稿：按钮文案必须带「保存」，否则宁可不点
       const saveBtn = document.querySelector("#js_submit");
       let saved = false;
@@ -3890,6 +3912,7 @@
         };
       }
 
+      if (saved) verifyPhotos();
       // 标题没写进去就直说，别让回执看着全绿、打开草稿才发现没标题
       if (wantTitle && !titleOk) {
         const miss = "标题没能填进去，保存前自己补一下";

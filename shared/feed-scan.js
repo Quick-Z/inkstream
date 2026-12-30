@@ -178,6 +178,7 @@ export function scanXFeed() {
       ad: !!adLabel,
       adLabel,
       likes: likeBtn ? num(likeLabel) : -1,
+      ...(media === "image" ? { imageCount: art.querySelectorAll('[data-testid="tweetPhoto"]').length } : {}),
       media
     });
   }
@@ -387,6 +388,7 @@ export function scanInstagramFeed() {
           title: (caption || author || key).slice(0, 120), author, ad, adLabel: ad ? "赞助内容" : "",
           likes: !media.like_and_view_counts_disabled && Number.isInteger(media.like_count) ? media.like_count : -1,
           media: video ? "video" : "image",
+          ...(media.carousel_media?.length ? { imageCount: media.carousel_media.length } : {}),
           ...(cover ? { cover } : {})
         });
         seen.add(key);

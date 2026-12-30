@@ -13,7 +13,9 @@ import { getDocsBatch, recordKey } from "../shared/collect-db.js";
 import { PLATFORMS } from "../shared/platforms.js";
 import { titleOr } from "../shared/text.js";
 
-export const PHOTO_LIMIT = 18;
+import { PHOTO_IMAGE_LIMIT } from "./photo-docs.js";
+
+export const PHOTO_LIMIT = PHOTO_IMAGE_LIMIT;
 
 export async function assetDataUrl(asset) {
   if (!asset) return "";

@@ -32,14 +32,14 @@ async function simulate(t, id, button, feedback) {
   w.setTimeout = (fn, ms) => queueMicrotask(() => { time += ms; fn(); });
   w.console.log = () => {};
   const res = await new Promise((resolve) => {
-    w.postMessage = (data) => { if (data.source === "inkstream-result") resolve(data.result); };
+    w.postMessage = (data) => { if (data.source === "inkstream-result-v4") resolve(data.result); };
     w.eval(adapter);
     const key = "inkstream-receipt-test-key";
     const payload = video ? { kind: "video", title: "视频", videoFile: new w.File(["test"], "a.mp4") }
       : { kind: "photo", autoPublish: true, body: "海边散步" };
-    w.dispatchEvent(new w.CustomEvent("inkstream:adapter-arm", { detail: { req: key, reply: key } }));
+    w.dispatchEvent(new w.CustomEvent("inkstream:adapter-arm-v4", { detail: { req: key, reply: key } }));
     w.dispatchEvent(new w.MessageEvent("message", {
-      source: w, origin: w.location.origin, data: { id: "local", source: "inkstream-run", key, platformId: id, payload }
+      source: w, origin: w.location.origin, data: { id: "local", source: "inkstream-run-v4", key, platformId: id, payload }
     }));
   });
   const p = { id, status: res.ok ? "done" : "error", ...receiptFields(res) };

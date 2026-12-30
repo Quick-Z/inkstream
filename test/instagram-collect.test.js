@@ -23,6 +23,19 @@ test("Instagram 没有配文的 Reels 仍然能采到视频", async () => {
   assert.equal(res.videos[0].url, "https://example.com/reel.mp4");
 });
 
+test("同帖的纯文字摘要或单图封面先出现时，Instagram 和 Threads 仍选择完整轮播", async () => {
+  const image = i => ({ image_versions2: { candidates: [{ url: `https://example.com/${i}.jpg` }] } });
+  const post = { code: "Album", user: { username: "demo" }, caption: { text: "正文" } };
+  const slides = Array.from({ length: 20 }, (_, i) => image(i));
+  const html = [post, { ...post, ...image("cover") }, { ...post, carousel_media: slides }]
+    .map(item => `<script type="application/json">${JSON.stringify(item)}</script>`).join("");
+  for (const url of ["https://www.instagram.com/p/Album/", "https://www.threads.com/@demo/post/Album"]) {
+    const res = await collectPage(url, html);
+    assert.ok(res.ok, res.error);
+    assert.deepEqual(Array.from(res.images, img => img.url), slides.map(s => s.image_versions2.candidates[0].url));
+  }
+});
+
 test("Instagram 轮播按顺序保留配文和每张图片", async () => {
   const image = (name) => ({ image_versions2: { candidates: [{ url: `https://example.com/${name}.jpg` }] } });
   const media = {

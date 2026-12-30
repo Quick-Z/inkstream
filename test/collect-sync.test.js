@@ -387,6 +387,44 @@ const AI_TEST_CONFIG = { baseUrl: "https://ai.example.test/v1", apiKey: "test-ke
 const aiEndpoint = "https://ai.example.test/v1/chat/completions";
 const aiSources = { xhs: { enabled: false }, x: { enabled: false }, instagram: { enabled: false } };
 
+test("只要图文：X 关键词搜索的纯文字结果不能进入长文同步", async t => {
+  docs.clear();
+  t.after(() => docs.clear());
+  t.mock.method(globalThis, "fetch", async () => Response.json({ text: "纯文字" }));
+  const { day, log } = await runBatch(t, '<article data-testid="tweet"><a href="/demo/status/100"><time></time></a></article>', {
+    platforms: { ...aiSources, x: { enabled: true, keywords: ["旅行"], media: "image", after: "push", pushArticle: ["wechat"], perRun: 1 } },
+    details: { 100: { title: "纯文字", text: "纯文字", images: [], videos: [] } }
+  });
+  assert.equal(day.skipped, 1);
+  assert.ok(log.some(row => /只要图文：未读到图片/.test(row.reason)));
+  assert.equal(docs.has(INDEX_KEY), false);
+});
+
+test("X 关键词搜索：补充接口只有文字时保留三图；详情漏图或下载失败不入库", async t => {
+  docs.clear();
+  t.after(() => docs.clear());
+  const post = (id, count) => ({ title: "配文", text: "配文", videos: [],
+    images: Array.from({ length: count }, (_, n) => ({ url: `https://media.example.test/${id}-${n}.jpg` })) });
+  const html = [100, 101, 102].map(id => `<article data-testid="tweet"><a href="/demo/status/${id}"><time></time></a>
+    ${'<div data-testid="tweetPhoto"></div>'.repeat(3)}</article>`).join("");
+  t.mock.method(globalThis, "fetch", async url => {
+    if (String(url).includes("syndication.twimg.com")) return Response.json({ text: "补充文字" });
+    if (String(url).includes("101-1")) return new Response(null, { status: 503 });
+    return new Response("image", { headers: { "content-type": "image/jpeg" } });
+  });
+  const { day, log } = await runBatch(t, html, {
+    platforms: { ...aiSources, x: { enabled: true, keywords: ["旅行"], perRun: 1 } },
+    details: { 100: post(100, 0), 101: post(101, 3), 102: post(102, 3) }
+  });
+  assert.equal(day.failed, 2);
+  assert.ok(log.some(row => /0\/3/.test(row.reason)));
+  assert.ok(log.some(row => /2\/3/.test(row.reason)));
+  const entries = docs.get(INDEX_KEY);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].imageCount, 3);
+  assert.deepEqual(docs.get(`collect-images:${entries[0].id}`).map(img => img.srcUrl), post(102, 3).images.map(img => img.url));
+});
+
 test("搜索结果按图片语义排除：标题不含排除词也跳过；提及排除词的正常正文可入库", async t => {
   docs.clear();
   const { createImageBitmap, OffscreenCanvas } = globalThis;
