@@ -85,6 +85,13 @@ test("旧回执、空回执与明确失败分开，发布成功时不要求中�
   }
 });
 
+test("观猹只凭适配器的登录提示分组，不把找不到入口或图片文件名判成未登录", () => {
+  const platform = { id: "watcha", status: "error" };
+  assert.equal(isLoginFailure({ ...platform, message: "没找到观猹的发帖入口，可能没登录或页面改版了" }), false);
+  assert.equal(isLoginFailure({ ...platform, message: "图片没传上去（token.png）" }), false);
+  assert.equal(isLoginFailure({ ...platform, loginRequired: true }), true);
+});
+
 test("按文稿和平台取最近一次实际推送的结果，未开始或其他平台的回执不解除核实", () => {
   const history = [
     { ...job, id: "other", doc: { ...doc, kind: "article" }, platforms: [{ id: "x", status: "done" }] },

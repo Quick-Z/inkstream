@@ -95,7 +95,7 @@ test("知乎图片卡片明确失败时，长文适配器不再等待整分钟",
   const result = await resultPromise;
   assert.equal(result.ok, true);
   assert.match(result.detail.warning, /图片上传失败|图片没传上去/);
-  assert.equal(result.adapterVersion, 40);
+  assert.equal(result.adapterVersion, 41);
 });
 
 for (const target of ["wechat", "wechat_photo"]) {
@@ -204,13 +204,13 @@ test("商店版抢先加载时，开发版中继仍只发一次并等最后一�
   const keys = { req: "fixture-request-0001", reply: "fixture-response-0001" };
   const detail = { ...keys };
   w.dispatchEvent(new w.CustomEvent(ADAPTER_ARM_EVENT, { detail }));
-  assert.equal(detail.version, 40);
+  assert.equal(detail.version, 41);
   assert.equal(detail.ok, true);
   const images = ["a", "b"].map(id => ({ id, filename: `${id}.png`, dataUrl: "data:image/png;base64,AA==" }));
   const reply = await new Promise(resolve => message({ type: "inkstream:run", keys, platformId: "wechat_photo", payload: { images } }, {}, resolve));
   assert.equal(reply.ok, true, reply.error);
   assert.equal(reply.detail.saved, true);
-  assert.equal(reply.adapterVersion, 40);
+  assert.equal(reply.adapterVersion, 41);
   assert.equal(oldRuns, 0);
   assert.equal(uploads, 1);
   assert.deepEqual(progress, [0, 1, 2]);
@@ -246,5 +246,5 @@ test("什么值得买投稿入口：只创建一次草稿并返回新稿编辑�
   const result = await resultPromise;
   assert.equal(clicked, 1);
   assert.equal(result.navigate, "https://post.smzdm.com/edit/abc123");
-  assert.equal(result.adapterVersion, 40);
+  assert.equal(result.adapterVersion, 41);
 });

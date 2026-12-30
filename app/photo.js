@@ -92,7 +92,7 @@ const PLATFORMS = [
   { id: "x", name: "X", desc: "标题和正文 + 最多 4 张图，存进 Unsent posts 草稿" },
   { id: "facebook", name: "Facebook", desc: "填好正文和图片，能存草稿就存，否则停在发布前" },
   { id: "reddit", name: "Reddit", desc: "填好标题和正文，存进 Reddit 草稿（草稿不保存图片）" },
-  { id: "watcha", name: "观猹", desc: "普通发帖：标题、正文和附图，填好后停在发布前（没有草稿箱）" }
+  { id: "watcha", name: "观猹", desc: "发布动态：标题放在正文首段，带上附图，默认停在发布前" }
 ];
 
 const PLATFORM_TINT = {

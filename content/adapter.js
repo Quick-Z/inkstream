@@ -14,7 +14,7 @@
   // 协议 4 必须隔离整条通道，包括取消和进度。同步更新 bridge.js、msg-guard.js 和后台。
   const SRC_BRIDGE = "inkstream-run-v4";
   const SRC_PAGE = "inkstream-result-v4";
-  const ADAPTER_VERSION = 40;
+  const ADAPTER_VERSION = 41;
   const PROBE_EVENT = "inkstream:adapter-probe-v4";
   const ARM_EVENT = "inkstream:adapter-arm-v4";
 
@@ -1008,9 +1008,10 @@
     },
     watcha: {
       name: "观猹",
-      primary: /^发布帖子$/,
-      // 点完直接提交、没有二次确认弹窗；confirm 写成永不匹配，免得把同一个按钮再点一次
-      confirm: /$^/,
+      primary: /^发布$/,
+      // 侧栏菜单和首页动态也叫「发布」，只允许点本轮写入的编辑器里的按钮。
+      findPrimary: watchaPublishButton,
+      confirm: null,
       dialogGone: true,
       successText: /发布成功|帖子已发布/
     }
@@ -1050,6 +1051,7 @@
   }
 
   function findPublishConfirm(cfg, primary, originalDialogs) {
+    if (!cfg.confirm) return null;
     for (const dlg of visiblePublishDialogs().reverse()) {
       // 原发帖框里的发布按钮仍在时，不能把它再次当作确认按钮。
       if (originalDialogs.includes(dlg)) continue;
@@ -1106,7 +1108,7 @@
    * 平台如果还要补分类 / 标签 / 封面，确认按钮通常是 disabled，这里不会硬点，
    * 而是返回失败，让结果页提示用户手动完成。
    */
-  async function publishAfterFill(platformId, payload, report = sendProgress) {
+  async function publishAfterFill(platformId, payload, report = sendProgress, editor) {
     const cfg = PUBLISH_CONFIG[platformId];
     if (!cfg) return { ok: false, error: "这个平台还不支持自动发布" };
     report({ stage: "publish" });
@@ -1135,7 +1137,7 @@
         if (prep && prep.ok === false) return prep;
       }
       const primary = await waitFor(
-        () =>
+        () => cfg.findPrimary ? cfg.findPrimary(editor) :
           findPublishButton(cfg.primary, {
             preferDialog: !!(cfg.dialogGone || cfg.preferDialog),
             selector: cfg.selector || "",
@@ -1144,6 +1146,7 @@
         { timeout: 15000, interval: 300 }
       );
       if (!primary) {
+        if (cfg.findPrimary) return { ok: false, needsInfo: true, error: `${cfg.name}编辑器的「发布」按钮不可用，请检查页面提示` };
         return { ok: false, error: `没找到「${cfg.name}」的发布按钮；可能页面改版或还没登录` };
       }
 
@@ -1196,10 +1199,10 @@
   }
 
   /** 适配器填完后统一收口：开了自动发布就继续点发布，没开就按原逻辑返回 */
-  async function finishWithAutoPublish(platformId, res, payload, report) {
+  async function finishWithAutoPublish(platformId, res, payload, report, editor) {
     if (!res || !res.ok || !payload || payload.autoPublish !== true) return res;
     if (!PUBLISH_CONFIG[platformId]) return res;
-    const pub = await publishAfterFill(platformId, payload, report);
+    const pub = await publishAfterFill(platformId, payload, report, editor);
     if (pub.ok) {
       return {
         ...res,
@@ -2898,141 +2901,114 @@
     return { ok: true, message: message + "，已自动发布", detail: { ...detail, published: true } };
   }
 
-  /* ---------------- 观猹（猹馆） ---------------- */
+  /* ---------------- 观猹 ---------------- */
 
   const WATCHA_TITLE_MAX = 32;
   const WATCHA_PHOTO_MAX_IMAGES = 18;
+  const WATCHA_LONG = '[role="dialog"][aria-label="长文编辑"]';
+  const WATCHA_TITLE = 'textarea[aria-label="帖子标题"], textarea.post-title';
+  const WATCHA_DRAFT = "观猹编辑器已有未发布的内容，墨川没有覆盖。请先处理原稿，再重新推送";
 
   function watchaHasToken() {
     try {
       return !!localStorage.getItem("watcha.accessToken");
     } catch (e) {
-      return false;
+      return null;
     }
   }
 
-  function watchaComposerDialog() {
-    const list = [...document.querySelectorAll('[role="dialog"], .p-dialog, dialog')].filter(isVisible);
-    for (const dlg of list) {
-      if (dlg.querySelector('input[placeholder="标题 *"]')) return dlg;
-      if (/创建帖子/.test((dlg.innerText || "").slice(0, 200))) return dlg;
+  function watchaLoginShown() {
+    // 社区帖子也会提到登录，只看登录页或弹窗，不能扫信息流。
+    return LOGIN_URL_RE.test(location.pathname + location.search) ||
+      [...document.querySelectorAll('[role="dialog"], dialog')].some((d) =>
+        isVisible(d) && !d.matches(WATCHA_LONG) && !d.querySelector(".short-composer") &&
+        /扫码登录|登录观猹|手机号登录|验证码登录|登录或注册/.test(d.innerText || ""));
+  }
+
+  function watchaEditor(root) {
+    return [...root.querySelectorAll('.ProseMirror[contenteditable="true"]')].find(isVisible);
+  }
+
+  function watchaPublishButton(dlg) {
+    if (!dlg?.isConnected || !isVisible(dlg) || !watchaEditor(dlg)) return null;
+    const sel = dlg.matches(WATCHA_LONG) ? "footer button" : ".short-composer button.short-publish";
+    return [...dlg.querySelectorAll(sel)].find((b) => isVisible(b) && !b.disabled &&
+      b.getAttribute("aria-disabled") !== "true" && buttonLabel(b) === "发布");
+  }
+
+  function watchaCheckEmpty(root) {
+    const editor = watchaEditor(root);
+    if (root.querySelector('button[aria-label="继续长文"], .draggable-item, video') ||
+        root.querySelector(WATCHA_TITLE)?.value.trim() || editor?.textContent.trim() || editor?.querySelector("img, figure")) {
+      throw new Error(WATCHA_DRAFT);
     }
-    return null;
   }
 
-  function watchaModeEl(dlg, label) {
-    if (!dlg) return null;
-    return (
-      [...dlg.querySelectorAll("div")].find((el) => {
-        const cls = String(el.className || "");
-        return cls.includes("cursor-pointer") && (el.innerText || "").trim() === label;
-      }) || null
-    );
-  }
-
-  function watchaModeActive(dlg, label) {
-    const el = watchaModeEl(dlg, label);
-    return !!(el && String(el.className || "").includes("text-primary"));
-  }
-
-  function watchaEditor(dlg) {
-    if (!dlg) return null;
-    return [...dlg.querySelectorAll(".ProseMirror")].find(isVisible) || null;
-  }
-
-  async function watchaWriteTitle(dlg, title) {
-    for (let i = 0; i < 3; i += 1) {
-      checkAborted();
-      const input = dlg.querySelector('input[placeholder="标题 *"]');
-      if (!input) return false;
-      if (input.value === title) return true;
-      setNativeValue(input, title);
-      input.focus({ preventScroll: true });
-      input.blur();
-      await sleep(250);
-      const cur = dlg.querySelector('input[placeholder="标题 *"]');
-      if (cur && cur.value === title) return true;
-      dlg = watchaComposerDialog() || dlg;
-    }
-    return false;
-  }
-
-  /** 打开「创建帖子」弹窗；观猹会把上次没发的内容自动放回草稿，先清掉本地草稿保证干净 */
-  async function watchaOpenComposer(report) {
-    let dlg = watchaComposerDialog();
-    if (dlg) return dlg;
+  /** 长文优先走社区的「长文编辑」。图文及没有内嵌编辑器时走侧栏「发布 → 发内容」。 */
+  async function watchaOpenComposer(isPhoto, report) {
     report({ stage: "open" });
-    try {
-      Object.keys(localStorage)
-        .filter((k) => k === "watcha.createPostContentDraft" || k.startsWith("watcha.createPostContentDraft:"))
-        .forEach((k) => localStorage.removeItem(k));
-    } catch (e) {
-      /* ignore */
+    const visible = (sel) => [...document.querySelectorAll(sel)].find(isVisible);
+    const shortDialog = () => visible('[role="dialog"] .short-composer')?.closest('[role="dialog"]');
+    const longButton = 'button[aria-label="长文编辑"]';
+    const menu = 'button[aria-controls="publish-entry-panel"][aria-label="发布"]';
+    // 登录弹窗出现就停下；不用信息流里同名的「发布」按钮打开菜单。
+    const until = async (find) => {
+      const hit = await waitFor(() => watchaLoginShown() || find(), { timeout: 12000, interval: 200 });
+      return hit === true ? null : hit;
+    };
+    let entry = await until(() => (!isPhoto && visible(WATCHA_LONG)) || shortDialog() ||
+      (!isPhoto && visible(`.short-composer ${longButton}, .short-composer button[aria-label="继续长文"]`)) || visible(menu));
+    if (!entry) return null;
+    if (entry.matches(menu)) {
+      if (entry.getAttribute("aria-expanded") !== "true") entry.click();
+      const item = await until(() => [...document.querySelectorAll("#publish-entry-panel button")]
+        .find((b) => isVisible(b) && /^发内容/.test(buttonLabel(b))));
+      if (!item) return null;
+      item.click();
+      entry = await until(shortDialog);
+      if (!entry) return null;
     }
-    const findDirect = () => findClickable(["发个帖子"]);
-    const findTrigger = () =>
-      [...document.querySelectorAll("button")].find(
-        (b) => isVisible(b) && (b.getAttribute("aria-label") || b.innerText || "").trim() === "发布"
-      ) || null;
-    const control = await waitFor(() => findDirect() || findTrigger(), { timeout: 15000, interval: 300 });
-    if (control) {
-      const nowDirect = findDirect();
-      if (nowDirect) {
-        nowDirect.click();
-      } else {
-        // 侧栏「发布」→「发猹馆」
-        control.click();
-        const item = await waitFor(
-          () =>
-            [...document.querySelectorAll("button")].find(
-              (b) => isVisible(b) && /^发猹馆/.test((b.innerText || "").trim())
-            ) || null,
-          { timeout: 6000, interval: 200 }
-        );
-        if (item) item.click();
-      }
+    if (!isPhoto && !entry.matches(WATCHA_LONG)) {
+      const composer = entry.closest(".short-composer") || entry.querySelector(".short-composer");
+      watchaCheckEmpty(composer);
+      const open = composer.querySelector(longButton);
+      if (!isVisible(open) || open.disabled) return null;
+      open.click();
+      entry = await until(() => visible(WATCHA_LONG));
+      if (!entry) return null;
     }
-    dlg = await waitFor(watchaComposerDialog, { timeout: 12000, interval: 300 });
-    return dlg;
+    // 弹窗先出现，标题和 Tiptap 编辑器会晚一步挂载。只写本次打开的弹窗。
+    const ready = await until(() => (isPhoto || isVisible(entry.querySelector(WATCHA_TITLE))) && watchaEditor(entry));
+    if (!ready) return null;
+    watchaCheckEmpty(entry);
+    return entry;
   }
 
-  async function watchaSetMode(dlg, mixed) {
-    const label = mixed ? "图文混排" : "普通模式";
-    if (watchaModeActive(dlg, label)) return dlg;
-    const el = watchaModeEl(dlg, label);
-    if (!el) throw new Error(`没找到观猹的「${label}」切换，页面可能改版了`);
-    el.click();
-    const ready = await waitFor(
-      () => {
-        const cur = watchaComposerDialog();
-        return cur && watchaModeActive(cur, label) ? cur : null;
-      },
-      { timeout: 8000, interval: 200 }
-    );
-    if (!ready) throw new Error(`观猹没能切到「${label}」模式，可能还有旧的草稿内容没清掉`);
-    return ready;
+  function watchaImageUrls(dlg) {
+    const root = dlg.matches(WATCHA_LONG) ? watchaEditor(dlg) : dlg.querySelector(".short-composer");
+    if (!root) return [];
+    const sel = dlg.matches(WATCHA_LONG) ? "img" : ".draggable-item img";
+    return [...root.querySelectorAll(sel)].map((i) => i.getAttribute("src") || "")
+      .filter((url) => /^https?:\/\//i.test(url) && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(url));
   }
 
   /** 观猹的图片上传：贴到编辑器里，让站点自己的上传器传进它自己的图床；顺带认一下上传失败提示 */
-  async function watchaPasteImage(editor, image, scope, { timeout = 60000 } = {}) {
+  async function watchaPasteImage(dlg, image, { timeout = 60000 } = {}) {
+    const editor = watchaEditor(dlg);
     if (!editor) throw new Error("观猹正文编辑区没有出现");
     if (!image || !image.dataUrl) throw new Error("推送载荷里缺这张图片");
     const file = await dataUrlToFile(image.dataUrl, image.filename);
-    const srcs = () => [...scope.querySelectorAll("img")].map((i) => i.getAttribute("src") || "");
-    const before = new Set(srcs());
+    const before = watchaImageUrls(dlg).length;
     const toastSel = '[role="alert"], .p-toast-message, .p-toast, .p-message';
     const seenToasts = new Set([...document.querySelectorAll(toastSel)]);
     await pasteInto(editor, { files: [file] });
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
       checkAborted();
-      for (const img of scope.querySelectorAll("img")) {
-        const raw = img.getAttribute("src") || "";
-        if (!raw || before.has(raw)) continue;
-        if (/^https?:\/\//i.test(raw) && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(raw)) {
-          await sleep(700);
-          return raw;
-        }
+      const urls = watchaImageUrls(dlg);
+      if (urls.length > before) {
+        await sleep(700);
+        return urls[before];
       }
       const bad = [...document.querySelectorAll(toastSel)].find(
         (el) =>
@@ -5143,148 +5119,94 @@
       };
     },
 
-    /* 观猹：图文 → 普通模式；长文 → 图文混排；都停在「发布帖子」前 */
+    /* 观猹：动态把标题放在首段；长文单独填标题，图片按原顺序粘进正文。 */
     async watcha(payload, report = sendProgress) {
-      if (!watchaHasToken()) {
-        return {
-          ok: false,
-          loginRequired: true,
-          error: "观猹还没登录，请先在这个浏览器里登录观猹，再回来重推"
-        };
+      const login = { ok: false, loginRequired: true, error: loginWallError("watcha", "login") };
+      const signedIn = () => watchaHasToken() || isVisible(document.querySelector('button[title="用户"] img[alt="avatar"]'));
+      if (!await waitFor(() => signedIn() || watchaLoginShown(), { timeout: 3000 })) {
+        return watchaHasToken() === false ? login : { ok: false, error: "无法检查观猹的账号状态，请检查站点存储权限" };
       }
-      const isPhoto = !!(payload && payload.kind === "photo");
-      let dlg = await watchaOpenComposer(report);
-      if (!dlg) {
-        const head = pageText().slice(0, 2400);
-        const loginShown = /\/login/.test(location.pathname) || /扫码登录|登录观猹|手机号登录|验证码登录/.test(head);
-        return {
-          ok: false,
-          loginRequired: loginShown,
-          error: "没找到观猹的发帖入口（「发个帖子 / 发布」），可能没登录或页面改版了"
-        };
-      }
-      dlg = await watchaSetMode(dlg, !isPhoto);
+      if (watchaLoginShown()) return login;
 
-      const title = sliceChars(payload?.title, WATCHA_TITLE_MAX);
-      report({ stage: "title" });
-      if (!(await watchaWriteTitle(dlg, title))) {
-        return { ok: false, error: "观猹的标题没能填进去，页面可能改版了" };
-      }
-
+      const isPhoto = payload.kind === "photo";
+      const title = sliceChars(payload.title, WATCHA_TITLE_MAX);
       const allImages = Array.isArray(payload.images) ? payload.images : [];
-      const failed = [];
-      let uploaded = 0;
-
+      let segments = Array.isArray(payload.segments) ? payload.segments : [];
       if (isPhoto) {
-        // 普通模式：正文 + 附图（图片在正文外的「附图」区域）
-        const body = String(payload.body || "").trim();
-        if (body) {
-          report({ stage: "text" });
-          const cur = watchaComposerDialog() || dlg;
-          const editor = watchaEditor(cur);
-          if (!editor) return { ok: false, error: "观猹正文编辑区没有出现，页面可能改版了" };
-          const ok = await pasteHtmlVerified(editor, { html: textToHtml(body), text: body });
-          if (!ok) return { ok: false, error: "正文没能写进观猹编辑器" };
-          await sleep(400);
-        }
-        const images = allImages.slice(0, WATCHA_PHOTO_MAX_IMAGES);
-        for (let i = 0; i < images.length; i += 1) {
-          report({ stage: "image", current: i, total: images.length });
-          const img = images[i];
-          const cur = watchaComposerDialog() || dlg;
-          try {
-            await watchaPasteImage(watchaEditor(cur), img, cur);
-            uploaded += 1;
-          } catch (e) {
-            failed.push(img.filename || `第 ${i + 1} 张`);
-          }
-          report({ stage: "image", current: i + 1, total: images.length });
-        }
-        await sleep(600);
-        await watchaWriteTitle(watchaComposerDialog() || dlg, title);
-        const cut =
-          allImages.length > images.length
-            ? `（观猹一份帖子最多 18 张，后 ${allImages.length - images.length} 张没带）`
-            : "";
-        if (failed.length) {
-          return {
-            ok: false,
-            error:
-              `有 ${failed.length} 张图片没传上去（${failed.slice(0, 3).join("、")}）；标题和正文已填入观猹发帖框，` +
-              "可在页面里手动补图后再点「发布帖子」",
-            detail: { images: uploaded, saved: false, waiting: true, waitingLabel: "停在发布前", failed }
-          };
-        }
-        return await finishWithAutoPublish(
-          "watcha",
-          watchaWaitingResult(
-            `已填入观猹图文（普通模式）：${uploaded} 张图片${cut}；观猹没有草稿箱，已停在「发布帖子」前，别关这个标签页，确认后自己点发布`,
-            { images: uploaded }
-          ),
-          payload,
-          report
-        );
+        const text = composeText({ title, body: payload.body });
+        segments = allImages.slice(0, WATCHA_PHOTO_MAX_IMAGES).map(image => ({ type: "image", image }));
+        if (text) segments.unshift({ type: "html", html: textToHtml(text), text });
       }
-
-      // 图文混排（长文）：标题 + 正文段落 / 图片按顺序插进正文
-      const segments = Array.isArray(payload.segments) ? payload.segments : [];
       const getImg = imageLookup(payload);
       const htmlTotal = segments.filter((s) => s && s.type === "html").length;
       const imgTotal = segments.filter((s) => s && s.type === "image").length;
+      if (!isPhoto && (imgTotal < 1 || imgTotal > 30)) {
+        return { ok: false, error: "观猹长文需要 1–30 张正文图片" };
+      }
+      if (!htmlTotal && !imgTotal) return { ok: false, error: "观猹发帖内容为空" };
+
+      const dlg = await watchaOpenComposer(isPhoto, report);
+      if (!dlg) {
+        if (watchaLoginShown()) return login;
+        const name = isPhoto ? "发布动态" : "长文编辑";
+        return { ok: false, error: `没能打开观猹的「${name}」，请检查页面是否加载完成或入口是否变更` };
+      }
+      if (!isPhoto && title) {
+        report({ stage: "title" });
+        await fillTitle(dlg.querySelector(WATCHA_TITLE), title);
+        await sleep(250);
+        if (dlg.querySelector(WATCHA_TITLE)?.value !== title) return { ok: false, error: "观猹长文标题写入失败" };
+      }
+
+      const failed = [];
+      const uploaded = [];
       let htmlIdx = 0;
       let imgIdx = 0;
-      let wroteAnything = false;
       for (const seg of segments) {
         if (!seg) continue;
-        const cur = watchaComposerDialog() || dlg;
-        const editor = watchaEditor(cur);
+        const editor = watchaEditor(dlg);
         if (!editor) return { ok: false, error: "观猹正文编辑区不见了，页面可能改版了" };
         if (seg.type === "html") {
           htmlIdx += 1;
           report({ stage: "text", current: htmlIdx, total: htmlTotal });
           const ok = await pasteHtmlVerified(editor, seg);
           if (!ok) return { ok: false, error: "有正文段落没能写进观猹编辑器，页面可能改版了" };
-          wroteAnything = true;
           await sleep(350);
         } else if (seg.type === "image") {
-          const img = getImg(seg);
+          const img = isPhoto ? seg.image : getImg(seg);
           imgIdx += 1;
-          if (!img || !img.dataUrl) {
-            failed.push(`第 ${imgIdx} 张`);
-            continue;
-          }
           report({ stage: "image", current: imgIdx - 1, total: imgTotal });
           try {
-            await watchaPasteImage(editor, img, cur);
-            uploaded += 1;
+            uploaded.push(await watchaPasteImage(dlg, img));
           } catch (e) {
-            failed.push(img.filename || `第 ${imgIdx} 张`);
+            checkAborted();
+            failed.push(img?.filename || `第 ${imgIdx} 张`);
           }
           report({ stage: "image", current: imgIdx, total: imgTotal });
         }
       }
-      if (!wroteAnything && !uploaded) {
-        return { ok: false, error: "文章正文是空的，观猹图文混排至少要 500 字和 1 张正文图片" };
-      }
       await sleep(600);
-      await watchaWriteTitle(watchaComposerDialog() || dlg, title);
+      if (watchaLoginShown()) return login;
       if (failed.length) {
         return {
           ok: false,
-          error:
-            `有 ${failed.length} 张图片没传上去（${failed.slice(0, 3).join("、")}）；正文已填入观猹图文混排编辑器，` +
-            "请在页面里手动补图后再点「发布帖子」",
-          detail: { images: uploaded, saved: false, waiting: true, waitingLabel: "停在发布前", failed }
+          error: `有 ${failed.length} 张图片没传上去（${failed.slice(0, 3).join("、")}），请在观猹页面手动补图后再发布`,
+          detail: { images: uploaded.length, saved: false, waiting: true, waitingLabel: "停在发布前", failed }
         };
       }
+      const urls = watchaImageUrls(dlg);
+      if (!dlg.isConnected || !watchaEditor(dlg) || (!isPhoto && dlg.querySelector(WATCHA_TITLE)?.value !== title) ||
+          urls.length !== imgTotal || uploaded.some((url, i) => urls[i] !== url)) {
+        return { ok: false, error: "观猹编辑器内容或图片顺序发生变化，请手动核对后发布" };
+      }
+      const cut = isPhoto && allImages.length > imgTotal ? `（超过上限的 ${allImages.length - imgTotal} 张没带）` : "";
+      const message = `已填入观猹${isPhoto ? "图文" : "长文"}：${uploaded.length} 张图片${cut}`;
       return await finishWithAutoPublish(
         "watcha",
-        watchaWaitingResult(
-          `已填入观猹长文（图文混排）：${uploaded} 张正文图片；观猹没有草稿箱，已停在「发布帖子」前，别关这个标签页，确认后自己点发布`,
-          { images: uploaded }
-        ),
+        watchaWaitingResult(message + (payload.autoPublish === true ? "" : "；请保留标签页，确认内容后点「发布」"), { images: uploaded.length }),
         payload,
-        report
+        report,
+        dlg
       );
     }
   };

@@ -1,17 +1,16 @@
 /**
- * 墨川 — 观猹（猹馆）发布限制
+ * 墨川 — 观猹发布限制
  *
- * 观猹图文混排（长文）的发布要求：
- *   - 正文 500–20000 字。观猹的「字」按显示宽度算：中文 / 全角 / emoji 算 2，拉丁字符算 1，
+ * 观猹「长文编辑」的发布要求：
+ *   - 正文最多 20000 字，无最低字数要求。按显示宽度算：中文 / 全角 / emoji 算 2，拉丁字符算 1，
  *     最后除以 2 向上取整（和站点前端 string-width / 2 的口径一致）。
  *     也就是 500 个汉字 ≈ 500 字；1000 个拉丁字母 ≈ 500 字。
  *   - 正文里至少 1 张图片，最多 30 张。
- *   - 标题必填，输入框按 32 字限（后端校验 64）；这里按 32 字控制。
+ *   - 标题选填，按 32 字控制。
  *
- * 普通模式（图文）没有 500 字门槛：标题 + 正文 + 附图（最多 18 张），可以单独发图或文字。
+ * 动态（图文）把标题放在正文首段，附图最多 18 张。
  */
 
-export const WATCHA_MIXED_MIN_WORDS = 500;
 export const WATCHA_MIXED_MAX_WORDS = 20000;
 export const WATCHA_MIXED_MIN_IMAGES = 1;
 export const WATCHA_MIXED_MAX_IMAGES = 30;
@@ -19,7 +18,7 @@ export const WATCHA_NORMAL_MAX_IMAGES = 18;
 export const WATCHA_TITLE_MAX = 32;
 
 /** 平台列表里的固定说明（不满足条件时会在后面接具体原因） */
-export const WATCHA_MIXED_REQUIREMENT = "观猹图文混排需正文 500–20000 字、至少 1 张正文图（最多 30 张）";
+export const WATCHA_MIXED_REQUIREMENT = "观猹长文最多 20000 字，需要 1–30 张正文图片";
 
 const ANSI_RE =
   /[\u001B\u009B][[\]()#;?]*(?:(?:(?:[a-zA-Z\d]*(?:;[-a-zA-Z\d/#&.:=?%@~_]+)*)?\u0007)|(?:(?:\d{1,4}(?:[;:]\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~]))/g;
@@ -107,9 +106,7 @@ export function watchaMixedGate({ text = "", imageCount = 0 } = {}) {
   const words = watchaWordCount(text);
   const images = Math.max(0, Math.floor(Number(imageCount) || 0));
   let reason = "";
-  if (words < WATCHA_MIXED_MIN_WORDS) {
-    reason = `正文不足 ${WATCHA_MIXED_MIN_WORDS} 字（当前 ${words} 字）`;
-  } else if (words > WATCHA_MIXED_MAX_WORDS) {
+  if (words > WATCHA_MIXED_MAX_WORDS) {
     reason = `正文超过 ${WATCHA_MIXED_MAX_WORDS} 字（当前 ${words} 字）`;
   } else if (images < WATCHA_MIXED_MIN_IMAGES) {
     reason = "正文里至少要有 1 张图片";

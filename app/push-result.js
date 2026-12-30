@@ -428,6 +428,8 @@ export function isLoginFailure(p) {
   // 适配器自己认出来的（被踢到登录页 / 卡在安全验证）优先，
   // 它比「猜 message」和 cookie 探测都准：探测会把游客 Cookie 当成已登录
   if (p.loginRequired) return true;
+  // 观猹在发帖页单独判断登录。旧回执的「可能没登录或页面改版」和文件名都可能误中正则。
+  if (p.id === "watcha") return false;
   if (LOGIN_ERROR_RE.test(String(p.message || ""))) return true;
   return cachedLoginStatus(p.id) === "out";
 }

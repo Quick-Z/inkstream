@@ -133,6 +133,15 @@ test("公众号贴图：旧适配器即使响应上膛，也不能接收稿件�
   assert.equal(w.messages.length, 0);
 });
 
+test("观猹不向会清空旧草稿的旧版页面脚本发送稿件", async t => {
+  const w = await worker(t, () => assert.fail("旧页面不应收到推送"));
+  await w.start(["watcha"], "stale-watcha");
+  const { platforms: [platform] } = await w.finished;
+  assert.equal(platformOutcome(platform), "error");
+  assert.match(platform.message, /版本过旧/);
+  assert.equal(w.messages.length, 0);
+});
+
 test("后台收到明确未执行才重试，页面超时只记一次，旧版 saved=false 不落成功草稿", async (t) => {
   let attempts = 0;
   const w = await worker(t, ({ platformId }) => {

@@ -19,9 +19,9 @@ test("观猹字数：中文按字、英文按宽度一半、emoji 算 1 字", ()
   assert.equal(watchaTextWidth("\x1b[31m红\x1b[0m"), 2);
 });
 
-test("长文图文混排门槛：500 字 + 至少 1 张图", () => {
-  assert.equal(watchaMixedGate({ text: "字".repeat(499), imageCount: 1 }).ok, false);
-  assert.match(watchaMixedGate({ text: "字".repeat(499), imageCount: 1 }).reason, /不足 500 字/);
+test("观猹长文无最低字数限制，最多 20000 字，正文需 1–30 张图", () => {
+  assert.equal(watchaMixedGate({ text: "短文", imageCount: 1 }).ok, true);
+  assert.equal(watchaMixedGate({ text: "字".repeat(20000), imageCount: 30 }).ok, true);
   const ok = watchaMixedGate({ text: "字".repeat(500), imageCount: 1 });
   assert.equal(ok.ok, true);
   assert.equal(ok.words, 500);
@@ -37,6 +37,6 @@ test("平台列表说明：满足时带当前数量，不满足时带原因", ()
   const okNote = watchaMixedListNote(watchaMixedGate({ text: "字".repeat(520), imageCount: 2 }));
   assert.match(okNote, /当前 520 字、2 张图/);
   const badNote = watchaMixedListNote(watchaMixedGate({ text: "字".repeat(120), imageCount: 0 }));
-  assert.match(badNote, /正文不足 500 字（当前 120 字）/);
+  assert.match(badNote, /正文里至少要有 1 张图片/);
   assert.match(badNote, /暂不能选择/);
 });

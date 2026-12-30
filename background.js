@@ -71,7 +71,7 @@ const PLATFORMS = {
     name: "小红书写长文",
     start: "https://creator.xiaohongshu.com/publish/publish?target=article"
   },
-  // 观猹猹馆：普通模式（图文）和图文混排（长文）共用一个发帖入口，适配器按 payload.kind 区分
+  // 观猹：社区页提供「长文编辑」和「发布动态」两个入口
   watcha: { name: "观猹", start: "https://watcha.cn/square/discuss" },
   // 海外四站：Instagram 没有草稿箱，只填到分享前；X 存 Unsent posts；Facebook 交给它自己的草稿提示；Reddit 存草稿（草稿不带图片）
   instagram: { name: "Instagram", start: "https://www.instagram.com/" },
@@ -827,8 +827,11 @@ async function sendToTabWithRetry(tabId, message, ctl = null) {
     if (message.platformId === "wechat_photo" && !(keys.version >= 40)) {
       return { ok: false, error: "公众号贴图页面脚本版本过旧，为避免漏图已停止。请重新加载墨川并刷新页面。" };
     }
+    if (message.platformId === "watcha" && !(keys.version >= 41)) {
+      return { ok: false, error: "观猹页面脚本版本过旧，请重新加载墨川。如果同时启用了多个版本，请只保留最新版后重试。" };
+    }
     // 多图长文分段等待回执。接收端消失只能在第一次发送时重试，不能把查询失败当成稿件没送到。
-    const ticket = ["zhihu", "segmentfault", "smzdm"].includes(message.platformId) ? crypto.randomUUID() : null;
+    const ticket = ["zhihu", "segmentfault", "smzdm", "watcha"].includes(message.platformId) ? crypto.randomUUID() : null;
     if (ctl) ctl.inFlight = true;
     let res;
     try {

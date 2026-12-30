@@ -97,7 +97,7 @@ const PLATFORMS = [
   { id: "smzdm", name: "什么值得买", desc: "点「发布新文章」入口仅打开编辑器，之后自动存草稿" },
   { id: "xhs_article", name: "小红书写长文", desc: "长文编辑器，填完暂存到草稿箱" },
   { id: "reddit", name: "Reddit", desc: "填好标题和正文，存进 Reddit 草稿（草稿不保存图片）" },
-  { id: "watcha", name: "观猹", desc: "图文混排发帖，填好后停在发布前（观猹没有草稿箱）" }
+  { id: "watcha", name: "观猹", desc: "在「长文编辑」中按原顺序填入图文，默认停在发布前" }
 ];
 
 const PLATFORM_TINT = {
