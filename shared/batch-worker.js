@@ -17,7 +17,7 @@ import { FEEDS, contentSkipReason, scrollFeed } from "./feed-scan.js";
 import { advanceInstagramFeed, fetchInstagramFeedPage } from "./batch-instagram.js";
 import { createQuietGroup, closeQuietGroup, quietWorkTab, openQuietTab, retryTabEdit } from "./quiet-tabs.js";
 import { normalizeAIKeywords } from "./batch-config.js";
-import { batchTopicSkipReason } from "./batch-ai.js";
+import { batchTopicSkipReason, batchExcludeReason } from "./batch-ai.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pause = (min, max) => sleep(min + Math.random() * (max - min));
@@ -323,9 +323,10 @@ function notifyCollected(record) {
   }
 }
 
-async function collectOne(runId, { platform, url: rawUrl, filters, aiKeywords }, loadAI) {
+async function collectOne(runId, { platform, url: rawUrl, filters, aiKeywords, aiExclude }, loadAI) {
   const url = String(rawUrl || "");
   const topics = normalizeAIKeywords(aiKeywords);
+  const exclude = normalizeAIKeywords(aiExclude);
   const mine = new AbortController();
   collecting.set(runId, mine);
   let started = false;
@@ -349,7 +350,7 @@ async function collectOne(runId, { platform, url: rawUrl, filters, aiKeywords },
       preparedTab,
       signal: mine.signal,
       async skipBeforeDownload(post) {
-        if (!filters && !topics.length) return "";
+        if (!filters && !topics.length && !exclude.length) return "";
         if (platform && (post.platform !== platform || (post.url && FEEDS[platform].idOf(post.url) !== FEEDS[platform].idOf(url)))) {
           throw new Error("详情页与列表中的作品不一致，未保存");
         }
@@ -366,6 +367,14 @@ async function collectOne(runId, { platform, url: rawUrl, filters, aiKeywords },
           throw error;
         }
       },
+      skipBeforeSave: exclude.length ? async (post, blobs) => {
+        try {
+          return await batchExcludeReason({ post, blobs, exclude, loadAI, signal: mine.signal });
+        } catch (error) {
+          aiFailed = true;
+          throw error;
+        }
+      } : null,
       shouldStop: () => mine.signal.aborted
     });
     if (res?.ok && res.record?.id) notifyCollected(res.record);

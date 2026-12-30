@@ -50,6 +50,7 @@ export function defaultPlatformConfig(id = "xhs") {
     perRun: 10,
     keywords: [],
     aiKeywords: [],
+    aiExclude: [],
     skipAds: true,
     skipCollected: true,
     minLikes: 0,
@@ -107,6 +108,8 @@ export function normalizeConfig(raw) {
       perRun: Number.isInteger(perRun) && perRun >= 0 ? perRun : d.perRun,
       keywords: list(c.keywords),
       aiKeywords: normalizeAIKeywords(c.aiKeywords),
+      // 不把旧版仅本地匹配的 blockWords 自动升级为向 AI 服务发送图片的规则。
+      aiExclude: normalizeAIKeywords(c.aiExclude),
       skipAds: c.skipAds !== false,
       skipCollected: c.skipCollected !== false,
       minLikes: Number.isInteger(minLikes) && minLikes >= 0 ? minLikes : 0,

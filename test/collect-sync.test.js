@@ -387,6 +387,90 @@ const AI_TEST_CONFIG = { baseUrl: "https://ai.example.test/v1", apiKey: "test-ke
 const aiEndpoint = "https://ai.example.test/v1/chat/completions";
 const aiSources = { xhs: { enabled: false }, x: { enabled: false }, instagram: { enabled: false } };
 
+test("搜索结果按图片语义排除：标题不含排除词也跳过；提及排除词的正常正文可入库", async t => {
+  docs.clear();
+  const { createImageBitmap, OffscreenCanvas } = globalThis;
+  t.after(() => { docs.clear(); Object.assign(globalThis, { createImageBitmap, OffscreenCanvas }); });
+  globalThis.createImageBitmap = async () => ({ width: 900, height: 600, close() {} });
+  globalThis.OffscreenCanvas = class {
+    constructor(w, h) { this.width = w; this.height = h; }
+    getContext() { return { drawImage() {} }; }
+    async convertToBlob() { return new Blob([`${this.width}x${this.height}`], { type: "image/jpeg" }); }
+  };
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, { body }) => {
+    if (url !== aiEndpoint) return new Response("image", { headers: { "content-type": "image/jpeg" } });
+    const content = JSON.parse(body).messages[1].content;
+    requests.push(content);
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ exclude: Array.isArray(content), category: "衣着暴露" }) } }] });
+  });
+  const html = [100, 101].map(id => `<a href="/pin/${id}/"><img alt="缩略图"></a>`).join("");
+  const { day, log } = await runBatch(t, html, {
+    platforms: { ...aiSources, pinterest: { enabled: true, keywords: ["旅行"], perRun: 1, aiExclude: "衣着暴露" } },
+    details: {
+      100: { title: "海边旅行", text: "晴天", author: "隐私作者", videos: [], images: [{ url: "https://media.example.test/1.jpg" }, { url: "https://media.example.test/2.jpg" }] },
+      101: { title: "衣着暴露是什么意思？", text: "服装规范说明", videos: [] }
+    }, loadAI: async () => AI_TEST_CONFIG
+  });
+  assert.equal(requests.length, 2);
+  assert.deepEqual(JSON.parse(requests[0][0].text), { exclude: ["衣着暴露"], title: "海边旅行", text: "晴天", imageCount: 2 });
+  assert.equal(requests[0].length, 3);
+  assert.equal(requests[0][2].image_url.url, `data:image/jpeg;base64,${btoa("768x512")}`);
+  assert.doesNotMatch(JSON.stringify(requests), /隐私作者|media.example.test/);
+  assert.equal(day.skipped, 1);
+  assert.equal(day.counts.pinterest, 1);
+  assert.equal(log.find(row => row.status === "skipped").reason, "AI 排除：衣着暴露");
+  assert.deepEqual(docs.get(INDEX_KEY).map(row => row.title), ["衣着暴露是什么意思？"]);
+});
+
+test("视频封面通过 Anthropic 图片块审核，命中不下载视频，无封面不放行", async t => {
+  docs.clear();
+  const { createImageBitmap, OffscreenCanvas } = globalThis;
+  t.after(() => { docs.clear(); Object.assign(globalThis, { createImageBitmap, OffscreenCanvas }); });
+  globalThis.createImageBitmap = async () => ({ width: 120, height: 80, close() {} });
+  globalThis.OffscreenCanvas = class {
+    getContext() { return { drawImage() {} }; }
+    async convertToBlob() { return new Blob(["preview"], { type: "image/jpeg" }); }
+  };
+  const poster = "https://media.example.test/cover.jpg";
+  const url = "https://media.example.test/video.mp4";
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (target, { body }) => {
+    calls.push(target);
+    if (target === poster) return new Response("poster", { headers: { "content-type": "image/jpeg" } });
+    const parts = JSON.parse(body).messages[0].content;
+    assert.deepEqual(parts[1], { type: "image", source: { type: "base64", media_type: "image/jpeg", data: btoa("preview") } });
+    return Response.json({ content: [{ type: "text", text: '{"exclude":true}' }] });
+  });
+  const html = [100, 101].map(id => `<a href="/pin/${id}/"><img alt="缩略图"></a>`).join("");
+  const { day } = await runBatch(t, html, {
+    platforms: { ...aiSources, pinterest: { enabled: true, aiExclude: "血腥画面" } },
+    details: { 100: { videos: [{ url, poster }] }, 101: { videos: [{ url }] } },
+    loadAI: async () => ({ ...AI_TEST_CONFIG, protocol: "anthropic" })
+  });
+  assert.deepEqual(calls, [poster, "https://ai.example.test/v1/messages"]);
+  assert.equal(day.skipped, 2);
+  assert.equal(docs.has(INDEX_KEY), false);
+});
+
+test("首页符合正向关键词仍需通过排除审核，模型返回异常不入库", async t => {
+  docs.clear();
+  t.after(() => docs.clear());
+  const replies = ['{"match":true}', '{"exclude":true}', '{"match":true}', '{"exclude":"false"}'];
+  t.mock.method(globalThis, "fetch", async () => Response.json({ choices: [{ message: { content: replies.shift() } }] }));
+  const html = [100, 101].map(id => `<a href="/pin/${id}/"><img alt="缩略图"></a>`).join("");
+  const { day, log } = await runBatch(t, html, {
+    platforms: { ...aiSources, pinterest: { enabled: true, aiKeywords: "旅行", aiExclude: "引流广告" } },
+    details: { 100: { title: "旅游攻略", text: "加我领券", videos: [] }, 101: { title: "攻略二", videos: [] } },
+    loadAI: async () => AI_TEST_CONFIG
+  });
+  assert.equal(replies.length, 0);
+  assert.equal(day.skipped, 1);
+  assert.equal(day.failed, 1);
+  assert.match(log[0].reason, /有效的排除结果/);
+  assert.equal(docs.has(INDEX_KEY), false);
+});
+
 test("首页 AI 对每条详情按任一关键词筛选，命中后才下载入库，搜索仍用平台结果", async (t) => {
   docs.clear();
   t.after(() => docs.clear());

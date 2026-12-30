@@ -160,6 +160,8 @@ export const STORE_FORBIDDEN = [
   "batch-worker",
   "batch-ai.js",
   "AI 关键词筛选",
+  "AI 排除内容",
+  "batchExcludeReason",
   "batch-schedule",
   "batch-sync",
   "batchToken",

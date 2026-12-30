@@ -239,6 +239,7 @@ async function renderSummary(configChanged = false) {
     let source = "首页推荐";
     if (keywords.length) source = `关键词：${keywords.join("、")}`;
     else if (aiKeywords.length) source += ` · AI 筛选 ${aiKeywords.join("、")}`;
+    if (platforms[id].aiExclude.length) source += ` · AI 排除 ${platforms[id].aiExclude.length} 类`;
     const desc = row.querySelector(".inline-plat-desc");
     desc.textContent = enabled ? source : "已关闭";
     const tag = row.querySelector(".tag");
@@ -736,7 +737,10 @@ function openOptions(id) {
   field("source-note").hidden = !SOURCE_NOTES[id];
   keywords.value = c.keywords.join("\n");
   aiKeywords.value = c.aiKeywords.join("、");
-  field("f-block").value = c.blockWords.join("\n");
+  const exclude = field("f-block");
+  exclude.value = c.aiExclude.join("、");
+  field("f-legacy-block").hidden = !c.blockWords.length;
+  field("f-legacy-words").value = c.blockWords.join("\n");
   field("f-skip-ads").checked = c.skipAds;
   field("f-skip-collected").checked = c.skipCollected;
   field("f-min-likes").value = String(c.minLikes);
@@ -770,6 +774,7 @@ function openOptions(id) {
     const ready = isAIConfigured(config) && !validateAIConfig(config);
     aiSetup.hidden = ready;
     aiKeywords.disabled = !ready && !aiKeywords.value.trim();
+    exclude.disabled = !ready && !exclude.value.trim();
   }
   field("f-ai-settings").onclick = () => openAppPage("settings.html", { hash: "ai" });
   aiKeywords.onchange = () => {
@@ -867,7 +872,11 @@ function openOptions(id) {
   };
   refreshTargets();
   keywords.onchange = () => update(id, { keywords: keywords.value });
-  field("f-block").onchange = (e) => update(id, { blockWords: e.target.value });
+  exclude.onchange = () => {
+    update(id, { aiExclude: exclude.value });
+    refreshAI();
+  };
+  field("f-legacy-words").onchange = (e) => update(id, { blockWords: e.target.value });
   field("f-skip-ads").onchange = (e) => update(id, { skipAds: e.target.checked });
   field("f-skip-collected").onchange = (e) => update(id, { skipCollected: e.target.checked });
   field("f-min-likes").onchange = (e) => update(id, { minLikes: Math.max(0, Math.floor(Number(e.target.value))) });

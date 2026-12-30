@@ -741,7 +741,7 @@ async function downloadMuxed(video, label, onProgress, signal) {
   return new Blob([merged], { type: "video/mp4" });
 }
 
-async function downloadVideos(list, platform, onProgress, shouldStop, signal = null) {
+async function downloadVideos(list, platform, onProgress, shouldStop, signal = null, posters = []) {
   const out = [];
   let cover = "";
   const items = (list || []).slice(0, 4);
@@ -762,7 +762,7 @@ async function downloadVideos(list, platform, onProgress, shouldStop, signal = n
     };
     if (video.poster) {
       try {
-        const poster = await fetchBinary(mediaCandidates(video.poster, platform), { signal });
+        const poster = posters[i] || await fetchBinary(mediaCandidates(video.poster, platform), { signal });
         if (/^image\//i.test(poster.blob.type)) {
           asset.poster = await blobToDataUrl(poster.blob);
           // 直接用已下载的封面生成索引小图，列表无需再读取整条视频。
@@ -1061,7 +1061,26 @@ export async function collectUrl(url, options = {}) {
     /* @end-dev-only */
 
     const images = await downloadImages(res.images || [], platform, onProgress, shouldStop, signal);
-    const { videos, cover: poster } = await downloadVideos(res.videos || [], platform, onProgress, shouldStop, signal);
+    const posters = [];
+    if (options.skipBeforeSave) {
+      // 只临时读取图片和封面。判定通过再下载视频，复用同一份已审核的封面。
+      const clips = (res.videos || []).slice(0, 4);
+      if (images.failed || images.truncated || (res.videos?.length || 0) > clips.length ||
+          (res.kind === "video" && !clips.length && !images.length)) {
+        return { ok: false, skipped: true, reason: "无法完整检查帖子图片或封面", title: res.title };
+      }
+      for (const clip of clips) {
+        signal?.throwIfAborted();
+        const poster = clip.poster && await fetchBinary(mediaCandidates(clip.poster, platform), { signal }).catch(() => null);
+        signal?.throwIfAborted();
+        if (!poster) return { ok: false, skipped: true, reason: "缺少可供 AI 判断的视频封面", title: res.title };
+        posters.push(poster);
+      }
+      const skip = await options.skipBeforeSave(res, [...images, ...posters].map(asset => asset.blob));
+      if (shouldStop() || signal?.aborted) throw new Error("已停止");
+      if (skip) return { ok: false, skipped: true, reason: skip, title: res.title };
+    }
+    const { videos, cover: poster } = await downloadVideos(res.videos || [], platform, onProgress, shouldStop, signal, posters);
     dropReferer();
     const cover = poster || await makeCover(images[0]?.blob);
 

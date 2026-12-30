@@ -5,7 +5,7 @@
  * 每个平台：
  *   独立开关，关闭时保留每次条数（默认 10，填 0 也会关闭）。每次开始独立计数。
  *   从哪采：没填关键词就刷首页推荐，填了就轮流按关键词搜
- *   怎么筛：跳过广告、跳过已采过的、点赞数、内容类型、标题屏蔽词，首页还可用 AI 筛选主题
+ *   怎么筛：跳过广告、跳过已采过的、点赞数、内容类型、AI 排除内容，首页还可用 AI 筛选主题
  *   入库后按来源规则逐条或在整轮结束后同步，按目标分别存草稿或发布。
  * 只读页面、只用现有采集引擎：不点赞、不评论、不关注、不私信。
  */
@@ -85,7 +85,8 @@ export function startRun({
   let stopped = false;
   const cancel = new AbortController();
   async function send(msg) {
-    const limit = msg.aiKeywords?.length ? [150000, "读取帖子、AI 筛选或下载媒体"] : REQUEST_LIMITS[msg.type];
+    const limit = msg.aiExclude?.length ? [300000, "读取帖子、AI 判断内容或下载媒体"]
+      : msg.aiKeywords?.length ? [150000, "读取帖子、AI 筛选或下载媒体"] : REQUEST_LIMITS[msg.type];
     if (limit && stopped) return { stopped: true };
     const [ms, stage] = limit || [4000, "后台清理"];
     let timer, interrupt;
@@ -550,9 +551,10 @@ export function startRun({
                 continue;
               }
               const count = progress.counts[platform] || 0;
-              onStatus(aiKeywords.length ? `${label}：AI 筛选首页帖子 · 已采 ${count} / ${rule.perRun} 条…`
+              onStatus(aiKeywords.length || rule.aiExclude.length ? `${label}：AI 筛选帖子 · 已采 ${count} / ${rule.perRun} 条…`
                 : `${label}：正在采第 ${count + 1} / ${rule.perRun} 条…`);
               const got = await request({ type: "inkstream:batch-collect", platform, url: card.url, filters,
+                ...(rule.aiExclude.length ? { aiExclude: rule.aiExclude } : {}),
                 ...(aiKeywords.length ? { aiKeywords } : {}) }, `${label}：连接采集页`);
               if (stopped) return;
               if (got?.skipped) {

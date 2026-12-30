@@ -406,7 +406,7 @@ export async function chatCompletion({ config, messages, maxTokens = 1200, tempe
       .join("\n\n");
     const turns = messages
       .filter((m) => m && m.role !== "system")
-      .map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") }))
+      .map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: Array.isArray(m.content) ? m.content : String(m.content || "") }))
       .filter((m) => m.content);
     if (!turns.length) throw new Error("没有要发给 AI 的内容");
     body = { model: clean.model, max_tokens: maxTokens, temperature: temp, messages: turns };

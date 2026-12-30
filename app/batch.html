@@ -178,18 +178,25 @@
             <label class="batch-field">最少点赞数 <input id="f-min-likes" class="input" type="number" min="0" step="1" /></label>
           </div>
           <p class="batch-note">平台未显示点赞数时，跳过点赞数筛选。</p>
-          <label>标题屏蔽词
-            <textarea id="f-block" class="input" rows="2" placeholder="每行一个词，标题中含有任一词就跳过"></textarea>
+          <label id="f-legacy-block" hidden>旧版标题匹配（仅本地，清空后停用）
+            <textarea id="f-legacy-words" class="input" rows="2"></textarea>
           </label>
+          <div class="batch-ai-filter">
+            <label>AI 排除内容
+              <textarea id="f-block" class="input" rows="2" placeholder="例如：衣着暴露、血腥画面、引流广告" aria-describedby="f-block-note"></textarea>
+            </label>
+            <p id="f-block-note" class="batch-note">描述不想采集的内容，用顿号、逗号或换行分隔。符合任一类就跳过，不入库、不同步。留空关闭。</p>
+            <p class="batch-note">填写后会将规则、标题、正文节选及配图或视频封面的缩略图发给写作 AI。图片需支持看图的模型，视频只看封面。</p>
+          </div>
           <div id="f-ai-filter" class="batch-ai-filter" hidden>
             <label>AI 关键词筛选
               <textarea id="f-ai-keywords" class="input" rows="2" placeholder="二次元、梁朝伟" aria-describedby="f-ai-note"></textarea>
             </label>
             <p id="f-ai-note" class="batch-note">支持顿号、逗号或换行。与任意一个词相关即可，留空关闭。运行时会将关键词、帖子标题和正文节选发给已配置的 AI 服务。</p>
-            <p id="f-ai-setup" class="batch-note" hidden>
-              请先<button id="f-ai-settings" class="link-btn" type="button">配置 AI</button>再使用筛选。
-            </p>
           </div>
+          <p id="f-ai-setup" class="batch-note" hidden>
+            请先<button id="f-ai-settings" class="link-btn" type="button">配置 AI</button>再使用筛选。
+          </p>
         </div>
 
         <div class="batch-group">
