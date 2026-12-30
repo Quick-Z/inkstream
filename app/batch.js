@@ -665,7 +665,7 @@ function renderLog() {
 
 const SOURCE_NOTES = {
   xhs: "采集使用小红书网页版的登录状态。若创作服务平台已登录，仍请确认网页版首页可以正常浏览。",
-  instagram: "请先在当前浏览器登录 Instagram。支持图文、轮播和 Reels。后台首页推荐不足时只在原标签页翻页和刷新，未采满会保留进度。",
+  instagram: "请先在当前浏览器登录 Instagram。支持图文、轮播和 Reels。首页或搜索暂时没有新帖时，会在原标签页等待、翻页和刷新，未采满会保留进度。",
   facebook: "从首页动态或帖子搜索结果中采集。请先在当前浏览器登录 Facebook。",
   pinterest: "从首页推荐或搜索结果中采集 Pin。请先在当前浏览器登录 Pinterest。",
   threads: "从首页或搜索结果中采集串文。未登录时，只能读取公开可见的内容。",

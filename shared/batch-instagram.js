@@ -1,11 +1,49 @@
 /** 在本轮已有的后台列表页翻页。由 chrome.scripting 注入，不能引用模块变量。 */
 export function advanceInstagramFeed() {
-  if (!document.hidden || location.origin !== "https://www.instagram.com" || location.pathname !== "/") return;
-  // 短视频和轮播高度不同，直接滚到最后一张已读取的卡片。后台页可能暂停动画。
-  const items = document.querySelectorAll('main article, [role="main"] [role="article"]');
+  if (!document.hidden || location.origin !== "https://www.instagram.com") return;
+  const grid = /^\/explore\/search\/keyword\/?$/.test(location.pathname);
+  if (!grid && location.pathname !== "/") return;
+  // 搜索页的一整个网格可能都是一个 article。滚到已读的最后一格，触发下一批懒加载。
+  const items = document.querySelectorAll(grid
+    ? ':is(main, [role="main"]) a:is([href*="/p/"], [href*="/reel/"], [href*="/reels/"], [href*="/tv/"])'
+    : 'main article, [role="main"] [role="article"]');
   const last = items[items.length - 1];
   if (last && last.getBoundingClientRect().bottom > window.innerHeight) last.scrollIntoView({ block: "end", behavior: "instant" });
   else window.scrollBy({ top: window.innerHeight, behavior: "instant" });
+}
+
+/**
+ * 关键词页用虚拟网格。折叠时网页常已拿到 24 条，却始终只渲染第一行的 5 个链接。
+ * 在主世界只沿本页作品链接的组件祖先找该网格已加载的 mediaItems，不读其他列表、
+ * 不调用组件方法。返回最小的候选信息，详情、筛选、图片和去重仍走正常采集流程。
+ * chrome.scripting 注入的函数需自包含。页面结构不匹配时留给 DOM 滚动/重读兜底。
+ */
+export function readInstagramSearchGrid(keyword, visibleKeys) {
+  if (!keyword || !visibleKeys?.length || location.origin !== "https://www.instagram.com" ||
+      !/^\/explore\/search\/keyword\/?$/.test(location.pathname) || new URLSearchParams(location.search).get("q") !== keyword) return null;
+  const links = document.querySelectorAll(':is(main, [role="main"]) a[href]');
+  const seed = [...links].find(link => link.origin === location.origin &&
+    !link.closest('aside, nav, [role="navigation"]') &&
+    link.pathname.match(/^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]+)\/?$/)?.[1] === visibleKeys[0]);
+  if (!seed) return null;
+  const key = Object.keys(seed).find(name => name.startsWith("__reactFiber$"));
+  if (!key) return null;
+  let node = seed[key];
+  for (let depth = 0; node && depth < 48; depth++, node = node.return) {
+    const props = node.memoizedProps;
+    const items = props?.mediaItems;
+    if (!Array.isArray(items) || !items.length || items.length > 2000) continue;
+    const unique = new Map();
+    for (const item of items) {
+      const code = item?.code;
+      if (typeof code !== "string" || !/^[\w-]{1,64}$/.test(code) || unique.has(code)) continue;
+      unique.set(code, { code, mediaType: item.mediaType, ad: !!(item.is_ad || item.isAd || item.is_paid_partnership) });
+    }
+    // 路由切换时旧组件可能还在：所有本次 DOM 作品都须属于同一个列表。
+    if (!visibleKeys.every(code => unique.has(code))) continue;
+    return { items: [...unique.values()], exhausted: props.hasNextPage === false && props.isFetching === false && unique.size === items.length };
+  }
+  return null;
 }
 
 /**

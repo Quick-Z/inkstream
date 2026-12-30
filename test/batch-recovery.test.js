@@ -141,8 +141,9 @@ test("Instagram 一直返回同一批首页推荐时按空轮上限结束，不�
       ok: true, fromTimeline: true, cards: [{ key: "demo", url: "https://www.instagram.com/p/demo/" }]
     })
   });
-  assert.equal(calls.scan.length, 6);
+  assert.equal(calls.scan.length, 14);
   assert.equal(calls.open.length, 3);
+  assert.deepEqual(calls.open.map(m => !!m.reuseOnly), [false, true, true]);
   assert.equal(calls.collect.length, 1);
   assert.deepEqual(counts, { instagram: 1 });
 });
@@ -156,12 +157,15 @@ const igRun = {
   scan: () => igCards("1", "2", "3")
 };
 
-test("Instagram 旧设置也只刷新原页，迟到的新推荐去重并按剩余额度入库", async (t) => {
+test("Instagram 首页延迟加载：等待两次后读到新推荐，无需刷新，按剩余额度入库", async (t) => {
   const { calls, counts, log } = await run(t, {
     ...igRun, instagramAssist: true,
     scan: n => n < 5 ? igRun.scan() : igCards("2", "3", "4", "5", "6", "7", "8", "9", "10", "11")
   });
-  assert.equal(calls.open.length, 3);
+  assert.equal(calls.open.length, 1);
+  assert.deepEqual(calls.scan.map(m => m.scroll), [false, true, false, true, false]);
+  assert.ok(calls.scan[2].at - calls.scan[1].at >= 3000);
+  assert.ok(calls.scan[4].at - calls.scan[3].at >= 6000);
   assert.ok(calls.open.every(msg => msg.quiet && msg.runId === calls.open[0].runId));
   assert.equal(calls["ig-more"].length, 0);
   assert.equal(calls.show.length, 0);
@@ -169,6 +173,76 @@ test("Instagram 旧设置也只刷新原页，迟到的新推荐去重并按剩�
   assert.equal(calls.collect.length, 10);
   assert.equal(new Set(calls.collect.map((m) => m.url)).size, 10);
   assert.ok(log.every((entry) => entry.status === "saved"));
+});
+
+for (const quiet of [true, false]) {
+  test(`Instagram ${quiet ? "后台" : "独立窗口"}搜索只加载 5 条，原词刷新后同一轮从 4 + 4 + 2 补满`, async t => {
+    let page = 0;
+    const groups = [["1", "2", "3", "4", "video"], ["1", "5", "6", "7", "8"], ["6", "9", "10", "11"]];
+    const {calls, summary, statuses, log, counts} = await run(t, {
+      ...igRun, quiet, instagramKeywords: ["Avengers"],
+      open: n => { page = n - 1; return ok; },
+      scan: () => igCards(...groups[page]),
+      collect: (_, msg) => msg.url.endsWith("/video/") ? { skipped: true, reason: "是视频" } : ok
+    });
+    assert.equal(summary, "本次已采够");
+    assert.deepEqual(counts, {instagram: 10});
+    assert.deepEqual(calls.open.map(m => [m.keyword,m.quiet,!!m.reuseOnly]), [
+      ["Avengers",quiet,false], ["Avengers",quiet,true], ["Avengers",quiet,true]
+    ]);
+    assert.ok(calls.scan.every(m => m.keyword === "Avengers"));
+    assert.equal(new Set([...calls.open,...calls.scan,...calls.collect].map(m => m.runId)).size, 1);
+    assert.equal(new Set(calls.collect.map(m => m.url)).size, 11);
+    assert.equal(calls.collect.length, 11);
+    assert.equal(log.filter(x => x.status === "saved").length, 10);
+    assert.ok(statuses.some(s => s.includes("刷新搜索「Avengers」") && s.includes("还差 6 条")));
+    assert.equal(calls.show.length, 0);
+  });
+}
+
+test("Instagram 首屏为空会等待；停止后不再重读或刷新", async t => {
+  const { calls, statuses, summary } = await run(t, { ...igRun, instagramKeywords: ["花"],
+    scan: () => igCards(), stopOnWait: true });
+  assert.ok(statuses.some(s => s.includes("暂未加载新帖")));
+  assert.equal(calls.scan.length, 1);
+  assert.equal(calls.open.length, 1);
+  assert.equal(calls.collect.length, 0);
+  assert.match(summary, /已停止/);
+});
+
+test("Instagram 空白首页重载后出现帖子，同一屏的重复链接只处理一次", async t => {
+  let page = 0;
+  const { calls, counts } = await run(t, { ...igRun, instagramDaily: 2,
+    open: n => { page = n; return ok; }, scan: () => page === 1 ? igCards() : igCards("a", "a", "b") });
+  assert.equal(calls.open.length, 2);
+  assert.deepEqual(calls.collect.map(m => m.url), [igPost("a").url, igPost("b").url]);
+  assert.equal(counts.instagram, 2);
+});
+
+test("Instagram 刷新前登录失效或用户关页，不能重开搜索", async t => {
+  const { calls, issues } = await run(t, { ...igRun, instagramKeywords: ["Avengers"],
+    scan: n => n < 3 ? igCards("a") : {ok:false,closed:true,error:"采集页已关闭"} });
+  assert.equal(calls.open.length, 1);
+  assert.equal(calls.collect.length, 1);
+  assert.match(issues[0].reason, /采集页已关闭/);
+});
+
+test("Instagram 搜索连续两次刷新无新增，报告未采满而不是单帖失败", async t => {
+  const { calls, log, summary } = await run(t, {...igRun, instagramKeywords:["Avengers"]});
+  assert.equal(calls.open.length, 3);
+  assert.equal(calls.collect.length, 3);
+  assert.equal(log[0].status, "partial");
+  assert.match(log[0].reason, /刷新 2 次.*已存 3 条.*还差 7 条/);
+  assert.match(summary, /还差 7 条/);
+});
+
+test("Instagram 每次重载仅出现一条新帖也有刷新总上限", async t => {
+  let page = 0;
+  const { calls, log } = await run(t, { ...igRun, instagramKeywords:["Avengers"],
+    open: n => { page = n; return ok; }, scan: () => igCards(String(page)) });
+  assert.equal(calls.open.length, 9);
+  assert.equal(calls.collect.length, 9);
+  assert.match(log[0].reason, /刷新 8 次.*还差 1 条/);
 });
 
 test("Instagram 首页在第一次打开时已冻结，沿用原组恢复后从 0 采到 10 条", async t => {
@@ -223,7 +297,7 @@ test("详情可能已入库时即使浏览器报冻结也不重发", async t => 
 test("Instagram 后台推荐不足时只记未采满，保留实际条数，不申请新窗口", async (t) => {
   const { calls, counts, log } = await run(t, igRun);
   assert.equal(calls["ig-more"].length, 0);
-  assert.equal(calls.scan.length, 6);
+  assert.equal(calls.scan.length, 14);
   assert.equal(calls.show.length, 0);
   assert.equal(counts.instagram, 3);
   assert.equal(log[0].status, "partial");

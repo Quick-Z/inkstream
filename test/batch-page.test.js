@@ -1035,7 +1035,8 @@ test("切换开关后立即开始，即使设置还没写完也只运行当前�
   const opened = [];
   find.setWorker(async (msg) => {
     if (msg.type === "inkstream:batch-open") opened.push(msg.platform);
-    return { ok: true, cards: [] };
+    // 明确的末页才能立即结束；临时空列表会进入等待补载。
+    return { ok: true, cards: [], exhausted: true };
   });
   find('[aria-label="小红书自动采集"]').click();
   find("#batch-start").click();

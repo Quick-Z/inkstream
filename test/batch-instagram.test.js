@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { advanceInstagramFeed, fetchInstagramFeedPage } from "../shared/batch-instagram.js";
+import { advanceInstagramFeed, fetchInstagramFeedPage, readInstagramSearchGrid } from "../shared/batch-instagram.js";
 import { FEEDS } from "../shared/feed-scan.js";
 
 function feedPage(t, url = FEEDS.instagram.homeUrl()) {
@@ -30,11 +30,48 @@ test("Instagram 后台在原页滚到最后一张卡片，卡片已在屏内或�
   ]);
 });
 
+test("Instagram 后台关键词网格滚动到最后一个作品，忽略导航和用户链接", t => {
+  const { window, advance, events } = feedPage(t, FEEDS.instagram.searchUrl("Avengers"));
+  window.document.body.innerHTML = `<main><a href="/p/first/"></a><a href="/reel/second/"></a><a href="/person/"></a></main><nav><a href="/p/not-in-grid/"></a></nav>`;
+  const last = window.document.querySelector('a[href="/reel/second/"]');
+  last.getBoundingClientRect = () => ({ bottom: window.innerHeight + 200 });
+  last.scrollIntoView = ({block,behavior}) => events.push([block,behavior]);
+  advance();
+  assert.deepEqual(events, [["end", "instant"]]);
+});
+
 test("用户已切到 Instagram 页面时不再滚动", t => {
   const { advance, events, window } = feedPage(t);
   Object.defineProperty(window.document, "hidden", { value: false });
   advance();
   assert.deepEqual(events, []);
+});
+
+test("搜索虚拟网格：只有首行 5 个链接时，取同一搜索已加载的 24 条，不读取子图和其他页面", t => {
+  const { window } = feedPage(t, FEEDS.instagram.searchUrl("Avengers"));
+  const read = window.eval(`(${readInstagramSearchGrid})`);
+  const items = Array.from({ length: 24 }, (_, i) => ({ code: `post_${i}`, mediaType: i === 6 ? 2 : 1,
+    mediaRef: { code: `other_${i}` }, username: "不应返回" }));
+  const keys = items.slice(0, 5).map(m => m.code);
+  window.document.querySelector("main").innerHTML = keys.map(code => `<a href="/p/${code}/"></a>`).join("");
+  const link = window.document.querySelector("main a");
+  assert.equal(read("Avengers", keys), null, "组件不可用时不猜编号");
+  const props = { mediaItems: items, hasNextPage: true, isFetching: false };
+  link.__reactFiber$test = { return: { memoizedProps: props } };
+  const result = structuredClone(read("Avengers", keys));
+  assert.equal(result.exhausted, false);
+  assert.deepEqual(result.items.map(item => item.code), items.map(item => item.code));
+  assert.deepEqual(result.items[6], { code: "post_6", mediaType: 2, ad: false });
+  assert.equal(read("Other", keys), null);
+  assert.equal(read("Avengers", []), null);
+  assert.equal(read("Avengers", [...keys, "unrelated"]), null);
+  props.hasNextPage = false;
+  props.isFetching = true;
+  assert.equal(read("Avengers", keys).exhausted, false);
+  props.isFetching = false;
+  assert.equal(read("Avengers", keys).exhausted, true);
+  window.history.replaceState(null, "", "/");
+  assert.equal(read("Avengers", keys), null);
 });
 
 for (const url of ["https://www.instagram.com/accounts/login/", "https://www.instagram.com/challenge/",

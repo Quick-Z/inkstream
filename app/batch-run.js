@@ -38,6 +38,12 @@ export function skipReason(card, rule, have) {
 /* ---------------- 运行 ---------------- */
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Instagram 的列表有时只挂出一行。先留在当前位置等，再翻页，仍无新增才刷新原标签页。
+// 无新增时最多连续刷新两次；即使每次都只多出一条不合条件的帖子，每个来源也有总上限。
+const IG_RECHECK_MS = { 1: 3000, 3: 6000 }; // 第 1、3 次无新增时原位重读，第 2 次继续滚动
+const IG_EMPTY_REFRESH_LIMIT = 2;
+const IG_REFRESH_LIMIT = 8;
+const MAX_IDLE_SCANS = 5;
 // 工作页丢失会结束采集阶段，但不会撤销已入库素材的同步委托。
 class CollectionInterrupted extends Error {}
 // 后台页被冻结时 executeScript / sendMessage 可能始终不回包。超时由运行器独立计时。
@@ -453,6 +459,7 @@ export function startRun({
     const filters = platform === "xhs" || platform === "x" ? null : {
       minLikes: rule.minLikes, blockWords: rule.blockWords, media: rule.media
     };
+    const instagram = platform === "instagram";
     const aiKeywords = rule.keywords.length ? [] : rule.aiKeywords;
     const sources = rule.keywords.length ? [...rule.keywords].sort(() => Math.random() - 0.5) : [""];
     let sinceRest = 0;
@@ -464,10 +471,11 @@ export function startRun({
       const source = { type: "inkstream:batch-open", platform, keyword: kw, quiet };
       const seen = new Set();
       let idle = 0;
-      let openSource = true;
+      let next = "open";
+      let refreshes = 0;
+      let emptyRefreshes = 0;
       let exhausted = false;
       let opened;
-      const backgroundHome = quiet && platform === "instagram" && !kw;
       const initialLeft = left();
       const initialFailed = progress.failed;
       let looked = 0;
@@ -476,11 +484,23 @@ export function startRun({
       let finishedSource = false;
       while (!stopped && left() > 0 && !finishedSource) {
         try {
-          while (!stopped && left() > 0 && idle < 5 && looked < lookLimit && !exhausted) {
-            if (openSource) {
-              onStatus(opened ? `${label}：刷新${where}…` : `${label}：打开${where}…`);
+          while (!stopped && left() > 0 && idle < MAX_IDLE_SCANS && looked < lookLimit && !exhausted) {
+            const refresh = next === "refresh";
+            if (next === "wait") {
+              const delay = IG_RECHECK_MS[idle];
+              onStatus(`${label}：${where}暂未加载新帖，等待 ${delay / 1000} 秒再读取（还差 ${left()} 条）…`);
+              await wait(delay, delay);
+              if (stopped) return;
+            }
+            if (next === "open" || refresh) {
+              if (refresh) {
+                refreshes++;
+                emptyRefreshes++;
+                idle = 0;
+              }
+              onStatus(refresh ? `${label}：正在原标签页刷新${where}（第 ${refreshes} 次，还差 ${left()} 条）…` : `${label}：打开${where}…`);
               try {
-                opened = await request(source, `${label}：打开页面`);
+                opened = await request(refresh ? { ...source, reuseOnly: true } : source, `${label}：打开页面`);
               } catch (error) {
                 error.sourceStage = "open";
                 throw error;
@@ -496,10 +516,12 @@ export function startRun({
                 return problem(where, why, sourceUrl);
               }
             }
-            onStatus(openSource ? `${label}：读取${where}的帖子列表…` : `${label}：翻页查找新帖（已看 ${seen.size} 条）…`);
+            const scroll = next === "scroll";
+            onStatus(scroll ? `${label}：翻页查找新帖（已看 ${seen.size} 条）…` : `${label}：读取${where}的帖子列表…`);
             let res;
             try {
-              res = await request({ type: "inkstream:batch-scan", platform, scroll: !openSource }, `${label}：读取列表`, source);
+              res = await request({ type: "inkstream:batch-scan", platform, scroll,
+                ...(instagram ? { keyword: kw } : {}) }, `${label}：读取列表`, source);
             } catch (error) {
               error.sourceStage = "scan";
               throw error;
@@ -514,7 +536,7 @@ export function startRun({
               }
               return problem(where, why, sourceUrl);
             }
-            if (res.loginWall) {
+            if (res.loginWall || res.verification || res.deviceLimit) {
               if (!quiet) await send({ type: "inkstream:batch-show" });
               if (res.deviceLimit) {
                 return problem(where, "网页版提示「电脑设备登录超限」，请打开平台重新登录。", sourceUrl);
@@ -525,16 +547,23 @@ export function startRun({
             if (res.exhausted) exhausted = true;
             const fresh = res.cards.filter((c) => !seen.has(c.key));
             idle = fresh.length ? 0 : idle + 1;
-            // Instagram 页面上没有可用游标时，交替翻页和原页刷新。接口已给出下一页时继续读取，不重载。
-            openSource = !openSource && backgroundHome && seen.size > 0 && !fresh.length && !res.apiPaged;
+            if (fresh.length) emptyRefreshes = 0;
+            next = "scroll";
+            // 有分页游标时沿用原分页进度。空 DOM 或滚动后仍是旧卡片时，等待和滚动交替，
+            // 两次原位复查都没增加帖子才重载；重载不重置 seen、计数、待同步队列或浏览上限。
+            if (instagram && !fresh.length && !res.apiPaged && !exhausted) {
+              if (IG_RECHECK_MS[idle]) next = "wait";
+              else if (idle === MAX_IDLE_SCANS - 1 && emptyRefreshes < IG_EMPTY_REFRESH_LIMIT && refreshes < IG_REFRESH_LIMIT) next = "refresh";
+            }
             for (const card of fresh) {
               if (stopped || left() <= 0 || looked >= lookLimit) break;
+              if (seen.has(card.key)) continue;
               seen.add(card.key);
               looked += 1;
               // Instagram 搜索网格只有图片描述或帖子编号。Pinterest 视频也可能只显示静态封面。
               // 不可靠的字段等打开单帖后再筛。
               let preview = card;
-              if (platform === "instagram" && kw) preview = { ...card, title: "" };
+              if (instagram && kw) preview = { ...card, title: "" };
               if (platform === "pinterest" && card.media === "image") preview = { ...card, media: "" };
               // 即使允许重采历史素材，同一轮不同关键词命中同一帖也只同步一次。
               const why = rule.after === "push" && have.has(card.key) ? "已采过" : skipReason(preview, rule, have);
@@ -630,12 +659,13 @@ export function startRun({
             }
           }
           if (stopped || left() <= 0) break;
-          if (backgroundHome && seen.size) {
+          if (instagram && seen.size) {
             const saved = initialLeft - left();
             const failed = progress.failed - initialFailed;
             const skipped = seen.size - saved - failed;
             const reason = [
-              looked >= lookLimit ? "已达到本轮浏览上限" : exhausted ? "首页推荐已翻完" : "后台翻页和刷新后没有更多符合条件的新帖",
+              looked >= lookLimit ? "已达到本轮浏览上限" : exhausted ? `${where}已翻完` :
+                refreshes ? `等待、翻页并刷新 ${refreshes} 次后仍未采满` : "连续翻页仍没有新帖",
               `本轮已存 ${saved} 条`, skipped && `跳过 ${skipped} 条`, failed && `采集失败 ${failed} 条`, `本轮还差 ${left()} 条`
             ].filter(Boolean).join(" · ");
             await writeLog({ platform, status: "partial", title: where, reason });
@@ -645,7 +675,8 @@ export function startRun({
           }
           // 这个来源翻完了还没采够：说清楚为什么，别让人对着「跑完了」猜
           const reason = !seen.size
-            ? (exhausted ? "首页推荐里没有读到帖子，请检查登录状态或平台页面" : "连续翻页仍未读到帖子，请检查登录状态或平台页面")
+            ? (refreshes ? `等待、翻页并刷新 ${refreshes} 次后仍未读到帖子，请检查登录状态或平台页面` :
+              exhausted ? "首页推荐里没有读到帖子，请检查登录状态或平台页面" : "连续翻页仍未读到帖子，请检查登录状态或平台页面")
             : `看了 ${seen.size} 条，能采的都采了（其余被规则跳过或采集失败）`;
           if (!seen.size && !kw) return problem(where, reason, sourceUrl);
           await writeLog({ platform, status: "failed", title: where, reason });
@@ -653,6 +684,7 @@ export function startRun({
           finishedSource = true;
         } catch (error) {
           if (stopped) return;
+          if (error instanceof CollectionInterrupted) throw error;
           const why = String(error?.message || error);
           const fromSource = !!error?.sourceStage;
           const touched = seen.size > 0 || looked > 0;
@@ -662,7 +694,7 @@ export function startRun({
             onStatus(`${label}：搜索「${kw}」连接中断，正在重新打开并继续（${recoveries}/2）…`);
             await retireWindow();
             if (stopped) return;
-            openSource = true;
+            next = "open";
             idle = 0;
             exhausted = false;
             opened = undefined;
