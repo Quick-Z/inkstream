@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="42" viewBox="0 0 150 42" role="img" aria-label="安装到 Edge">
+  <defs>
+    <linearGradient id="bg-edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1b4378"/>
+      <stop offset="100%" stop-color="#133159"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="149" height="41" rx="10" fill="url(#bg-edge)" stroke="#60a5fa" stroke-opacity="0.34"/>
+  <g transform="translate(20, 12)" fill="none" stroke="#93c5fd" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="9" cy="9" r="7.5"/>
+    <path d="M2.2 10.2c2.2 1.8 6.4 2.1 8.8-.2 1.5-1.4 1.3-3.8-.5-4.7-2.2-1.1-5.2.1-5.6 2.7-.4 2.8 1.9 5.5 5.6 5.5 1.8 0 3.3-.5 4.4-1.3"/>
+  </g>
+  <text x="88" y="26" fill="#f8fafc" font-family="'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="600" text-anchor="middle">安装到 Edge</text>
+</svg>
