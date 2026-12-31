@@ -4,8 +4,40 @@ import { runOperations } from "../app/operations-run.js";
 import { COMMENT_DAY, commentDay, commentConfig, generateComment } from "./operations-comment.js";
 
 export const OPERATIONS_JOB = "inkstream:operations:job";
+export const OPERATIONS_LOG = "inkstream:operations:log";
+export const OPERATIONS_LOG_MAX = 200;
 export const OPERATIONS_ALARM = "inkstream-operations-next";
 const DAY = 86400000;
+
+function safeAuditUrl(raw) {
+  try {
+    const u = new URL(String(raw || ""));
+    if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return "";
+    return u.href;
+  } catch {
+    return "";
+  }
+}
+
+function auditEntry(jobId, item, now = Date.now()) {
+  if (!item || !item.platform || !item.key) return null;
+  return {
+    jobId: String(jobId || ""),
+    platform: String(item.platform),
+    key: String(item.key),
+    title: String(item.title || "").slice(0, 300),
+    url: safeAuditUrl(item.url),
+    author: String(item.author || "").slice(0, 120),
+    keyword: String(item.keyword || "").slice(0, 80),
+    status: String(item.status || ""),
+    browsed: !!item.browsed,
+    commented: !!item.commented,
+    commentText: String(item.commentText || "").slice(0, 500),
+    commentReason: String(item.commentReason || "").slice(0, 200),
+    reason: String(item.reason || "").slice(0, 200),
+    at: Number(item.at) || now
+  };
+}
 
 function at(time, now, days) {
   const date = new Date(now);
@@ -47,11 +79,24 @@ export function operationsActive(job) {
 
 export function initOperationsSchedule(run = runOperations, loadAI) {
   let queue = Promise.resolve();
+  let logQueue = Promise.resolve();
   let current = null;
   let stopping = false;
   const load = async () => (await chrome.storage.local.get(OPERATIONS_JOB))[OPERATIONS_JOB];
   const save = job => chrome.storage.local.set({ [OPERATIONS_JOB]: job });
   const alarm = when => chrome.alarms.create(OPERATIONS_ALARM, { when });
+  function appendLog(entry) {
+    if (!entry) return;
+    logQueue = logQueue.then(async () => {
+      const stored = await chrome.storage.local.get(OPERATIONS_LOG);
+      const list = Array.isArray(stored?.[OPERATIONS_LOG]) ? stored[OPERATIONS_LOG].slice() : [];
+      const idx = list.findIndex(row => row && row.jobId === entry.jobId && row.platform === entry.platform && row.key === entry.key);
+      if (idx >= 0) list[idx] = entry;
+      else list.push(entry);
+      const trimmed = list.length > OPERATIONS_LOG_MAX ? list.slice(-OPERATIONS_LOG_MAX) : list;
+      await chrome.storage.local.set({ [OPERATIONS_LOG]: trimmed });
+    }).catch(() => {});
+  }
   function serial(fn) {
     const result = queue.then(fn);
     queue = result.catch(() => {});
@@ -156,8 +201,9 @@ export function initOperationsSchedule(run = runOperations, loadAI) {
           if (item.commented) task.commented++;
           if (item.browsed || item.status === "liked" || item.commentAttempted) task.seen.push(item.key);
           if (job.unconfirmed === item.key && item.status !== "failed") delete job.unconfirmed;
-          // 运行明细只给当前已打开的运营页，存储中不包含帖子链接和标题。
-          chrome.runtime.sendMessage({ type: "inkstream:operations-result", id: job.id, item }).catch(() => {});
+          const record = auditEntry(job.id, item);
+          appendLog(record);
+          chrome.runtime.sendMessage({ type: "inkstream:operations-result", id: job.id, item: record || item }).catch(() => {});
         }
       });
       task.empty = hits ? 0 : task.empty + 1;
@@ -166,6 +212,7 @@ export function initOperationsSchedule(run = runOperations, loadAI) {
       clearInterval(monitor);
       clearTimeout(endTimer);
       current = null;
+      await logQueue;
     }
   }
 
@@ -251,8 +298,10 @@ export function initOperationsSchedule(run = runOperations, loadAI) {
         if (operationsActive(job)) await finish(job, "stopped");
         await chrome.alarms.clear(OPERATIONS_ALARM);
         if (clear) {
+          await logQueue;
           await chrome.storage.local.remove(OPERATIONS_JOB);
           await chrome.storage.local.remove(COMMENT_DAY);
+          await chrome.storage.local.remove(OPERATIONS_LOG);
         }
       } finally { stopping = false; }
     });
@@ -260,8 +309,11 @@ export function initOperationsSchedule(run = runOperations, loadAI) {
 
   function dismiss(id) {
     return serial(async () => {
+      await logQueue;
       const job = await load();
-      if (job && job.id === id && !operationsActive(job)) await chrome.storage.local.remove(OPERATIONS_JOB);
+      if (operationsActive(job)) return;
+      if (job && (!id || job.id === id)) await chrome.storage.local.remove(OPERATIONS_JOB);
+      await chrome.storage.local.remove(OPERATIONS_LOG);
     });
   }
 

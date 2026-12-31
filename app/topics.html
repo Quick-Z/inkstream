@@ -6,19 +6,20 @@
     <title>AI 选题 · 墨川</title>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="content-plan.css" />
     <link rel="stylesheet" href="topics.css" />
+    <link rel="stylesheet" href="a11y.css" />
     <link rel="stylesheet" href="dark.css" media="(prefers-color-scheme: dark)" blocking="render" />
     <script src="appearance.js"></script>
   </head>
   <body class="topics">
     <header class="topbar">
       <div class="brand">
-        <a class="brand-link" href="index.html"><span class="brand-mark">墨川</span></a>
-        AI 选题
+        <a class="brand-link" href="index.html" title="回到首页" aria-label="墨川首页"><span class="brand-mark">墨川</span></a>
+        <button class="brand-mode" type="button" aria-haspopup="menu" aria-expanded="false" title="切换页面">AI 选题</button>
       </div>
       <div class="top-actions">
-        <a class="btn" href="settings.html#ai">AI 配置</a>
-        <a class="btn" href="index.html">返回首页</a>
+        <button id="btn-settings" class="icon-btn" type="button" title="设置" aria-label="设置"><span>设置</span></button>
       </div>
     </header>
     <main>
@@ -30,8 +31,6 @@
             <option value="C">根据发布记录</option>
             <option value="B">搜索近期热点</option>
             <option value="D">搜索热点并结合发布记录</option>
-            <option value="A">仅方向 · 实验基线</option>
-            <option value="experiment">实验 · 四组对照</option>
           </select>
         </label>
         <label>
@@ -55,7 +54,7 @@
             <input name="searchKey" type="password" autocomplete="off" class="input" placeholder="仅本页使用，不保存" />
           </label>
           <label id="trend-control">
-            <input name="trend" type="checkbox" />
+            <input type="checkbox" name="trend" />
             比较前 5 个讨论的分时评论量
           </label>
         </div>
@@ -78,20 +77,37 @@
             </select>
           </label>
         </div>
-        <details id="experiment-plan" hidden>
-          <summary>预登记盲测条件 · 仅留在本页</summary>
-          <label>
-            样本范围
-            <input class="input" name="sample" placeholder="如，5 名独立创作者" maxlength="100" />
+        <details id="experiment-drawer" class="topic-lab-drawer">
+          <summary>高级 · 策略对照</summary>
+          <p class="topic-lab-hint">用于对比不同推荐策略，实验数据仅留在本页，不写入本机快照。</p>
+          <label class="topic-lab-check">
+            <input type="checkbox" name="labEnabled" />
+            启用实验模式
           </label>
-          <label>
-            停止条件
-            <input class="input" name="stopRule" placeholder="如，20 对有效评审" maxlength="100" />
-          </label>
-          <label>
-            最小有意义差异（百分点）
-            <input class="input" type="number" min="0" max="100" name="minimum" />
-          </label>
+          <div id="experiment-controls" hidden>
+            <label>
+              实验方式
+              <select name="labMode" class="input">
+                <option value="experiment">实验 · 四组对照</option>
+                <option value="A">仅方向 · 实验基线</option>
+              </select>
+            </label>
+            <details id="experiment-plan" hidden>
+              <summary>预登记盲测条件 · 仅留在本页</summary>
+              <label>
+                样本范围
+                <input class="input" name="sample" placeholder="如，5 名独立创作者" maxlength="100" />
+              </label>
+              <label>
+                停止条件
+                <input class="input" name="stopRule" placeholder="如，20 对有效评审" maxlength="100" />
+              </label>
+              <label>
+                最小有意义差异（百分点）
+                <input class="input" type="number" min="0" max="100" name="minimum" />
+              </label>
+            </details>
+          </div>
         </details>
         <p id="scope"></p>
         <button class="btn primary" type="submit">开始推荐</button>
@@ -100,6 +116,11 @@
       </form>
       <section aria-label="选题提案">
         <p role="status"></p>
+        <div id="topics-bar" class="topics-result-bar" hidden>
+          <span id="topics-meta" class="topics-meta"></span>
+          <span id="topics-stale" class="topics-stale" hidden>条件已变更，重新生成将替换当前结果</span>
+          <button id="topics-clear" class="btn tiny" type="button">清空结果</button>
+        </div>
         <div id="intro">
           <img src="home-art/plan.svg" alt="" width="144" height="120" />
           <h2>从写过的作品，找到下一个问题</h2>
@@ -109,6 +130,10 @@
         <output></output>
       </section>
     </main>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
     <script type="module" src="topics-page.js"></script>
+    <script type="module" src="page-switch.js"></script>
+    <script type="module" src="a11y.js"></script>
+    <script type="module" src="tooltip.js"></script>
   </body>
 </html>

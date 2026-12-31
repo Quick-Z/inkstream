@@ -390,6 +390,10 @@
   margin-bottom: 0;
 }
 
+.ai-card .ai-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .ai-tags {
   display: flex;
   flex-wrap: wrap;

@@ -6,7 +6,7 @@ import {
   saveAutoPublishMap
 } from "../shared/auto-publish.js";
 import { makePlatformCard } from "./settings-platform-card.js";
-import { toast } from "./delete-undo.js";
+import { confirmDialog, toast } from "./delete-undo.js";
 
 // 通用的发布行为在页首说明，卡片只补充分开设置的范围和平台差异。
 const NOTES = {
@@ -28,6 +28,7 @@ export async function mountAutoPublish() {
   const cards = new Map();
   const pending = [];
   let saved;
+  let confirmingAll = false;
 
   // 运行时的 loadAutoPublishMap 会把读取失败当成全关。设置页不能据此覆盖原值。
   async function readSettings() {
@@ -112,7 +113,31 @@ export async function mountAutoPublish() {
   }
   sync();
   all.disabled = false;
-  all.addEventListener("change", () => toggle(null, all.checked));
+  all.addEventListener("change", async () => {
+    if (!all.checked) {
+      toggle(null, false);
+      return;
+    }
+    sync();
+    if (confirmingAll) return;
+    confirmingAll = true;
+    try {
+      const ok = await confirmDialog({
+        title: "开启全部平台的自动发布？",
+        text: "开启后，推送时会为所有支持自动发布的平台直接公开发布，内容可能立即公开可见。",
+        confirmLabel: "开启全部",
+        cancelLabel: "取消",
+        danger: true
+      });
+      if (ok) toggle(null, true);
+      else {
+        sync();
+        all.focus({ preventScroll: true });
+      }
+    } finally {
+      confirmingAll = false;
+    }
+  });
   chrome.storage.onChanged?.addListener((changes, area) => {
     if (area !== "local" || !changes[AUTO_PUBLISH_KEY]) return;
     saved = changes[AUTO_PUBLISH_KEY].newValue ?? {};

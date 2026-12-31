@@ -1,13 +1,14 @@
 /**
  * 墨川 — 图文编辑器的「文生图 / 图生图」
  *
- * 文生图：写提示词 → 调设置里的图片生成 AI → 生成的图片追加到当前图文。
- * 图生图：从当前图文里选一张参考图 + 提示词 → 调图片编辑接口 → 结果追加到当前图文。
+ * 文生图：写提示词 → 调设置里的图片生成 AI → 弹窗内预览，确认采用后再追加到当前图文。
+ * 图生图：从当前图文里选一张参考图 + 提示词 → 调图片编辑接口 → 弹窗内预览，确认采用后再追加。
  *
  * 接口和 Key 在「设置 → AI 配置 → 图片生成 AI」里填（见 app/image-ai-config.js）。
  */
 
 import { openModal } from "./push-dialog.js";
+import { openAppPage } from "./nav.js";
 import { requestOriginPermission } from "./ai-config.js";
 import {
   IMAGE_AI_SIZES,
@@ -26,22 +27,32 @@ function el(tag, cls, text) {
 }
 
 function errorText(err) {
-  if (err && err.name === "AbortError") return "已取消";
+  if (err && err.name === "AbortError") return "已取消生成";
   return String((err && err.message) || err || "生成失败，请稍后再试");
 }
 
-export function initPhotoAI({ textButton, imageButton, getImages, addImage, toast, maxImages = 18 } = {}) {
-  const run = (mode) => openPhotoAIDialog({ mode, getImages, addImage, toast, maxImages });
+export function initPhotoAI({ textButton, imageButton, getImages, addImage, toast, maxImages = 18, openSettings } = {}) {
+  const run = (mode) => openPhotoAIDialog({ mode, getImages, addImage, toast, maxImages, openSettings });
   if (textButton) textButton.addEventListener("click", () => run("text"));
   if (imageButton) imageButton.addEventListener("click", () => run("image"));
 }
 
-export function openPhotoAIDialog({ mode = "text", getImages, addImage, toast, maxImages = 18 } = {}) {
+export function openPhotoAIDialog({
+  mode = "text",
+  getImages,
+  addImage,
+  toast,
+  maxImages = 18,
+  openSettings = () => openAppPage("settings.html", { hash: "ai" })
+} = {}) {
   const isEdit = mode === "image";
   const say = typeof toast === "function" ? toast : () => {};
   const images = (typeof getImages === "function" ? getImages() : []).filter((img) => img && img.dataUrl);
   if (!isImageAIConfigured()) {
-    say("先到「设置 → AI 配置 → 图片生成 AI」填好接口、API Key 和模型", { tone: "error" });
+    say("先到「设置 → AI 配置 → 图片生成 AI」填好接口、API Key 和模型", {
+      tone: "error",
+      action: { label: "去配置", onClick: () => openSettings() }
+    });
     return;
   }
   if (images.length >= maxImages) {
@@ -55,6 +66,9 @@ export function openPhotoAIDialog({ mode = "text", getImages, addImage, toast, m
 
   let referenceId = images[0]?.id || "";
   let generating = false;
+  let controller = null;
+  let previewDataUrl = "";
+  let seq = 0;
 
   const body = el("div", "photo-ai-dialog");
 
@@ -89,6 +103,7 @@ export function openPhotoAIDialog({ mode = "text", getImages, addImage, toast, m
       pic.draggable = false;
       btn.append(pic, el("span", "ai-ref-index", String(idx + 1)));
       btn.addEventListener("click", () => {
+        if (generating) return;
         referenceId = img.id;
         refs.querySelectorAll(".ai-ref").forEach((node) => node.setAttribute("aria-checked", "false"));
         btn.setAttribute("aria-checked", "true");
@@ -113,6 +128,14 @@ export function openPhotoAIDialog({ mode = "text", getImages, addImage, toast, m
   sizeField.appendChild(sizeSelect);
   body.appendChild(sizeField);
 
+  const previewBox = el("div", "ai-image-preview");
+  previewBox.hidden = true;
+  const previewImg = el("img");
+  previewImg.alt = "生成的图片预览";
+  previewImg.decoding = "async";
+  previewBox.appendChild(previewImg);
+  body.appendChild(previewBox);
+
   const statusEl = el("p", "ai-image-status", "");
   statusEl.setAttribute("role", "status");
   statusEl.setAttribute("aria-live", "polite");
@@ -121,8 +144,8 @@ export function openPhotoAIDialog({ mode = "text", getImages, addImage, toast, m
     "p",
     "ai-image-note",
     isEdit
-      ? "会把你填写的提示词和选中的参考图发到「设置 → AI 配置 → 图片生成 AI」里的接口；生成的图片直接加入当前图文。"
-      : "会把提示词发到「设置 → AI 配置 → 图片生成 AI」里的接口；生成的图片直接加入当前图文。"
+      ? "会把你填写的提示词和选中的参考图发到「设置 → AI 配置 → 图片生成 AI」里的接口；生成后先预览，点「加入图文」才会写入。"
+      : "会把提示词发到「设置 → AI 配置 → 图片生成 AI」里的接口；生成后先预览，点「加入图文」才会写入。"
   ));
 
   const setStatus = (text, tone = "") => {
@@ -130,64 +153,152 @@ export function openPhotoAIDialog({ mode = "text", getImages, addImage, toast, m
     statusEl.className = `ai-image-status${tone ? ` is-${tone}` : ""}`;
   };
 
+  let cancelBtn = null;
+  let stopBtn = null;
+  let genBtn = null;
+  let applyBtn = null;
+
+  function syncUi() {
+    previewBox.hidden = !previewDataUrl;
+    if (previewDataUrl) previewImg.src = previewDataUrl;
+    else previewImg.removeAttribute("src");
+    promptInput.disabled = generating;
+    sizeSelect.disabled = generating;
+    if (cancelBtn) cancelBtn.hidden = generating;
+    if (stopBtn) stopBtn.hidden = !generating;
+    if (genBtn) {
+      genBtn.disabled = generating;
+      genBtn.textContent = generating ? "生成中…" : previewDataUrl ? "重新生成" : "生成图片";
+      genBtn.classList.toggle("primary", !previewDataUrl);
+    }
+    if (applyBtn) {
+      applyBtn.hidden = generating || !previewDataUrl;
+    }
+  }
+
+  function cancelGeneration() {
+    if (!generating || !controller) return;
+    seq += 1;
+    const active = controller;
+    controller = null;
+    generating = false;
+    active.abort();
+    setStatus("已取消生成");
+    syncUi();
+  }
+
+  function startGeneration() {
+    if (generating) return;
+    const prompt = promptInput.value.trim();
+    if (!prompt) {
+      setStatus("先写提示词", "err");
+      promptInput.focus();
+      return;
+    }
+    const config = loadImageAIConfig();
+    const invalid = validateImageAIConfig(config);
+    if (invalid) {
+      setStatus(invalid, "err");
+      return;
+    }
+    const image = isEdit ? images.find((item) => item.id === referenceId) : null;
+    if (isEdit && !image) {
+      setStatus("先选一张参考图", "err");
+      return;
+    }
+    // 必须在点击手势里同步申请权限
+    const permission = requestOriginPermission(config.baseUrl);
+    const size = sizeSelect.value;
+    const token = ++seq;
+    const active = new AbortController();
+    controller = active;
+    generating = true;
+    setStatus("正在生成图片，可能需要几十秒，可随时取消…");
+    syncUi();
+
+    (async () => {
+      try {
+        const granted = await permission;
+        if (token !== seq || active.signal.aborted) return;
+        if (!granted) throw new Error("还没有允许墨川访问这个接口。请到「设置 → AI 配置 → 图片生成 AI」再点一次「保存」并允许。");
+        const dataUrl = isEdit
+          ? await editImage({ config, prompt, image, size, signal: active.signal })
+          : await generateImage({ config, prompt, size, signal: active.signal });
+        if (token !== seq || active.signal.aborted) return;
+        previewDataUrl = dataUrl;
+        setStatus("图片已生成，确认满意后点击「加入图文」，或微调提示词重新生成。", "ok");
+      } catch (err) {
+        if (token !== seq) return;
+        setStatus(errorText(err), err && err.name === "AbortError" ? "" : "err");
+      } finally {
+        if (token === seq) {
+          generating = false;
+          controller = null;
+          syncUi();
+        }
+      }
+    })();
+  }
+
   openModal({
     title: isEdit ? "AI 图生图" : "AI 文生图",
-    text: isEdit ? "选一张参考图，写清想改成什么样；生成后加入当前图文。" : "写清画面内容、风格和构图；生成后加入当前图文。",
+    text: isEdit ? "选一张参考图，写清想改成什么样；生成后可先预览再加入图文。" : "写清画面内容、风格和构图；生成后可先预览再加入图文。",
     body,
     size: "m",
     className: "photo-ai-modal",
-    dirty: () => promptInput.value.trim().length > 0 && !generating,
-    discardText: "提示词还没生成图片，确定放弃吗？",
+    dirty: () => !generating && (!!previewDataUrl || promptInput.value.trim().length > 0),
+    discardText: () => (previewDataUrl ? "这张预览图还没加入图文，确定放弃吗？" : "提示词还没生成图片，确定放弃吗？"),
     initialFocus: promptInput,
+    onOpen: ({ box }) => {
+      cancelBtn = box.querySelector('.modal-actions [data-id="cancel"]');
+      stopBtn = box.querySelector('.modal-actions [data-id="stop"]');
+      genBtn = box.querySelector('.modal-actions [data-id="generate"]');
+      applyBtn = box.querySelector('.modal-actions [data-id="apply"]');
+      syncUi();
+    },
+    onClose: () => {
+      if (controller) {
+        seq += 1;
+        controller.abort();
+        controller = null;
+        generating = false;
+      }
+    },
     buttons: [
       { id: "cancel", label: "取消" },
+      {
+        id: "stop",
+        label: "取消生成",
+        onClick: () => {
+          cancelGeneration();
+          return false;
+        }
+      },
       {
         id: "generate",
         label: "生成图片",
         kind: "primary",
-        onClick: async ({ button, close }) => {
-          if (generating) return false;
-          const prompt = promptInput.value.trim();
-          if (!prompt) {
-            setStatus("先写提示词", "err");
-            promptInput.focus();
-            return false;
-          }
-          const config = loadImageAIConfig();
-          const invalid = validateImageAIConfig(config);
-          if (invalid) {
-            setStatus(invalid, "err");
-            return false;
-          }
-          const image = isEdit ? images.find((item) => item.id === referenceId) : null;
-          if (isEdit && !image) {
-            setStatus("先选一张参考图", "err");
-            return false;
-          }
-          // 必须在点击手势里同步申请权限
-          const permission = requestOriginPermission(config.baseUrl);
-          const size = sizeSelect.value;
-          generating = true;
-          const idleLabel = button.textContent;
-          button.textContent = "生成中…";
-          setStatus("正在生成图片，可能需要几十秒，请稍候…");
+        onClick: () => {
+          startGeneration();
+          return false;
+        }
+      },
+      {
+        id: "apply",
+        label: "加入图文",
+        kind: "primary",
+        onClick: async ({ close }) => {
+          if (generating || !previewDataUrl) return false;
           try {
-            const granted = await permission;
-            if (!granted) throw new Error("还没有允许墨川访问这个接口。请到「设置 → AI 配置 → 图片生成 AI」再点一次「保存」并允许。");
-            const dataUrl = isEdit
-              ? await editImage({ config, prompt, image, size })
-              : await generateImage({ config, prompt, size });
-            const added = await addImage({ dataUrl, filename: isEdit ? "AI-图生图.png" : "AI-文生图.png" });
+            const added = await addImage({ dataUrl: previewDataUrl, filename: isEdit ? "AI-图生图.png" : "AI-文生图.png" });
             if (!added) throw new Error("图片没有加进去：图文可能已经达到张数上限，或者生成结果无效");
+            previewDataUrl = "";
             say(`已生成图片并加入当前图文（第 ${added} 张）`, { tone: "success" });
-            close("generate");
+            close("apply");
             return false;
           } catch (err) {
             setStatus(errorText(err), "err");
             return false;
-          } finally {
-            generating = false;
-            if (button.isConnected) button.textContent = idleLabel;
           }
         }
       }

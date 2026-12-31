@@ -118,6 +118,7 @@ export function entryGroups() {
 }
 
 export const HOME_VIEWS = [
+  { key: "topics", label: "AI 选题", href: "topics.html" },
   { key: "plan", label: "内容计划", href: "index.html#plan" },
   { key: "history", label: "推送记录", href: "index.html#history" }
 ];

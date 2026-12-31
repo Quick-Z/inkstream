@@ -4,10 +4,11 @@
  * 两种方式：
  *   · 按文章内容：先从几个风格里选一个，再把标题和正文节选交给 AI 写画面提示词（没配写作 AI 时直接用摘要），最后调图片生成 AI 出封面；
  *   · 自己写提示词：直接把用户输入交给图片生成 AI。
- * 结果按 3:4 裁剪成 1080×1440，并设为文章封面。图片接口在「设置 → AI 配置 → 图片生成 AI」里填。
+ * 生成后按 3:4 裁剪成 1080×1440，在弹窗内预览，用户点击「设为封面」才写入当前长文。
  */
 
 import { openModal } from "./push-dialog.js";
+import { openAppPage } from "./nav.js";
 import { requestOriginPermission, hasOriginPermission, loadAIConfig, isAIConfigured, chatCompletion, cleanAIOutput } from "./ai-config.js";
 import {
   generateImage,
@@ -36,7 +37,7 @@ function el(tag, cls, text) {
 }
 
 function errorText(err) {
-  if (err && err.name === "AbortError") return "已取消";
+  if (err && err.name === "AbortError") return "已取消生成";
   return String((err && err.message) || err || "生成失败，请稍后再试");
 }
 
@@ -58,8 +59,9 @@ export function articleExcerpt(markdown, limit = COVER_MAX) {
  * 生成用于文生图的提示词。
  * 配了写作 AI 且已授权时，先让 AI 根据文章内容构思画面；否则直接用标题 + 正文节选 + 风格要求。
  */
-export async function buildCoverPrompt({ title = "", markdown = "", style } = {}) {
+export async function buildCoverPrompt({ title = "", markdown = "", style, signal } = {}) {
   if (!style || !style.prompt) throw new Error("先选一个封面风格");
+  if (signal && signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
   const heading = String(title || "").trim();
   const excerpt = articleExcerpt(markdown);
   if (!heading && !excerpt) throw new Error("文章还没有内容，先写一点内容，或改用「自己写提示词」");
@@ -67,7 +69,10 @@ export async function buildCoverPrompt({ title = "", markdown = "", style } = {}
 
   const chat = loadAIConfig();
   if (isAIConfigured(chat) && (await hasOriginPermission(chat.baseUrl))) {
+    if (signal && signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
     const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(() => controller.abort(), 45000);
     try {
       const reply = await chatCompletion({
@@ -92,10 +97,12 @@ export async function buildCoverPrompt({ title = "", markdown = "", style } = {}
       const cleaned = String(cleanAIOutput(reply) || "").replace(/\s+/g, " ").trim().slice(0, 1800);
       if (cleaned) return `${cleaned}。${NO_TEXT_HINT}`;
     } catch (e) {
+      if (signal && signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
       if (e && e.name === "AbortError") return `${style.prompt}。围绕文章《${heading || "这篇文章"}》的主题与内容设计封面：${excerpt || heading}。${NO_TEXT_HINT}`;
       /* 写作 AI 暂时不可用时退回直接用文章摘要 */
     } finally {
       clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
     }
   }
   return `${style.prompt}。围绕文章《${heading || "这篇文章"}》的主题与内容设计封面：${excerpt || heading}。${NO_TEXT_HINT}`;
@@ -128,10 +135,18 @@ function cropToCover(dataUrl) {
   });
 }
 
-export function openArticleAiCover({ getDoc, onSetCover, toast } = {}) {
+export function openArticleAiCover({
+  getDoc,
+  onSetCover,
+  toast,
+  openSettings = () => openAppPage("settings.html", { hash: "ai" })
+} = {}) {
   const say = typeof toast === "function" ? toast : () => {};
   if (!isImageAIConfigured()) {
-    say("先到「设置 → AI 配置 → 图片生成 AI」填好图片生成接口、API Key 和模型", { tone: "error" });
+    say("先到「设置 → AI 配置 → 图片生成 AI」填好图片生成接口、API Key 和模型", {
+      tone: "error",
+      action: { label: "去配置", onClick: () => openSettings() }
+    });
     return;
   }
   const doc = typeof getDoc === "function" ? getDoc() : {};
@@ -141,6 +156,9 @@ export function openArticleAiCover({ getDoc, onSetCover, toast } = {}) {
   let mode = "auto";
   let styleId = "";
   let generating = false;
+  let controller = null;
+  let previewDataUrl = "";
+  let seq = 0;
 
   const body = el("div", "ai-cover-dialog");
 
@@ -201,15 +219,47 @@ export function openArticleAiCover({ getDoc, onSetCover, toast } = {}) {
   promptPanel.hidden = true;
   body.appendChild(promptPanel);
 
+  const previewBox = el("div", "ai-image-preview ai-cover-preview");
+  previewBox.hidden = true;
+  const previewImg = el("img");
+  previewImg.alt = "生成的封面预览";
+  previewImg.decoding = "async";
+  previewBox.appendChild(previewImg);
+  body.appendChild(previewBox);
+
   const statusEl = el("p", "ai-image-status", "");
   statusEl.setAttribute("role", "status");
   statusEl.setAttribute("aria-live", "polite");
   body.appendChild(statusEl);
-  body.appendChild(el("p", "ai-image-note", "生成后按 3:4 裁剪并设为文章封面，可在「做封面」里重新更换。图片会发送到你配置的图片生成 AI。"));
+  body.appendChild(el("p", "ai-image-note", "生成后按 3:4 裁剪，在弹窗内预览，点「设为封面」才会保存到当前长文。图片会发送到你配置的图片生成 AI。"));
+
+  let cancelBtn = null;
+  let stopBtn = null;
+  let genBtn = null;
+  let applyBtn = null;
 
   function setStatus(text, tone = "") {
     statusEl.textContent = text || "";
     statusEl.className = `ai-image-status${tone ? ` is-${tone}` : ""}`;
+  }
+
+  function syncUi() {
+    previewBox.hidden = !previewDataUrl;
+    if (previewDataUrl) previewImg.src = previewDataUrl;
+    else previewImg.removeAttribute("src");
+    promptInput.disabled = generating;
+    for (const btn of modeButtons) btn.disabled = generating;
+    for (const btn of styleButtons) btn.disabled = generating;
+    if (cancelBtn) cancelBtn.hidden = generating;
+    if (stopBtn) stopBtn.hidden = !generating;
+    if (genBtn) {
+      genBtn.disabled = generating;
+      genBtn.textContent = generating ? "生成中…" : previewDataUrl ? "重新生成" : "生成封面";
+      genBtn.classList.toggle("primary", !previewDataUrl);
+    }
+    if (applyBtn) {
+      applyBtn.hidden = generating || !previewDataUrl;
+    }
   }
 
   function setMode(next, { focus = false } = {}) {
@@ -228,75 +278,143 @@ export function openArticleAiCover({ getDoc, onSetCover, toast } = {}) {
   }
   setMode("auto");
 
+  function cancelGeneration() {
+    if (!generating || !controller) return;
+    seq += 1;
+    const active = controller;
+    controller = null;
+    generating = false;
+    active.abort();
+    setStatus("已取消生成");
+    syncUi();
+  }
+
+  function startGeneration() {
+    if (generating) return;
+    const config = loadImageAIConfig();
+    const invalid = validateImageAIConfig(config);
+    if (invalid) {
+      setStatus(invalid, "err");
+      return;
+    }
+    let prompt = "";
+    let style = null;
+    if (mode === "prompt") {
+      prompt = promptInput.value.trim();
+      if (!prompt) {
+        setStatus("先写提示词", "err");
+        promptInput.focus();
+        return;
+      }
+    } else {
+      style = COVER_STYLES.find((item) => item.id === styleId);
+      if (!style) {
+        setStatus("先选一个封面风格", "err");
+        return;
+      }
+      if (!title && !articleExcerpt(markdown)) {
+        setStatus("文章还没有内容，先写一点内容，或改用「自己写提示词」", "err");
+        return;
+      }
+    }
+    // 必须在点击手势里同步申请权限
+    const permission = requestOriginPermission(config.baseUrl);
+    const token = ++seq;
+    const active = new AbortController();
+    controller = active;
+    generating = true;
+    setStatus("正在准备生成封面，可随时取消…");
+    syncUi();
+
+    (async () => {
+      try {
+        const granted = await permission;
+        if (token !== seq || active.signal.aborted) return;
+        if (!granted) throw new Error("还没有允许墨川访问这个接口。请到「设置 → AI 配置 → 图片生成 AI」再点一次「保存」并允许。");
+        if (mode === "auto") {
+          setStatus("正在根据文章内容构思封面…");
+          prompt = await buildCoverPrompt({ title, markdown, style, signal: active.signal });
+        }
+        if (token !== seq || active.signal.aborted) return;
+        setStatus("正在生成封面图，可能需要几十秒，可随时取消…");
+        const raw = await generateImage({ config, prompt, size: "1024x1536", signal: active.signal });
+        if (token !== seq || active.signal.aborted) return;
+        setStatus("正在裁剪封面…");
+        const dataUrl = await cropToCover(raw);
+        if (token !== seq || active.signal.aborted) return;
+        previewDataUrl = dataUrl;
+        setStatus("封面已生成，确认满意后点击「设为封面」，或重新生成。", "ok");
+      } catch (err) {
+        if (token !== seq) return;
+        setStatus(errorText(err), err && err.name === "AbortError" ? "" : "err");
+      } finally {
+        if (token === seq) {
+          generating = false;
+          controller = null;
+          syncUi();
+        }
+      }
+    })();
+  }
+
   openModal({
     title: "AI 生成封面",
-    text: "用图片生成 AI 给这篇长文做一张 3:4 封面。",
+    text: "用图片生成 AI 给这篇长文做一张 3:4 封面，先预览再决定是否使用。",
     body,
     size: "m",
     className: "article-ai-cover-modal",
-    dirty: () => !generating && (mode === "prompt" ? promptInput.value.trim().length > 0 : !!styleId),
-    discardText: "还没生成封面，确定放弃吗？",
+    dirty: () => !generating && (!!previewDataUrl || (mode === "prompt" ? promptInput.value.trim().length > 0 : !!styleId)),
+    discardText: () => (previewDataUrl ? "这张封面预览还没应用到长文，确定放弃吗？" : "还没生成封面，确定放弃吗？"),
     initialFocus: ".ai-cover-style",
+    onOpen: ({ box }) => {
+      cancelBtn = box.querySelector('.modal-actions [data-id="cancel"]');
+      stopBtn = box.querySelector('.modal-actions [data-id="stop"]');
+      genBtn = box.querySelector('.modal-actions [data-id="generate"]');
+      applyBtn = box.querySelector('.modal-actions [data-id="apply"]');
+      syncUi();
+    },
+    onClose: () => {
+      if (controller) {
+        seq += 1;
+        controller.abort();
+        controller = null;
+        generating = false;
+      }
+    },
     buttons: [
       { id: "cancel", label: "取消" },
+      {
+        id: "stop",
+        label: "取消生成",
+        onClick: () => {
+          cancelGeneration();
+          return false;
+        }
+      },
       {
         id: "generate",
         label: "生成封面",
         kind: "primary",
-        onClick: async ({ button, close }) => {
-          if (generating) return false;
-          const config = loadImageAIConfig();
-          const invalid = validateImageAIConfig(config);
-          if (invalid) {
-            setStatus(invalid, "err");
-            return false;
-          }
-          let prompt = "";
-          let style = null;
-          if (mode === "prompt") {
-            prompt = promptInput.value.trim();
-            if (!prompt) {
-              setStatus("先写提示词", "err");
-              promptInput.focus();
-              return false;
-            }
-          } else {
-            style = COVER_STYLES.find((item) => item.id === styleId);
-            if (!style) {
-              setStatus("先选一个封面风格", "err");
-              return false;
-            }
-            if (!title && !articleExcerpt(markdown)) {
-              setStatus("文章还没有内容，先写一点内容，或改用「自己写提示词」", "err");
-              return false;
-            }
-          }
-          // 必须在点击手势里同步申请权限
-          const permission = requestOriginPermission(config.baseUrl);
-          generating = true;
-          const idleLabel = button.textContent;
-          button.textContent = "生成中…";
+        onClick: () => {
+          startGeneration();
+          return false;
+        }
+      },
+      {
+        id: "apply",
+        label: "设为封面",
+        kind: "primary",
+        onClick: async ({ close }) => {
+          if (generating || !previewDataUrl) return false;
           try {
-            const granted = await permission;
-            if (!granted) throw new Error("还没有允许墨川访问这个接口。请到「设置 → AI 配置 → 图片生成 AI」再点一次「保存」并允许。");
-            if (mode === "auto") {
-              setStatus("正在根据文章内容构思封面…");
-              prompt = await buildCoverPrompt({ title, markdown, style });
-            }
-            setStatus("正在生成封面图，可能需要几十秒，请稍候…");
-            const raw = await generateImage({ config, prompt, size: "1024x1536" });
-            setStatus("正在裁剪封面…");
-            const dataUrl = await cropToCover(raw);
-            const ok = await onSetCover({ dataUrl, filename: "AI文章封面.jpg", width: 1080, height: 1440 });
+            const ok = await onSetCover({ dataUrl: previewDataUrl, filename: "AI文章封面.jpg", width: 1080, height: 1440 });
             if (!ok) throw new Error("封面没有保存成功");
-            close("generate");
+            previewDataUrl = "";
+            close("apply");
             return false;
           } catch (err) {
             setStatus(errorText(err), "err");
             return false;
-          } finally {
-            generating = false;
-            if (button.isConnected) button.textContent = idleLabel;
           }
         }
       }

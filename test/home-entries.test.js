@@ -87,7 +87,7 @@ test("首页和弹窗的入口使用同一组插画，运营与批量采集只�
   assert.ok(home.querySelector('.topbar .top-actions .quick-launch'));
   assert.deepEqual([...home.querySelector(".brand-switch-menu").children].map((item) =>
     item.getAttribute("role") === "separator" ? "|" : item.dataset.page
-  ), ["index.html", "|", ...pages("#home-tasks a"), "|", ...pages("#entries a"), "|", "index.html#plan", "index.html#history"]);
+  ), ["index.html", "|", ...pages("#home-tasks a"), "|", ...pages("#entries a"), "|", "topics.html", "index.html#plan", "index.html#history"]);
   const menu = home.querySelector(".brand-switch-menu");
   const items = [...menu.querySelectorAll('[role="menuitem"]')];
   assert.equal(menu.querySelector('[aria-current="page"] .menu-check')?.closest("button"), items[0]);

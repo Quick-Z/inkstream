@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { matchText, operationConfig, operationPlan, operationRule, OPERATIONS } from "../app/operations-rules.js";
-import { initOperationsSchedule } from "../shared/operations-schedule.js";
+import { initOperationsSchedule, OPERATIONS_LOG } from "../shared/operations-schedule.js";
 import { runOperations } from "../app/operations-run.js";
 import { generateComment } from "../shared/operations-comment.js";
 import { clearLocalResidue } from "../app/local-residue.js";
@@ -445,10 +445,19 @@ async function operationsPage(t, posts) {
   const event = () => ({ addListener(fn) { this.fire = fn; } });
   chrome.storage = {
     onChanged: event(), local: {
-      get: async key => ({ [key]: structuredClone(state[key]) }),
+      get: async key => {
+        const list = Array.isArray(key) ? key : [key];
+        return Object.fromEntries(list.map(k => [k, structuredClone(state[k])]));
+      },
       async set(patch) {
         Object.assign(state, structuredClone(patch));
         for (const key of Object.keys(patch)) chrome.storage.onChanged.fire?.({ [key]: { newValue: state[key] } }, "local");
+      },
+      async remove(keys) {
+        for (const key of [keys].flat()) {
+          delete state[key];
+          chrome.storage.onChanged.fire?.({ [key]: { newValue: undefined } }, "local");
+        }
       }
     }
   };
@@ -459,6 +468,7 @@ async function operationsPage(t, posts) {
       if (msg.type === "inkstream:operations-result") return this.onMessage.fire?.(msg, { id: "local" });
       if (msg.type === "inkstream:operations-start") await schedule.start(structuredClone(msg.config));
       if (msg.type === "inkstream:operations-stop") await schedule.stop();
+      if (msg.type === "inkstream:operations-dismiss") await schedule.dismiss(msg.id);
       return { ok: true };
     }
   };
@@ -468,7 +478,7 @@ async function operationsPage(t, posts) {
   const change = (el, value) => { el.value = value; el.dispatchEvent(new window.Event("input", { bubbles: true })); };
   await import(`../app/operations.js?case=${encodeURIComponent(t.name)}`);
   await tick();
-  return { $, demo, window, change, tick };
+  return { $, demo, window, change, tick, state, schedule };
 }
 
 test("运营页统一开始、停止、改词和清理，结果不写入本地设置", async (t) => {
@@ -557,6 +567,8 @@ test("运营页统一开始、停止、改词和清理，结果不写入本地�
   assert.equal(document.querySelectorAll("#results li:not([hidden])").length, 1);
   assert.doesNotMatch(localStorage.getItem("inkstream:operations"), /咖啡店|xsec_token/);
   $("#clear").click();
+  await tick();
+  $('.modal [data-id="ok"]').click();
   await tick();
   assert.equal($("#results").children.length, 0);
   assert.equal($("#op-welcome").hidden, false);
@@ -1147,4 +1159,156 @@ test("掘金滚动加载后仍核对原帖，改文或登录提示出现时不�
   const guest = pinFixture(t, '<header class="main-header unauthorized"><button class="login-button">登录</button></header>' + pinFeed(pinCard(firstPin)));
   await assert.rejects(guest.runPin({ like: true }), /先登录掘金/);
   assert.deepEqual(guest.clicks, []);
+});
+
+test("后台关页运行点赞与 AI 评论后重开运营页可完整回查、筛选且不重复，清空前二次确认", async t => {
+  const html = readFileSync(new URL("../app/operations.html", import.meta.url), "utf8");
+  const savedChrome = globalThis.chrome;
+  const state = {};
+  const listeners = { storage: [], message: [] };
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  let activeJobId = "";
+
+  // 1. 页面未打开状态下，后台调度执行点赞与 AI 评论并写入持久化审计日志
+  globalThis.chrome = {
+    storage: {
+      onChanged: { addListener: (fn) => listeners.storage.push(fn) },
+      local: {
+        get: async (keys) => Object.fromEntries([keys].flat().map((k) => [k, structuredClone(state[k])])),
+        set: async (patch) => {
+          Object.assign(state, structuredClone(patch));
+          for (const key of Object.keys(patch)) {
+            listeners.storage.forEach((fn) => fn({ [key]: { newValue: structuredClone(state[key]) } }, "local"));
+          }
+        },
+        remove: async (keys) => {
+          for (const key of [keys].flat()) {
+            delete state[key];
+            listeners.storage.forEach((fn) => fn({ [key]: { newValue: undefined } }, "local"));
+          }
+        }
+      }
+    },
+    alarms: { onAlarm: { addListener() {} }, create: async () => {}, clear: async () => {} },
+    runtime: {
+      id: "local",
+      onStartup: { addListener() {} },
+      onInstalled: { addListener() {} },
+      onMessage: { addListener: (fn) => listeners.message.push(fn) },
+      async sendMessage(msg) {
+        if (msg.type === "inkstream:operations-result") {
+          listeners.message.forEach((fn) => fn(msg, { id: "local" }));
+        }
+        if (msg.type === "inkstream:operations-dismiss") await schedule.dismiss(msg.id);
+        return { ok: true };
+      }
+    }
+  };
+  t.after(() => { globalThis.chrome = savedChrome; });
+
+  const schedule = initOperationsSchedule(async ({ rules, onResult }) => {
+    const platform = rules[0].platform;
+    if (platform === "xhs") {
+      onResult({
+        platform: "xhs",
+        key: "note-1",
+        title: "浅烘手冲滤杯对比",
+        url: "https://www.xiaohongshu.com/explore/note-1",
+        author: "咖啡师",
+        keyword: "手冲",
+        status: "liked",
+        browsed: true,
+        commented: true,
+        commentText: "浅烘的果香和这个水温很搭。"
+      });
+    } else {
+      onResult({
+        platform: "juejin_pin",
+        key: "pin-9",
+        title: "前端构建提速记录",
+        url: "https://juejin.cn/pin/pin-9",
+        author: "掘友",
+        keyword: "手冲",
+        status: "skipped",
+        reason: "排除词"
+      });
+      onResult({
+        platform: "juejin_pin",
+        key: "pin-10",
+        title: "手冲咖啡豆选购",
+        url: "https://juejin.cn/pin/pin-10",
+        author: "掘友",
+        keyword: "手冲",
+        status: "liked",
+        browsed: true
+      });
+    }
+    return 1;
+  });
+
+  activeJobId = await schedule.start({
+    defaults: { keywords: "手冲", browse: true, browseLimit: 1, like: true, likeLimit: 1 },
+    platforms: { xhs: { enabled: true }, juejin_pin: { enabled: true } }
+  });
+  await tick();
+  assert.equal(state[OPERATIONS_LOG]?.length, 3);
+
+  // 2. 此时用户重新打开运营页（全新 DOM），应完整加载持久化审计记录与 AI 评论全文
+  const { window } = new JSDOM(html, { url: "http://localhost/app/operations.html" });
+  window.matchMedia = () => ({ matches: true });
+  const { document, localStorage, Option, Node } = window;
+  const globals = { document, window, localStorage, Option, Node, navigator: { locks: { request: (_k, _opts, fn) => fn({}) } } };
+  for (const [key, value] of Object.entries(globals)) {
+    const prev = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => (prev ? Object.defineProperty(globalThis, key, prev) : delete globalThis[key]));
+  }
+  t.after(() => window.close());
+  await import("../app/operations.js?case=audit-reopen");
+  await tick();
+
+  const $ = (sel) => document.querySelector(sel);
+  assert.equal($("#results").children.length, 3);
+  assert.match($("#results").textContent, /浅烘手冲滤杯对比/);
+  assert.match($("#results").textContent, /浅烘的果香和这个水温很搭。/);
+  assert.match($("#results").textContent, /前端构建提速记录/);
+
+  // 重复收到同一条实时回推时不产生重复行
+  await globalThis.chrome.runtime.sendMessage({
+    type: "inkstream:operations-result",
+    id: activeJobId,
+    item: state[OPERATIONS_LOG][0]
+  });
+  assert.equal($("#results").children.length, 3);
+
+  // 按平台与动作筛选作用于持久化审计记录
+  assert.equal($("#site-filter").hidden, false);
+  $('#filters [data-filter="commented"]').click();
+  assert.equal(document.querySelectorAll("#results li:not([hidden])").length, 1);
+  $('#filters [data-filter="skipped"]').click();
+  assert.equal(document.querySelectorAll("#results li:not([hidden])").length, 1);
+  $('#filters [data-filter="all"]').click();
+  $("#site-filter").value = "juejin_pin";
+  $("#site-filter").dispatchEvent(new window.Event("change"));
+  assert.equal(document.querySelectorAll("#results li:not([hidden])").length, 2);
+  assert.match(document.querySelector("#results li:not([hidden])").textContent, /前端构建提速记录/);
+  $("#site-filter").value = "";
+  $("#site-filter").dispatchEvent(new window.Event("change"));
+
+  // 点击「清空本页结果」弹出明确提示；取消不删除，确认后清空页面与持久化日志
+  $("#clear").click();
+  await tick();
+  assert.ok($(".modal"));
+  assert.match($(".modal").textContent, /不影响.*点赞|平台/);
+  $('.modal [data-id="cancel"]').click();
+  await tick();
+  assert.equal($("#results").children.length, 3);
+  assert.equal(state[OPERATIONS_LOG].length, 3);
+
+  $("#clear").click();
+  await tick();
+  $('.modal [data-id="ok"]').click();
+  await tick();
+  assert.equal($("#results").children.length, 0);
+  assert.equal(state[OPERATIONS_LOG], undefined);
 });

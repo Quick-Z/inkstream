@@ -21,6 +21,10 @@ import { TITLE_OVERRIDE_PREFIX, TEXT_OVERRIDE_PREFIX } from "./local-residue.js"
 import { cleanPlatformEdits, editScope } from "../shared/platform-edits.js";
 import { COLLECT_LIBRARY_KEY, cleanCollectLibraryRaw } from "./collect-library.js";
 import { CONTENT_PLAN_KEY, cleanContentPlan } from "../shared/content-plan.js";
+/* @dev-only */
+import { operationConfig } from "./operations-rules.js";
+import { CONFIG_KEY as BATCH_CONFIG_KEY, normalizeConfig as normalizeBatchConfig } from "../shared/batch-config.js";
+/* @end-dev-only */
 
 export { TITLE_OVERRIDE_PREFIX, TEXT_OVERRIDE_PREFIX };
 
@@ -143,6 +147,71 @@ function cleanCardPrefs(raw) {
   return v ? JSON.stringify(v) : null;
 }
 
+const SPLIT_BACKGROUNDS = new Set(["white", "cream", "gray"]);
+function cleanSplitPrefs(raw) {
+  const v = parseJson(raw);
+  if (!isPlainObject(v) || typeof v.background !== "string" || !SPLIT_BACKGROUNDS.has(v.background)) return null;
+  return JSON.stringify({ background: v.background });
+}
+
+const PUSH_PLATFORM_IDS = {
+  article: ["wechat", "juejin", "segmentfault", "csdn", "cnblogs", "cto51", "zhihu", "toutiao", "smzdm", "xhs_article", "reddit", "watcha"],
+  photo: ["xhs", "wechat_photo", "juejin_pin", "instagram", "x", "facebook", "reddit", "watcha"],
+  video: ["xhs_video", "wechat_video", "douyin_video", "bilibili_video", "tiktok_video", "instagram_video", "youtube_video"]
+};
+
+function cleanPushPlatformsRaw(raw, kind) {
+  const parsed = parseJson(raw);
+  if (!isPlainObject(parsed)) return null;
+  const allowed = new Set(PUSH_PLATFORM_IDS[kind] || []);
+  const validIds = (list) =>
+    Array.isArray(list) ? [...new Set(list.filter((id) => typeof id === "string" && allowed.has(id)))].slice(0, 30) : [];
+  const pins = validIds(parsed.pins);
+  const groups = [];
+  const names = new Set();
+  for (const group of Array.isArray(parsed.groups) ? parsed.groups : []) {
+    if (groups.length >= 30) break;
+    if (!isPlainObject(group) || typeof group.name !== "string") continue;
+    const name = group.name.trim().slice(0, 24);
+    const ids = validIds(group.ids);
+    if (!name || !ids.length || names.has(name)) continue;
+    names.add(name);
+    groups.push({ name, ids });
+  }
+  return pins.length || groups.length ? JSON.stringify({ pins, groups }) : null;
+}
+
+/* @dev-only */
+function cleanOperationsRaw(raw) {
+  const parsed = parseJson(raw);
+  if (!isPlainObject(parsed)) return null;
+  if (!("defaults" in parsed || "platforms" in parsed || "keywords" in parsed)) return null;
+  return JSON.stringify(operationConfig(parsed));
+}
+
+function cleanOperationPresetsRaw(raw) {
+  const parsed = parseJson(raw);
+  if (!Array.isArray(parsed)) return null;
+  const out = [];
+  const names = new Set();
+  for (const item of parsed) {
+    if (out.length >= 50) break;
+    if (!isPlainObject(item) || typeof item.name !== "string" || !isPlainObject(item.config)) continue;
+    const name = item.name.trim().slice(0, 40);
+    if (!name || names.has(name)) continue;
+    names.add(name);
+    out.push({ name, config: operationConfig(item.config) });
+  }
+  return out.length ? JSON.stringify(out) : null;
+}
+
+function cleanBatchConfig(value) {
+  if (!isPlainObject(value)) return null;
+  if (!("platforms" in value || "schedule" in value || "quiet" in value)) return null;
+  return normalizeBatchConfig(value);
+}
+/* @end-dev-only */
+
 /** 各平台短标题 / 短文案：{ [平台 id]: 字符串 }，按文稿存 */
 export function cleanTitleOverridesRaw(raw, maxLen = 200) {
   const v = parseJson(raw);
@@ -177,6 +246,23 @@ export const LS_RULES = {
   "inkstream:focus-dim": { label: "非当前段落变淡", validate: enumOf("0", "1") },
   "inkstream:cover-series:v1": { label: "系列封面模板", validate: cleanCoverSeries },
   "inkstream:card-prefs": { label: "卡片偏好", validate: cleanCardPrefs },
+  "inkstream:split-prefs": { label: "拆卡偏好", validate: cleanSplitPrefs },
+  "inkstream:push-platforms:article": {
+    label: "长文推送平台组合",
+    validate: (raw) => cleanPushPlatformsRaw(raw, "article")
+  },
+  "inkstream:push-platforms:photo": {
+    label: "图文推送平台组合",
+    validate: (raw) => cleanPushPlatformsRaw(raw, "photo")
+  },
+  "inkstream:push-platforms:video": {
+    label: "视频推送平台组合",
+    validate: (raw) => cleanPushPlatformsRaw(raw, "video")
+  },
+  /* @dev-only */
+  "inkstream:operations": { label: "运营规则", validate: cleanOperationsRaw },
+  "inkstream:operations:presets": { label: "运营方案", validate: cleanOperationPresetsRaw },
+  /* @end-dev-only */
   "inkstream:reddit-subreddit": {
     label: "Reddit 社区",
     validate: (raw) => {
@@ -274,7 +360,72 @@ export const CS_RULES = {
       return bodyWrapIsEmpty(out) ? null : out;
     }
   }
+  /* @dev-only */
+  , [BATCH_CONFIG_KEY]: {
+    label: "批量采集规则",
+    validate: cleanBatchConfig
+  }
+  /* @end-dev-only */
 };
+
+/**
+ * 明确不进未加密备份 ZIP 的仅本机状态键清单（与 LS_RULES / CS_RULES 严格互斥）。
+ * 覆盖：AI 密钥、登录与昵称缓存、进行中任务、推送回执、运营审计日志、AI 选题本机快照与界面临时状态。
+ * test/backup-schema.test.js 会扫描全仓库持久化键，强制每个键都必须出现在白名单或本清单中。
+ */
+export const LOCAL_ONLY_STORAGE_KEYS = Object.freeze({
+  // 密钥与敏感凭据
+  "inkstream:ai-config": "写作 AI 接口与 API Key（不进未加密备份）",
+  "inkstream:image-ai-config": "图片生成 AI 接口与 API Key（不进未加密备份）",
+  /* @dev-only */
+  "inkstream:agent": "Agent 连接配对口令与开关（不进未加密备份）",
+  /* @end-dev-only */
+  // 平台登录态与账号昵称缓存
+  "inkstream:account-names:v1": "平台账号昵称缓存",
+  "inkstream:account-status:v1": "平台登录态缓存",
+  // 进行中任务、回执、快照与运行日志
+  "inkstream:job": "最近推送任务状态",
+  "inkstream:job-payload": "推送中断临时载荷",
+  "inkstream:collect-job": "最近采集任务状态",
+  "inkstream:push-history": "本机推送历史回执",
+  "inkstream:pending-push:handled:v1": "待确认推送已处理标记",
+  "inkstream:collect-converted:v1": "素材转稿对照缓存",
+  "inkstream:topics-last:v1": "AI 选题最近一轮本机快照",
+  "inkstream:last-backup": "最近一次备份时间展示",
+  "inkstream:update-check:v1": "版本更新检查缓存",
+  "inkstream:data-wiped": "清理完成跨页广播标记",
+  /* @dev-only */
+  "inkstream:agent-status": "Agent 连接器在线状态",
+  "inkstream:agent-job": "最近一次 Agent 任务状态",
+  "inkstream:batch-day": "批量采集当日计数与轮次快照",
+  "inkstream:batch-trigger": "批量采集跨页触发信号",
+  "inkstream:batch-log": "批量采集结果日志",
+  "inkstream:batch-live": "批量采集实时运行状态",
+  "inkstream:operations:job": "运营后台调度状态",
+  "inkstream:operations:log": "运营持久化审计日志",
+  "inkstream:operations:comment-day": "运营每日评论计数",
+  /* @end-dev-only */
+  // 界面布局与临时工作区偏好
+  "inkstream:last-article": "上次打开的长文编号",
+  "inkstream:last-photo": "上次打开的图文编号",
+  "inkstream:sidebar": "长文侧栏展开状态",
+  "inkstream:photo-sidebar": "图文侧栏展开状态",
+  "inkstream:collect-list-collapsed": "素材库列表折叠状态",
+  "inkstream:collect-format": "素材库复制格式偏好",
+  "inkstream:selection": "长文上次勾选的推送平台",
+  "inkstream:photo-selection": "图文上次勾选的推送平台",
+  "inkstream:video-selection": "视频上次勾选的推送平台",
+  "inkstream:focus-mode": "专注模式开关",
+  "inkstream:find-opts": "查找替换勾选选项",
+  "inkstream:slash-recent": "斜杠命令最近使用记录",
+  "inkstream:onboarding": "首页新手引导折叠状态",
+  "inkstream:first-success-shown": "首次推送成功提示标记",
+  "inkstream:settings-pane": "设置页上次停留分组",
+  "inkstream:theme-platform-tab": "主题设置平台页签",
+  "inkstream:wrap-tab": "开头结尾设置页签",
+  "inkstream:cover-photo:v1": "图片海报封面本机样式草稿",
+  "inkstream:translate": "翻译面板最近语言选择"
+});
 
 /** 返回清洗后的值；undefined 表示不收 */
 export function cleanCsValue(key, value) {

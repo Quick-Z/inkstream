@@ -95,9 +95,9 @@ test("商店版首页、页面切换器、文稿来源条能定位素材，保�
   assert.deepEqual([...document.querySelectorAll("#entries a")].map(el => el.dataset.entry), ["collect", "long", "photo", "video"]);
   assert.ok($('.brand-switch-menu [data-page="collect.html"]'));
   assert.deepEqual([...$(".brand-switch-menu").children].map((el) => el.dataset.page || el.getAttribute("role")),
-    ["index.html", "separator", "collect.html", "editor.html", "photo.html", "video.html", "separator", "index.html#plan", "index.html#history"]);
+    ["index.html", "separator", "collect.html", "editor.html", "photo.html", "video.html", "separator", "topics.html", "index.html#plan", "index.html#history"]);
   assert.deepEqual([...$(".brand-switch-menu").querySelectorAll("img.menu-ico")].map((img) => img.getAttribute("src")),
-    ["home", "collect", "long", "photo", "video", "plan", "history"].map((key) => `home-art/${key}.svg`));
+    ["home", "collect", "long", "photo", "video", "topics", "plan", "history"].map((key) => `home-art/${key}.svg`));
   const localRows = [...document.querySelectorAll("#recent-list .recent-item")];
   assert.deepEqual(localRows.map(item => item.getAttribute("href")), ["photo.html?doc=p1", "editor.html?doc=a1"]);
   $('#recent-kind [data-kind="materials"]').click();

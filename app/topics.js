@@ -7,6 +7,18 @@ import { generate, peers } from "./topics-recommend.js";
 import { mountFields } from "./form-fields.js";
 import { createLab } from "./topics-lab.js";
 import { searchNews, HN, NEWS } from "./topics-search.js";
+import { openAppPage } from "./nav.js";
+import { toast } from "./delete-undo.js";
+import {
+  createArticleFromTopic,
+  createPhotoFromTopic,
+  addTopicToPlan,
+  copyTopicOutline
+} from "./topics-derive.js";
+
+export const TOPICS_LAST_KEY = "inkstream:topics-last:v1";
+const NORMAL_MODES = new Set(["C", "B", "D"]);
+const MODE_LABELS = { C: "根据发布记录", B: "搜索近期热点", D: "热点 + 发布记录" };
 
 function link(root, title, url) {
   const node = add(root, url ? "a" : "span", title);
@@ -112,22 +124,133 @@ function render(output, ideas, history, sources) {
         add(line, "small", item.dateLabel + " " + item.date + " · 检索 " + item.retrieved);
       }
     }
+    const actions = add(card, "div");
+    actions.className = "topic-actions";
+    const items = [
+      ["article", "转成长文", async () => {
+        await createArticleFromTopic(idea, history, sources);
+        toast("已转成长文并打开编辑页", { tone: "success" });
+      }],
+      ["photo", "转成图文", async () => {
+        await createPhotoFromTopic(idea, history, sources);
+        toast("已转成图文并打开编辑页", { tone: "success" });
+      }],
+      ["plan", "加入内容计划", async () => {
+        const saved = await addTopicToPlan(idea, history);
+        if (saved) toast("已加入内容计划", { tone: "success" });
+      }],
+      ["copy", "复制", async () => {
+        await copyTopicOutline(idea, history, sources);
+        toast("已复制选题提纲", { tone: "success" });
+      }]
+    ];
+    for (const [action, label, handler] of items) {
+      const btn = add(actions, "button", label);
+      btn.type = "button";
+      btn.className = "btn tiny";
+      btn.dataset.action = action;
+      btn.onclick = async () => {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        try {
+          await handler();
+        } catch (err) {
+          toast((err && err.message) || "操作失败，请重试", { tone: "error" });
+        } finally {
+          btn.disabled = false;
+        }
+      };
+    }
   }
 }
 
 const wantsHistory = (mode) => ["C", "D", "experiment"].includes(mode);
 const wantsSearch = (mode) => ["B", "D", "experiment"].includes(mode);
 
+function formatSavedTime(ts) {
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).format(ts);
+}
+
+function loadSnapshot() {
+  try {
+    const raw = localStorage.getItem(TOPICS_LAST_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.ideas) || !parsed.ideas.length) return null;
+    return {
+      savedAt: Number(parsed.savedAt) || Date.now(),
+      mode: NORMAL_MODES.has(parsed.mode) ? parsed.mode : "C",
+      direction: String(parsed.direction || ""),
+      note: String(parsed.note || ""),
+      ideas: parsed.ideas,
+      history: Array.isArray(parsed.history) ? parsed.history : [],
+      sources: Array.isArray(parsed.sources) ? parsed.sources : []
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveSnapshot(snap) {
+  try {
+    localStorage.setItem(TOPICS_LAST_KEY, JSON.stringify({ version: 1, ...snap }));
+  } catch {
+    /* ignore storage quota */
+  }
+}
+
+function clearSnapshot() {
+  try {
+    localStorage.removeItem(TOPICS_LAST_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 export function mountTopics({ now = Date.now } = {}) {
   const form = document.querySelector("form");
   mountFields(form);
   const output = document.querySelector("output");
+  const bar = document.querySelector("#topics-bar");
+  const metaEl = document.querySelector("#topics-meta");
+  const staleEl = document.querySelector("#topics-stale");
+  const clearBtn = document.querySelector("#topics-clear");
+  const settingsBtn = document.querySelector("#btn-settings");
   let config = loadAIConfig();
   let windowEnd;
+  let viewKind = "";
+
+  const activeMode = () => (form.elements.labEnabled?.checked ? form.elements.labMode.value : form.elements.mode.value);
+
+  function showResultBar({ savedAt, direction, mode }) {
+    if (!bar) return;
+    const bits = ["上次生成 " + formatSavedTime(savedAt)];
+    if (MODE_LABELS[mode]) bits.push(MODE_LABELS[mode]);
+    if (direction) bits.push(direction);
+    if (metaEl) metaEl.textContent = bits.join(" · ");
+    if (staleEl) staleEl.hidden = true;
+    bar.hidden = false;
+  }
+
+  function hideResultBar() {
+    if (bar) bar.hidden = true;
+    if (staleEl) staleEl.hidden = true;
+  }
+
   function scope() {
-    const search = wantsSearch(form.elements.mode.value);
-    const useHistory = wantsHistory(form.elements.mode.value);
-    document.querySelector("#experiment-plan").hidden = form.elements.mode.value !== "experiment";
+    const labOn = !!form.elements.labEnabled?.checked;
+    const mode = activeMode();
+    const search = wantsSearch(mode);
+    const useHistory = wantsHistory(mode);
+    const controls = document.querySelector("#experiment-controls");
+    if (controls) controls.hidden = !labOn;
+    document.querySelector("#experiment-plan").hidden = !labOn || mode !== "experiment";
     windowEnd = now();
     document.querySelector("#use-performance").hidden = !useHistory;
     document.querySelector("#search").hidden = !search;
@@ -138,7 +261,7 @@ export function mountTopics({ now = Date.now } = {}) {
     document.querySelector("#trend-control").hidden = news;
     document.querySelector("#news-key").hidden = !news;
     form.elements.direction.placeholder =
-      form.elements.mode.value === "C" ? "可留空，也可指定想继续写的方向" : "例如，SQLite、摄影";
+      mode === "C" ? "可留空，也可指定想继续写的方向" : "例如，SQLite、摄影";
     const intro = document.querySelector("#intro");
     intro.querySelector("a").hidden = !useHistory;
     intro.querySelector("h2").textContent = search
@@ -171,7 +294,7 @@ export function mountTopics({ now = Date.now } = {}) {
       add(scopeBox, "span", "方向和时间 → " + (news ? NEWS : HN));
     }
     add(scopeBox, "span", data.join("、") + " → " + address);
-    if (form.elements.mode.value === "experiment") add(scopeBox, "strong", "最多调用 4 次写作 AI，共用检索结果");
+    if (mode === "experiment") add(scopeBox, "strong", "最多调用 4 次写作 AI，共用检索结果");
   }
   scope();
   function changed() {
@@ -186,6 +309,16 @@ export function mountTopics({ now = Date.now } = {}) {
   const lab = createLab({ output, status, render });
   const stop = document.querySelector("#stop");
   const start = form.querySelector("[type=submit]");
+
+  // 恢复最近一轮正常推荐结果（不含临时检索密钥和实验数据）
+  const restored = loadSnapshot();
+  if (restored) {
+    render(output, restored.ideas, restored.history, restored.sources);
+    viewKind = "normal";
+    showResultBar(restored);
+    if (restored.note) status.textContent = restored.note;
+  }
+
   let job;
   function busy(controller) {
     job = controller;
@@ -203,26 +336,28 @@ export function mountTopics({ now = Date.now } = {}) {
   async function submit(event) {
     event.preventDefault();
     if (job) return;
+    const mode = activeMode();
     const direction = form.elements.direction.value.trim();
     const limit = Number(form.elements.limit.value);
-    const useHistory = wantsHistory(form.elements.mode.value);
-    if (!direction && form.elements.mode.value !== "C") {
+    const useHistory = wantsHistory(mode);
+    if (!direction && mode !== "C") {
       status.textContent = "请填写创作方向";
       return;
     }
     if (changed()) return;
     scope();
-    const search = wantsSearch(form.elements.mode.value);
+    const search = wantsSearch(mode);
     const origin = originPatternFor(config.baseUrl);
     if (!origin || !isAIConfigured(config)) {
       status.textContent = "请先到 AI 配置设置写作 AI";
       return;
     }
-    const mode = form.elements.mode.value;
     const experiment = mode === "experiment";
     const controller = new AbortController();
     busy(controller);
     output.replaceChildren();
+    viewKind = "";
+    hideResultBar();
     status.textContent = "正在生成选题…";
     try {
       const news = form.elements.provider.value === "news";
@@ -281,6 +416,7 @@ export function mountTopics({ now = Date.now } = {}) {
       if (useHistory && !history.length)
         missing.push(records ? "暂无发布记录，去内容计划补记复盘或换个推荐依据" : "无法读取复盘，请重试");
       if (!experiment && missing.length && !sources.length && !history.length) {
+        clearSnapshot();
         status.textContent = missing.join(" · ");
         return;
       }
@@ -323,6 +459,7 @@ export function mountTopics({ now = Date.now } = {}) {
       if (experiment) {
         const { sample, stopRule, minimum } = form.elements;
         document.querySelector("#recall").hidden = false;
+        viewKind = "experiment";
         lab.addRound({
           rows,
           plan: [sample.value, stopRule.value, minimum.value],
@@ -335,8 +472,19 @@ export function mountTopics({ now = Date.now } = {}) {
         });
       } else {
         const row = rows[0];
+        const note = row.ideas.length && missing.length ? "部分完成 · " + missing.join(" · ") : row.note;
         render(output, row.ideas, history, sources);
-        status.textContent = row.ideas.length && missing.length ? "部分完成 · " + missing.join(" · ") : row.note;
+        status.textContent = note;
+        if (row.ideas.length) {
+          viewKind = "normal";
+          if (NORMAL_MODES.has(mode)) {
+            const snap = { savedAt: windowEnd, mode, direction, note, ideas: row.ideas, history, sources };
+            saveSnapshot(snap);
+            showResultBar(snap);
+          }
+        } else {
+          clearSnapshot();
+        }
       }
     } catch {
       if (job === controller) status.textContent = "请求失败或回复格式无效，请检查接口后重试";
@@ -350,18 +498,48 @@ export function mountTopics({ now = Date.now } = {}) {
       }
     }
   }
-  document.querySelector("#recall").onclick = lab.recall;
+  const recallBtn = document.querySelector("#recall");
+  recallBtn.onclick = () => {
+    viewKind = "experiment";
+    hideResultBar();
+    lab.recall();
+  };
+  if (clearBtn) {
+    clearBtn.onclick = () => {
+      cancel();
+      output.replaceChildren();
+      viewKind = "";
+      status.textContent = "";
+      hideResultBar();
+      clearSnapshot();
+    };
+  }
+  if (settingsBtn) {
+    settingsBtn.onclick = () => openAppPage("settings.html", { hash: "ai" });
+  }
   stop.onclick = cancel;
-  form.oninput = () => {
+  form.oninput = (event) => {
+    if (event?.target === form.elements.mode && form.elements.labEnabled?.checked) {
+      form.elements.labEnabled.checked = false;
+    }
     cancel();
-    status.textContent = "";
     scope();
-    output.replaceChildren();
+    if (viewKind === "normal" && output.childElementCount > 0) {
+      status.textContent = "";
+      if (staleEl) staleEl.hidden = false;
+    } else {
+      status.textContent = "";
+      output.replaceChildren();
+      viewKind = "";
+      hideResultBar();
+    }
   };
   form.onsubmit = submit;
   return () => {
     cancel();
-    document.querySelector("#recall").onclick = null;
+    recallBtn.onclick = null;
+    if (clearBtn) clearBtn.onclick = null;
+    if (settingsBtn) settingsBtn.onclick = null;
     stop.onclick = form.oninput = form.onsubmit = null;
   };
 }

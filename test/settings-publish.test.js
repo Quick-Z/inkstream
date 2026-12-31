@@ -23,8 +23,20 @@ function setup(t, initial) {
     }
   };
   const onChanged = { addListener: (fn) => listeners.push(fn) };
-  const previous = { document: globalThis.document, chrome: globalThis.chrome };
-  Object.assign(globalThis, { document: window.document, chrome: { storage: { local, onChanged } } });
+  const previous = {
+    window: globalThis.window,
+    document: globalThis.document,
+    HTMLElement: globalThis.HTMLElement,
+    Node: globalThis.Node,
+    chrome: globalThis.chrome
+  };
+  Object.assign(globalThis, {
+    window,
+    document: window.document,
+    HTMLElement: window.HTMLElement,
+    Node: window.Node,
+    chrome: { storage: { local, onChanged } }
+  });
   t.after(async () => {
     // mountAutoPublish 的重试按钮和保存队列都可能在下一轮微任务中继续收尾。
     // 先让它们离开旧 document，再恢复测试进程的全局对象。
@@ -64,7 +76,9 @@ function setup(t, initial) {
     assert.equal(all.getAttribute("aria-checked"), all.indeterminate ? "mixed" : String(all.checked));
     assert.equal(all.closest("label").classList.contains("is-partial"), all.indeterminate);
   }
-  return { local, data, writes, update, input, all, list, card, check };
+  const confirmAll = () => document.querySelector('.confirm-dialog [data-id="ok"]');
+  const cancelAll = () => document.querySelector('.confirm-dialog [data-id="cancel"]');
+  return { local, data, writes, update, input, all, list, card, check, confirmAll, cancelAll };
 }
 
 test("延迟读取时连关掘金两项，按序写入，保留其他已存平台", async (t) => {
@@ -93,7 +107,7 @@ test("延迟读取时连关掘金两项，按序写入，保留其他已存平�
 });
 
 test("总开关写入时连续切换同一项，较早的回执不覆盖新选择或移走焦点", async (t) => {
-  const { local, input, all, card, check } = setup(t, { reddit: true });
+  const { local, input, all, card, check, confirmAll } = setup(t, { reddit: true });
   await mountAutoPublish();
   const gates = [];
   const set = local.set;
@@ -106,6 +120,9 @@ test("总开关写入时连续切换同一项，较早的回执不覆盖新选�
   const target = input("xhs_article");
   const badge = card("xhs_article").querySelector(".option-badge");
   all.click();
+  assert.ok(confirmAll(), "开启全部平台前应弹出确认框");
+  confirmAll().click();
+  await nextTurn();
   assert.equal(target.checked, true);
   target.focus();
   target.click();
@@ -130,16 +147,19 @@ test("总开关写入时连续切换同一项，较早的回执不覆盖新选�
 
 test("最后一个单项打开后立即点总开关，以点击时的全开状态执行全关", async (t) => {
   const { reddit: _excluded, ...rest } = allOn;
-  const { input, all, check } = setup(t, rest);
+  const { input, all, check, confirmAll } = setup(t, rest);
   await mountAutoPublish();
   input("reddit").click();
   assert.equal(all.checked, true);
   all.focus();
   all.click();
+  assert.equal(confirmAll(), null, "关闭全部平台不需要二次确认");
   await nextTurn();
   check({});
   assert.equal(document.activeElement, all);
   all.click();
+  confirmAll().click();
+  await nextTurn();
   all.click();
   await nextTurn();
   check({});
@@ -161,10 +181,12 @@ test("单项写入失败只撤回该项，后续单项继续保存", async (t) =
 });
 
 test("总开关写入失败后原位恢复全部卡片和部分选中状态", async (t) => {
-  const { local, input, all, check } = setup(t, { juejin: true });
+  const { local, input, all, check, confirmAll } = setup(t, { juejin: true });
   await mountAutoPublish();
   local.set = async () => { throw new Error("写入失败"); };
   all.click();
+  confirmAll().click();
+  await nextTurn();
   input("reddit").focus();
   await nextTurn();
   check({ juejin: true });
@@ -194,11 +216,12 @@ test("首次读取延迟或失败时禁止全开，可重试读取原设置", as
 });
 
 test("更新前读取出错，撤回待存操作，不拿空值覆盖已有设置", async (t) => {
-  const { local, input, all, writes, check } = setup(t, { juejin: true });
+  const { local, input, all, writes, check, confirmAll } = setup(t, { juejin: true });
   await mountAutoPublish();
   local.get = async () => { throw new Error("读取失败"); };
   input("reddit").click();
   all.click();
+  confirmAll().click();
   await nextTurn();
   check({ juejin: true });
   assert.deepEqual(writes, []);
@@ -221,4 +244,37 @@ test("导入变更先于旧读取返回时保留新设置，平台说明只展�
   check({ reddit: true, zhihu: true });
   update({ xhs: true });
   check({ xhs: true });
+});
+
+test("总开关从关闭或半选开启前弹二次确认，取消不写入并归还焦点", async (t) => {
+  const { writes, all, check, confirmAll, cancelAll } = setup(t, { juejin: true });
+  await mountAutoPublish();
+  all.focus();
+  all.click();
+  assert.ok(confirmAll(), "开启全部平台必须先弹确认弹窗");
+  assert.deepEqual(writes, []);
+  assert.equal(all.checked, false, "确认前总开关不能提前变为全开");
+  assert.equal(all.indeterminate, true, "确认前应维持原有半选态");
+  cancelAll().click();
+  await nextTurn();
+  check({ juejin: true });
+  assert.deepEqual(writes, []);
+  assert.equal(document.activeElement, all);
+});
+
+test("总开关确认开启后全开全部平台，再次关闭直接生效不弹确认", async (t) => {
+  const { all, check, confirmAll } = setup(t, {});
+  await mountAutoPublish();
+  all.focus();
+  all.click();
+  const ok = confirmAll();
+  assert.ok(ok);
+  assert.match(document.querySelector(".confirm-dialog").textContent, /直接公开/);
+  ok.click();
+  await nextTurn();
+  check(allOn);
+  all.click();
+  assert.equal(confirmAll(), null);
+  await nextTurn();
+  check({});
 });

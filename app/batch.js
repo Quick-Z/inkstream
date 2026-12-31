@@ -736,6 +736,11 @@ function openOptions(id) {
   const aiKeywords = field("f-ai-keywords");
   const aiSetup = field("f-ai-setup");
   const push = field("f-push");
+  const secSource = field("sec-source");
+  const secAi = field("sec-ai");
+  const secSync = field("sec-sync");
+  const minLikesInput = field("f-min-likes");
+  const minLikesError = field("f-min-likes-error");
   field("source-note").textContent = SOURCE_NOTES[id] || "";
   field("source-note").hidden = !SOURCE_NOTES[id];
   keywords.value = c.keywords.join("\n");
@@ -746,9 +751,50 @@ function openOptions(id) {
   field("f-legacy-words").value = c.blockWords.join("\n");
   field("f-skip-ads").checked = c.skipAds;
   field("f-skip-collected").checked = c.skipCollected;
-  field("f-min-likes").value = String(c.minLikes);
+  minLikesInput.value = String(c.minLikes);
   field("f-media").value = c.media;
   form.addEventListener("submit", (e) => e.preventDefault());
+
+  function aiConfigReady() {
+    const config = loadAIConfig();
+    return isAIConfigured(config) && !validateAIConfig(config);
+  }
+
+  function refreshSummaries() {
+    const rule = cfg.platforms[id];
+    const sourceParts = [
+      keywords.hidden
+        ? "首页推荐"
+        : rule.keywords.length
+          ? `关键词 ${rule.keywords.length} 个`
+          : "按关键词搜索"
+    ];
+    if (rule.media === "image") sourceParts.push("只要图文");
+    else if (rule.media === "video") sourceParts.push("只要视频");
+    if (rule.minLikes > 0) sourceParts.push(`≥ ${rule.minLikes} 赞`);
+    field("sum-source").textContent = sourceParts.join(" · ");
+
+    const ready = aiConfigReady();
+    const aiParts = [];
+    if (rule.aiExclude.length) aiParts.push(`已设 ${rule.aiExclude.length} 项排除`);
+    if (keywords.hidden && rule.aiKeywords.length) aiParts.push(`${rule.aiKeywords.length} 个关键词`);
+    field("sum-ai").textContent = !aiParts.length
+      ? (ready ? "未开启" : "未开启 · 需先配置 AI")
+      : `${ready ? "" : "需配置 AI · "}${aiParts.join(" · ")}`;
+
+    if (rule.after !== "push") {
+      field("sum-sync").textContent = "未开启（只存素材库）";
+    } else {
+      const targetParts = [];
+      if (rule.pushPhoto.length) targetParts.push(`${rule.pushPhoto.length} 个图文`);
+      if (rule.pushArticle.length) targetParts.push(`${rule.pushArticle.length} 个长文`);
+      const base = targetParts.length ? `同步到 ${targetParts.join("、")}平台` : "已开启 · 未选目标";
+      const hasDirect =
+        rule.publishPhoto.some((t) => rule.pushPhoto.includes(t) && autoPublishOn(publishMap, t)) ||
+        rule.publishArticle.some((t) => rule.pushArticle.includes(t) && autoPublishOn(publishMap, t));
+      field("sum-sync").textContent = hasDirect ? `${base} · 含直接发布` : base;
+    }
+  }
 
   function segment(name, selected, toggle) {
     const buttons = form.querySelectorAll(`button[name="${name}"]`);
@@ -770,14 +816,20 @@ function openOptions(id) {
       keywords.value = "";
       update(id, { keywords: [] });
     } else keywords.focus();
+    refreshSummaries();
   });
   function refreshAI(event) {
     if (event?.key && event.key !== AI_CONFIG_KEY) return;
-    const config = loadAIConfig();
-    const ready = isAIConfigured(config) && !validateAIConfig(config);
+    const ready = aiConfigReady();
     aiSetup.hidden = ready;
     aiKeywords.disabled = !ready && !aiKeywords.value.trim();
     exclude.disabled = !ready && !exclude.value.trim();
+    const hasAiRules = !!(exclude.value.trim() || (keywords.hidden && aiKeywords.value.trim()));
+    if (!ready && hasAiRules) {
+      secAi.open = true;
+      if (event) field("f-ai-settings").focus();
+    }
+    refreshSummaries();
   }
   field("f-ai-settings").onclick = () => openAppPage("settings.html", { hash: "ai" });
   aiKeywords.onchange = () => {
@@ -789,9 +841,14 @@ function openOptions(id) {
   push.hidden = c.after !== "push";
   segment("after", c.after, (after) => {
     push.hidden = after !== "push";
+    if (after === "push") secSync.open = true;
     update(id, { after });
+    refreshSummaries();
   });
-  segment("syncWhen", c.syncWhen, (syncWhen) => update(id, { syncWhen }));
+  segment("syncWhen", c.syncWhen, (syncWhen) => {
+    update(id, { syncWhen });
+    refreshSummaries();
+  });
   field("f-publish-settings").onclick = () => openAppPage("settings.html", { hash: "publish" });
 
   // 每个目标单独选同步方式。即使平台已允许自动发布，这里新勾选的目标仍然默认存草稿。
@@ -846,7 +903,10 @@ function openOptions(id) {
       };
     }
     box.addEventListener("change", (e) => {
-      if (e.target.matches("input")) update(id, { [key]: [...box.querySelectorAll("input:checked")].map((x) => x.value) });
+      if (e.target.matches("input")) {
+        update(id, { [key]: [...box.querySelectorAll("input:checked")].map((x) => x.value) });
+        refreshSummaries();
+      }
     });
   }
   refreshTargets = () => {
@@ -872,9 +932,14 @@ function openOptions(id) {
     const warning = field("f-publish-warning");
     warning.hidden = !direct.length;
     warning.textContent = `手动和定时采集都会直接发布到${direct.join("、")}，内容可能立即公开。`;
+    if (direct.length && rule.after === "push") secSync.open = true;
+    refreshSummaries();
   };
   refreshTargets();
-  keywords.onchange = () => update(id, { keywords: keywords.value });
+  keywords.onchange = () => {
+    update(id, { keywords: keywords.value });
+    refreshSummaries();
+  };
   exclude.onchange = () => {
     update(id, { aiExclude: exclude.value });
     refreshAI();
@@ -882,12 +947,38 @@ function openOptions(id) {
   field("f-legacy-words").onchange = (e) => update(id, { blockWords: e.target.value });
   field("f-skip-ads").onchange = (e) => update(id, { skipAds: e.target.checked });
   field("f-skip-collected").onchange = (e) => update(id, { skipCollected: e.target.checked });
-  field("f-min-likes").onchange = (e) => update(id, { minLikes: Math.max(0, Math.floor(Number(e.target.value))) });
-  field("f-media").onchange = (e) => update(id, { media: e.target.value });
+  minLikesInput.onchange = (e) => {
+    const raw = String(e.target.value ?? "").trim();
+    if (raw !== "" && !/^\d+$/.test(raw)) {
+      minLikesInput.setAttribute("aria-invalid", "true");
+      minLikesError.textContent = "最少点赞数需为不小于 0 的整数";
+      minLikesError.hidden = false;
+      secSource.open = true;
+      minLikesInput.focus();
+      return;
+    }
+    minLikesInput.removeAttribute("aria-invalid");
+    minLikesError.textContent = "";
+    minLikesError.hidden = true;
+    update(id, { minLikes: Math.max(0, Math.floor(Number(raw || 0))) });
+    refreshSummaries();
+  };
+  field("f-media").onchange = (e) => {
+    update(id, { media: e.target.value });
+    refreshSummaries();
+  };
+  const hasPublishWarning = c.after === "push" && !field("f-publish-warning").hidden;
+  const hasMissingAi = !aiSetup.hidden && !!(c.aiExclude.length || (keywords.hidden && c.aiKeywords.length));
+  const initialFocus = hasPublishWarning
+    ? field("f-publish-settings")
+    : hasMissingAi
+      ? field("f-ai-settings")
+      : undefined;
   openModal({
     title: `${FEEDS[id].label} 采集设置`,
     size: "m",
     className: "batch-options",
+    initialFocus,
     onClose: () => {
       menu.close();
       window.removeEventListener("storage", refreshAI);

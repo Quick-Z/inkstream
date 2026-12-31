@@ -39,6 +39,7 @@ import { paintActionBadge } from "../shared/update-check.js";
 import { titleOr } from "../shared/text.js";
 import { NO_TITLE_FIELD } from "../shared/title-limits.js";
 import { readPlatformEdits } from "../shared/platform-edits.js";
+import { renderPushCoverPreview } from "./article-cover-bar.js";
 
 const KIND_LABEL = { article: "长文", photo: "图文", video: "视频" };
 // 以前写死的标题前缀（兼容旧会话里可能残留的写法）
@@ -119,7 +120,9 @@ export function createPushPanel(cfg) {
   lastLine.hidden = true;
   const titleHint = el("div", "push-title-empty");
   titleHint.hidden = true;
-  if (body) body.prepend(banner, lastLine, titleHint);
+  const coverLine = el("div", "push-cover-preview");
+  coverLine.hidden = true;
+  if (body) body.prepend(banner, lastLine, titleHint, coverLine);
 
   const historyBtn = el("button", "link-btn push-history-btn", "推送记录");
   historyBtn.type = "button";
@@ -437,6 +440,7 @@ export function createPushPanel(cfg) {
     picker?.open();
     els.pushModal.classList.remove("hidden");
     paintTitleHint();
+    renderPushCoverPreview(coverLine, typeof cfg.getCover === "function" ? cfg.getCover() : "");
     if (state.job && isJobFresh(state.job)) {
       if (els.pushProgress) els.pushProgress.classList.remove("hidden");
       render(state.job);

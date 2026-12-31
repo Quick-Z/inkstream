@@ -264,3 +264,156 @@ test("合成长文的来源条按章节顺序列出每条素材并按纯文字�
   assert.equal(el.querySelector("img"), null);
   assert.deepEqual([...el.querySelectorAll("option")].map(o => o.value), ["", "a", "b"]);
 });
+
+test("单选平台不显示 Tab，多选平台支持弹窗内连续切换保存、脏改拦截和独立载荷", async (t) => {
+  const { hideToast } = await import("../app/delete-undo.js");
+  t.after(() => hideToast());
+  const list = document.createElement("ul");
+  list.innerHTML = [
+    ["xhs", "小红书"],
+    ["instagram", "Instagram"],
+    ["x", "X"]
+  ].map(([id, name]) => `<li data-id="${id}" class="platform-item"><div class="platform-info"><span class="platform-name">${name}</span></div></li>`).join("");
+  document.body.append(list);
+
+  let selected = new Set(["x"]);
+  const options = createPushOptions({
+    listEl: list,
+    wrapModule: "photo",
+    names: { xhs: "小红书", instagram: "Instagram", x: "X" },
+    isSelected: (id) => selected.has(id),
+    getDocId: () => "p1",
+    getTitle: () => source.title,
+    getRawTitle: () => source.title,
+    getBody: () => source.body,
+    getImages: () => images
+  });
+  options.sync();
+
+  // 1. 仅勾选 1 个平台时不显示切换 Tab
+  list.querySelector('[data-id="x"] .pv-control button').click();
+  await tick();
+  assert.equal($(".pv-tabs"), null);
+  click("取消");
+  await tick();
+
+  // 2. 勾选 3 个平台后打开「单独调整」，顶部显示 3 个已选平台 Tab，含超限提醒标记
+  selected = new Set(["xhs", "instagram", "x"]);
+  options.sync();
+  list.querySelector('[data-id="x"] .pv-control button').click();
+  await tick();
+
+  const tabs = () => [...document.querySelectorAll('.pv-tabs [role="tab"]')];
+  assert.equal(tabs().length, 3);
+  assert.deepEqual(tabs().map((el) => el.dataset.platformTab), ["xhs", "instagram", "x"]);
+  assert.equal($('[data-platform-tab="x"]').getAttribute("aria-selected"), "true");
+  assert.ok($('[data-platform-tab="x"] .pv-tab-dot.is-issue'));
+  assert.ok($('[data-platform-tab="instagram"] .pv-tab-dot.is-issue'));
+  assert.equal($('[data-platform-tab="xhs"] .pv-tab-dot.is-issue'), null);
+
+  // 3. 在 X Tab 调整并保存后弹窗保持打开，切到 Instagram 编辑，脏改切 Tab 弹出三选一确认
+  input("textarea.pv-input", "X 专属配文");
+  click("保存调整");
+  await tick();
+  assert.ok($(".platform-editor"), "多平台模式下保存后保持弹窗打开以便继续调整其他平台");
+  assert.ok($('[data-platform-tab="x"] .pv-tab-dot.is-edited'));
+
+  // 无未保存改动时直接切换到 Instagram
+  $('[data-platform-tab="instagram"]').click();
+  await tick();
+  assert.equal($('[data-platform-tab="instagram"]').getAttribute("aria-selected"), "true");
+  assert.match($(".platform-editor .modal-head h2").textContent, /Instagram/);
+  assert.equal($("textarea.pv-input").value, source.body);
+
+  // 修改 Instagram 后不点保存直接按方向键切到小红书 -> 弹出拦截确认
+  input("textarea.pv-input", "IG 专属配文");
+  $('[data-platform-tab="instagram"]').focus();
+  $('[data-platform-tab="instagram"]').dispatchEvent(new globalThis.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  await tick();
+  assert.ok($(".pv-switch-confirm"));
+  // 选择「留下继续编辑」保留当前修改不切换
+  $('.pv-switch-confirm [data-id="cancel"]').click();
+  await tick();
+  assert.equal($('[data-platform-tab="instagram"]').getAttribute("aria-selected"), "true");
+  assert.equal($("textarea.pv-input").value, "IG 专属配文");
+
+  // 再次切到小红书并选择「保存并切换」
+  $('[data-platform-tab="xhs"]').click();
+  await tick();
+  $('.pv-switch-confirm [data-id="save"]').click();
+  await tick();
+  assert.equal($('[data-platform-tab="xhs"]').getAttribute("aria-selected"), "true");
+  assert.equal(readPlatformEdits("photo", "p1").instagram.body, "IG 专属配文");
+
+  // 修改小红书后切到 X 选择「放弃修改并切换」
+  input("textarea.pv-input", "临时放弃的改动");
+  $('[data-platform-tab="x"]').click();
+  await tick();
+  $('.pv-switch-confirm [data-id="discard"]').click();
+  await tick();
+  assert.equal($('[data-platform-tab="x"]').getAttribute("aria-selected"), "true");
+  assert.equal($("textarea.pv-input").value, "X 专属配文");
+  assert.equal(readPlatformEdits("photo", "p1").xhs, undefined);
+
+  // 关闭弹窗后，外层推送面板与载荷各自独立生效
+  $('.platform-editor [data-id="cancel"]').click();
+  await tick();
+  assert.equal($(".platform-editor"), null);
+  const plans = options.plans(["xhs", "instagram", "x"], {});
+  const variants = mediaVariants(payload, null, plans);
+  assert.equal(platformPayload({ ...payload, variants }, "x").body, "X 专属配文");
+  assert.equal(platformPayload({ ...payload, variants }, "instagram").body, "IG 专属配文");
+  assert.equal(platformPayload({ ...payload, variants }, "xhs").body, source.body);
+  assert.match(list.querySelector('[data-id="instagram"] .pv-control').textContent, /已单独修改/);
+});
+
+test("AI 一稿多写进行中切换平台 Tab 会中止旧请求，迟到回复不会写入新平台", async (t) => {
+  const { saveAIConfig, clearAIConfig } = await import("../app/ai-config.js");
+  const { hideToast } = await import("../app/delete-undo.js");
+  saveAIConfig({ provider: "custom", baseUrl: "https://ai.example.invalid/v1", model: "sample", apiKey: "secret-key" });
+  const prevChrome = globalThis.chrome;
+  globalThis.chrome = { permissions: { contains: async () => true, request: async () => true } };
+  const pending = Promise.withResolvers();
+  const signals = [];
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    signals.push(init.signal);
+    return pending.promise;
+  });
+  t.after(() => {
+    clearAIConfig();
+    hideToast();
+    globalThis.chrome = prevChrome;
+  });
+
+  const editing = editPlatform({
+    id: "x",
+    name: "X",
+    mode: "存草稿",
+    getSource: () => source,
+    onChange: () => {},
+    getPeers: () => [
+      { id: "xhs", name: "小红书", mode: "存草稿", getSource: () => source },
+      { id: "x", name: "X", mode: "存草稿", getSource: () => source }
+    ]
+  });
+  await tick();
+  click("生成 AI 建议");
+  await tick();
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0].aborted, false);
+
+  // 切换到小红书 Tab：中止旧请求
+  $('[data-platform-tab="xhs"]').click();
+  await tick();
+  assert.equal(signals[0].aborted, true);
+
+  // 旧请求迟到返回，不得污染小红书表单或出现旧建议预览
+  pending.resolve(Response.json({ choices: [{ message: { content: JSON.stringify({ title: "旧平台标题", body: "旧平台正文" }) } }] }));
+  await tick();
+  assert.equal($("input.pv-input").value, source.title);
+  assert.equal($("textarea.pv-input").value, source.body);
+  assert.equal($(".platform-rewrite-preview").textContent, "");
+
+  $('.platform-editor [data-id="cancel"]').click();
+  await editing;
+});

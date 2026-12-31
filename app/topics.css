@@ -174,6 +174,56 @@ body.topics {
 .topics #recall {
   margin-top: 10px;
 }
+.topics .topic-lab-drawer {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.topics .topic-lab-drawer > summary {
+  font-size: var(--fs-sm);
+  color: var(--shell-meta);
+}
+.topics .topic-lab-hint {
+  margin: 6px 0 8px;
+  font-size: var(--fs-xs);
+  color: var(--shell-meta);
+}
+.topics .topic-lab-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.topics .topics-result-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+  color: var(--shell-meta);
+}
+.topics .topics-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.topics .topics-stale {
+  color: var(--warn-ink, var(--info-ink));
+  font-weight: 500;
+}
+.topics .topic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.topics .topic-actions .btn {
+  margin: 0;
+}
 .topics main > section {
   scroll-margin-top: 84px;
 }

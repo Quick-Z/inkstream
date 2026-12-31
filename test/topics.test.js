@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { setupDom } from "./helpers/dom.js";
 import { saveAIConfig } from "../app/ai-config.js";
+import { hideToast } from "../app/delete-undo.js";
 
 setupDom();
 const { window } = globalThis;
@@ -27,6 +28,18 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 const $ = (sel) => document.querySelector(sel);
 const field = (name) => document.forms[0].elements.namedItem(name);
 function input(name, value) {
+  if (name === "mode") {
+    const lab = field("labEnabled");
+    if (value === "A" || value === "experiment") {
+      $("#experiment-drawer").open = true;
+      lab.checked = true;
+      const labMode = field("labMode");
+      labMode.value = value;
+      labMode.dispatchEvent(new window.Event("input", { bubbles: true }));
+      return;
+    }
+    if (lab?.checked) lab.checked = false;
+  }
   const el = field(name);
   if (typeof value === "boolean") el.checked = value;
   else el.value = value;
@@ -57,6 +70,7 @@ async function setup(
   const dispose = mountTopics({ now: typeof cutoff === "function" ? cutoff : () => cutoff });
   t.after(() => {
     dispose();
+    hideToast();
     delete globalThis.chrome;
   });
   input("mode", "A");
@@ -763,4 +777,261 @@ test("页面打开多日后，以本次发起时间为检索截止，重试不�
   await run();
   assert.match(status(), /暂无合适/);
   assert.equal(result(), "");
+});
+
+test("统一工作台顶栏与默认隐藏实验术语，次级实验入口保留对照与基线能力", async (t) => {
+  localStorage.clear();
+  saveAIConfig(config);
+  const opened = [];
+  t.mock.method(window, "open", (url) => {
+    opened.push(String(url));
+    return { focus() {} };
+  });
+  globalThis.chrome = { permissions: { contains: async () => true, request: async () => true }, storage: { local: { get: async () => ({}) } } };
+  const html = file("topics.html");
+  document.documentElement.innerHTML = html;
+  const { mountTopics } = await import("../app/topics.js");
+  const dispose = mountTopics({ now: () => now });
+  t.after(() => {
+    dispose();
+    hideToast();
+    delete globalThis.chrome;
+  });
+
+  // 统一顶栏与全站配套脚本
+  assert.equal($(".topbar .brand-mode")?.tagName, "BUTTON");
+  assert.equal($(".topbar .brand-mode")?.textContent.trim(), "AI 选题");
+  assert.ok($(".topbar #btn-settings"));
+  assert.match(html, /href="a11y\.css"/);
+  assert.match(html, /src="page-switch\.js"/);
+  assert.match(html, /src="a11y\.js"/);
+  assert.match(html, /src="tooltip\.js"/);
+  $(".topbar #btn-settings").click();
+  assert.ok(opened.some((url) => url.includes("settings.html#ai")));
+
+  // 默认下拉仅包含常规选项，不含实验术语
+  const normalModes = [...field("mode").options].map((o) => o.value);
+  assert.deepEqual(normalModes, ["C", "B", "D"]);
+  const modeTrigger = [...document.querySelectorAll('button[aria-haspopup="listbox"]')].find((node) =>
+    node.getAttribute("aria-label")?.includes("推荐依据")
+  );
+  assert.ok(modeTrigger);
+  modeTrigger.click();
+  const visibleOptions = [...document.querySelectorAll("[role=option]")].map((o) => o.textContent);
+  assert.deepEqual(visibleOptions, ["根据发布记录", "搜索近期热点", "搜索热点并结合发布记录"]);
+  modeTrigger.click();
+
+  // 实验入口默认收起且实验控件隐藏
+  const drawer = $("#experiment-drawer");
+  assert.ok(drawer);
+  assert.equal(drawer.open, false);
+  assert.equal($("#experiment-controls").hidden, true);
+  assert.equal($("#experiment-plan").hidden, true);
+
+  // 展开并启用实验模式后可切换四组对照与基线
+  drawer.open = true;
+  field("labEnabled").checked = true;
+  field("labEnabled").dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.equal($("#experiment-controls").hidden, false);
+  assert.equal($("#experiment-plan").hidden, false);
+  assert.match($("#scope").textContent, /最多调用 4 次/);
+
+  field("labMode").value = "A";
+  field("labMode").dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.equal($("#experiment-plan").hidden, true);
+
+  // 选回常规推荐依据时自动退出实验模式
+  field("mode").value = "B";
+  field("mode").dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert.equal(field("labEnabled").checked, false);
+  assert.equal($("#experiment-controls").hidden, true);
+});
+
+test("改条件保留已生成提案并提示变更，刷新自动恢复最近一轮且不存密钥、支持清空", async (t) => {
+  const record = {
+    title: "摄影大赛报名开放",
+    url: "https://example.org/new",
+    published_date: "Tue, 29 Dec 2026 01:00:00 GMT",
+    content: "2026年12月28日宣布开放摄影大赛报名。"
+  };
+  await setup(t, {
+    respond: (url) =>
+      String(url).includes("tavily") ? Response.json({ results: [record] }) : answer([newsPitch])
+  });
+  input("mode", "B");
+  input("provider", "news");
+  input("searchKey", "tvly-temp-never-persist");
+  await run();
+  assert.match(result(), /摄影用什么光/);
+  assert.equal($("#topics-bar").hidden, false);
+  assert.equal($("#topics-stale").hidden, true);
+
+  // 修改筛选条件不清空现有结果，只给出温和变更提示
+  input("direction", "胶片摄影");
+  input("hours", "168");
+  input("limit", "5");
+  assert.match(result(), /摄影用什么光/);
+  assert.equal($("#topics-stale").hidden, false);
+  assert.match($("#topics-stale").textContent, /条件已变更/);
+
+  // 持久化快照不含临时检索密钥和写作 AI 密钥
+  const savedKeys = Object.keys(localStorage).filter((k) => k.includes("topics"));
+  assert.equal(savedKeys.length, 1);
+  const raw = localStorage.getItem(savedKeys[0]);
+  assert.match(raw, /摄影用什么光/);
+  assert.doesNotMatch(raw, /tvly-temp-never-persist|fake-secret/);
+
+  // 模拟关页重开 / 刷新页面自动恢复结果
+  document.documentElement.innerHTML = file("topics.html");
+  const { mountTopics } = await import("../app/topics.js");
+  const dispose2 = mountTopics({ now: () => now });
+  t.after(() => dispose2());
+  assert.match(result(), /摄影用什么光/);
+  assert.equal($("output a").href, record.url);
+  assert.equal($("#topics-bar").hidden, false);
+
+  // 一键清空当前结果与本机缓存
+  $("#topics-clear").click();
+  assert.equal(result(), "");
+  assert.equal($("#topics-bar").hidden, true);
+  assert.equal(localStorage.getItem(savedKeys[0]), null);
+});
+
+function memoryDb(t, data = {}) {
+  const before = globalThis.indexedDB;
+  const docs = new Map(Object.entries(data));
+  function request(result) {
+    const req = { result: structuredClone(result) };
+    queueMicrotask(() => req.onsuccess?.());
+    return req;
+  }
+  function transaction() {
+    let aborted = false;
+    const writes = new Map();
+    const store = {
+      get: (key) => request(docs.get(key)),
+      getAllKeys: () => request([...docs.keys()]),
+      getAll: () => request([...docs.values()]),
+      put: (value, key) => writes.set(key, structuredClone(value)),
+      delete: (key) => writes.set(key, undefined)
+    };
+    const tx = { objectStore: () => store, abort() { aborted = true; } };
+    queueMicrotask(() =>
+      queueMicrotask(() => {
+        if (aborted) return tx.onabort?.();
+        for (const [key, value] of writes) {
+          if (value === undefined) docs.delete(key);
+          else docs.set(key, value);
+        }
+        tx.oncomplete?.();
+      })
+    );
+    return tx;
+  }
+  globalThis.indexedDB = {
+    open() {
+      const req = { result: { transaction } };
+      queueMicrotask(() => req.onsuccess());
+      return req;
+    }
+  };
+  t.after(() => {
+    globalThis.indexedDB = before;
+  });
+  return docs;
+}
+
+test("提案卡一键转成长文、转成图文、加入内容计划和复制，保留关联来源且盲测揭晓前不泄露", async (t) => {
+  const prevChannel = globalThis.BroadcastChannel;
+  globalThis.BroadcastChannel = undefined;
+  t.after(() => { globalThis.BroadcastChannel = prevChannel; });
+  const docs = memoryDb(t);
+  const store = { [CONTENT_PLAN_KEY]: { version: 1, reviews: [old], schedules: [] } };
+  const opened = [];
+  const copied = [];
+  t.mock.method(window, "open", (url) => {
+    opened.push(String(url));
+    return { focus() {} };
+  });
+  const prevClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text) => copied.push(text) }
+  });
+  t.after(() => {
+    if (prevClipboard) Object.defineProperty(navigator, "clipboard", prevClipboard);
+    else delete navigator.clipboard;
+  });
+
+  await setup(t, {
+    storage: async (key) => {
+      if (key === CONTENT_PLAN_KEY) return { [CONTENT_PLAN_KEY]: structuredClone(store[CONTENT_PLAN_KEY]) };
+      return {};
+    },
+    respond: (url) => (isHN(url) ? feed([story]) : answer([{ ...historyPitch, ...newsPitch }]))
+  });
+  globalThis.chrome.storage.local.set = async (values) => Object.assign(store, structuredClone(values));
+
+  // 生成正常组合提案（同时关联旧作复盘与热点来源）
+  input("mode", "D");
+  await run();
+  const card = $("output article");
+  assert.ok(card);
+  const actionLabels = [...card.querySelectorAll(".topic-actions button")].map((b) => b.textContent.trim());
+  assert.deepEqual(actionLabels, ["转成长文", "转成图文", "加入内容计划", "复制"]);
+
+  // 1. 转成长文：落库 article-index + article:<id>，含提纲与参考依据并打开 editor.html?doc=
+  card.querySelector('[data-action="article"]').click();
+  await t.waitFor(() => assert.equal((docs.get("article-index") || []).length, 1));
+  const [articleEntry] = docs.get("article-index");
+  const articleDoc = docs.get("article:" + articleEntry.id);
+  assert.equal(articleEntry.title, pitch.title);
+  assert.equal(articleDoc.title, pitch.title);
+  assert.match(articleDoc.markdown, new RegExp(pitch.reader));
+  assert.match(articleDoc.markdown, new RegExp(pitch.angle));
+  assert.match(articleDoc.markdown, new RegExp(pitch.verify));
+  assert.match(articleDoc.markdown, /摄影构图/);
+  assert.match(articleDoc.markdown, /摄影曝光记录/);
+  assert.match(articleDoc.markdown, new RegExp(story.url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.equal(articleDoc.source?.url, story.url);
+  assert.ok(Array.isArray(articleDoc.topicSources) && articleDoc.topicSources.length >= 2);
+  assert.ok(opened.some((url) => url.includes(`editor.html?doc=${articleEntry.id}`)));
+
+  // 2. 转成图文：落库 photo-index + photo:<id>，含标题、配文提纲与来源并打开 photo.html?doc=
+  card.querySelector('[data-action="photo"]').click();
+  await t.waitFor(() => assert.equal((docs.get("photo-index") || []).length, 1));
+  const [photoEntry] = docs.get("photo-index");
+  const photoDoc = docs.get("photo:" + photoEntry.id);
+  assert.equal(photoEntry.title, pitch.title);
+  assert.equal(photoDoc.title, pitch.title);
+  assert.match(photoDoc.body, new RegExp(pitch.angle));
+  assert.match(photoDoc.body, new RegExp(pitch.verify));
+  assert.match(photoDoc.body, /摄影曝光记录/);
+  assert.equal(photoDoc.source?.url, story.url);
+  assert.ok(opened.some((url) => url.includes(`photo.html?doc=${photoEntry.id}`)));
+
+  // 3. 加入内容计划：打开日程弹窗，自动预填标题与内容类型（图文 -> gallery），保存写入 CONTENT_PLAN_KEY
+  card.querySelector('[data-action="plan"]').click();
+  await t.waitFor(() => assert.ok(document.querySelector(".plan-editor form")));
+  const planForm = document.querySelector(".plan-editor form");
+  assert.equal(planForm.elements.title.value, pitch.title);
+  assert.equal(planForm.elements.kind.value, "gallery");
+  if (!planForm.elements.platform.value) planForm.elements.platform.value = "小红书";
+  document.querySelector('.plan-editor [data-id="save"]').click();
+  await t.waitFor(() => assert.equal(store[CONTENT_PLAN_KEY].schedules.length, 1));
+  assert.equal(store[CONTENT_PLAN_KEY].schedules[0].title, pitch.title);
+  assert.equal(store[CONTENT_PLAN_KEY].schedules[0].kind, "gallery");
+
+  // 4. 复制：结构化提纲写入剪贴板并给出成功反馈
+  card.querySelector('[data-action="copy"]').click();
+  await t.waitFor(() => assert.equal(copied.length, 1));
+  assert.match(copied[0], new RegExp(pitch.title));
+  assert.match(copied[0], new RegExp(pitch.verify));
+  assert.match(copied[0], new RegExp(story.url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match($("#toast").textContent, /已复制/);
+
+  // 5. 盲测揭晓前不展示操作按钮或来源策略
+  input("mode", "experiment");
+  await run();
+  assert.equal($("#blind").querySelector(".topic-actions"), null);
 });

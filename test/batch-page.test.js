@@ -1135,3 +1135,81 @@ test("另一标签页先前的设置读取延迟返回时，不覆盖本页刚�
   assert.equal(toggle.checked, true);
   assert.equal(find("#batch-summary").textContent, "0 / 30 条");
 });
+
+test("单平台设置弹窗按渐进式披露分为三组，折叠摘要实时更新，存在告警或校验错时自动展开并聚焦", async (t) => {
+  const data = {
+    [AUTO_PUBLISH_KEY]: { watcha: true },
+    [CONFIG_KEY]: {
+      platforms: {
+        instagram: {
+          keywords: [],
+          aiExclude: ["衣着暴露", "引流广告"],
+          aiKeywords: ["胶片"],
+          after: "push",
+          pushPhoto: ["xhs", "watcha"],
+          pushArticle: ["zhihu"],
+          publishPhoto: []
+        }
+      }
+    }
+  };
+  const find = await loadPage(t, data);
+  const { window } = globalThis;
+  window.localStorage.setItem(AI_CONFIG_KEY, JSON.stringify({ provider: "openai", apiKey: "k", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" }));
+
+  // 1. 正常已配置 AI 且无直发风险：默认仅展开「采集来源与基础筛选」，后两组默认收起且摘要准确反映当前配置
+  find('[data-id="instagram"] .batch-gear').click();
+  const secSource = find("#sec-source");
+  const secAi = find("#sec-ai");
+  const secSync = find("#sec-sync");
+  assert.equal(secSource?.tagName, "DETAILS");
+  assert.equal(secAi?.tagName, "DETAILS");
+  assert.equal(secSync?.tagName, "DETAILS");
+  assert.equal(secSource.open, true);
+  assert.equal(secAi.open, false);
+  assert.equal(secSync.open, false);
+  assert.match(find("#sum-source").textContent, /首页推荐/);
+  assert.match(find("#sum-ai").textContent, /2 项排除.*1 个关键词/);
+  assert.match(find("#sum-sync").textContent, /2 个图文.*1 个长文/);
+
+  // 2. 切换同步为只存素材库后，摘要实时更新为未开启
+  find('button[name="after"][value="save"]').click();
+  await tick();
+  assert.match(find("#sum-sync").textContent, /未开启/);
+
+  // 3. 基础筛选输入非法点赞数时自动展开来源与基础筛选区块、报错并聚焦
+  secSource.open = false;
+  const likes = find("#f-min-likes");
+  likes.value = "-5";
+  likes.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await tick();
+  assert.equal(secSource.open, true);
+  assert.equal(document.activeElement, likes);
+  assert.equal(likes.getAttribute("aria-invalid"), "true");
+  likes.value = "10";
+  likes.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await tick();
+  assert.equal(likes.getAttribute("aria-invalid"), null);
+
+  // 4. 清除 AI 配置且存在已填 AI 筛选规则时，自动展开 AI 筛选区块并聚焦配置入口
+  secAi.open = false;
+  window.localStorage.removeItem(AI_CONFIG_KEY);
+  window.dispatchEvent(new window.StorageEvent("storage", { key: AI_CONFIG_KEY }));
+  await tick();
+  assert.equal(secAi.open, true);
+  assert.equal(document.activeElement, find("#f-ai-settings"));
+  find('.modal-actions button[data-id="done"]').click();
+  await tick();
+
+  // 5. 开启了直接发布风险提示时，重开弹窗自动展开「采集后同步」区块且聚焦自动发布设置入口
+  data[CONFIG_KEY].platforms.instagram.after = "push";
+  data[CONFIG_KEY].platforms.instagram.publishPhoto = ["watcha"];
+  globalThis.chrome.storage.onChanged.emit({ [CONFIG_KEY]: {} }, "local");
+  await tick();
+  window.localStorage.setItem(AI_CONFIG_KEY, JSON.stringify({ provider: "openai", apiKey: "k", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" }));
+  find('[data-id="instagram"] .batch-gear').click();
+  await tick();
+  assert.equal(find("#sec-sync").open, true);
+  assert.equal(find("#f-publish-warning").hidden, false);
+  assert.equal(document.activeElement, find("#f-publish-settings"));
+});

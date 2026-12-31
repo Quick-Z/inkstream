@@ -181,8 +181,9 @@ export async function openAppPage(path, opts = {}) {
   if (opener && typeof window !== "undefined" && typeof window.open === "function") {
     let win = null;
     try {
-      // 命名窗口：同一来源页连点两次也只会有一个（没有 chrome.tabs 的环境靠它复用）
-      win = window.open(target, reuse ? `inkstream-${file.replace(/\.html$/, "")}` : "_blank");
+      // 命名窗口：同一来源页连点两次也只会有一个（没有 chrome.tabs 的环境靠它复用）；
+      // 指定了 match 且未命中已开标签时用 _blank，避免覆盖编辑其他文稿的同名窗口。
+      win = window.open(target, reuse && !match ? `inkstream-${file.replace(/\.html$/, "")}` : "_blank");
     } catch (e) {
       win = null;
     }

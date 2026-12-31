@@ -506,10 +506,20 @@ export function createPushOptions(ctx) {
       // 页面自己的附加行（图文页：各平台会截掉多少图 / 字，见 photo-clip.js）
       if (typeof ctx.decorate === "function") ctx.decorate(extra, id, wrap, plan, sync);
       if (extra.querySelector(".po-drain")) refreshScan(extra, id, plan);
+      const getPeers = () =>
+        [...list.querySelectorAll(".platform-item[data-id]")]
+          .map((item) => item.dataset.id)
+          .filter((pid) => ctx.isSelected(pid))
+          .map((pid) => ({
+            id: pid,
+            name: names[pid] || pid,
+            mode: delivery(pid) || "正在读取推送方式…",
+            getSource: () => contentSource()(pid)
+          }));
       platformControl(extra, {
-        id, name:names[id], getSource:() => contentSource()(id), plan, onChange:sync,
+        id, name: names[id], getSource: () => contentSource()(id), plan, onChange: sync,
         mode: mode || "正在读取推送方式…",
-        ensureSaved:ctx.ensureSaved, renderArticle
+        ensureSaved: ctx.ensureSaved, renderArticle, getPeers
       });
     });
     renderIssueCount(list);

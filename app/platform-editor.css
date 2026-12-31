@@ -18,6 +18,46 @@
 .pv-muted, .pv-alert, .pv-error { font: 400 var(--fs-sm)/1.6 var(--sans); color: var(--meta); margin: 0; }
 .pv-alert { color: var(--warn-ink); }
 .pv-error { color: var(--danger-ink); }
+.pv-wrap { display: flex; flex-direction: column; gap: 14px; }
+.pv-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+.pv-tab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--surface-2, var(--surface));
+  color: var(--shell-meta);
+  font: 500 var(--fs-sm)/1 var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pv-tab:hover { color: var(--shell-ink); border-color: var(--hairline-strong); }
+.pv-tab[aria-selected="true"] {
+  background: var(--selected-bg);
+  border-color: var(--selected-line);
+  color: var(--shell-ink);
+}
+.pv-tab-ico { display: inline-flex; align-items: center; }
+.pv-tab-ico .plat-ico { width: 16px; height: 16px; display: block; }
+.pv-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.pv-tab-dot.is-issue { background: var(--warn, #d97706); }
+.pv-tab-dot.is-edited { background: var(--accent, #2563eb); }
 .pv-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; color: var(--shell-ink); }
 .platform-editor .modal-body { padding: 0 24px 16px; }
 .pv-form { display:flex; flex-direction:column; gap: 9px; min-width: 0; }

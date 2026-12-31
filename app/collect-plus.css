@@ -91,6 +91,8 @@
   box-shadow: inset 0 0 0 1px var(--selected-line);
 }
 .shelf-control:disabled { color: var(--faint); background: var(--tint-2); cursor: not-allowed; }
+.shelf-control.is-danger:not(:disabled) { color: var(--danger-ink); }
+.shelf-control.is-danger:hover:not(:disabled) { color: var(--danger-ink); background: var(--danger-bg); }
 .shelf-batch:not([hidden]) {
   flex: none;
   display: flex;

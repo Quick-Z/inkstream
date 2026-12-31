@@ -74,3 +74,100 @@ test("AI 封面弹窗：默认按文章内容，先列出风格选项，未选�
   assert.match(document.querySelector(".article-ai-cover-modal .ai-image-status").textContent, /先选一个封面风格/);
   assert.equal(saved.length, 0);
 });
+
+test("AI 封面弹窗：生成后先在弹窗内预览，只有点「设为封面」才保存，取消不覆盖", async (t) => {
+  document.body.innerHTML = "";
+  ai.clearAIConfig();
+  imageAI.saveImageAIConfig({ provider: "custom", apiKey: "sk", baseUrl: "https://img.example/v1", model: "img-1" });
+  const origFetch = globalThis.fetch;
+  const origImage = globalThis.Image;
+  const canvasProto = globalThis.window.HTMLCanvasElement.prototype;
+  const origCtx = canvasProto.getContext;
+  const origToDataUrl = canvasProto.toDataURL;
+  t.after(() => {
+    globalThis.fetch = origFetch;
+    globalThis.Image = origImage;
+    canvasProto.getContext = origCtx;
+    canvasProto.toDataURL = origToDataUrl;
+    imageAI.clearImageAIConfig();
+    document.body.innerHTML = "";
+  });
+  globalThis.Image = class FakeImage {
+    set src(v) {
+      this._src = v;
+      this.naturalWidth = 1024;
+      this.naturalHeight = 1536;
+      queueMicrotask(() => this.onload?.());
+    }
+    get src() { return this._src; }
+  };
+  canvasProto.getContext = () => ({ drawImage() {} });
+  canvasProto.toDataURL = () => "data:image/jpeg;base64,Q09WRVI=";
+  globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ b64_json: "QUJD" }] }), { status: 200 });
+
+  const saved = [];
+  cover.openArticleAiCover({
+    getDoc: () => ({ title: "海边散步", markdown: "从旧码头到灯塔。" }),
+    onSetCover: async (item) => { saved.push(item); return true; },
+    toast: () => {}
+  });
+  await sleep(10);
+  document.querySelector(".ai-cover-style").click();
+  document.querySelector('.article-ai-cover-modal .modal-actions [data-id="generate"]').click();
+  await sleep(40);
+  assert.equal(saved.length, 0, "未点击设为封面前不应直接保存");
+  const img = document.querySelector(".article-ai-cover-modal .ai-image-preview img");
+  assert.ok(img);
+  assert.equal(img.src, "data:image/jpeg;base64,Q09WRVI=");
+  document.querySelector('.article-ai-cover-modal .modal-actions [data-id="apply"]').click();
+  await sleep(20);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].dataUrl, "data:image/jpeg;base64,Q09WRVI=");
+  assert.equal(document.querySelectorAll(".modal-mask").length, 0);
+});
+
+test("AI 封面弹窗：生成中可取消并保留所选风格，未配置时提示带去配置按钮", async (t) => {
+  document.body.innerHTML = "";
+  imageAI.clearImageAIConfig();
+  const tips = [];
+  let opened = 0;
+  cover.openArticleAiCover({
+    getDoc: () => ({ title: "标题", markdown: "正文" }),
+    onSetCover: async () => true,
+    toast: (m, opts) => tips.push({ m, opts }),
+    openSettings: () => { opened += 1; }
+  });
+  assert.equal(tips[0].opts?.action?.label, "去配置");
+  tips[0].opts.action.onClick();
+  assert.equal(opened, 1);
+
+  imageAI.saveImageAIConfig({ provider: "custom", apiKey: "sk", baseUrl: "https://img.example/v1", model: "img-1" });
+  const origFetch = globalThis.fetch;
+  let aborted = false;
+  t.after(() => { globalThis.fetch = origFetch; imageAI.clearImageAIConfig(); document.body.innerHTML = ""; });
+  globalThis.fetch = (_url, init) => new Promise((_resolve, reject) => {
+    init.signal.addEventListener("abort", () => {
+      aborted = true;
+      reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+    });
+  });
+  const saved = [];
+  cover.openArticleAiCover({
+    getDoc: () => ({ title: "海边散步", markdown: "正文内容" }),
+    onSetCover: async (item) => { saved.push(item); return true; },
+    toast: () => {}
+  });
+  await sleep(10);
+  const firstStyle = document.querySelector(".ai-cover-style");
+  firstStyle.click();
+  document.querySelector('.article-ai-cover-modal .modal-actions [data-id="generate"]').click();
+  await sleep(15);
+  const stopBtn = document.querySelector('.article-ai-cover-modal .modal-actions [data-id="stop"]');
+  assert.ok(stopBtn && !stopBtn.hidden);
+  stopBtn.click();
+  await sleep(20);
+  assert.equal(aborted, true);
+  assert.equal(saved.length, 0);
+  assert.equal(firstStyle.getAttribute("aria-checked"), "true");
+  assert.match(document.querySelector(".article-ai-cover-modal .ai-image-status").textContent, /已取消/);
+});

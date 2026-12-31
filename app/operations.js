@@ -1,13 +1,14 @@
 /** 运营（开发者版）。后台保存任务进度，帖子明细只留在本页。 */
 import { OPERATIONS, actionSummary, effectiveRule, matchText, operationConfig, operationPlan, words } from "./operations-rules.js";
 import { commentAIReady, editPlatform, openOperationPresets, ruleEditor } from "./operations-form.js";
-import { OPERATIONS_JOB, operationsActive } from "../shared/operations-schedule.js";
+import { OPERATIONS_JOB, OPERATIONS_LOG, operationsActive } from "../shared/operations-schedule.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { formatWhen } from "../shared/text.js";
 import { mountIcons } from "./icons.js";
 import { openAppPage } from "./nav.js";
 import { bindViews } from "./task-views.js";
 import { openModal } from "./push-dialog.js";
+import { confirmDialog } from "./delete-undo.js";
 
 const $ = (id) => document.getElementById(id);
 const showView = bindViews($("task-views"));
@@ -22,7 +23,7 @@ let pending = false;
 let saving = 0;
 let resync = false;
 let filter = "all";
-let counts;
+let counts = {};
 const resultRows = new Map();
 
 const editor = ruleEditor($("defaults"), config.defaults, (name, value) => {
@@ -197,9 +198,34 @@ function initRules() {
   renderPlan();
 }
 
+let jobPlatforms = [];
+
+function syncSiteFilter() {
+  const select = $("site-filter");
+  const current = select.value;
+  const seen = new Set(jobPlatforms);
+  for (const row of resultRows.values()) {
+    if (row.dataset.platform && OPERATIONS[row.dataset.platform]) seen.add(row.dataset.platform);
+  }
+  const platforms = [...seen].filter(id => OPERATIONS[id]);
+  const existing = [...select.options].map(o => o.value).filter(Boolean);
+  if (platforms.length > 1) {
+    if (existing.join(",") !== platforms.join(",")) {
+      select.replaceChildren(new Option("全部平台", ""));
+      for (const id of platforms) select.append(new Option(OPERATIONS[id].label, id));
+      select.value = platforms.includes(current) ? current : "";
+    }
+    select.hidden = !resultRows.size;
+  } else {
+    select.replaceChildren();
+    select.hidden = true;
+  }
+}
+
 function resetResults() {
   filter = "all";
   counts = {};
+  jobPlatforms = [];
   resultRows.clear();
   $("results").replaceChildren();
   $("site-filter").replaceChildren();
@@ -234,56 +260,70 @@ function showResults(added) {
 }
 
 function addResult(item) {
+  if (!item || !OPERATIONS[item.platform] || !item.key) return;
   const row = $("result-row").content.firstElementChild.cloneNode(true);
   const groups = new Set(["all"]);
   if (item.browsed) groups.add("browsed");
   if (item.commented) groups.add("commented");
-  groups.add(item.status);
+  if (item.status) groups.add(item.status);
   row.dataset.groups = [...groups].join(" ");
   row.dataset.platform = item.platform;
-  row.dataset.state = item.status;
+  row.dataset.state = item.status || "";
   const badge = row.querySelector(".op-badge");
   badge.innerHTML = platformIcon(item.platform, 28);
   badge.setAttribute("aria-label", OPERATIONS[item.platform].label);
-  badge.title = `${OPERATIONS[item.platform].label} · ${formatWhen(Date.now())}`;
+  badge.title = `${OPERATIONS[item.platform].label} · ${formatWhen(item.at || Date.now())}`;
   const title = row.querySelector(".op-post");
-  title.href = item.url;
-  title.textContent = item.title;
-  title.title = item.title;
+  if (item.url && /^https?:\/\//i.test(item.url)) title.href = item.url;
+  else title.removeAttribute("href");
+  title.textContent = item.title || item.key;
+  title.title = item.title || item.key;
   row.querySelector(".op-note").textContent = [item.author, item.commentReason, item.reason,
-    !item.reason && !item.commentReason && `命中「${item.keyword}」`].filter(Boolean).join(" · ");
+    !item.reason && !item.commentReason && item.keyword && `命中「${item.keyword}」`].filter(Boolean).join(" · ");
   if (item.commentText) {
     const text = document.createElement("p");
     text.className = "op-comment-text";
     text.textContent = item.commentText;
     row.querySelector(".op-copy").append(text);
   }
-  row.querySelector(".tag").textContent = [...groups].slice(1).map(key => labels[key]).join(" · ");
+  row.querySelector(".tag").textContent = [...groups].slice(1).map(key => labels[key]).filter(Boolean).join(" · ");
   const key = `${item.platform}:${item.key}`;
   const previous = resultRows.get(key);
   if (previous) previous.replaceWith(row);
   else $("results").append(row);
   resultRows.set(key, row);
+  syncSiteFilter();
   showResults(previous ? null : row);
+  $("op-welcome").hidden = true;
+  controls();
 }
 
-// 浏览器后台持有任务。关掉运营页不取消，回来时可以看到累计进度和下次执行时间。
+function renderAuditLog(entries) {
+  if (!Array.isArray(entries) || !entries.length) return;
+  for (const item of entries) addResult(item);
+}
+
+// 浏览器后台持有任务与持久化审计日志。关掉运营页不取消，回来时可完整回查进度与互动明细。
 function paintJob(job) {
   if (!job) {
     jobId = null;
+    periodKey = null;
+    jobPlatforms = [];
     pending = stopping = false;
-    resetResults();
+    if (!resultRows.size) resetResults();
+    else {
+      status();
+      syncSiteFilter();
+      controls();
+    }
     return;
   }
   const periods = job.tasks.map(task => task.from).join(",");
   if (job.id !== jobId || periodKey !== periods) {
     jobId = job.id;
     periodKey = periods;
-    resetResults();
-    if (job.tasks.length > 1) {
-      $("site-filter").append(new Option("全部平台", ""));
-      for (const { rule } of job.tasks) $("site-filter").append(new Option(OPERATIONS[rule.platform].label, rule.platform));
-    }
+    jobPlatforms = job.tasks.map(({ rule }) => rule.platform);
+    syncSiteFilter();
   }
   pending = operationsActive(job);
   if (!pending) stopping = false;
@@ -301,19 +341,28 @@ function paintJob(job) {
 }
 
 async function readJob() {
-  const stored = await chrome.storage.local.get(OPERATIONS_JOB);
+  const stored = await chrome.storage.local.get([OPERATIONS_JOB, OPERATIONS_LOG]);
   paintJob(stored[OPERATIONS_JOB]);
+  renderAuditLog(stored[OPERATIONS_LOG]);
 }
 
 function initSchedule() {
   if (!globalThis.chrome?.storage?.local || !chrome.runtime?.onMessage) return;
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes[OPERATIONS_JOB]) paintJob(changes[OPERATIONS_JOB].newValue);
+    if (area !== "local") return;
+    if (changes[OPERATIONS_JOB]) paintJob(changes[OPERATIONS_JOB].newValue);
+    if (changes[OPERATIONS_LOG]) {
+      const next = changes[OPERATIONS_LOG].newValue;
+      if (!Array.isArray(next) || !next.length) {
+        if (!pending && !jobId) resetResults();
+      } else {
+        renderAuditLog(next);
+      }
+    }
   });
   chrome.runtime.onMessage.addListener((msg, sender) => {
     if (sender.id !== chrome.runtime.id || sender.tab || msg?.type !== "inkstream:operations-result" || msg.id !== jobId) return;
     addResult(msg.item);
-    $("site-filter").hidden = !$("site-filter").options.length;
   });
   readJob().catch(() => status("未能读取后台任务，请刷新本页", "error"));
 }
@@ -369,14 +418,19 @@ $("start").onclick = () => sendTask("start");
 $("stop").onclick = () => sendTask("stop");
 $("clear").onclick = async () => {
   if (pending) return;
-  const id = jobId;
-  if (id) {
-    try {
-      const result = await chrome.runtime.sendMessage({ type: "inkstream:operations-dismiss", id });
-      if (!result?.ok) throw new Error();
-    } catch { return status("未能清空任务记录，请刷新后重试", "error"); }
-  }
-  if (!pending && jobId === id) resetResults();
+  const ok = await confirmDialog({
+    title: "清空本机运营记录？",
+    text: "仅清空本机保存的审计日志和运行结果，不影响平台上已有的点赞与评论。",
+    confirmLabel: "清空",
+    danger: true
+  });
+  if (!ok || pending) return;
+  const id = jobId || "";
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "inkstream:operations-dismiss", id });
+    if (!result?.ok) throw new Error();
+  } catch { return status("未能清空任务记录，请刷新后重试", "error"); }
+  if (!pending && (jobId || "") === id) resetResults();
 };
 $("site-filter").onchange = () => showResults();
 $("filters").onclick = event => {

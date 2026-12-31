@@ -16,7 +16,9 @@ import {
   loadCollection,
   reconcileCollectIndex,
   moveCollectionToTrash,
+  moveCollectionsToTrash,
   restoreCollectionFromTrash,
+  restoreCollectionsFromTrash,
   dropCollectTrashItem,
   purgeCollectTrash,
   readCollectTrash,
@@ -35,6 +37,7 @@ import { TRASH_ICON, ENTRY_ICONS } from "./entries.js";
 import { showUndoToast, toast, confirmDialog } from "./delete-undo.js";
 // UI-26：设置页、转好的文稿都走 nav.js；UI-18：大图遮罩用 bindBackdropClose；UI-39：筛选菜单键盘用 menu-keys.js
 import { openAppPage } from "./nav.js";
+import { registerQuickOpen } from "./quick-search.js";
 import { bindViews } from "./task-views.js";
 import { bindBackdropClose, modalOpen, openModal, trapTab } from "./push-dialog.js";
 import { attachMenuKeys } from "./menu-keys.js";
@@ -150,7 +153,7 @@ async function init() {
     "shelf", "shelf-layout", "shelf-intro", "shelf-format", "shelf-filter", "shelf-views", "detail", "toast", "btn-settings",
     "shelf-kind", "shelf-usage", "shelf-group", "shelf-favorite", "shelf-result", "shelf-manage", "shelf-select",
     "shelf-batch", "shelf-selected", "shelf-keep-visible", "shelf-check-all", "shelf-batch-scope",
-    "batch-favorite", "batch-groups", "batch-compose",
+    "batch-favorite", "batch-groups", "batch-compose", "batch-delete",
     "shelf-trash", "shelf-trash-count", "trash-modal", "trash-close", "trash-list", "trash-empty",
     "lightbox", "lb-img", "lb-count", "lb-prev", "lb-next", "lb-close", "lb-download"
   ].forEach((id) => {
@@ -219,6 +222,17 @@ async function init() {
   // 先把「该打开哪条」定下来再渲染：以前是先开第一条、再跳 ?id，不但闪一下，
   // 还会被后面的任务状态覆盖掉
   await loadList(wanted);
+  registerQuickOpen(async ({ file, id }) => {
+    if (file !== "collect.html" || !id) return false;
+    if (id === state.currentId) return true;
+    if (!state.items.some((row) => row.id === id)) await loadList();
+    if (!state.items.some((row) => row.id === id)) return false;
+    await openDetail(id, { scroll: true, reveal: true });
+    const url = new URL(location.href);
+    url.searchParams.set("id", id);
+    window.history.replaceState(window.history.state, "", url);
+    return state.currentId === id;
+  });
   shelfReady = true;
   refreshUsage();
   if (syncPending) syncShelf();
@@ -1244,7 +1258,7 @@ function updateSelection(rows = visibleRows()) {
   els.shelfKeepVisible.textContent = hidden && !visibleSelected ? "取消全部勾选" : "只保留当前可见";
   els.shelfKeepVisible.title = `保留当前可见的 ${visibleSelected} 条已选素材，取消隐藏的 ${hidden} 条勾选`;
   els.shelfBatchScope.textContent = hidden ? `操作全部 ${n} 条` : "";
-  els.batchFavorite.disabled = els.batchGroups.disabled = n === 0;
+  els.batchFavorite.disabled = els.batchGroups.disabled = els.batchDelete.disabled = n === 0;
   els.batchFavorite.textContent = n && [...state.selected].every((id) => state.library.favorites.has(id)) ? "取消收藏" : "加入收藏";
   els.batchCompose.disabled = n < 2;
   els.batchCompose.title = n < 2 ? "至少选 2 条素材" : "按列表顺序合成一篇可编辑的长文";
@@ -1374,6 +1388,7 @@ function bindLibrary() {
     if (!state.selected.size) els.shelfSelect.focus({ preventScroll: true });
   });
   els.batchCompose.addEventListener("click", composeSelected);
+  els.batchDelete.addEventListener("click", deleteSelectedWithUndo);
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !state.selecting || modalOpen() || isFilterMenuOpen()) return;
     if (e.target.closest?.("input:not([type=checkbox]),select")) return e.target.blur();
@@ -1939,6 +1954,58 @@ async function deleteCollectWithUndo(id, title) {
     onUndo: async () => {
       await restoreItem(id, true);
       toast(`已恢复《${name}》`, { tone: "success" });
+    }
+  });
+}
+
+async function deleteSelectedWithUndo() {
+  const targets = selectedIds();
+  if (!targets.length) return;
+  const targetSet = new Set(targets);
+  const prevCurrentId = state.currentId;
+  const wasCurrent = !!(prevCurrentId && targetSet.has(prevCurrentId));
+  const shown = visibleRows();
+  const neighbor = shown.find((it) => !targetSet.has(it.id)) || null;
+
+  let moved = [];
+  try {
+    moved = await moveCollectionsToTrash(targets);
+  } catch (e) {
+    toast(e.message || "删除失败", { tone: "error" });
+    return;
+  }
+  if (!moved.length) return;
+  const movedIds = moved.map((it) => it.id);
+  for (const id of movedIds) state.selected.delete(id);
+  if (wasCurrent) {
+    state.urls.forEach((u) => URL.revokeObjectURL(u));
+    state.urls = [];
+    state.currentId = null;
+  }
+  await reloadShelf();
+  if (wasCurrent) {
+    if (neighbor && state.items.some((it) => it.id === neighbor.id)) await openDetail(neighbor.id);
+    else showDetailEmpty("已删除", "粘贴帖子链接开始采集，或从列表选择一条素材。");
+  }
+  notifySync();
+  renderTrashEntry();
+  refreshUsage();
+  showUndoToast(`已将 ${moved.length} 条素材移到最近删除 · 5 秒内可撤销`, {
+    onUndo: async () => {
+      try {
+        const restored = await restoreCollectionsFromTrash(movedIds);
+        await reloadShelf();
+        const backId = (wasCurrent && prevCurrentId) || restored[0]?.id;
+        if (backId && state.items.some((it) => it.id === backId)) {
+          await openDetail(backId);
+        }
+        notifySync();
+        renderTrashEntry();
+        refreshUsage();
+        toast(`已恢复 ${restored.length} 条素材`, { tone: "success" });
+      } catch (e) {
+        toast(e.message || "恢复失败", { tone: "error" });
+      }
     }
   });
 }

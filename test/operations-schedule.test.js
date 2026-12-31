@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate as flush } from "node:timers/promises";
 import { dwellSeconds, operationRule } from "../app/operations-rules.js";
-import { initOperationsSchedule, operationWindow, OPERATIONS_JOB, OPERATIONS_ALARM } from "../shared/operations-schedule.js";
+import { initOperationsSchedule, operationWindow, OPERATIONS_JOB, OPERATIONS_LOG, OPERATIONS_ALARM } from "../shared/operations-schedule.js";
 
 const at = (day, hour, minute = 0) => new Date(2026, 5, day, hour, minute).getTime();
 const morning = { keywords: "海边", workHours: true, workStart: "09:00", workEnd: "12:00" };
@@ -53,7 +53,8 @@ function setup(t, now, perform, loadAI) {
       alarm = null;
       await globalThis.chrome.alarms.onAlarm.emit({ name: OPERATIONS_ALARM });
     },
-    stop: clear => scheduler.stop(clear)
+    stop: clear => scheduler.stop(clear),
+    dismiss: id => scheduler.dismiss(id)
   };
 }
 
@@ -209,4 +210,69 @@ test("回执丢失保留占用，不重试同一条评论，关闭评论时不�
   await s.start(morning);
   assert.equal(requested, before);
   assert.equal(s.calls.length, 2);
+});
+
+test("后台运营持久化结构化审计日志，按上限滚动保留、过滤危险链接且不含凭据", async t => {
+  const secretComment = "浅烘的果香和这个水温很搭。";
+  let batch = 0;
+  const s = setup(t, at(1, 9), async ({ rules, onResult }) => {
+    batch++;
+    if (batch === 1) {
+      onResult({
+        platform: rules[0].platform,
+        key: "p1",
+        title: "咖啡手冲笔记",
+        url: "https://www.xiaohongshu.com/explore/p1",
+        author: "小王",
+        keyword: "海边",
+        status: "liked",
+        browsed: true,
+        commented: true,
+        commentText: secretComment
+      });
+      onResult({
+        platform: rules[0].platform,
+        key: "p2",
+        title: "危险链接帖",
+        url: "javascript:alert(1)",
+        status: "skipped",
+        reason: "排除词"
+      });
+      return 2;
+    }
+    for (let i = 0; i < 205; i++) {
+      onResult({
+        platform: rules[0].platform,
+        key: `bulk-${i}`,
+        title: `帖子 ${i}`,
+        url: `https://www.xiaohongshu.com/explore/bulk-${i}`,
+        status: "browsed",
+        browsed: true
+      });
+    }
+    return 205;
+  }, async () => config);
+
+  await s.start({ ...morning, browse: true, browseLimit: 1, like: true, likeLimit: 1 });
+  const log = s.data[OPERATIONS_LOG];
+  assert.ok(Array.isArray(log));
+  assert.equal(log.length, 2);
+  assert.equal(log[0].title, "咖啡手冲笔记");
+  assert.equal(log[0].url, "https://www.xiaohongshu.com/explore/p1");
+  assert.equal(log[0].commentText, secretComment);
+  assert.equal(log[0].commented, true);
+  assert.equal(log[0].browsed, true);
+  assert.equal(typeof log[0].at, "number");
+  assert.equal(log[1].url, "");
+  assert.doesNotMatch(JSON.stringify(log), /private-key|ai\.example\.com/);
+
+  // 超过容量上限时滚动裁剪，保留最新记录
+  await s.start({ ...morning, browse: true, browseLimit: 1 });
+  assert.ok(s.data[OPERATIONS_LOG].length <= 200);
+  assert.equal(s.data[OPERATIONS_LOG].at(-1).key, "bulk-204");
+
+  // dismiss 同步清理持久化日志与任务摘要
+  await s.dismiss(s.job.id);
+  assert.equal(s.data[OPERATIONS_JOB], undefined);
+  assert.equal(s.data[OPERATIONS_LOG], undefined);
 });

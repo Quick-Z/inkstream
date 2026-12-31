@@ -184,7 +184,7 @@ export function mountImageAI() {
         }
         saveImageAIConfig(cfg);
         fill(loadImageAIConfig());
-        showStatus("已保存。回图文编辑器就能用「文生图」「图生图」了。", "ok");
+        showStatus("已保存。可在图文编辑器用「文生图」「图生图」，或在长文「更多工具」用「AI 生成封面」。", "ok");
         toast("已保存图片生成 AI 配置", { tone: "success" });
       })
       .catch((e) => showStatus((e && e.message) || String(e), "err"))

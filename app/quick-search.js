@@ -6,6 +6,30 @@ import { ENTRY_ICONS } from "./entries.js";
 import { untitledLabel, formatWhen } from "../shared/text.js";
 import { VIDEO_DRAFT_KEY } from "../shared/video-draft.js";
 
+let activeQuickOpen = null;
+
+/** 页面注册原地切稿回调：同类型页面内用 ⌘K 选中另一篇时，不新开标签页，先保存再原地切换。 */
+export function registerQuickOpen(handler) {
+  activeQuickOpen = typeof handler === "function" ? handler : null;
+  return () => {
+    if (activeQuickOpen === handler) activeQuickOpen = null;
+  };
+}
+
+function parseItemTarget(href) {
+  const raw = String(href || "");
+  const [file, qs = ""] = raw.split("?");
+  const params = new URLSearchParams(qs);
+  if (params.get("new") === "1") return { file, param: null, id: null, isNew: true };
+  if ((file === "editor.html" || file === "photo.html") && params.get("doc")) {
+    return { file, param: "doc", id: params.get("doc"), isNew: false };
+  }
+  if (file === "collect.html" && params.get("id")) {
+    return { file, param: "id", id: params.get("id"), isNew: false };
+  }
+  return { file, param: null, id: null, isNew: false };
+}
+
 // 只在打开搜索时读索引，不取原帖、文稿正文、图片库或视频文件。
 export async function searchIndex(read = loadDoc) {
   const rows = [];
@@ -130,9 +154,25 @@ export function mountQuickSearch({ pages, here, navigate }) {
   function choose(item) {
     if (!item) return;
     panel.close();
-    // 带参数的文稿不复用其他编辑标签，避免把未保存的文稿导走。
-    if (item.href.includes("?")) openAppPage(item.href, { reuse: false });
-    else if (item.href !== here || here === "index.html") navigate(item);
+    if (item.href.includes("?")) {
+      const target = parseItemTarget(item.href);
+      if (target.isNew) {
+        openAppPage(item.href, { reuse: false });
+        return;
+      }
+      if (target.id && target.file === here && typeof activeQuickOpen === "function") {
+        Promise.resolve(activeQuickOpen({ file: target.file, param: target.param, id: target.id, item })).catch(() => {});
+        return;
+      }
+      if (target.id && target.param) {
+        openAppPage(item.href, {
+          reuse: true,
+          match: (url) => url.searchParams.get(target.param) === target.id
+        });
+        return;
+      }
+      openAppPage(item.href, { reuse: false });
+    } else if (item.href !== here || here === "index.html") navigate(item);
   }
 
   async function open() {

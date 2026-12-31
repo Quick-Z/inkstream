@@ -29,6 +29,7 @@ import { exportArticleZip } from "./export.js";
 import { platformIcon } from "../shared/brand-icons.js";
 import { createPushPanel } from "./push-panel.js";
 import { renderSourceBar, normalizeSource } from "./source-bar.js";
+import { articleCoverPayload, renderArticleCoverBar } from "./article-cover-bar.js";
 import { ENTRY_ICONS, TRASH_ICON } from "./entries.js";
 import { initWordStats, updateDocStats } from "./word-stats.js";
 import { initOutline } from "./outline.js";
@@ -47,6 +48,7 @@ import { paintSaveState } from "./save-state.js";
 import { initSidebarDrawer } from "./sidebar-drawer.js";
 import { initEditorActions, syncEditorDocument } from "./editor-actions.js";
 import { openAppPage } from "./nav.js";
+import { registerQuickOpen } from "./quick-search.js";
 import { runBusy } from "./busy.js";
 import { keyFor } from "./keys.js";
 import { formatWhen, titleOr } from "../shared/text.js";
@@ -254,6 +256,16 @@ async function init() {
     beforeOpen: () => { closeThemeMenu(); closeMoreMenu(); closeUploadMenu(); }
   });
   initEditorEnhancements();
+  registerQuickOpen(async ({ file, id }) => {
+    if (file !== "editor.html" || !id) return false;
+    if (id === state.currentId) return true;
+    if (!state.articles.some((a) => a.id === id)) {
+      state.articles = await readIndex();
+      renderSidebar();
+    }
+    await switchArticle(id);
+    return state.currentId === id;
+  });
   syncWritingStart = initWritingStart(els, {
     isRich,
     busy: () => slash.open || isAIPreviewActive(),
@@ -719,8 +731,28 @@ export function currentDocSource() {
   return { author: `素材库的 ${sources.length} 条素材`, sources };
 }
 
+function renderDocCover() {
+  renderArticleCoverBar(document.getElementById("article-cover-bar"), state.meta?.cover || "", {
+    onReplace: () => openArticleCover(),
+    onAiCover: () => openArticleAiCover(),
+    onClear: () => clearArticleCover()
+  });
+}
+
+async function clearArticleCover() {
+  if (!state.meta?.cover) return;
+  const nextMeta = { ...state.meta };
+  delete nextMeta.cover;
+  state.meta = nextMeta;
+  renderDocCover();
+  autosave(true);
+  await flushIfDirty();
+  toast("已清除文章封面");
+}
+
 function renderDocSource() {
   renderSourceBar(document.getElementById("source-bar"), currentDocSource());
+  renderDocCover();
   const btn = els.btnSplitCards;
   if (btn) {
     const blocked = !!currentDocSource();
@@ -2301,6 +2333,7 @@ function openArticleCover() {
         images: state.images,
         onSetCover: async (cover) => {
           state.meta = { ...state.meta, cover: cover?.dataUrl || "" };
+          renderDocCover();
           autosave(true);
           await flushIfDirty();
           toast("文章封面已保存", { tone: "success" });
@@ -2324,6 +2357,7 @@ function openArticleAiCover() {
         }),
         onSetCover: async (cover) => {
           state.meta = { ...state.meta, cover: cover?.dataUrl || "" };
+          renderDocCover();
           autosave(true);
           await flushIfDirty();
           toast("文章封面已保存", { tone: "success" });
@@ -2445,6 +2479,7 @@ function pushPanel() {
       state,
       platforms: PLATFORMS,
       getDoc: () => ({ id: state.currentId, title: titleOr(state.title, "article") }), // UI-46
+      getCover: () => state.meta?.cover || "",
       getRawTitle: () => state.title,
       getSelected: () => PLATFORMS.filter((p) => state.selection[p.id] && !platformDisabled(p.id)).map((p) => p.id),
       isDisabled: (id) => platformDisabled(id),
@@ -2516,9 +2551,7 @@ async function buildPayload(ids = null, { confirm = false, automatic = false } =
     filename: img.filename,
     dataUrl: img.dataUrl
   }));
-  const cover = typeof state.meta?.cover === "string" && /^data:image\//i.test(state.meta.cover)
-    ? { filename: "article-cover.png", dataUrl: state.meta.cover }
-    : null;
+  const cover = articleCoverPayload(state.meta);
   const payload = {
     title: titleOr(title, "article"),
     theme,

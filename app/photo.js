@@ -50,6 +50,7 @@ import { initLeaveGuards } from "./leave-guard.js";
 import { initSidebarDrawer } from "./sidebar-drawer.js";
 import { initEditorActions, syncEditorDocument } from "./editor-actions.js";
 import { openAppPage } from "./nav.js";
+import { registerQuickOpen } from "./quick-search.js";
 import { platformKey, isModKey, isMac } from "./keys.js";
 import { platformLimitsHtml, photoLimitSummary, PHOTO_IMAGE_LIMIT } from "./photo-docs.js";
 import { readPlatformEdits } from "../shared/platform-edits.js";
@@ -272,6 +273,16 @@ async function init() {
   // 超过 30 天的先彻底删掉，再跑 recoverPhotoIndex（回收站里的图文不能被「找回」）
   await purgeExpiredPhotoTrash().catch(() => 0);
   await bootstrap();
+  registerQuickOpen(async ({ file, id }) => {
+    if (file !== "photo.html" || !id) return false;
+    if (id === state.currentId) return true;
+    if (!state.photos.some((p) => p.id === id)) {
+      state.photos = await readPhotoIndex();
+      renderSidebar();
+    }
+    await switchPhoto(id);
+    return state.currentId === id;
+  });
   if (!hasPhotoDraft() && document.activeElement === document.body) els.titleInput.focus();
   initEditorActions({
     entry: "photo",

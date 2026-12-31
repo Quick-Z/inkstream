@@ -343,39 +343,71 @@ export async function readCollectTrash() {
 
 /** 挪进最近删除：只动索引和回收站列表，正文 / 图片 / 视频原样留着 */
 export async function moveCollectionToTrash(id) {
-  let row = null;
+  const moved = await moveCollectionsToTrash([id]);
+  return moved[0] || null;
+}
+
+/** 批量挪进最近删除：单事务写入，保留各自原位置，按列表顺序返回被删条目 */
+export async function moveCollectionsToTrash(ids) {
+  const wanted = new Set((Array.isArray(ids) ? ids : []).filter(Boolean));
+  if (!wanted.size) return [];
+  const moved = [];
   await updateDoc(INDEX_KEY, (current, store, trash) => {
     const list = Array.isArray(current) ? current : [];
-    const pos = list.findIndex((it) => it?.id === id);
-    if (pos < 0) return undefined;
-    row = list[pos];
-    const rest = (Array.isArray(trash) ? trash : []).filter((it) => it && it.id !== id);
-    const { title, platform, kind, collectedAt } = row;
-    store.put([{ id, title, platform, kind, collectedAt, deletedAt: Date.now(), pos, entry: row }, ...rest], COLLECT_TRASH_KEY);
-    return list.filter((it) => it && it.id !== id);
+    const now = Date.now();
+    const additions = [];
+    list.forEach((row, pos) => {
+      if (!row?.id || !wanted.has(row.id)) return;
+      moved.push(row);
+      const { id, title, platform, kind, collectedAt } = row;
+      additions.push({ id, title, platform, kind, collectedAt, deletedAt: now, pos, entry: row });
+    });
+    if (!additions.length) return undefined;
+    const movedIds = new Set(additions.map((it) => it.id));
+    const rest = (Array.isArray(trash) ? trash : []).filter((it) => it && !movedIds.has(it.id));
+    store.put([...additions, ...rest], COLLECT_TRASH_KEY);
+    return list.filter((it) => it && !movedIds.has(it.id));
   }, [COLLECT_TRASH_KEY]);
-  return row;
+  return moved;
 }
 
 /** 从最近删除恢复：索引项插回原来的位置 */
 export async function restoreCollectionFromTrash(id) {
-  let row = null;
+  const restored = await restoreCollectionsFromTrash([id]);
+  return restored[0] || null;
+}
+
+/** 批量从最近删除恢复：单事务按原位置升序插回 */
+export async function restoreCollectionsFromTrash(ids) {
+  const wanted = new Set((Array.isArray(ids) ? ids : []).filter(Boolean));
+  if (!wanted.size) return [];
+  const restored = [];
   await updateDoc(INDEX_KEY, (current, store, trash) => {
-    row = Array.isArray(trash) && trash.find((it) => it?.id === id);
-    if (!row) return undefined;
+    const trashList = Array.isArray(trash) ? trash : [];
+    const found = trashList.filter((it) => it?.id && wanted.has(it.id));
+    if (!found.length) return undefined;
     const arr = Array.isArray(current) ? current : [];
-    const entry = row.entry || { id, title: row.title, platform: row.platform, kind: row.kind, collectedAt: row.collectedAt };
-    // 恢复后若有两条同链接素材，下一次对账会把较早的一条永久删掉。
-    if (entry.url && arr.some((it) => it && it.id !== id && it.url === entry.url)) {
-      throw new Error("同一链接已有新素材。要恢复旧版，请先将新版移到最近删除。");
-    }
-    store.put(trash.filter((it) => it && it.id !== id), COLLECT_TRASH_KEY);
-    if (arr.some((it) => it && it.id === id)) return undefined;
     const next = arr.slice();
-    next.splice(Math.min(row.pos || 0, next.length), 0, entry);
+    const existingIds = new Set(next.map((it) => it?.id).filter(Boolean));
+    const existingUrls = new Set(next.map((it) => it?.url).filter(Boolean));
+    const ordered = found.slice().sort((a, b) => (a.pos || 0) - (b.pos || 0));
+    for (const row of ordered) {
+      const entry = row.entry || { id: row.id, title: row.title, platform: row.platform, kind: row.kind, collectedAt: row.collectedAt };
+      if (entry.url && existingUrls.has(entry.url) && !existingIds.has(row.id)) {
+        throw new Error("同一链接已有新素材。要恢复旧版，请先将新版移到最近删除。");
+      }
+      if (!existingIds.has(row.id)) {
+        next.splice(Math.min(row.pos || 0, next.length), 0, entry);
+        existingIds.add(row.id);
+        if (entry.url) existingUrls.add(entry.url);
+      }
+      restored.push(row);
+    }
+    const restoredIds = new Set(restored.map((it) => it.id));
+    store.put(trashList.filter((it) => it && !restoredIds.has(it.id)), COLLECT_TRASH_KEY);
     return next;
   }, [COLLECT_TRASH_KEY]);
-  return row || null;
+  return restored;
 }
 
 /** 彻底删一条（连同正文、图片、视频） */

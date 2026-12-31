@@ -469,6 +469,28 @@ test("素材库在没有 Chrome API 时可全程本地整理、转稿、合成�
     globalThis.chrome = undefined;
   });
 
+  await t.test("多选支持批量删除进入最近删除，支持一键撤销原位恢复并同步详情与计数", async () => {
+    $("#shelf-select").click();
+    assert.equal($("#batch-delete").disabled, true);
+    $("#shelf-check-all").click();
+    assert.equal($("#batch-delete").disabled, false);
+    $('[data-filter="xhs"]').click();
+    $("#shelf-keep-visible").click();
+    assert.equal($("#shelf-selected").textContent, "已选 2 条");
+    $("#batch-delete").click();
+    await tick();
+    $('[data-filter="all"]')?.click();
+    assert.deepEqual(ids(), ["c"]);
+    assert.equal($("#shelf-trash-count").textContent, "（2）");
+    assert.equal(docs.has("collect:a"), true, "移入最近删除后正文应保留");
+    assert.equal(docs.has("collect:b"), true, "移入最近删除后正文应保留");
+    assert.match($(".undo-toast-text").textContent, /2 条素材/);
+    $(".undo-toast-btn").click();
+    await tick();
+    assert.deepEqual(ids(), ["a", "b", "c"]);
+    $("#shelf-select").click();
+  });
+
   await t.test("撤销、最近删除恢复均保留整理与转稿信息，彻底删除才清理，文稿保留", async () => {
     $('[data-act="groups"]').click();
     await save();

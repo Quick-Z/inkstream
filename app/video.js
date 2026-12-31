@@ -646,7 +646,14 @@ function updateSummary() {
     }
     const plan = savedPlan(videoSource(), id, wrapFor(wrapCfg, "video", id));
     const mode = videoDelivery(id);
-    platformControl(host, { id, name, getSource: videoSource, plan, onChange: updateSummary, mode });
+    const getPeers = () =>
+      VIDEO_PLATFORMS.filter((p) => state.selection[p.id]).map((p) => ({
+        id: p.id,
+        name: p.name,
+        mode: videoDelivery(p.id),
+        getSource: videoSource
+      }));
+    platformControl(host, { id, name, getSource: videoSource, plan, onChange: updateSummary, mode, getPeers });
   }
   renderIssueCount(els.platformList);
   if (!(state.job && isJobFresh(state.job) && !state.running)) renderPushSummary();

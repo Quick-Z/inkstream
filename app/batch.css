@@ -403,7 +403,64 @@ a.batch-log-title:is(:hover, :focus-visible) {
   padding: 18px 0;
   border-top: 1px solid var(--hairline);
 }
-.batch-group h3 {
+.batch-section {
+  border-top: 1px solid var(--hairline);
+}
+.batch-section:first-child {
+  border-top: 0;
+}
+.batch-section > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 0;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.batch-section > summary::-webkit-details-marker { display: none; }
+.batch-section > summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: solid var(--shell-meta);
+  border-width: 0 1.6px 1.6px 0;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.16s var(--ease);
+}
+.batch-section[open] > summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+.batch-sec-title {
+  flex: none;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--shell-ink);
+}
+.batch-sec-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  font-size: var(--fs-sm);
+  color: var(--shell-meta);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.batch-sec-body {
+  display: grid;
+  gap: 14px;
+  padding: 2px 0 18px;
+}
+.batch-field-error {
+  margin: -6px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--danger-ink);
+}
+.batch-group h3,
+.batch-section h3 {
   font-size: var(--fs-md);
   margin: 0;
   font-weight: 600;
